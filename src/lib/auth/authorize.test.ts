@@ -19,16 +19,24 @@ describe("admin allowlist", () => {
     }
   });
 
+  // Lookalikes stay on example.com so no real mailbox appears in test data.
   it.each([
     "maya.cohen@example.com",
-    "someone@autumnlakemarketing.com",
-    "avweinreb@gmail.co",
+    "avweinreb@example.com",
+    "avweinreb+admin@example.com",
+    "avi@example.com",
     "avweinreb@autumnlakemarketing.com.example.com",
-    "xavweinreb@gmail.com",
-    "avweinreb+admin@gmail.com",
     "",
   ])("refuses %s", (email) => {
     expect(isAdminEmail(email)).toBe(false);
+  });
+
+  it("refuses an allowlisted address with extra characters around it", () => {
+    for (const email of ADMIN_EMAILS) {
+      expect(isAdminEmail(`x${email}`)).toBe(false);
+      expect(isAdminEmail(`${email}.example.com`)).toBe(false);
+      expect(isAdminEmail(email.replace("@", "+admin@"))).toBe(false);
+    }
   });
 
   it("refuses missing emails", () => {
