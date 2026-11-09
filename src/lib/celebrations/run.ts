@@ -32,5 +32,5 @@ export async function runDailyCelebrations(
 
   const posted = await deps.slack.postMessage({ channel, ...card });
   if (!options.force) await deps.store.updateSettings({ lastCelebrationsDate: key });
-  return { status: "posted", detail: `Posted celebrations for ${key}.`, channel: posted.channel, ts: posted.ts };
+  return { status: "posted", detail: `Posted celebrations for ${key}.`, channel: posted.channel, ts: posted.ts, message: card };
 }

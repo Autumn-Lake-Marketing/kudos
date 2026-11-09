@@ -1,0 +1,83 @@
+import { ActionForm } from "@/components/ActionForm";
+import { Avatar } from "@/components/Avatar";
+import { requireAdminPage } from "@/lib/auth/guards";
+import { formatBirthday, formatStartDate } from "@/lib/celebrations/dates";
+import { CSV_TEMPLATE } from "@/lib/celebrations/import";
+import { getUserStore } from "@/lib/data";
+import { importCelebrationsAction, savePersonDatesAction, syncSlackUsersAction } from "../actions";
+
+export const dynamic = "force-dynamic";
+
+export default async function PeoplePage() {
+  await requireAdminPage("/admin/people");
+  const store = await getUserStore();
+  const [people, celebrations] = await Promise.all([store.listPeople(), store.listCelebrations()]);
+  const birthday = new Map(celebrations.filter((c) => c.kind === "birthday").map((c) => [c.personId, formatBirthday(c)]));
+  const start = new Map(celebrations.filter((c) => c.kind === "work_anniversary").map((c) => [c.personId, formatStartDate(c)]));
+  const visible = people.filter((p) => !p.isBot);
+
+  return (
+    <main>
+      <h1>People</h1>
+      <div className="columns">
+        <section className="card column">
+          <h2>Slack user sync</h2>
+          <p className="muted">
+            Adds new Slack members, updates names and photos, and marks people who left as inactive. People also sync
+            automatically when they join or change their profile.
+          </p>
+          <ActionForm action={syncSlackUsersAction} submitLabel="Sync Slack users now" variant="secondary" />
+        </section>
+        <section className="card column">
+          <h2>Import birthdays &amp; work anniversaries</h2>
+          <p className="muted">
+            CSV with a header row: <code>email,birthday,work_start_date</code>. Birthday is <code>MM-DD</code>, start date is{" "}
+            <code>YYYY-MM-DD</code>. Empty cells leave dates unchanged. Rows with problems are listed so you can fix them.{" "}
+            <a href={`data:text/csv;charset=utf-8,${encodeURIComponent(CSV_TEMPLATE)}`} download="kudos-dates-template.csv">
+              Download a template
+            </a>
+          </p>
+          <ActionForm action={importCelebrationsAction} submitLabel="Import CSV">
+            <input type="file" name="file" accept=".csv,text/csv" required />
+          </ActionForm>
+        </section>
+      </div>
+
+      <section className="card">
+        <h2>Team ({visible.filter((p) => p.isActive).length} active)</h2>
+        <p className="muted small">Birthdays are celebrated on Feb 28 in years without a Feb 29. Leave a field empty to remove it.</p>
+        {visible.length === 0 ? (
+          <p className="muted empty">No people yet. Run the Slack user sync.</p>
+        ) : (
+          <ul className="people-list">
+            {visible.map((p) => (
+              <li key={p.id} className={p.isActive ? "person-row" : "person-row inactive"}>
+                <div className="person-id">
+                  <Avatar person={p} />
+                  <div>
+                    <strong>{p.realName ?? p.displayName}</strong>
+                    {p.isActive ? null : <span className="pill">Inactive</span>}
+                    <p className="muted small">
+                      {p.email ?? "no email"} · {p.slackUserId ? `Slack ${p.slackUserId}` : "not linked to Slack"}
+                    </p>
+                  </div>
+                </div>
+                <ActionForm action={savePersonDatesAction} submitLabel="Save" variant="secondary" className="inline-form">
+                  <input type="hidden" name="personId" value={p.id} />
+                  <label className="field">
+                    <span>Birthday (MM-DD)</span>
+                    <input name="birthday" defaultValue={birthday.get(p.id) ?? ""} placeholder="03-14" pattern="\d{1,2}-\d{1,2}|\d{4}-\d{2}-\d{2}" />
+                  </label>
+                  <label className="field">
+                    <span>Work start date</span>
+                    <input name="workStartDate" type="date" defaultValue={start.get(p.id) ?? ""} />
+                  </label>
+                </ActionForm>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </main>
+  );
+}

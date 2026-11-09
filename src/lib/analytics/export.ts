@@ -1,0 +1,50 @@
+import type { CompanyValue, Kudos, Person } from "@/lib/domain/types";
+import { mrkdwnToPlainText } from "@/lib/slack/mrkdwn";
+import { toIsoDate, zonedDate } from "@/lib/time/zoned";
+
+/** Quote a CSV cell, and neutralize spreadsheet formulas (=, +, -, @) in user-written text. */
+export function csvCell(value: string | number | null): string {
+  let text = value === null ? "" : String(value);
+  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+export const EXPORT_COLUMNS = [
+  "created_at_utc",
+  "local_date",
+  "giver",
+  "giver_email",
+  "recipients",
+  "recipient_emails",
+  "value",
+  "message",
+  "source",
+] as const;
+
+export function kudosToCsv(kudos: Kudos[], people: Person[], values: CompanyValue[], timeZone: string): string {
+  const byId = new Map(people.map((p) => [p.id, p]));
+  const bySlack = new Map(people.filter((p) => p.slackUserId).map((p) => [p.slackUserId!, p]));
+  const valueById = new Map(values.map((v) => [v.id, v]));
+  const name = (id: string) => byId.get(id)?.realName ?? byId.get(id)?.displayName ?? "Unknown";
+  const email = (id: string) => byId.get(id)?.email ?? "";
+
+  const lines = [EXPORT_COLUMNS.join(",")];
+  for (const k of [...kudos].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())) {
+    lines.push(
+      [
+        k.createdAt.toISOString(),
+        toIsoDate(zonedDate(k.createdAt, timeZone)),
+        name(k.giverId),
+        email(k.giverId),
+        k.recipientIds.map(name).join("; "),
+        k.recipientIds.map(email).join("; "),
+        k.valueId ? (valueById.get(k.valueId)?.name ?? "") : "",
+        mrkdwnToPlainText(k.message, bySlack),
+        k.source,
+      ]
+        .map(csvCell)
+        .join(","),
+    );
+  }
+  return `${lines.join("\r\n")}\r\n`;
+}

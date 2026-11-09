@@ -1,11 +1,11 @@
 import type { KudosStore } from "@/lib/data/store";
-import type { SlackClient } from "@/lib/slack/client";
+import type { Block, SlackClient } from "@/lib/slack/client";
 import { weeklyRecapCard } from "./card";
 import { buildWeeklyRecap } from "./recap";
 import { previousWeek } from "./week";
 
 export type JobResult =
-  | { status: "posted"; detail: string; channel: string; ts: string }
+  | { status: "posted"; detail: string; channel: string; ts: string; message: { text: string; blocks: Block[] } }
   | { status: "skipped"; detail: string };
 
 /**
@@ -40,5 +40,6 @@ export async function runWeeklyRecap(
     detail: `Posted the recap for the week of ${week.key} (${recap.totalKudos} kudos).`,
     channel: posted.channel,
     ts: posted.ts,
+    message: card,
   };
 }

@@ -24,3 +24,6 @@ supabase/.branches/
 .DS_Store
 .vercel
 npm-debug.log*
+
+# local logs
+*.log

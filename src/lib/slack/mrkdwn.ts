@@ -41,3 +41,28 @@ export function mrkdwnToPlainText(message: string, peopleBySlackId: Map<string, 
     .replace(/&gt;/g, ">")
     .replace(/&amp;/g, "&");
 }
+
+/** Readable plain-text preview of Block Kit blocks (admin test mode). */
+export function blocksToPlainText(blocks: Record<string, unknown>[], peopleBySlackId: Map<string, Pick<Person, "displayName">>): string {
+  const lines: string[] = [];
+  for (const block of blocks) {
+    const text = (block.text as { text?: string } | undefined)?.text;
+    if (text) lines.push(text);
+    const elements = block.elements as { text?: string }[] | undefined;
+    if (elements) lines.push(elements.map((e) => e.text ?? "").join("  ·  "));
+  }
+  return mrkdwnToPlainText(lines.join("\n\n"), peopleBySlackId)
+    .replace(/:([a-z_]+):/g, (m, name: string) => EMOJI[name] ?? m)
+    .replace(/\*([^*\n]+)\*/g, "$1")
+    .replace(/`([^`\n]+)`/g, "$1")
+    .replace(/^>/gm, "│ ");
+}
+
+const EMOJI: Record<string, string> = {
+  tada: "🎉",
+  sparkles: "✨",
+  trophy: "🏆",
+  birthday: "🎂",
+  confetti_ball: "🎊",
+  thread: "🧵",
+};
