@@ -25,7 +25,7 @@ export const DEFAULT_VALUES: readonly CompanyValue[] = [
     id: "00000000-0000-4000-8000-000000000003",
     name: "Going the Extra Mile",
     emoji: "🚀",
-    description: "We do more than asked when it matters, and we do it with heart.",
+    description: "We do more than asked when it counts, and we do it with heart.",
     sortOrder: 3,
     isActive: true,
   },

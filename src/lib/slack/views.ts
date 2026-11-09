@@ -50,7 +50,7 @@ export function kudosModal(values: CompanyValue[], metadata: KudosModalMetadata,
     action_id: "value",
     multiline: true,
     max_length: MAX_MESSAGE_LENGTH,
-    placeholder: plain("What did they do, and why did it matter?"),
+    placeholder: plain("What did they do, and what difference did it make?"),
   };
   if (initial.message) message.initial_value = initial.message.slice(0, MAX_MESSAGE_LENGTH);
 

@@ -1,0 +1,84 @@
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+const root = path.resolve(import.meta.dirname, "..");
+const read = (p: string) => readFileSync(path.join(root, p), "utf8");
+
+function filesUnder(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const full = path.join(dir, name);
+    return statSync(full).isDirectory() ? filesUnder(full) : [full];
+  });
+}
+
+const envExample = new Set(
+  read(".env.example")
+    .split("\n")
+    .map((l) => /^([A-Z][A-Z0-9_]*)=/.exec(l)?.[1])
+    .filter((v): v is string => Boolean(v)),
+);
+
+describe(".env.example", () => {
+  it("has only empty placeholders (no secrets)", () => {
+    for (const line of read(".env.example").split("\n")) {
+      if (/^[A-Z][A-Z0-9_]*=/.test(line)) expect(line, line).toMatch(/=$/);
+    }
+  });
+
+  it("lists every env var mentioned in the README", () => {
+    const mentioned = new Set(
+      [...read("README.md").matchAll(/\b((?:NEXT_PUBLIC|SUPABASE|SLACK|KUDOS)_[A-Z0-9_]+|CRON_SECRET)\b/g)].map((m) => m[1]!),
+    );
+    expect(mentioned.size).toBeGreaterThanOrEqual(8);
+    for (const name of mentioned) expect(envExample.has(name), `${name} is in the README but not .env.example`).toBe(true);
+  });
+
+  it("lists every env var the code reads", () => {
+    const platform = new Set(["NODE_ENV", "VERCEL"]);
+    const used = new Set(
+      filesUnder(path.join(root, "src"))
+        .filter((f) => !f.endsWith(".test.ts"))
+        .flatMap((f) => [...readFileSync(f, "utf8").matchAll(/process\.env\.([A-Z0-9_]+)/g)].map((m) => m[1]!)),
+    );
+    for (const name of used) {
+      if (!platform.has(name)) expect(envExample.has(name), `${name} is used in src/ but not in .env.example`).toBe(true);
+    }
+  });
+});
+
+describe("vercel.json crons", () => {
+  const crons = (JSON.parse(read("vercel.json")) as { crons: { path: string; schedule: string }[] }).crons;
+
+  it("schedules the weekly recap and daily celebrations", () => {
+    expect(crons).toEqual([
+      { path: "/api/cron/weekly-recap", schedule: "0 6 * * 0" },
+      { path: "/api/cron/celebrations", schedule: "0 5 * * *" },
+    ]);
+  });
+
+  it("every cron path is a route guarded by the cron secret", () => {
+    for (const cron of crons) {
+      const file = path.join(root, "src", "app", ...cron.path.split("/").filter(Boolean), "route.ts");
+      expect(existsSync(file), cron.path).toBe(true);
+      const source = readFileSync(file, "utf8");
+      expect(source).toMatch(/if \(!isAuthorizedCronRequest\(request\)\) return unauthorizedCron\(\);/);
+    }
+  });
+});
+
+describe("our own naming", () => {
+  it("user-facing copy never mentions the other product or its Friday ritual", () => {
+    const userFacing = [
+      "README.md",
+      "slack/manifest.yml",
+      ...filesUnder(path.join(root, "src")).map((f) => path.relative(root, f)),
+      ...filesUnder(path.join(root, "supabase")).map((f) => path.relative(root, f)),
+    ].filter((f) => /\.(md|ya?ml|tsx?|sql|css|toml)$/.test(f));
+    for (const file of userFacing) {
+      const text = read(file);
+      expect(text, file).not.toMatch(/\bmatter(app)?\b/i);
+      expect(text, file).not.toMatch(/feedback\s+friday/i);
+    }
+  });
+});
