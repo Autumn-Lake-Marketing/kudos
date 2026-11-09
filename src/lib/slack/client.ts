@@ -1,0 +1,154 @@
+/** Block Kit JSON. Kept loose on purpose; builders in cards.ts / views.ts produce it. */
+export type Block = Record<string, unknown>;
+
+export interface SlackMessage {
+  channel: string;
+  text: string;
+  blocks?: Block[];
+}
+
+export interface SlackUser {
+  id: string;
+  name?: string;
+  real_name?: string;
+  deleted?: boolean;
+  is_bot?: boolean;
+  is_restricted?: boolean;
+  profile?: {
+    email?: string;
+    display_name?: string;
+    real_name?: string;
+    title?: string;
+    image_72?: string;
+  };
+}
+
+export interface SlackChannel {
+  id: string;
+  name: string;
+}
+
+/** Everything Kudos needs from Slack. WebSlackClient talks to Slack; FakeSlackClient records calls in tests. */
+export interface SlackClient {
+  postMessage(message: SlackMessage): Promise<{ channel: string; ts: string }>;
+  openView(triggerId: string, view: Block): Promise<void>;
+  getPermalink(channel: string, messageTs: string): Promise<string | null>;
+  getUser(userId: string): Promise<SlackUser | null>;
+  listUsers(): Promise<SlackUser[]>;
+  listPublicChannels(): Promise<SlackChannel[]>;
+  /** Reply through a slash command's response_url (ephemeral by default). */
+  respond(responseUrl: string, message: { text: string; blocks?: Block[]; response_type?: "ephemeral" | "in_channel" }): Promise<void>;
+}
+
+export class SlackApiError extends Error {
+  constructor(
+    readonly method: string,
+    readonly code: string,
+  ) {
+    super(`Slack ${method} failed: ${code}`);
+    this.name = "SlackApiError";
+  }
+}
+
+const SLACK_API = "https://slack.com/api";
+
+export class WebSlackClient implements SlackClient {
+  constructor(
+    private readonly token: string,
+    private readonly fetchImpl: typeof fetch = fetch,
+  ) {}
+
+  private async call<T>(method: string, body: Record<string, unknown>): Promise<T> {
+    const res = await this.fetchImpl(`${SLACK_API}/${method}`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${this.token}`, "content-type": "application/json; charset=utf-8" },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) throw new SlackApiError(method, `http_${res.status}`);
+    const json = (await res.json()) as { ok: boolean; error?: string } & T;
+    if (!json.ok) throw new SlackApiError(method, json.error ?? "unknown_error");
+    return json;
+  }
+
+  /** For read methods that only accept form-encoded arguments. */
+  private async callForm<T>(method: string, args: Record<string, string>): Promise<T> {
+    const res = await this.fetchImpl(`${SLACK_API}/${method}`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${this.token}`, "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams(args).toString(),
+    });
+    if (!res.ok) throw new SlackApiError(method, `http_${res.status}`);
+    const json = (await res.json()) as { ok: boolean; error?: string } & T;
+    if (!json.ok) throw new SlackApiError(method, json.error ?? "unknown_error");
+    return json;
+  }
+
+  async postMessage(message: SlackMessage) {
+    const res = await this.call<{ channel: string; ts: string }>("chat.postMessage", {
+      ...message,
+      unfurl_links: false,
+      unfurl_media: false,
+    });
+    return { channel: res.channel, ts: res.ts };
+  }
+
+  async openView(triggerId: string, view: Block) {
+    await this.call("views.open", { trigger_id: triggerId, view });
+  }
+
+  async getPermalink(channel: string, messageTs: string) {
+    try {
+      const res = await this.callForm<{ permalink: string }>("chat.getPermalink", { channel, message_ts: messageTs });
+      return res.permalink;
+    } catch {
+      return null;
+    }
+  }
+
+  async getUser(userId: string) {
+    try {
+      return (await this.callForm<{ user: SlackUser }>("users.info", { user: userId })).user;
+    } catch (error) {
+      if (error instanceof SlackApiError && error.code === "user_not_found") return null;
+      throw error;
+    }
+  }
+
+  async listUsers() {
+    const users: SlackUser[] = [];
+    let cursor = "";
+    do {
+      const res = await this.callForm<{ members: SlackUser[]; response_metadata?: { next_cursor?: string } }>(
+        "users.list",
+        { limit: "200", ...(cursor ? { cursor } : {}) },
+      );
+      users.push(...res.members);
+      cursor = res.response_metadata?.next_cursor ?? "";
+    } while (cursor);
+    return users;
+  }
+
+  async listPublicChannels() {
+    const channels: SlackChannel[] = [];
+    let cursor = "";
+    do {
+      const res = await this.callForm<{ channels: SlackChannel[]; response_metadata?: { next_cursor?: string } }>(
+        "conversations.list",
+        { types: "public_channel", exclude_archived: "true", limit: "200", ...(cursor ? { cursor } : {}) },
+      );
+      channels.push(...res.channels.map((c) => ({ id: c.id, name: c.name })));
+      cursor = res.response_metadata?.next_cursor ?? "";
+    } while (cursor);
+    return channels.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  async respond(responseUrl: string, message: { text: string; blocks?: Block[]; response_type?: "ephemeral" | "in_channel" }) {
+    // response_url is always a hooks.slack.com URL handed to us in a verified request.
+    if (!responseUrl.startsWith("https://hooks.slack.com/")) throw new Error("Unexpected response_url");
+    await this.fetchImpl(responseUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ response_type: "ephemeral", ...message }),
+    });
+  }
+}

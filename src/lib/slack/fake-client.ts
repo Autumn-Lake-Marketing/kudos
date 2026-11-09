@@ -1,0 +1,53 @@
+import type { Block, SlackChannel, SlackClient, SlackMessage, SlackUser } from "./client";
+
+/** Records every call instead of talking to Slack. Used by tests and local demo mode. */
+export class FakeSlackClient implements SlackClient {
+  readonly posted: (SlackMessage & { ts: string })[] = [];
+  readonly openedViews: { triggerId: string; view: Block }[] = [];
+  readonly responses: { responseUrl: string; message: { text: string; blocks?: Block[] } }[] = [];
+  /** Channels/users whose chat.postMessage should fail, to test partial failures. */
+  failPostsTo = new Set<string>();
+  private counter = 0;
+
+  constructor(
+    public users: SlackUser[] = [],
+    public channels: SlackChannel[] = [{ id: "C0KUDOS", name: "kudos" }],
+  ) {}
+
+  async postMessage(message: SlackMessage) {
+    if (this.failPostsTo.has(message.channel)) throw new Error(`fake post to ${message.channel} failed`);
+    this.counter += 1;
+    const ts = `1700000000.${this.counter.toString().padStart(6, "0")}`;
+    this.posted.push({ ...message, ts });
+    return { channel: message.channel, ts };
+  }
+
+  async openView(triggerId: string, view: Block) {
+    this.openedViews.push({ triggerId, view });
+  }
+
+  async getPermalink(channel: string, messageTs: string) {
+    return `https://example.slack.com/archives/${channel}/p${messageTs.replace(".", "")}`;
+  }
+
+  async getUser(userId: string) {
+    return this.users.find((u) => u.id === userId) ?? null;
+  }
+
+  async listUsers() {
+    return [...this.users];
+  }
+
+  async listPublicChannels() {
+    return [...this.channels];
+  }
+
+  async respond(responseUrl: string, message: { text: string; blocks?: Block[] }) {
+    this.responses.push({ responseUrl, message });
+  }
+
+  /** Messages posted to a channel (C...) vs. DMs to users (U...). */
+  postsTo(channel: string) {
+    return this.posted.filter((p) => p.channel === channel);
+  }
+}
