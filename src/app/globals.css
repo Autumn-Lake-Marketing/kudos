@@ -92,6 +92,15 @@ code {
 
 /* Layout */
 
+.staging-banner {
+  background: var(--warn-wash);
+  border-bottom: 1px solid var(--border);
+  padding: 0.3rem 1.25rem;
+  text-align: center;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
 .site-header {
   background: var(--surface-raised);
   border-bottom: 1px solid var(--border);

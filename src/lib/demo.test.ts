@@ -26,4 +26,16 @@ describe("demo mode (mocked sign-in for local previews)", () => {
     vi.stubEnv("KUDOS_DEMO_MODE", "1");
     expect(isDemoMode()).toBe(false);
   });
+
+  it("is not affected by staging open access", () => {
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("VERCEL", "");
+    vi.stubEnv("KUDOS_DEMO_MODE", "");
+    vi.stubEnv("KUDOS_OPEN_ACCESS", "1");
+    expect(isDemoMode()).toBe(false);
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("VERCEL", "1");
+    vi.stubEnv("KUDOS_DEMO_MODE", "1");
+    expect(isDemoMode()).toBe(false);
+  });
 });

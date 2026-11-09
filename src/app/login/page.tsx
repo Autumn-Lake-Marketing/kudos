@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getSessionUser } from "@/lib/auth/session";
 import { safeNextPath } from "@/lib/auth/redirect";
+import { isOpenAccess } from "@/lib/open-access";
 import { signInWithGoogle } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -12,7 +13,8 @@ export default async function LoginPage({
 }) {
   const { next, error } = await searchParams;
   const nextPath = safeNextPath(next);
-  if (await getSessionUser()) redirect(nextPath);
+  // Staging open access has no sign-in at all, so skip straight past this page.
+  if (isOpenAccess() || (await getSessionUser())) redirect(nextPath);
 
   return (
     <main className="center-card">

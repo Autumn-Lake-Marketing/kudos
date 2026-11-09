@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { safeNextPath } from "@/lib/auth/redirect";
 import { isDemoMode } from "@/lib/demo";
+import { isOpenAccess } from "@/lib/open-access";
 import { createUserSupabase } from "@/lib/supabase/server";
 
 async function siteOrigin(): Promise<string> {
@@ -17,7 +18,7 @@ async function siteOrigin(): Promise<string> {
 
 export async function signInWithGoogle(formData: FormData) {
   const next = safeNextPath(formData.get("next")?.toString());
-  if (isDemoMode()) redirect(next);
+  if (isDemoMode() || isOpenAccess()) redirect(next);
 
   const supabase = await createUserSupabase();
   const { data, error } = await supabase.auth.signInWithOAuth({

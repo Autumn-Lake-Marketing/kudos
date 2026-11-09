@@ -63,6 +63,9 @@ if you want to try giving kudos to someone else.
 
 ### 3. Turn on Google sign-in
 
+Not ready for Google yet? You can skip this step for now and use
+[open access](#staging-without-sign-in-open-access) instead.
+
 1. In [Google Cloud Console](https://console.cloud.google.com/apis/credentials), create (or pick)
    a project, then **Create credentials → OAuth client ID → Web application**.
 2. Under **Authorized redirect URIs** add your Supabase callback:
@@ -94,6 +97,8 @@ if you want to try giving kudos to someone else.
    | `SLACK_BOT_TOKEN` | From the Slack app, starts with `xoxb-` (step 5) |
    | `CRON_SECRET` | Any long random text, e.g. the output of `openssl rand -hex 32` |
    | `KUDOS_TIMEZONE` | Optional. Defaults to `Asia/Hebron` |
+   | `KUDOS_OPEN_ACCESS` | Optional, staging only. `1` turns off sign-in (see [open access](#staging-without-sign-in-open-access)) |
+   | `KUDOS_OPEN_ACCESS_EMAIL` | Optional, staging only. Who open-access visitors count as |
 
 3. Click **Deploy**. Vercel also sets up the two scheduled jobs from [`vercel.json`](vercel.json)
    (see [Schedule](#schedule)). Vercel automatically sends `CRON_SECRET` with each scheduled
@@ -116,6 +121,7 @@ if you want to try giving kudos to someone else.
 
 1. Open your staging address and click **Sign in with Google** using one of the admin emails
    (`avweinreb@autumnlakemarketing.com`, `avweinreb@gmail.com` or `avi@autumnlakemarketing.com`).
+   With open access on, there's no sign-in: you land straight on the home page.
 2. Click **Admin → Settings**, choose **#kudos** as the kudos channel (and, if you want, a
    separate celebrations channel), and save.
 3. Click **Admin → People → Sync Slack users now** to pull in your test workspace's members.
@@ -132,6 +138,27 @@ if you want to try giving kudos to someone else.
   Slack users now**. Pick a **Pretend today is** date to time-travel, for example a seeded
   person's birthday. Test mode always posts and never interferes with the regular schedule.
   It shows you a copy of exactly what was posted.
+
+### Staging without sign-in (open access)
+
+Until Google sign-in is set up (step 3), you can let staging skip sign-in completely:
+
+1. In Vercel, open the project → **Settings → Environment Variables** and add
+   `KUDOS_OPEN_ACCESS` with the value `1`.
+2. Optional: add `KUDOS_OPEN_ACCESS_EMAIL` to choose who every visitor counts as. If you leave
+   it out, it's `avweinreb@autumnlakemarketing.com`, which is already an admin.
+3. Redeploy.
+
+Now anyone who opens the staging address skips sign-in, is treated as that email, and can
+use **Admin**. The pages show the real staging data from Supabase (not the fake demo data),
+and a yellow strip at the top of every page says "Staging: open access, no login". The
+sign-in page just sends you to the home page. If someone does have a real Google sign-in,
+Kudos uses that instead.
+
+**Never turn this on for production.** Anyone with the link gets full admin access,
+including changing settings and posting to Slack from Test mode. To go back to normal
+Google sign-in, delete `KUDOS_OPEN_ACCESS` (or set it to anything other than `1`) and
+redeploy.
 
 ---
 
@@ -172,6 +199,7 @@ their own kudos and the team feed.
 Same steps as staging, with **new** projects: a separate Supabase project (run the migrations
 but **not** `seed.sql`), a separate Vercel project or environment, and the Slack app installed
 to the real workspace (create a second app from the same manifest with the production URLs).
+Don't set `KUDOS_OPEN_ACCESS` on production: everyone must sign in with Google.
 
 ---
 
@@ -187,7 +215,8 @@ npm run build && npm run lint && npm run typecheck && npm test
 - **Demo mode** (no Supabase or Slack needed): set `KUDOS_DEMO_MODE=1` in `.env.local` and run
   `npm run dev`. It serves the fake seed from memory, signs you in as `KUDOS_DEMO_USER_EMAIL`
   (default `maya.cohen@example.com`) and uses a fake Slack. It only works under `next dev` and
-  never on Vercel or in production builds.
+  never on Vercel or in production builds. (Open access, above, is the staging option: it
+  works on Vercel and uses the real Supabase data.)
 - **Local Supabase** (needs Docker): `npx supabase start` then `npx supabase db reset` applies
   the migrations and the seed. Google sign-in locally needs `SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID`
   and `SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET`. See [`supabase/README.md`](supabase/README.md).
