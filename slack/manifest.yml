@@ -1,0 +1,53 @@
+# Slack app manifest for Kudos.
+# Create the app at https://api.slack.com/apps -> "Create New App" -> "From a manifest",
+# pick your TEST workspace, paste this file, then replace every
+# https://YOUR-APP.vercel.app with your staging URL (Vercel project domain).
+display_information:
+  name: Kudos
+  description: Recognize teammates for living our values.
+  background_color: "#3b2a6b"
+  long_description: >-
+    Kudos lets anyone thank a teammate with /kudos or the "Give kudos" message shortcut.
+    Each kudos is posted as a card in the kudos channel and sent to the people recognized.
+    Kudos also posts a weekly recognition recap and celebrates birthdays and work anniversaries.
+features:
+  app_home:
+    home_tab_enabled: false
+    messages_tab_enabled: true
+    messages_tab_read_only_enabled: true
+  bot_user:
+    display_name: Kudos
+    always_online: true
+  slash_commands:
+    - command: /kudos
+      url: https://YOUR-APP.vercel.app/api/slack/commands
+      description: Give kudos to one or more teammates
+      usage_hint: "@person [#value] your message"
+      should_escape: true
+  shortcuts:
+    - name: Give kudos
+      type: message
+      callback_id: give_kudos_message
+      description: Recognize the author of this message
+oauth_config:
+  scopes:
+    bot:
+      - commands # /kudos and the message shortcut
+      - chat:write # post kudos cards, recaps, celebrations and DMs
+      - chat:write.public # post in public channels without being invited first
+      - im:write # open DMs to recipients
+      - users:read # Slack user sync
+      - users:read.email # match Slack users to Google sign-ins by email
+      - channels:read # list public channels in admin channel settings
+settings:
+  event_subscriptions:
+    request_url: https://YOUR-APP.vercel.app/api/slack/events
+    bot_events:
+      - team_join # new teammate -> add to people
+      - user_change # profile change / deactivation -> update people
+  interactivity:
+    is_enabled: true
+    request_url: https://YOUR-APP.vercel.app/api/slack/interactions
+  org_deploy_enabled: false
+  socket_mode_enabled: false
+  token_rotation_enabled: false
