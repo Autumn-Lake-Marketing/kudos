@@ -48,3 +48,27 @@ describe("cron routes", () => {
     expect(ctx.deps!.slack.posted).toHaveLength(1);
   });
 });
+
+describe("celebrations cron route", () => {
+  beforeEach(() => {
+    vi.stubEnv("CRON_SECRET", SECRET);
+    const store = new MemoryStore();
+    store.settings.kudosChannelId = "C0KUDOS";
+    ctx.deps = { store, slack: new FakeSlackClient(), defer: () => {} };
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("401 without the secret", async () => {
+    const { GET } = await import("@/app/api/cron/celebrations/route");
+    expect((await GET(req("/api/cron/celebrations"))).status).toBe(401);
+    expect((await GET(req("/api/cron/celebrations", "Bearer nope"))).status).toBe(401);
+  });
+
+  it("runs with the secret (nothing to celebrate → posts nothing)", async () => {
+    const { GET } = await import("@/app/api/cron/celebrations/route");
+    const res = await GET(req("/api/cron/celebrations", `Bearer ${SECRET}`));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ status: "skipped" });
+    expect(ctx.deps!.slack.posted).toHaveLength(0);
+  });
+});
