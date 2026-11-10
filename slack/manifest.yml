@@ -9,7 +9,9 @@ display_information:
   long_description: >-
     Kudos lets anyone thank a teammate with /kudos or the "Give kudos" message shortcut.
     Each kudos is posted as a card in the kudos channel and sent to the people recognized.
-    Kudos also posts a weekly recognition recap and celebrates birthdays and work anniversaries.
+    Kudos can carry points from a monthly allowance, which teammates spend in the prize shop
+    (/kudos balance and /kudos prizes). It also posts a weekly recognition recap and celebrates
+    birthdays and work anniversaries.
 features:
   app_home:
     home_tab_enabled: false
@@ -21,8 +23,8 @@ features:
   slash_commands:
     - command: /kudos
       url: https://YOUR-APP.vercel.app/api/slack/commands
-      description: Give kudos to one or more teammates
-      usage_hint: "@person [#value] your message"
+      description: Give kudos (and points) to teammates, or check your points
+      usage_hint: "@person [+points] [#value] your message | balance | prizes | help"
       should_escape: true
   shortcuts:
     - name: Give kudos

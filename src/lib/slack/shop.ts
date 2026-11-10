@@ -1,0 +1,63 @@
+/** `/kudos balance` and `/kudos prizes`: what you can give, what you can spend, and the shop. */
+import { appLink, appTimezone } from "@/lib/config";
+import type { KudosStore } from "@/lib/data/store";
+import { ensurePeople } from "@/lib/people/sync";
+import { isInStock, minCost } from "@/lib/points/catalogue";
+import { pointsPhrase } from "@/lib/points/math";
+import { pointsSnapshot } from "@/lib/points/service";
+import { formatCalendarDate } from "@/lib/time/zoned";
+import type { SlackClient } from "./client";
+import { SLASH_COMMAND } from "./ids";
+import { escapeMrkdwn } from "./mrkdwn";
+
+export const PRIZES_LISTED = 5;
+
+export const POINTS_OFF_TEXT = `Points and prizes are turned off right now. You can still give kudos with \`${SLASH_COMMAND} @teammate your message\`.`;
+
+function shopLine(): string {
+  const shop = appLink("/prizes");
+  return shop ? `:shopping_bags: <${shop}|Open the prize shop>` : ":shopping_bags: Browse prizes on the Kudos site (Prizes).";
+}
+
+export async function pointsReply(
+  deps: { store: KudosStore; slack: SlackClient },
+  slackUserId: string,
+  kind: "balance" | "prizes",
+  now: Date = new Date(),
+): Promise<string> {
+  const settings = await deps.store.getSettings();
+  if (!settings.pointsEnabled) return POINTS_OFF_TEXT;
+  const me = (await ensurePeople(deps, [slackUserId])).get(slackUserId);
+  if (!me) return "We couldn't find your Slack profile. Please try again.";
+
+  const { allowance, balance } = await pointsSnapshot(deps.store, me.id, now, appTimezone());
+  const lines = [
+    "*Your points* :gem:",
+    `• *${allowance.remaining} of ${allowance.allowance}* points left to give this month (resets on ${formatCalendarDate(allowance.resetsOn)})`,
+    `• *${pointsPhrase(balance.available)}* to spend${balance.held > 0 ? ` (plus ${balance.held} on hold for requests in progress)` : ""}`,
+  ];
+
+  if (kind === "prizes") {
+    const prizes = (await deps.store.listPrizes()).filter(isInStock);
+    const priced = prizes.map((p) => ({ prize: p, cost: minCost(p) ?? 0 })).sort((a, b) => a.cost - b.cost);
+    const affordable = priced.filter((p) => p.cost <= balance.available);
+    lines.push("");
+    if (priced.length === 0) {
+      lines.push("There are no prizes in the shop yet.");
+    } else if (affordable.length === 0) {
+      const cheapest = priced[0]!;
+      lines.push(`Nothing within reach yet. The closest is *${escapeMrkdwn(cheapest.prize.name)}* at ${pointsPhrase(cheapest.cost)}.`);
+    } else {
+      lines.push("*You can redeem:*");
+      for (const { prize, cost } of affordable.slice(0, PRIZES_LISTED)) {
+        const from = prize.type === "gift_card" || prize.variants.length > 0 ? "from " : "";
+        lines.push(`• ${escapeMrkdwn(prize.name)} · ${from}${pointsPhrase(cost)}`);
+      }
+      const more = priced.length - Math.min(affordable.length, PRIZES_LISTED);
+      if (more > 0) lines.push(`…and ${more} more in the shop.`);
+    }
+  }
+
+  lines.push("", shopLine());
+  return lines.join("\n");
+}

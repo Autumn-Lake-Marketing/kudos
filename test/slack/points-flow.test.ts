@@ -19,7 +19,8 @@ interface ViewBlock {
 }
 
 function submission(recipients: string[], points: number | null, message = "great work") {
-  const values: Record<string, Record<string, unknown>> = {
+  type Answer = { selected_users?: string[]; selected_option?: { value?: string } | null; value?: string | null };
+  const values: Record<string, Record<string, Answer>> = {
     recipients: { value: { selected_users: recipients } },
     message: { value: { value: message } },
   };

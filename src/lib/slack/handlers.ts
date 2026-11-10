@@ -9,6 +9,7 @@ import { givingAllowance } from "@/lib/points/service";
 import type { SlackUser } from "./client";
 import { KUDOS_MODAL_CALLBACK_ID, MESSAGE_SHORTCUT_CALLBACK_ID, SLASH_COMMAND } from "./ids";
 import { escapeMrkdwn, joinNames, mention } from "./mrkdwn";
+import { pointsReply } from "./shop";
 import { kudosModal, readKudosModal, type ModalPoints } from "./views";
 
 export interface SlackHandlerDeps extends KudosDeps {
@@ -93,7 +94,8 @@ export async function handleSlashCommand(deps: SlackHandlerDeps, params: URLSear
   const values = await deps.store.listValues();
   const parsed = parseKudosCommand(params.get("text") ?? "", values);
 
-  if (parsed.kind !== "kudos") return ephemeral(helpText(values, (await deps.store.getSettings()).pointsEnabled));
+  if (parsed.kind === "help") return ephemeral(helpText(values, (await deps.store.getSettings()).pointsEnabled));
+  if (parsed.kind === "balance" || parsed.kind === "prizes") return ephemeral(await pointsReply(deps, giverSlackId, parsed.kind));
 
   if (parsed.unknownValue) {
     return ephemeral(

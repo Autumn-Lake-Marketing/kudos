@@ -8,7 +8,7 @@ step. Each step is checked off only after its Check (from the Phase 2 brief) pas
 - [x] 3. Seed: example catalogue, fake ledger, one redemption per status
 - [x] 4. Domain types and pure allowance / balance / estimate math + tests
 - [x] 5. Give kudos with optional per-recipient points (`+25`, modal picker); points-off path
-- [ ] 6. Slack `/kudos balance` and `/kudos prizes`; status DMs; admin notify on new requests
+- [x] 6. Slack `/kudos balance` and `/kudos prizes`; status DMs; admin notify on new requests
 - [ ] 7. Employee shop: grid, categories, filters, detail, checkout + address, history, leaderboard
 - [ ] 8. Admin: add-prize wizard + uploads, duplicate/archive, fulfillment queue, adjustments, budget/rate, CSV, analytics, recap top earners
 - [ ] 9. FulfillmentProvider + manual provider; dark stubs for Tremendous and Printful; README
@@ -48,6 +48,11 @@ step. Each step is checked off only after its Check (from the Phase 2 brief) pas
   points appear in each recipient's DM and the giver's confirmation.
 - **Plain kudos never touch points** (0 points → the Phase 1 `create_kudos` path), so with
   points off the give flow is exactly Phase 1.
+- **Admin notices** go to the fulfillment channel if one is set, otherwise a DM to each
+  allowlisted admin who is linked to Slack. They show city and country only (no street address
+  or phone). Gift-card codes appear only in the requester's DM (sent once, on shipped, or on
+  delivered if shipped was skipped), never in the notification text or admin notices.
+- **Manifest:** only the `/kudos` usage hint and descriptions changed (repo file; no live app).
 - **Seed balances:** every fake person gets a labeled +300 "starting balance" adjustment so
   staging has points to spend, and each fake giver gives at most one monthly allowance (100)
   across the whole 8-week history, so no calendar month is over the limit whenever the seed is
@@ -57,6 +62,12 @@ step. Each step is checked off only after its Check (from the Phase 2 brief) pas
 
 ## Check log
 
+- Step 6: `test/slack/shop-notify.test.ts` → 14 tests passed with the fake Slack client:
+  `/kudos balance` (allowance, balance, holds, shop link), `/kudos prizes` (affordable list,
+  closest prize, no site URL), points-off notice, a DM for approve / decline (note, points
+  back) / ordered / shipped (tracking, gift-card code once) / delivered, code on delivery when
+  shipped is skipped, Slack failures, and admin notices (DM vs channel, nowhere to send).
+  Full suite 32 files, 370 tests; lint and typecheck clean.
 - Step 5: `test/slack/points-flow.test.ts` → 15 tests passed with the fake Slack client: 0
   points, split per-recipient amounts, shared amounts, allowance exhaustion, option limits,
   self-gift refusal, a database refusal, concurrent gives, points-off rejection (slash, form,
