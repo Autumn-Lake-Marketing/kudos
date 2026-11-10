@@ -2,16 +2,9 @@ import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { actAs, actAsAnon, actAsSuperuser, createDatabase } from "./pglite";
 import { readMigrations, stripComments } from "./migrations";
+import { ALL_TABLES } from "./tables";
 
-const EXPECTED_TABLES = [
-  "admin_allowlist",
-  "celebrations",
-  "kudos",
-  "kudos_recipients",
-  "people",
-  "settings",
-  "values",
-];
+const EXPECTED_TABLES = ALL_TABLES;
 
 function tablesCreatedInMigrations(): string[] {
   const sql = readMigrations().map((m) => stripComments(m.sql)).join("\n");
@@ -22,7 +15,7 @@ function tablesCreatedInMigrations(): string[] {
 }
 
 describe("migrations (static)", () => {
-  it("create exactly the Phase 1 tables", () => {
+  it("create exactly the Kudos tables (Phase 1 + Phase 2)", () => {
     expect(tablesCreatedInMigrations()).toEqual(EXPECTED_TABLES);
   });
 
@@ -84,7 +77,7 @@ describe("migrations + seed (PGlite)", () => {
 
   it("gives anonymous visitors nothing", async () => {
     await actAsAnon(db);
-    for (const table of ["people", `"values"`, "kudos", "kudos_recipients", "celebrations", "settings", "admin_allowlist"]) {
+    for (const table of EXPECTED_TABLES.map((t) => (t === "values" ? `"values"` : t))) {
       const res = await db.query(`select * from public.${table}`);
       expect(res.rows, table).toHaveLength(0);
     }

@@ -4,7 +4,7 @@ TodoWrite isn't available in this session, so progress is tracked here and updat
 step. Each step is checked off only after its Check (from the Phase 2 brief) passes.
 
 - [x] 1. Worktree and orientation: on `feat/kudos-phase2`, based on `19b65d2` (`origin/feat/kudos-phase1`); CLAUDE.md has the Phase 2 rules
-- [ ] 2. Repo-only migrations: ledger, prizes, denominations, variants, images, redemptions, settings, Storage, transactional functions, RLS
+- [x] 2. Repo-only migrations: ledger, prizes, denominations, variants, images, redemptions, settings, Storage, transactional functions, RLS
 - [ ] 3. Seed: example catalogue, fake ledger, one redemption per status
 - [ ] 4. Domain types and pure allowance / balance / estimate math + tests
 - [ ] 5. Give kudos with optional per-recipient points (`+25`, modal picker); points-off path
@@ -19,7 +19,33 @@ step. Each step is checked off only after its Check (from the Phase 2 brief) pas
 
 (Ambiguities resolved with the simplest choice; copied into the PR description.)
 
+- **Points default on.** `settings.points_enabled` defaults to `true` (Phase 2 is the points
+  phase); turning it off gives exactly the Phase 1 behavior.
+- **Point amounts are the configured options.** Both `/kudos … +25` and the modal only accept
+  amounts from the admin's option list (default 0 / 10 / 25 / 50), so the two paths agree.
+- **Stock is reserved at request time** and returned on decline, so two people can't both
+  request the last unit. Custom prizes have optional stock; apparel stock is per variant.
+- **Gift-card codes live in their own table** (`redemption_codes`) with requester/admin-only
+  RLS, so nothing that lists redemptions can leak a code.
+- **Ledger visibility:** members can read every `give` entry (points travel with kudos, which
+  are already public in the feed, and the leaderboard needs them) but only their own holds,
+  releases, spends and adjustments. Admins read everything. Nobody but the service-role
+  functions writes, and update/delete/truncate are blocked by triggers.
+- **Gift-card denominations are in US dollars** (`value_cents`), matching the points-to-dollar
+  budget rate.
+- **Donations have one fixed point cost** (like a custom prize) and name the charity in `brand`.
+- **`shipped` is optional:** `ordered → delivered` is allowed (e.g. extra PTO or a donation).
+- **Adjustments can't take a balance below zero**, and need a reason of 3+ characters.
+- **Storage bucket** is `kudos-prize-images` (private, 2 MB per image, png/jpeg/webp/gif); the
+  app serves short-lived signed URLs. Policies are scoped to that bucket only.
+- **Shipping:** line 2 and region are optional; name, line 1, city, postal code, country and
+  phone are required. Tracking links must be `https://`.
+
 ## Check log
 
+- Step 2: `npx vitest run test/db` → 5 files, 66 tests passed (`test/db/points.test.ts`
+  asserts RLS + policies on all 7 new tables, the 4 write functions exist with service-role-only
+  execute, and the give / hold / release / spend / stock / code-visibility / Storage rules).
+  Full suite 28 files, 278 tests passed. No SQL was run against any live Supabase project.
 - Step 1: `git worktree list` → `/workspace/kudos-app-feat-kudos-phase2-wt 19b65d2 [feat/kudos-phase2]`;
   `git log -1 --oneline` → `19b65d2 Add env-gated staging open access (no Google login)`.
