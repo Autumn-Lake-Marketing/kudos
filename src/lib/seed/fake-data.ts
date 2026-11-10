@@ -1,11 +1,13 @@
 /**
  * Deterministic fake data for staging and local demos: ~15 fictional employees with
- * birthdays/anniversaries and ~8 weeks of kudos history. Everyone here is made up and uses an
- * example.com address. Kudos times are stored as "minutes ago" so the history always ends
+ * birthdays/anniversaries and ~8 weeks of kudos history, plus (Phase 2) the example prize
+ * catalogue, points history and redemptions from fake-points.ts. Everyone here is made up and
+ * uses an example.com address. Times are stored as "minutes ago" so the history always ends
  * near the moment the seed is loaded.
  */
 import { DEFAULT_VALUES } from "@/lib/domain/default-values";
 import type { CelebrationDate, KudosSource, Person } from "@/lib/domain/types";
+import { buildFakePoints, type FakePoints } from "./fake-points";
 
 export interface FakeKudos {
   id: string;
@@ -17,7 +19,7 @@ export interface FakeKudos {
   minutesAgo: number;
 }
 
-export interface FakeData {
+export interface FakeData extends FakePoints {
   people: Person[];
   celebrations: (CelebrationDate & { id: string })[];
   kudos: FakeKudos[];
@@ -145,5 +147,5 @@ export function buildFakeData(): FakeData {
   }
   kudos.sort((a, b) => a.minutesAgo - b.minutesAgo);
 
-  return { people, celebrations, kudos };
+  return { people, celebrations, kudos, ...buildFakePoints(people, kudos, SEED_WEEKS) };
 }

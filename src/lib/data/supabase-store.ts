@@ -51,6 +51,13 @@ interface SettingsRow {
   celebrations_enabled: boolean;
   last_recap_week_start: string | null;
   last_celebrations_date: string | null;
+  points_enabled: boolean;
+  monthly_allowance: number;
+  point_options: number[];
+  leaderboard_enabled: boolean;
+  /** numeric comes back from PostgREST as a number or a string. */
+  dollars_per_point: number | string;
+  fulfillment_channel_id: string | null;
 }
 
 const PAGE_SIZE = 1000;
@@ -113,6 +120,12 @@ function toSettings(r: SettingsRow): Settings {
     celebrationsEnabled: r.celebrations_enabled,
     lastRecapWeekStart: r.last_recap_week_start,
     lastCelebrationsDate: r.last_celebrations_date,
+    pointsEnabled: r.points_enabled,
+    monthlyAllowance: r.monthly_allowance,
+    pointOptions: [...r.point_options].sort((a, b) => a - b),
+    leaderboardEnabled: r.leaderboard_enabled,
+    dollarsPerPoint: Number(r.dollars_per_point),
+    fulfillmentChannelId: r.fulfillment_channel_id,
   };
 }
 
@@ -124,6 +137,12 @@ function settingsColumns(s: Partial<Settings>): Partial<SettingsRow> {
   if (s.celebrationsEnabled !== undefined) out.celebrations_enabled = s.celebrationsEnabled;
   if (s.lastRecapWeekStart !== undefined) out.last_recap_week_start = s.lastRecapWeekStart;
   if (s.lastCelebrationsDate !== undefined) out.last_celebrations_date = s.lastCelebrationsDate;
+  if (s.pointsEnabled !== undefined) out.points_enabled = s.pointsEnabled;
+  if (s.monthlyAllowance !== undefined) out.monthly_allowance = s.monthlyAllowance;
+  if (s.pointOptions !== undefined) out.point_options = s.pointOptions;
+  if (s.leaderboardEnabled !== undefined) out.leaderboard_enabled = s.leaderboardEnabled;
+  if (s.dollarsPerPoint !== undefined) out.dollars_per_point = s.dollarsPerPoint;
+  if (s.fulfillmentChannelId !== undefined) out.fulfillment_channel_id = s.fulfillmentChannelId;
   return out;
 }
 

@@ -5,7 +5,7 @@ step. Each step is checked off only after its Check (from the Phase 2 brief) pas
 
 - [x] 1. Worktree and orientation: on `feat/kudos-phase2`, based on `19b65d2` (`origin/feat/kudos-phase1`); CLAUDE.md has the Phase 2 rules
 - [x] 2. Repo-only migrations: ledger, prizes, denominations, variants, images, redemptions, settings, Storage, transactional functions, RLS
-- [ ] 3. Seed: example catalogue, fake ledger, one redemption per status
+- [x] 3. Seed: example catalogue, fake ledger, one redemption per status
 - [ ] 4. Domain types and pure allowance / balance / estimate math + tests
 - [ ] 5. Give kudos with optional per-recipient points (`+25`, modal picker); points-off path
 - [ ] 6. Slack `/kudos balance` and `/kudos prizes`; status DMs; admin notify on new requests
@@ -38,11 +38,20 @@ step. Each step is checked off only after its Check (from the Phase 2 brief) pas
 - **Adjustments can't take a balance below zero**, and need a reason of 3+ characters.
 - **Storage bucket** is `kudos-prize-images` (private, 2 MB per image, png/jpeg/webp/gif); the
   app serves short-lived signed URLs. Policies are scoped to that bucket only.
+- **Seed balances:** every fake person gets a labeled +300 "starting balance" adjustment so
+  staging has points to spend, and each fake giver gives at most one monthly allowance (100)
+  across the whole 8-week history, so no calendar month is over the limit whenever the seed is
+  loaded. The seed never contains gift-card codes.
 - **Shipping:** line 2 and region are optional; name, line 1, city, postal code, country and
   phone are required. Tracking links must be `https://`.
 
 ## Check log
 
+- Step 3: `test/db/seed.test.ts` covers catalogue types (all six spec examples, labeled as
+  examples, $10/$25/$50 denominations, size × color variants), generic placeholder SVGs, ledger
+  totals (DB `points_available` = sum of entries, none below zero, no giver over 100), and one
+  redemption per status with matching hold/spend/release entries. Full suite 28 files, 287 tests
+  passed; `npm run typecheck` clean.
 - Step 2: `npx vitest run test/db` → 5 files, 66 tests passed (`test/db/points.test.ts`
   asserts RLS + policies on all 7 new tables, the 4 write functions exist with service-role-only
   execute, and the give / hold / release / spend / stock / code-visibility / Storage rules).

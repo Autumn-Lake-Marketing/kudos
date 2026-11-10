@@ -1,3 +1,4 @@
+import { DEFAULT_DOLLARS_PER_POINT, DEFAULT_MONTHLY_ALLOWANCE, DEFAULT_POINT_OPTIONS } from "@/lib/config";
 import { DEFAULT_VALUES } from "@/lib/domain/default-values";
 import type { CelebrationDate, CelebrationKind, CompanyValue, Kudos, Person, Settings } from "@/lib/domain/types";
 import type { FakeData } from "@/lib/seed/fake-data";
@@ -10,6 +11,12 @@ const DEFAULT_SETTINGS: Settings = {
   celebrationsEnabled: true,
   lastRecapWeekStart: null,
   lastCelebrationsDate: null,
+  pointsEnabled: true,
+  monthlyAllowance: DEFAULT_MONTHLY_ALLOWANCE,
+  pointOptions: [...DEFAULT_POINT_OPTIONS],
+  leaderboardEnabled: true,
+  dollarsPerPoint: DEFAULT_DOLLARS_PER_POINT,
+  fulfillmentChannelId: null,
 };
 
 let idCounter = 0;

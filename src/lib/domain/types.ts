@@ -54,4 +54,155 @@ export interface Settings {
   celebrationsEnabled: boolean;
   lastRecapWeekStart: string | null;
   lastCelebrationsDate: string | null;
+  /** Master switch for points and the prize shop. Off = Phase 1 behavior. */
+  pointsEnabled: boolean;
+  /** Points each person can give per calendar month (resets on the 1st, no rollover). */
+  monthlyAllowance: number;
+  /** Amounts offered when giving kudos, ascending (0 = no points). */
+  pointOptions: number[];
+  leaderboardEnabled: boolean;
+  /** Budget estimate only: what one point is worth in US dollars. */
+  dollarsPerPoint: number;
+  /** Where new redemption requests are announced; null = DM each admin. */
+  fulfillmentChannelId: string | null;
+}
+
+/** The points settings every signed-in teammate may read (the rest of Settings is admin-only). */
+export type PointsConfig = Pick<Settings, "pointsEnabled" | "monthlyAllowance" | "pointOptions" | "leaderboardEnabled">;
+
+// ---------------------------------------------------------------------------
+// Points ledger (append-only; balances are always derived from it)
+// ---------------------------------------------------------------------------
+
+/**
+ * give: kudos points (uses the giver's monthly allowance, credits the recipient)
+ * hold: points reserved by a redemption request
+ * release: a declined request returns its hold
+ * spend: the hold becomes final when the order is placed
+ * adjust: an admin's manual change (either sign), with a reason
+ */
+export type LedgerKind = "give" | "hold" | "release" | "spend" | "adjust";
+
+export interface LedgerEntry {
+  id: string;
+  kind: LedgerKind;
+  /** Whose earned balance the entry is about (recipient, requester, or adjusted person). */
+  personId: string;
+  /** Positive, except adjustments, which can be negative. Never zero. */
+  amount: number;
+  /** give only: whose allowance it used. */
+  giverId: string | null;
+  kudosId: string | null;
+  redemptionId: string | null;
+  /** adjust only. */
+  reason: string | null;
+  /** Admin email for adjustments and redemption decisions. */
+  createdBy: string | null;
+  createdAt: Date;
+}
+
+// ---------------------------------------------------------------------------
+// Prize catalogue
+// ---------------------------------------------------------------------------
+
+export type PrizeType = "custom" | "gift_card" | "apparel" | "donation";
+export type PrizeCategory = "gift_cards" | "apparel" | "experiences" | "give_back";
+
+export interface PrizeDenomination {
+  id: string;
+  prizeId: string;
+  /** Face value in US cents (2500 = $25). */
+  valueCents: number;
+  pointCost: number;
+  isActive: boolean;
+  sortOrder: number;
+}
+
+export interface PrizeVariant {
+  id: string;
+  prizeId: string;
+  size: string;
+  color: string;
+  stock: number;
+  isActive: boolean;
+  sortOrder: number;
+}
+
+export interface PrizeImage {
+  id: string;
+  prizeId: string;
+  /** Object path in the kudos-prize-images Storage bucket (the main path)… */
+  storagePath: string | null;
+  /** …or an image URL (https, or a site path for the generic seed placeholders). */
+  url: string | null;
+  alt: string;
+  sortOrder: number;
+}
+
+export interface Prize {
+  id: string;
+  type: PrizeType;
+  category: PrizeCategory;
+  name: string;
+  description: string;
+  /** Gift-card brand, or the charity a donation goes to. */
+  brand: string | null;
+  /** Custom, apparel and donation prizes; gift cards price each denomination instead. */
+  pointCost: number | null;
+  /** Custom prizes only; null = unlimited. Apparel stock is per variant. */
+  stock: number | null;
+  isPublished: boolean;
+  isArchived: boolean;
+  /** Seeded example, labeled so admins know to edit or archive it. */
+  isExample: boolean;
+  sortOrder: number;
+  denominations: PrizeDenomination[];
+  variants: PrizeVariant[];
+  images: PrizeImage[];
+  createdAt: Date;
+}
+
+// ---------------------------------------------------------------------------
+// Redemptions
+// ---------------------------------------------------------------------------
+
+/** requested → approved → ordered → shipped → delivered, or declined from requested/approved. */
+export type RedemptionStatus = "requested" | "approved" | "ordered" | "shipped" | "delivered" | "declined";
+
+export type FulfillmentProviderId = "manual" | "tremendous" | "printful";
+
+export interface ShippingAddress {
+  name: string;
+  line1: string;
+  line2: string | null;
+  city: string;
+  region: string | null;
+  postalCode: string;
+  country: string;
+  phone: string;
+}
+
+export interface Redemption {
+  id: string;
+  personId: string;
+  prizeId: string;
+  denominationId: string | null;
+  variantId: string | null;
+  /** Snapshot at request time. */
+  prizeName: string;
+  /** "$25" or "M · Navy". */
+  optionLabel: string | null;
+  points: number;
+  status: RedemptionStatus;
+  shipping: ShippingAddress | null;
+  trackingUrl: string | null;
+  adminNote: string | null;
+  provider: FulfillmentProviderId;
+  providerRef: string | null;
+  requestedAt: Date;
+  approvedAt: Date | null;
+  orderedAt: Date | null;
+  shippedAt: Date | null;
+  deliveredAt: Date | null;
+  declinedAt: Date | null;
 }
