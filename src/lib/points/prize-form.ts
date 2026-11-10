@@ -89,12 +89,16 @@ export function parsePrizeForm(type: PrizeType, read: FormReader): PrizeFormResu
   }
 
   let stock: number | null = null;
+  // What the edit form showed ("unlimited" or a number); missing on new prizes.
+  let stockWas: number | null | undefined;
   if (type === "custom") {
     const raw = read("stock").trim();
     if (raw) {
       stock = wholeNumber(raw, 0, 1_000_000);
       if (stock === null) return { ok: false, message: "Stock must be a whole number, or empty for unlimited." };
     }
+    const was = read("stockWas").trim();
+    stockWas = was === "unlimited" ? null : was ? (wholeNumber(was, 0, 1_000_000) ?? undefined) : undefined;
   }
 
   const denominations: DenominationInput[] = [];
@@ -136,7 +140,8 @@ export function parsePrizeForm(type: PrizeType, read: FormReader): PrizeFormResu
       const variantStock = wholeNumber(stockRaw || "0", 0, 1_000_000);
       if (variantStock === null) return { ok: false, message: `Variant ${i + 1}: stock must be a whole number.` };
       const id = read(`variant.${i}.id`).trim();
-      const error = add({ ...(id ? { id } : {}), size, color, stock: variantStock, isActive: true });
+      const was = id ? wholeNumber(read(`variant.${i}.stockWas`).trim(), 0, 1_000_000) : null;
+      const error = add({ ...(id ? { id } : {}), size, color, stock: variantStock, ...(was !== null ? { stockWas: was } : {}), isActive: true });
       if (error) return { ok: false, message: error };
     }
     const sizes = list(read("quickSizes"));
@@ -166,6 +171,7 @@ export function parsePrizeForm(type: PrizeType, read: FormReader): PrizeFormResu
       brand: type === "gift_card" || type === "donation" ? brand : null,
       pointCost,
       stock,
+      ...(stockWas !== undefined ? { stockWas } : {}),
       isPublished: read("isPublished") === "on",
       sortOrder,
       denominations,

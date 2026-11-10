@@ -48,14 +48,14 @@ insert into public.prize_images (id, prize_id, storage_path, url, alt, sort_orde
 ${rows(images.map((i) => [i.id, i.prizeId, i.storagePath, i.url, i.alt, i.sortOrder]))}
 on conflict (id) do nothing;
 
-insert into public.redemptions (id, person_id, prize_id, denomination_id, variant_id, prize_name, option_label, points, status, ship_name, ship_line1, ship_line2, ship_city, ship_region, ship_postal_code, ship_country, ship_phone, tracking_url, admin_note, provider, requested_at, approved_at, ordered_at, shipped_at, delivered_at, declined_at, updated_at) values
+insert into public.redemptions (id, person_id, prize_id, denomination_id, variant_id, prize_name, option_label, points, stock_reserved, status, ship_name, ship_line1, ship_line2, ship_city, ship_region, ship_postal_code, ship_country, ship_phone, tracking_url, admin_note, provider, requested_at, approved_at, ordered_at, shipped_at, delivered_at, declined_at, updated_at) values
 ${mixedRows(
   data.redemptions.map((r) => {
     const s = r.shipping;
     const times = r.minutesAgo;
     const last = Math.min(...Object.values(times));
     return [
-      r.id, r.personId, r.prizeId, r.denominationId, r.variantId, r.prizeName, r.optionLabel, r.points, r.status,
+      r.id, r.personId, r.prizeId, r.denominationId, r.variantId, r.prizeName, r.optionLabel, r.points, r.stockReserved, r.status,
       s?.name ?? null, s?.line1 ?? null, s?.line2 ?? null, s?.city ?? null, s?.region ?? null, s?.postalCode ?? null, s?.country ?? null, s?.phone ?? null,
       r.trackingUrl, r.adminNote, r.provider,
       ago(times.requested), ago(times.approved), ago(times.ordered), ago(times.shipped), ago(times.delivered), ago(times.declined), ago(last),

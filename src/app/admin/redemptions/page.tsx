@@ -18,6 +18,8 @@ type Filter = (typeof FILTERS)[number];
 function Actions({ r, prize }: { r: Redemption; prize: Prize | undefined }) {
   const giftCard = prize?.type === "gift_card";
   const physical = prize?.type === "apparel";
+  // A gift card is delivered by sending its code ("shipped"), so it can't skip that step.
+  const steps = NEXT_STATUSES[r.status].filter((to) => !(giftCard && to === "delivered" && !r.shippedAt));
   const hidden = (to: RedemptionStatus) => (
     <>
       <input type="hidden" name="id" value={r.id} />
@@ -26,7 +28,7 @@ function Actions({ r, prize }: { r: Redemption; prize: Prize | undefined }) {
   );
   return (
     <div className="fulfil-actions">
-      {NEXT_STATUSES[r.status].map((to) => {
+      {steps.map((to) => {
         if (to === "approved") {
           return (
             <ActionForm key={to} action={transitionRedemptionAction} submitLabel="Approve (keeps the hold)">

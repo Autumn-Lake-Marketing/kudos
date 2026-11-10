@@ -34,7 +34,11 @@ export async function fulfil(store: KudosStore, input: FulfilInput, env: Env = p
     if (prize.type === "gift_card") giftCardCode = (await provider.issueGiftCardCode(order, { code: giftCardCode })).code;
     else trackingUrl = (await provider.markShipped(order, { trackingUrl })).trackingUrl;
   } else if (input.to === "delivered") {
-    if (prize.type === "gift_card" && giftCardCode) giftCardCode = (await provider.issueGiftCardCode(order, { code: giftCardCode })).code;
+    // A gift card is delivered by sending its code, which happens at "shipped".
+    if (prize.type === "gift_card" && !redemption.shippedAt) {
+      throw new PointsRuleError("Send the gift card code first (Send the code), then mark it delivered");
+    }
+    giftCardCode = null;
     await provider.markDelivered(order);
   }
 

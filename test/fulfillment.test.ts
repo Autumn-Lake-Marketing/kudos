@@ -133,6 +133,18 @@ describe("with a flag turned on (still dark)", () => {
   });
 });
 
+describe("gift cards are delivered by sending the code", () => {
+  it("can't go from ordered straight to delivered", async () => {
+    const gift = byStatus("ordered");
+    await expect(fulfil(store, step(gift.id, "delivered"))).rejects.toThrow(/Send the gift card code first/);
+    expect(store.redemptions.find((r) => r.id === gift.id)!.status).toBe("ordered");
+    await fulfil(store, step(gift.id, "shipped", { giftCardCode: "TEST-CODE-5555" }));
+    // A code typed at "delivered" is ignored: the code was already sent.
+    await fulfil(store, step(gift.id, "delivered", { giftCardCode: "TEST-CODE-6666" }));
+    expect(await store.getGiftCardCode(gift.id)).toBe("TEST-CODE-5555");
+  });
+});
+
 describe("manual provider", () => {
   it("passes through what the admin pasted, and needs a code for gift cards", async () => {
     const manual = new ManualProvider();

@@ -145,6 +145,26 @@ describe("parseKudosCommand: +points", () => {
     expect(totalPoints(parsed.pointsBySlackId)).toBe(0);
   });
 
+  it("a bare +N that isn't a point option, or isn't on its own, stays in the message", () => {
+    expect(parseKudosCommand("<@U0ALICE> +1 for the great demo", values)).toMatchObject({
+      pointsBySlackId: { U0ALICE: 0 },
+      message: "+1 for the great demo",
+    });
+    expect(parseKudosCommand("<@U0ALICE> +25% signups this week", values)).toMatchObject({
+      pointsBySlackId: { U0ALICE: 0 },
+      message: "+25% signups this week",
+    });
+    expect(parseKudosCommand("<@U0ALICE> +100% effort", values).pointsBySlackId).toEqual({ U0ALICE: 0 });
+    // Admin-set options decide what a bare +N means.
+    expect(parseKudosCommand("<@U0ALICE> +5 thanks", values, [0, 5, 15]).pointsBySlackId).toEqual({ U0ALICE: 5 });
+    expect(parseKudosCommand("<@U0ALICE> +25 thanks", values, [0, 5, 15]).pointsBySlackId).toEqual({ U0ALICE: 0 });
+  });
+
+  it("+N pts / points is always points (so an odd amount gets a clear error later)", () => {
+    expect(parseKudosCommand("<@U0ALICE> +30 pts thanks", values)).toMatchObject({ pointsBySlackId: { U0ALICE: 30 }, message: "thanks" });
+    expect(parseKudosCommand("<@U0ALICE> +1 point for this", values)).toMatchObject({ pointsBySlackId: { U0ALICE: 1 }, message: "for this" });
+  });
+
   it("leaves + inside the message alone", () => {
     const parsed = parseKudosCommand("<@U0ALICE> thanks, +1 on the idea", values);
     expect(parsed.pointsBySlackId).toEqual({ U0ALICE: 0 });

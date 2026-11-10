@@ -133,6 +133,7 @@ export function PrizeFields({ type, prize, dollarsPerPoint }: { type: PrizeType;
               <label className="field">
                 <span>Stock (empty = unlimited)</span>
                 <input name="stock" inputMode="numeric" pattern="[0-9]*" defaultValue={prize?.stock ?? ""} />
+                {prize ? <input type="hidden" name="stockWas" value={prize.stock === null ? "unlimited" : String(prize.stock)} /> : null}
               </label>
             ) : null}
           </div>
@@ -172,7 +173,12 @@ export function PrizeFields({ type, prize, dollarsPerPoint }: { type: PrizeType;
                   return (
                     <tr key={i}>
                       <td>
-                        {v ? <input type="hidden" name={`variant.${i}.id`} value={v.id} /> : null}
+                        {v ? (
+                          <>
+                            <input type="hidden" name={`variant.${i}.id`} value={v.id} />
+                            <input type="hidden" name={`variant.${i}.stockWas`} value={v.stock} />
+                          </>
+                        ) : null}
                         <input name={`variant.${i}.size`} maxLength={40} defaultValue={v?.size ?? ""} aria-label={`Size ${i + 1}`} />
                       </td>
                       <td>

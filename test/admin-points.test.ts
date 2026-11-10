@@ -174,6 +174,46 @@ describe("add prize wizard and catalogue", () => {
     });
   });
 
+  it("saving an edit doesn't undo stock that was reserved while the form was open", async () => {
+    const shirt = prize("Team T-shirt");
+    const variant = shirt.variants[0]!; // S · Navy
+    const loaded = variant.stock; // 3 when the form loads
+    const fields: Record<string, string> = { id: shirt.id, type: "apparel", name: "Team T-shirt", pointCost: "200", isPublished: "on" };
+    shirt.variants.forEach((v, i) => {
+      Object.assign(fields, { [`variant.${i}.id`]: v.id, [`variant.${i}.size`]: v.size, [`variant.${i}.color`]: v.color, [`variant.${i}.stock`]: String(v.stock), [`variant.${i}.stockWas`]: String(v.stock) });
+    });
+    // Meanwhile two people redeem S · Navy.
+    const people = ctx.store.people.slice(10, 12);
+    for (const p of people) {
+      await ctx.store.adjustPoints({ personId: p.id, amount: 500, reason: "test", actor: "test" });
+      await ctx.store.requestRedemption({
+        personId: p.id,
+        prizeId: shirt.id,
+        denominationId: null,
+        variantId: variant.id,
+        shipping: { name: "A", line1: "1 Example St", line2: null, city: "Sampletown", region: null, postalCode: "1", country: "Example Country", phone: "+1 555 0100" },
+      });
+    }
+    expect(prize("Team T-shirt").variants[0]!.stock).toBe(loaded - 2);
+    // The admin only fixes the description.
+    expect(await actions.savePrizeAction(null, form({ ...fields, description: "Now with a typo fixed" }))).toMatchObject({ ok: true });
+    expect(prize("Team T-shirt").variants[0]!.stock).toBe(loaded - 2);
+    // Typing a new number does set it.
+    expect(await actions.savePrizeAction(null, form({ ...fields, "variant.0.stock": "10" }))).toMatchObject({ ok: true });
+    expect(prize("Team T-shirt").variants[0]!.stock).toBe(10);
+  });
+
+  it("custom prize stock: unchanged keeps the current count, a new number replaces it", async () => {
+    const lunch = prize("Team lunch on us");
+    lunch.stock = 4;
+    const base = { id: lunch.id, type: "custom", name: lunch.name, category: "experiences", pointCost: "300", isPublished: "on", stock: "4", stockWas: "4" };
+    lunch.stock = 3; // someone redeemed one meanwhile
+    await actions.savePrizeAction(null, form(base));
+    expect(prize("Team lunch on us").stock).toBe(3);
+    await actions.savePrizeAction(null, form({ ...base, stock: "" }));
+    expect(prize("Team lunch on us").stock).toBeNull();
+  });
+
   it("duplicates a prize as an unpublished copy with its options and photos", async () => {
     const shirt = prize("Team T-shirt");
     const { redirect } = await run(() => actions.duplicatePrizeAction(null, form({ id: shirt.id })));
@@ -191,7 +231,12 @@ describe("add prize wizard and catalogue", () => {
     expect((await ctx.store.listPrizes()).map((p) => p.id)).not.toContain(lunch.id);
     expect((await ctx.store.listPrizes({ includeHidden: true })).map((p) => p.id)).toContain(lunch.id);
     expect(ctx.store.redemptions.some((r) => r.prizeId === lunch.id)).toBe(true);
-    await actions.setPrizeFlagsAction(null, form({ id: lunch.id, change: "unarchive" }));
+    // Restoring brings it back as a draft, not straight into the shop.
+    expect(await actions.setPrizeFlagsAction(null, form({ id: lunch.id, change: "unarchive" }))).toMatchObject({ ok: true });
+    expect(prize("Team lunch on us")).toMatchObject({ isArchived: false, isPublished: false });
+    expect((await ctx.store.listPrizes()).map((p) => p.id)).not.toContain(lunch.id);
+    await actions.setPrizeFlagsAction(null, form({ id: lunch.id, change: "publish" }));
+    expect((await ctx.store.listPrizes()).map((p) => p.id)).toContain(lunch.id);
     await actions.setPrizeFlagsAction(null, form({ id: lunch.id, change: "unpublish" }));
     expect((await ctx.store.listPrizes()).map((p) => p.id)).not.toContain(lunch.id);
   });
@@ -333,6 +378,13 @@ describe("CSV exports", () => {
     expect(ledgerToCsv([entry], ctx.store.people, "Asia/Hebron")).toContain(`"'=HYPERLINK(""http://x"")"`);
     const r = { ...ctx.store.redemptions[0]!, adminNote: "+cmd" };
     expect(redemptionsToCsv([r], ctx.store.people, 0.1, "Asia/Hebron")).toContain("'+cmd");
+  });
+
+  it("write negative amounts as numbers a spreadsheet can sum", () => {
+    const entry: LedgerEntry = { ...ctx.store.ledger[0]!, kind: "adjust", reason: "Duplicate", amount: -20 };
+    const row = ledgerToCsv([entry], ctx.store.people, "Asia/Hebron").split("\r\n")[1]!;
+    expect(row).toContain(",-20,");
+    expect(row).not.toContain("'-20");
   });
 });
 

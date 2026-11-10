@@ -27,10 +27,11 @@ step. Each step is checked off only after its Check (from the Phase 2 brief) pas
   request the last unit. Custom prizes have optional stock; apparel stock is per variant.
 - **Gift-card codes live in their own table** (`redemption_codes`) with requester/admin-only
   RLS, so nothing that lists redemptions can leak a code.
-- **Ledger visibility:** members can read every `give` entry (points travel with kudos, which
-  are already public in the feed, and the leaderboard needs them) but only their own holds,
-  releases, spends and adjustments. Admins read everything. Nobody but the service-role
-  functions writes, and update/delete/truncate are blocked by triggers.
+- **Ledger visibility:** members read only their own ledger entries (points they received or
+  gave, their holds, spends and adjustments); who gave whom how many points stays private. The
+  leaderboard reads totals through a `points_leaderboard()` function that returns rows to
+  members only while points and the leaderboard are on. Admins read everything. Nobody but the
+  service-role functions writes, and update/delete/truncate are blocked by triggers.
 - **Gift-card denominations are in US dollars** (`value_cents`), matching the points-to-dollar
   budget rate.
 - **Donations have one fixed point cost** (like a custom prize) and name the charity in `brand`.
@@ -40,7 +41,10 @@ step. Each step is checked off only after its Check (from the Phase 2 brief) pas
   app serves short-lived signed URLs. Policies are scoped to that bucket only.
 - **`+N` syntax:** `+N` right after a person is their own amount (`@a +25 @b +10`); a `+N`
   after the last person (or after the value tag) goes to everyone without their own amount
-  (`@a @b +10` = 10 each). `+1` later in the message stays text.
+  (`@a @b +10` = 10 each). A bare `+N` counts as points only if N is one of the configured
+  amounts and it stands on its own (`+25%` is text); `+N pts` / `+N points` always counts (so
+  `+30 pts` gets a clear "not an option" error). "+1 for the demo" stays plain text, so with
+  points off it posts exactly as in Phase 1.
 - **The modal has one picker, "points for each person"** (same amount for everyone picked);
   different amounts per person are done with the slash command. The picker only lists amounts
   the giver can still afford and shows "N of 100 left, resets on <date>".
@@ -63,6 +67,15 @@ step. Each step is checked off only after its Check (from the Phase 2 brief) pas
 - **Add prize** is a two-screen wizard: pick a type, then one form with numbered sections
   (details → photos → cost & options → publish). Apparel has a "quick fill" (sizes × colors ×
   stock each). A prize's type can't change after it's created (duplicate it instead).
+- **Stock on edit:** saving a prize writes stock only for fields the admin changed (each
+  stock field carries the value it showed), so units reserved while the form was open aren't
+  put back. Stock is reserved per request (`stock_reserved`), and a decline returns only a unit
+  that request actually took.
+- **Restore (unarchive) brings a prize back as a draft**, so it doesn't reappear in the shop.
+- **Gift cards are delivered by sending the code** ("shipped" in the queue); they can't skip
+  straight from ordered to delivered.
+- **Options are identified by their amount or size + color** (never renamed in place), so
+  edits can't collide with the database's unique keys.
 - **Retired options are deactivated, never deleted** (old redemptions point at them);
   re-adding the same amount or size + color reactivates the old row. Removing a photo deletes
   the image row but keeps the Storage object (duplicated prizes may share it).
@@ -86,6 +99,11 @@ step. Each step is checked off only after its Check (from the Phase 2 brief) pas
 
 ## Check log
 
+- Review fixes (independent review subagent, model not reported; no model was set): 8 findings
+  fixed, each with a test: `+N` parsing (Phase 1 "+1" text, "+25%"), stale stock on prize
+  save, unique-key clash when retyping options, restore re-publishing, members reading all gives
+  (now own entries + `points_leaderboard()`), negative CSV amounts as text, gift-card code paths,
+  and over-restocking on decline (`stock_reserved`). Full suite 37 files, 452 tests.
 - Step 10: `npm run lint` exit 0; `npm run typecheck` exit 0; `npm test` → 36 files, 439 tests,
   exit 0; `npm run build` exit 0 (28 routes). README covers Phase 2 (what's new, Slack usage,
   points and the shop, fulfillment providers, "Trying Phase 2 on staging (later)" with the

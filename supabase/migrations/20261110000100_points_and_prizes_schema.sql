@@ -6,9 +6,8 @@
 -- are no insert/update policies for signed-in users on those tables.
 --
 -- Every new table has row level security with explicit policies:
---   * members read published prizes (and their options and images), every `give` entry
---     (points ride along with kudos, which are public in the feed), and their own holds,
---     spends, adjustments and redemptions;
+--   * members read published prizes (and their options and images), and only their own ledger
+--     entries and redemptions (leaderboard totals come from points_leaderboard());
 --   * gift-card codes live in their own table, readable only by the requester and admins;
 --   * admins read everything and manage the catalogue.
 
@@ -126,6 +125,8 @@ create table public.redemptions (
   prize_name text not null,
   option_label text,
   points integer not null check (points > 0),
+  -- Whether the request took a unit of stock (so a decline gives exactly that unit back).
+  stock_reserved boolean not null default false,
   status text not null default 'requested'
     check (status in ('requested', 'approved', 'ordered', 'shipped', 'delivered', 'declined')),
   -- Shipping address, physical items only.
@@ -336,11 +337,14 @@ create policy redemption_codes_select_own_or_admin on public.redemption_codes
     )
   );
 
--- points_ledger: admins see everything; members see every give (kudos are public) and their
--- own entries. Append-only and written by the service-role functions only.
+-- points_ledger: admins see everything; members see only their own entries (points they
+-- received or gave, their holds, spends and adjustments). Who gave whom how many points stays
+-- private; the leaderboard reads totals through points_leaderboard(). Append-only and written
+-- by the service-role functions only.
 create policy points_ledger_select on public.points_ledger
   for select to authenticated
   using (
     public.is_admin()
-    or (public.is_member() and (kind = 'give' or person_id = public.my_person_id()))
+    or person_id = public.my_person_id()
+    or giver_id = public.my_person_id()
   );

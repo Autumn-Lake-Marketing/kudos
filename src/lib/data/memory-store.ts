@@ -14,10 +14,10 @@ import type {
   Settings,
 } from "@/lib/domain/types";
 import { formatDenomination, variantLabel } from "@/lib/points/catalogue";
-import { allowanceUsed, balanceOf, monthWindow } from "@/lib/points/math";
+import { allowanceUsed, balanceOf, leaderboard, monthWindow } from "@/lib/points/math";
 import { planTransition, STATUS_TIMESTAMP } from "@/lib/points/redemptions";
 import type { FakeData } from "@/lib/seed/fake-data";
-import { denominationKey, syncChildren, variantKey } from "./prize-sync";
+import { denominationKey, stockToSave, syncChildren, variantKey } from "./prize-sync";
 import {
   PointsRuleError,
   type KudosQuery,
@@ -247,6 +247,13 @@ export class MemoryStore implements KudosStore {
       .map((e) => ({ ...e }));
   }
 
+  async pointsLeaderboard(query: { from?: Date; to?: Date; limit: number }) {
+    const gives = this.ledger.filter(
+      (e) => e.kind === "give" && (!query.from || e.createdAt >= query.from) && (!query.to || e.createdAt < query.to),
+    );
+    return leaderboard(gives, undefined, query.limit);
+  }
+
   private addLedger(e: Omit<LedgerEntry, "id" | "createdAt" | "giverId" | "kudosId" | "redemptionId" | "reason" | "createdBy"> & Partial<LedgerEntry>) {
     const entry: LedgerEntry = {
       giverId: null,
@@ -340,11 +347,12 @@ export class MemoryStore implements KudosStore {
     const variantPlan = syncChildren(variants, input.variants, variantKey, variantKey);
     for (const id of variantPlan.deactivate) variants.find((v) => v.id === id)!.isActive = false;
     for (const u of variantPlan.update) {
-      const { id: _id, ...fields } = u.input;
-      Object.assign(variants.find((v) => v.id === u.id)!, fields, { size: fields.size.trim(), color: fields.color.trim(), sortOrder: u.sortOrder });
+      const { id: _id, stockWas: _was, ...fields } = u.input;
+      const row = variants.find((v) => v.id === u.id)!;
+      Object.assign(row, fields, { stock: stockToSave(u.input, u.input.id === u.id, row.stock), sortOrder: u.sortOrder });
     }
     for (const i of variantPlan.insert) {
-      const { id: _id, ...fields } = i.input;
+      const { id: _id, stockWas: _was, ...fields } = i.input;
       variants.push({ ...fields, size: fields.size.trim(), color: fields.color.trim(), id: newId(), prizeId, sortOrder: i.sortOrder });
     }
     const prize: Prize = {
@@ -355,7 +363,7 @@ export class MemoryStore implements KudosStore {
       description: input.description.trim(),
       brand: input.brand?.trim() || null,
       pointCost: input.pointCost,
-      stock: input.stock,
+      stock: existing ? stockToSave(input, true, existing.stock) : input.stock,
       isPublished: input.isPublished,
       isArchived: existing?.isArchived ?? false,
       isExample: existing?.isExample ?? false,
@@ -433,7 +441,7 @@ export class MemoryStore implements KudosStore {
 
     let cost: number;
     let label: string | null = null;
-    let reserve: () => void = () => {};
+    let reserve: (() => void) | null = null;
     let shipping = null;
     if (prize.type === "gift_card") {
       if (input.variantId) throw new PointsRuleError("Gift cards have amounts, not sizes");
@@ -470,15 +478,17 @@ export class MemoryStore implements KudosStore {
       if (input.denominationId || input.variantId) throw new PointsRuleError("This prize has no options to pick");
       if (prize.stock !== null && prize.stock <= 0) throw new PointsRuleError("That prize is out of stock");
       cost = prize.pointCost!;
-      reserve = () => {
-        if (prize.stock !== null) prize.stock -= 1;
-      };
+      if (prize.stock !== null) {
+        reserve = () => {
+          prize.stock! -= 1;
+        };
+      }
     }
 
     const available = this.available(person.id);
     if (available < cost) throw new PointsRuleError(`Not enough points: ${available} available, ${cost} needed`);
 
-    reserve();
+    reserve?.();
     const redemption: Redemption = {
       id: newId(),
       personId: person.id,
@@ -488,6 +498,7 @@ export class MemoryStore implements KudosStore {
       prizeName: prize.name,
       optionLabel: label,
       points: cost,
+      stockReserved: reserve !== null,
       status: "requested",
       shipping: shipping as Redemption["shipping"],
       trackingUrl: null,
@@ -516,7 +527,7 @@ export class MemoryStore implements KudosStore {
     if (code && prize?.type !== "gift_card") throw new PointsRuleError("Only gift cards have a code");
 
     if (plan.ledger) this.addLedger({ kind: plan.ledger, personId: r.personId, amount: r.points, redemptionId: r.id, createdBy: input.actor });
-    if (plan.restock && prize) {
+    if (plan.restock && prize && r.stockReserved) {
       const variant = prize.variants.find((v) => v.id === r.variantId);
       if (variant) variant.stock += 1;
       else if (prize.stock !== null) prize.stock += 1;

@@ -85,11 +85,20 @@ describe("giving points with /kudos", () => {
 
   it("only accepts the admin's point options", async () => {
     const { deps, store } = setup();
-    expect((await send(deps, "<@U0ALICE> +30 thanks")).text).toBe("Points can be 10, 25 or 50 per person.");
+    expect((await send(deps, "<@U0ALICE> +30 pts thanks")).text).toBe("Points can be 10, 25 or 50 per person.");
     store.settings.pointOptions = [0, 5, 15];
-    expect((await send(deps, "<@U0ALICE> +10 thanks")).text).toBe("Points can be 5 or 15 per person.");
+    expect((await send(deps, "<@U0ALICE> +10 points thanks")).text).toBe("Points can be 5 or 15 per person.");
     expect((await send(deps, "<@U0ALICE> +15 thanks")).text).toContain("with 15 points");
     expect(store.kudos).toHaveLength(1);
+    expect(store.ledger).toHaveLength(1);
+  });
+
+  it('"+1 for the demo" is plain text, not points', async () => {
+    const { deps, store, flush } = setup();
+    expect((await send(deps, "<@U0ALICE> +1 for the great demo")).text).toBe(`:tada: Kudos sent to <@U0ALICE>! It's posted in <#${KUDOS_CHANNEL}>.`);
+    await flush();
+    expect(store.kudos[0]!.message).toBe("+1 for the great demo");
+    expect(store.ledger).toHaveLength(0);
   });
 
   it("refuses points to yourself", async () => {
@@ -131,9 +140,11 @@ describe("points turned off", () => {
     );
     expect(store.kudos).toHaveLength(0);
     expect((await send(deps, "<@U0ALICE> thanks")).text).toBe(`:tada: Kudos sent to <@U0ALICE>! It's posted in <#${KUDOS_CHANNEL}>.`);
+    // Phase 1 text like "+1 for the demo" still posts as a plain kudos.
+    expect((await send(deps, "<@U0BOB> +1 for the great demo")).text).toBe(`:tada: Kudos sent to <@U0BOB>! It's posted in <#${KUDOS_CHANNEL}>.`);
     await flush();
     expect(store.ledger).toHaveLength(0);
-    expect(slack.posted).toHaveLength(2);
+    expect(slack.posted).toHaveLength(4);
   });
 
   it("the form has no points picker and help doesn't mention points", async () => {

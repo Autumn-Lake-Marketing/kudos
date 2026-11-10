@@ -17,6 +17,7 @@ import type {
   Settings,
   ShippingAddress,
 } from "@/lib/domain/types";
+import type { LeaderboardRow } from "@/lib/points/math";
 
 /** Person fields we learn from Slack (users.list / users.info / events). */
 export interface SlackPersonInput {
@@ -100,7 +101,7 @@ export interface PrizeQuery {
 }
 
 export interface DenominationInput {
-  /** Existing denomination to update; omitted = new. */
+  /** The row the form loaded this from (rows are matched by amount). */
   id?: string;
   valueCents: number;
   pointCost: number;
@@ -108,10 +109,13 @@ export interface DenominationInput {
 }
 
 export interface VariantInput {
+  /** The row the form loaded this from (rows are matched by size + color). */
   id?: string;
   size: string;
   color: string;
   stock: number;
+  /** Stock shown when the form loaded; unchanged means "keep the current stock". */
+  stockWas?: number;
   isActive: boolean;
 }
 
@@ -123,6 +127,8 @@ export interface PrizeInput {
   brand: string | null;
   pointCost: number | null;
   stock: number | null;
+  /** Custom prizes: stock shown when the form loaded; unchanged means "keep the current stock". */
+  stockWas?: number | null;
   isPublished: boolean;
   sortOrder: number;
   /** Gift cards. Existing denominations left out are deactivated (never deleted). */
@@ -196,8 +202,10 @@ export interface KudosStore {
   // Points. Writes go through the service-role Postgres functions (transactional).
   /** Points settings any signed-in teammate may read. */
   getPointsConfig(): Promise<PointsConfig>;
-  /** Oldest first. With a member's session, RLS limits this to every give plus their own entries. */
+  /** Oldest first. With a member's session, RLS limits this to their own entries. */
   listLedger(query?: LedgerQuery): Promise<LedgerEntry[]>;
+  /** Points received in kudos per person (totals only), most first. */
+  pointsLeaderboard(query: { from?: Date; to?: Date; limit: number }): Promise<LeaderboardRow[]>;
   /** Saves the kudos, its recipients and the give entries atomically, within the allowance. */
   insertKudosWithPoints(input: NewKudosWithPoints): Promise<Kudos>;
   adjustPoints(input: PointsAdjustmentInput): Promise<LedgerEntry>;

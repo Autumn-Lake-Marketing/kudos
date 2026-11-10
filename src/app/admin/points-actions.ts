@@ -105,7 +105,8 @@ const FLAG_CHANGES = {
   publish: { isPublished: true },
   unpublish: { isPublished: false },
   archive: { isArchived: true },
-  unarchive: { isArchived: false },
+  // Restored prizes come back as drafts, so nothing reappears in the shop by surprise.
+  unarchive: { isArchived: false, isPublished: false },
 } as const;
 
 /** Publish / unpublish / archive (hides it from the shop, keeps its history) / unarchive. */

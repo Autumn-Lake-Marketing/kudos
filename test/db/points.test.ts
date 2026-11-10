@@ -413,6 +413,20 @@ describe("points and prizes in Postgres (PGlite)", () => {
       expect(await stock(OPT(11))).toBe(1);
     });
 
+    it("declining only gives back stock the request actually took", async () => {
+      // Requested while unlimited; the admin limits it to 0 afterwards; the decline adds nothing.
+      await db.query("update public.prizes set stock = null where id = $1", [PRIZE(1)]);
+      await credit(ALICE, 200);
+      const r = await request(ALICE, PRIZE(1));
+      await actAsSuperuser(db);
+      expect(await n("select stock_reserved::int as n from public.redemptions where id = $1", [r.id])).toBe(0);
+      await db.query("update public.prizes set stock = 0 where id = $1", [PRIZE(1)]);
+      await transition(r.id, "declined");
+      await actAsSuperuser(db);
+      expect(await n("select stock as n from public.prizes where id = $1", [PRIZE(1)])).toBe(0);
+      await db.query("update public.prizes set stock = null where id = $1", [PRIZE(1)]);
+    });
+
     it("custom prizes with limited stock run out", async () => {
       await credit(ALICE, 200);
       await credit(BOB, 200);
@@ -527,18 +541,57 @@ describe("points and prizes in Postgres (PGlite)", () => {
       await db.query("update public.prizes set is_archived = false where id = $1", [PRIZE(3)]);
     });
 
-    it("members see their own redemptions and holds, plus every give; admins see everything", async () => {
+    it("members see only their own ledger entries and redemptions; admins see everything", async () => {
       await actAs(db, "bob.brown@example.com");
       const mine = await db.query<{ person_id: string }>("select person_id from public.redemptions");
       expect(mine.rows.length).toBeGreaterThan(0);
       expect(new Set(mine.rows.map((r) => r.person_id))).toEqual(new Set([BOB]));
-      const ledger = await db.query<{ kind: string; person_id: string }>("select kind, person_id from public.points_ledger");
-      for (const row of ledger.rows) expect(row.kind === "give" || row.person_id === BOB, JSON.stringify(row)).toBe(true);
-      expect(ledger.rows.some((r) => r.kind === "give" && r.person_id !== BOB)).toBe(true);
+      const ledger = await db.query<{ kind: string; person_id: string; giver_id: string | null }>("select kind, person_id, giver_id from public.points_ledger");
+      expect(ledger.rows.length).toBeGreaterThan(0);
+      for (const row of ledger.rows) expect(row.person_id === BOB || row.giver_id === BOB, JSON.stringify(row)).toBe(true);
+      // Gifts between other people stay private (e.g. Gil → Alice).
+      expect(ledger.rows.some((r) => r.person_id === ALICE && r.giver_id === GIVER)).toBe(false);
 
       await actAs(db, admin);
       const all = await db.query<{ person_id: string }>("select distinct person_id from public.redemptions");
       expect(all.rows.length).toBeGreaterThan(1);
+      expect((await db.query("select * from public.points_ledger where person_id = $1 and giver_id = $2", [ALICE, GIVER])).rows.length).toBeGreaterThan(0);
+    });
+
+    it("the leaderboard function gives totals only, and members only while it's turned on", async () => {
+      await actAs(db, "bob.brown@example.com");
+      const rows = await db.query<{ person_id: string; earned: number; givers: number }>("select * from public.points_leaderboard(null, null, 10)");
+      expect(rows.rows.length).toBeGreaterThan(1);
+      expect(Object.keys(rows.rows[0]!).sort()).toEqual(["earned", "givers", "person_id"]);
+      const alice = rows.rows.find((r) => r.person_id === ALICE)!;
+      expect(alice.earned).toBeGreaterThanOrEqual(35);
+      const sorted = [...rows.rows].sort((a, b) => b.earned - a.earned);
+      expect(rows.rows.map((r) => r.earned)).toEqual(sorted.map((r) => r.earned));
+      // A time window and a limit.
+      expect((await db.query("select * from public.points_leaderboard(now() + interval '1 day', null, 10)")).rows).toEqual([]);
+      expect((await db.query("select * from public.points_leaderboard(null, null, 1)")).rows).toHaveLength(1);
+
+      await actAsSuperuser(db);
+      await db.query("update public.settings set leaderboard_enabled = false");
+      try {
+        await actAs(db, "bob.brown@example.com");
+        expect((await db.query("select * from public.points_leaderboard(null, null, 10)")).rows).toEqual([]);
+        await actAs(db, admin);
+        expect((await db.query("select * from public.points_leaderboard(null, null, 10)")).rows.length).toBeGreaterThan(1);
+        // The service role (Slack, cron, staging open access) has no signed-in user.
+        await actAsSuperuser(db);
+        await db.query("select set_config('request.jwt.claim.sub', '', false)");
+        await db.exec("set role service_role");
+        expect((await db.query("select * from public.points_leaderboard(null, null, 10)")).rows.length).toBeGreaterThan(1);
+      } finally {
+        await actAsSuperuser(db);
+        await db.query("update public.settings set leaderboard_enabled = true");
+      }
+
+      await actAs(db, "stranger@example.com");
+      expect((await db.query("select * from public.points_leaderboard(null, null, 10)")).rows).toEqual([]);
+      await actAsAnon(db);
+      await expect(db.query("select * from public.points_leaderboard(null, null, 10)")).rejects.toThrow(/permission denied/);
     });
 
     it("strangers and anonymous visitors see nothing", async () => {

@@ -193,6 +193,8 @@ export interface Redemption {
   /** "$25" or "M · Navy". */
   optionLabel: string | null;
   points: number;
+  /** The request took a unit of stock (a decline gives it back). */
+  stockReserved: boolean;
   status: RedemptionStatus;
   shipping: ShippingAddress | null;
   trackingUrl: string | null;

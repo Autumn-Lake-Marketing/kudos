@@ -91,10 +91,10 @@ export async function handleSlashCommand(deps: SlackHandlerDeps, params: URLSear
   const giverSlackId = params.get("user_id") ?? "";
   const triggerId = params.get("trigger_id") ?? "";
   const responseUrl = params.get("response_url") ?? "";
-  const values = await deps.store.listValues();
-  const parsed = parseKudosCommand(params.get("text") ?? "", values);
+  const [values, settings] = await Promise.all([deps.store.listValues(), deps.store.getSettings()]);
+  const parsed = parseKudosCommand(params.get("text") ?? "", values, settings.pointOptions);
 
-  if (parsed.kind === "help") return ephemeral(helpText(values, (await deps.store.getSettings()).pointsEnabled));
+  if (parsed.kind === "help") return ephemeral(helpText(values, settings.pointsEnabled));
   if (parsed.kind === "balance" || parsed.kind === "prizes") return ephemeral(await pointsReply(deps, giverSlackId, parsed.kind));
 
   if (parsed.unknownValue) {

@@ -156,6 +156,7 @@ declare
   label text;
   available integer;
   ship jsonb := null;
+  reserved boolean := false;
   created public.redemptions;
 begin
   select * into cfg from public.settings s where s.id;
@@ -200,6 +201,7 @@ begin
       end if;
       raise exception 'Pick one of the sizes and colors';
     end if;
+    reserved := true;
     cost := prize.point_cost;
     label := variant.size || ' · ' || variant.color;
     ship := jsonb_build_object(
@@ -225,6 +227,7 @@ begin
         raise exception 'That prize is out of stock';
       end if;
       update public.prizes z set stock = z.stock - 1 where z.id = prize.id;
+      reserved := true;
     end if;
     cost := prize.point_cost;
     label := null;
@@ -237,10 +240,10 @@ begin
   end if;
 
   insert into public.redemptions (
-    person_id, prize_id, denomination_id, variant_id, prize_name, option_label, points,
+    person_id, prize_id, denomination_id, variant_id, prize_name, option_label, points, stock_reserved,
     ship_name, ship_line1, ship_line2, ship_city, ship_region, ship_postal_code, ship_country, ship_phone
   ) values (
-    p_person_id, prize.id, denom.id, variant.id, prize.name, label, cost,
+    p_person_id, prize.id, denom.id, variant.id, prize.name, label, cost, reserved,
     ship ->> 'name', ship ->> 'line1', ship ->> 'line2', ship ->> 'city', ship ->> 'region',
     ship ->> 'postal_code', ship ->> 'country', ship ->> 'phone'
   )
@@ -301,10 +304,13 @@ begin
   if p_to = 'declined' then
     insert into public.points_ledger (kind, person_id, amount, redemption_id, created_by)
     values ('release', r.person_id, r.points, r.id, p_actor);
-    if r.variant_id is not null then
-      update public.prize_variants v set stock = v.stock + 1 where v.id = r.variant_id;
-    else
-      update public.prizes z set stock = z.stock + 1 where z.id = r.prize_id and z.stock is not null;
+    -- Give back only a unit this request actually took.
+    if r.stock_reserved then
+      if r.variant_id is not null then
+        update public.prize_variants v set stock = v.stock + 1 where v.id = r.variant_id;
+      else
+        update public.prizes z set stock = z.stock + 1 where z.id = r.prize_id and z.stock is not null;
+      end if;
     end if;
   elsif p_to = 'ordered' then
     insert into public.points_ledger (kind, person_id, amount, redemption_id, created_by)
@@ -375,6 +381,41 @@ begin
   return created;
 end;
 $$;
+
+-- ---------------------------------------------------------------------------
+-- Leaderboard (read-only totals)
+-- ---------------------------------------------------------------------------
+
+-- Points received in kudos per person in [p_from, p_to) (null = no bound), most first. Only
+-- totals leave the function, never who gave whom. Members get rows only while points and the
+-- leaderboard are on; admins always; the service role (no signed-in user: Slack, cron, staging
+-- open access) always. anon can't call it.
+create or replace function public.points_leaderboard(p_from timestamptz, p_to timestamptz, p_limit integer)
+returns table (person_id uuid, earned integer, givers integer)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select l.person_id, sum(l.amount)::integer as earned, count(distinct l.giver_id)::integer as givers
+  from public.points_ledger l
+  where l.kind = 'give'
+    and (p_from is null or l.created_at >= p_from)
+    and (p_to is null or l.created_at < p_to)
+    and (
+      auth.uid() is null
+      or public.is_admin()
+      or (public.is_member() and exists (
+        select 1 from public.settings s where s.id and s.points_enabled and s.leaderboard_enabled
+      ))
+    )
+  group by l.person_id
+  order by earned desc, givers desc, l.person_id
+  limit least(greatest(coalesce(p_limit, 10), 1), 100)
+$$;
+
+revoke execute on function public.points_leaderboard(timestamptz, timestamptz, integer) from public, anon;
+grant execute on function public.points_leaderboard(timestamptz, timestamptz, integer) to authenticated, service_role;
 
 -- ---------------------------------------------------------------------------
 -- Grants: service role only

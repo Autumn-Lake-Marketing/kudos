@@ -19,7 +19,7 @@ import type {
   RedemptionStatus,
   Settings,
 } from "@/lib/domain/types";
-import { denominationKey, syncChildren, variantKey } from "./prize-sync";
+import { denominationKey, stockToSave, syncChildren, variantKey } from "./prize-sync";
 import {
   PointsRuleError,
   type KudosQuery,
@@ -165,6 +165,7 @@ interface RedemptionRow {
   prize_name: string;
   option_label: string | null;
   points: number;
+  stock_reserved: boolean;
   status: RedemptionStatus;
   ship_name: string | null;
   ship_line1: string | null;
@@ -262,6 +263,7 @@ function toRedemption(r: RedemptionRow): Redemption {
     prizeName: r.prize_name,
     optionLabel: r.option_label,
     points: r.points,
+    stockReserved: r.stock_reserved,
     status: r.status,
     shipping:
       r.ship_line1 && r.ship_name && r.ship_city && r.ship_postal_code && r.ship_country
@@ -586,6 +588,18 @@ export class SupabaseStore implements KudosStore {
     return out;
   }
 
+  async pointsLeaderboard(query: { from?: Date; to?: Date; limit: number }) {
+    const rows = check(
+      await this.db.rpc("points_leaderboard", {
+        p_from: query.from?.toISOString() ?? null,
+        p_to: query.to?.toISOString() ?? null,
+        p_limit: query.limit,
+      }),
+      "leaderboard",
+    ) as { person_id: string; earned: number; givers: number }[];
+    return rows.map((r) => ({ personId: r.person_id, earned: r.earned, givers: r.givers }));
+  }
+
   async insertKudosWithPoints(input: NewKudosWithPoints) {
     const row = rpcResult<KudosRow>(
       await this.db
@@ -635,7 +649,10 @@ export class SupabaseStore implements KudosStore {
   async savePrize(id: string | null, input: PrizeInput) {
     let prizeId = id;
     if (prizeId) {
-      check(await this.db.from("prizes").update(prizeColumns(input)).eq("id", prizeId).select("id").single(), "update prize");
+      const columns: Partial<ReturnType<typeof prizeColumns>> = prizeColumns(input);
+      // Unchanged stock field: keep the current value (requests may have reserved units since).
+      if (input.stockWas !== undefined && input.stock === input.stockWas) delete columns.stock;
+      check(await this.db.from("prizes").update(columns).eq("id", prizeId).select("id").single(), "update prize");
     } else {
       prizeId = (check(await this.db.from("prizes").insert(prizeColumns(input)).select("id").single(), "create prize") as { id: string }).id;
     }
@@ -645,7 +662,7 @@ export class SupabaseStore implements KudosStore {
     for (const u of denoms.update) {
       const res = await this.db
         .from("prize_denominations")
-        .update({ value_cents: u.input.valueCents, point_cost: u.input.pointCost, is_active: u.input.isActive, sort_order: u.sortOrder })
+        .update({ point_cost: u.input.pointCost, is_active: u.input.isActive, sort_order: u.sortOrder })
         .eq("id", u.id);
       if (res.error) throw new Error(`save amount: ${res.error.message}`);
     }
@@ -668,10 +685,11 @@ export class SupabaseStore implements KudosStore {
 
     const variants = syncChildren(existing.variants, input.variants, variantKey, variantKey);
     for (const u of variants.update) {
-      const res = await this.db
-        .from("prize_variants")
-        .update({ size: u.input.size.trim(), color: u.input.color.trim(), stock: u.input.stock, is_active: u.input.isActive, sort_order: u.sortOrder })
-        .eq("id", u.id);
+      // The size and color are the row's key and never change; only stock, order and status do.
+      const keep = stockToSave(u.input, u.input.id === u.id, Number.NaN);
+      const patch: Record<string, unknown> = { is_active: u.input.isActive, sort_order: u.sortOrder };
+      if (!Number.isNaN(keep)) patch.stock = keep;
+      const res = await this.db.from("prize_variants").update(patch).eq("id", u.id);
       if (res.error) throw new Error(`save variant: ${res.error.message}`);
     }
     if (variants.insert.length > 0) {

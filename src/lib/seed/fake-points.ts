@@ -290,6 +290,8 @@ export function buildFakePoints(people: Person[], kudos: FakeKudos[], seedWeeks:
       prizeName: prize.name,
       optionLabel: plan.label,
       points: plan.points,
+      // Apparel requests took a unit of their variant (the seeded stock is after that).
+      stockReserved: prize.type === "apparel",
       status,
       shipping: prize.type === "apparel" ? fakeAddress(person.realName ?? person.displayName, i + 1) : null,
       trackingUrl: plan.tracking ?? null,

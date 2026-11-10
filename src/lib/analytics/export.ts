@@ -2,10 +2,13 @@ import type { CompanyValue, Kudos, Person } from "@/lib/domain/types";
 import { mrkdwnToPlainText } from "@/lib/slack/mrkdwn";
 import { toIsoDate, zonedDate } from "@/lib/time/zoned";
 
-/** Quote a CSV cell, and neutralize spreadsheet formulas (=, +, -, @) in user-written text. */
+/**
+ * Quote a CSV cell, and neutralize spreadsheet formulas (=, +, -, @) in user-written text.
+ * Numbers are written as numbers (so -20 stays a number a spreadsheet can sum).
+ */
 export function csvCell(value: string | number | null): string {
   let text = value === null ? "" : String(value);
-  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  if (typeof value === "string" && /^[=+\-@\t\r]/.test(text)) text = `'${text}`;
   return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 

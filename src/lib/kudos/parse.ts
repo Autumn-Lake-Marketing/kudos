@@ -1,3 +1,4 @@
+import { DEFAULT_POINT_OPTIONS } from "@/lib/config";
 import type { CompanyValue } from "@/lib/domain/types";
 
 export type CommandKind = "help" | "kudos" | "balance" | "prizes";
@@ -42,15 +43,32 @@ const HASHTAG = /^#([\p{L}\p{N}_-]+)/u;
 // A Slack-escaped channel reference, e.g. when a #channel happens to share a value's name.
 const CHANNEL_REF = /^<#[CG][A-Z0-9]+\|([^>]+)>/;
 const LEADING_PUNCTUATION = /^[\s:,\-–—]+/;
-// "+25", "+25 pts", "+25 points". Up to six digits; anything bigger stays in the message.
-const POINTS = /^\s*\+(\d{1,6})(?:\s*(?:pts?|points?)\b)?(?!\d)/i;
+// "+25", "+25 pts", "+25 points", ending at a space, comma, colon or the end ("+25%" is text).
+const POINTS = /^\s*\+(\d{1,6})(\s*(?:pts?|points?)\b)?(?=[\s,:;]|$)/i;
+
+/**
+ * A `+N` is points when it says so (`+30 pts`) or when N is one of the configured amounts
+ * (`+25`). Anything else, like "+1 for the demo", stays in the message, as it did in Phase 1.
+ */
+function readPoints(rest: string, options: readonly number[]): { amount: number; length: number } | null {
+  const m = POINTS.exec(rest);
+  if (!m) return null;
+  const amount = Number(m[1]);
+  if (!m[2] && !(amount > 0 && options.includes(amount))) return null;
+  return { amount, length: m[0].length };
+}
 const SUBCOMMANDS: Record<string, CommandKind> = { help: "help", "?": "help", balance: "balance", prizes: "prizes" };
 
 /**
- * Parses `/kudos @person [@person…] [#value | Value Name] message`.
+ * Parses `/kudos @person [+N] [@person [+N]…] [#value | Value Name] [+N] message`.
  * Recipients are the mentions at the start; mentions later in the message stay in the message.
+ * `pointOptions` are the admin's point amounts (they decide what a bare `+N` means).
  */
-export function parseKudosCommand(text: string, values: CompanyValue[]): ParsedKudosCommand {
+export function parseKudosCommand(
+  text: string,
+  values: CompanyValue[],
+  pointOptions: readonly number[] = DEFAULT_POINT_OPTIONS,
+): ParsedKudosCommand {
   let rest = text.trim();
   const empty: ParsedKudosCommand = {
     kind: "kudos",
@@ -73,15 +91,15 @@ export function parseKudosCommand(text: string, values: CompanyValue[]): ParsedK
     const isNew = !recipients.includes(id);
     if (isNew) recipients.push(id);
     rest = rest.slice(m[0].length);
-    const points = POINTS.exec(rest);
-    if (points) rest = rest.slice(points[0].length);
+    const points = readPoints(rest, pointOptions);
+    if (points) rest = rest.slice(points.length);
     const sep = SEPARATOR_BEFORE_MENTION.exec(rest);
     if (!sep) {
       // `+N` after the last person is for everyone who doesn't have their own amount.
-      if (points) shared = Number(points[1]);
+      if (points) shared = points.amount;
       break;
     }
-    if (points && isNew) own[id] = Number(points[1]);
+    if (points && isNew) own[id] = points.amount;
     rest = rest.slice(sep[0].length);
   }
   rest = rest.trim();
@@ -117,10 +135,10 @@ export function parseKudosCommand(text: string, values: CompanyValue[]): ParsedK
 
   // `@a #teamwork +25 thanks` works too.
   if (shared === null && recipients.length > 0) {
-    const points = POINTS.exec(rest);
+    const points = readPoints(rest, pointOptions);
     if (points) {
-      shared = Number(points[1]);
-      rest = rest.slice(points[0].length);
+      shared = points.amount;
+      rest = rest.slice(points.length);
     }
   }
 

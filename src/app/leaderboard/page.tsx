@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { Avatar } from "@/components/Avatar";
 import { Header } from "@/components/Header";
 import { appTimezone } from "@/lib/config";
-import { leaderboard, monthWindow } from "@/lib/points/math";
+import { monthWindow } from "@/lib/points/math";
 import { getShopContext } from "@/lib/shop/context";
 
 export const dynamic = "force-dynamic";
@@ -17,11 +17,10 @@ export default async function LeaderboardPage({ searchParams }: { searchParams: 
 
   const allTime = (await searchParams).range === "all";
   const month = monthWindow(new Date(), appTimezone());
-  const [gives, people] = await Promise.all([
-    store.listLedger({ kinds: ["give"], ...(allTime ? {} : { from: month.start, to: month.end }) }),
+  const [rows, people] = await Promise.all([
+    store.pointsLeaderboard({ ...(allTime ? {} : { from: month.start, to: month.end }), limit: LEADERBOARD_SIZE }),
     store.listPeople(),
   ]);
-  const rows = leaderboard(gives, allTime ? undefined : month, LEADERBOARD_SIZE);
   const byId = new Map(people.map((p) => [p.id, p]));
   const monthName = new Intl.DateTimeFormat("en-US", { month: "long", timeZone: "UTC" }).format(
     new Date(Date.UTC(month.startDate.year, month.startDate.month - 1, 1)),
