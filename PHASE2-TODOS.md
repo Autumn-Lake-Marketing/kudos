@@ -6,7 +6,7 @@ step. Each step is checked off only after its Check (from the Phase 2 brief) pas
 - [x] 1. Worktree and orientation: on `feat/kudos-phase2`, based on `19b65d2` (`origin/feat/kudos-phase1`); CLAUDE.md has the Phase 2 rules
 - [x] 2. Repo-only migrations: ledger, prizes, denominations, variants, images, redemptions, settings, Storage, transactional functions, RLS
 - [x] 3. Seed: example catalogue, fake ledger, one redemption per status
-- [ ] 4. Domain types and pure allowance / balance / estimate math + tests
+- [x] 4. Domain types and pure allowance / balance / estimate math + tests
 - [ ] 5. Give kudos with optional per-recipient points (`+25`, modal picker); points-off path
 - [ ] 6. Slack `/kudos balance` and `/kudos prizes`; status DMs; admin notify on new requests
 - [ ] 7. Employee shop: grid, categories, filters, detail, checkout + address, history, leaderboard
@@ -47,6 +47,10 @@ step. Each step is checked off only after its Check (from the Phase 2 brief) pas
 
 ## Check log
 
+- Step 4: `src/lib/points/{math,catalogue}.test.ts` → 39 tests passed: empty ledger,
+  1st-of-month reset with no rollover, timezone edges (Hebron vs UTC vs New York, year end, DST
+  month), no overspend, no self-gift, hold → release on decline, ordered → spend without a
+  double charge, options/stock/filters, and the status machine. Typecheck clean.
 - Step 3: `test/db/seed.test.ts` covers catalogue types (all six spec examples, labeled as
   examples, $10/$25/$50 denominations, size × color variants), generic placeholder SVGs, ledger
   totals (DB `points_available` = sum of entries, none below zero, no giver over 100), and one
