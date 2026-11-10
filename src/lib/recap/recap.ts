@@ -1,4 +1,5 @@
-import type { CompanyValue, Kudos, Person } from "@/lib/domain/types";
+import type { CompanyValue, Kudos, LedgerEntry, Person } from "@/lib/domain/types";
+import { leaderboard, type LeaderboardRow } from "@/lib/points/math";
 import { isInWindow, type WeekWindow } from "./week";
 
 export interface PersonTally {
@@ -24,9 +25,12 @@ export interface WeeklyRecap {
   shoutOuts: PersonTally[];
   /** Kudos MVP(s). More than one only when tied on both kudos received and distinct givers. */
   mvps: PersonTally[];
+  /** Most points received this week; null when points are off. */
+  topEarners: LeaderboardRow[] | null;
 }
 
 export const TOP_VALUES_LIMIT = 3;
+export const TOP_EARNERS_LIMIT = 3;
 
 /** Tally kudos received and distinct givers per recipient. */
 export function tallyRecipients(kudos: Kudos[]): PersonTally[] {
@@ -72,8 +76,16 @@ export function topValues(kudos: Kudos[], values: CompanyValue[], limit = TOP_VA
     .slice(0, limit);
 }
 
-/** Everything the weekly recap shows, from the kudos that fall inside `window`. */
-export function buildWeeklyRecap(allKudos: Kudos[], window: Pick<WeekWindow, "start" | "end">, values: CompanyValue[]): WeeklyRecap {
+/**
+ * Everything the weekly recap shows, from the kudos that fall inside `window`. Pass the
+ * ledger's give entries when points are on to add the top point earners.
+ */
+export function buildWeeklyRecap(
+  allKudos: Kudos[],
+  window: Pick<WeekWindow, "start" | "end">,
+  values: CompanyValue[],
+  gives: LedgerEntry[] | null = null,
+): WeeklyRecap {
   const kudos = allKudos.filter((k) => isInWindow(k.createdAt, window));
   const shoutOuts = tallyRecipients(kudos).sort(compareTallies);
   return {
@@ -83,6 +95,7 @@ export function buildWeeklyRecap(allKudos: Kudos[], window: Pick<WeekWindow, "st
     topValues: topValues(kudos, values),
     shoutOuts,
     mvps: pickKudosMvps(kudos),
+    topEarners: gives ? leaderboard(gives, window, TOP_EARNERS_LIMIT) : null,
   };
 }
 

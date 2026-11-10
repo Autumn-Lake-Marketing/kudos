@@ -89,7 +89,7 @@ describe("top values", () => {
 describe("weekly recap", () => {
   it("empty week: zero counts, no MVP, and a gentle nudge card", () => {
     const recap = buildWeeklyRecap([k("ann", ["ben"], null, new Date("2026-10-01T00:00:00Z"))], week, [...DEFAULT_VALUES]);
-    expect(recap).toEqual({ totalKudos: 0, peopleRecognized: 0, givers: 0, topValues: [], shoutOuts: [], mvps: [] });
+    expect(recap).toEqual({ totalKudos: 0, peopleRecognized: 0, givers: 0, topValues: [], shoutOuts: [], mvps: [], topEarners: null });
     const card = weeklyRecapCard(recap, week, people, [...DEFAULT_VALUES]);
     expect(JSON.stringify(card.blocks)).toContain("No kudos were shared last week");
     expect(JSON.stringify(card.blocks)).not.toContain("MVP");

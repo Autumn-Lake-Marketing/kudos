@@ -1,0 +1,101 @@
+import Link from "next/link";
+import { ActionForm } from "@/components/ActionForm";
+import { PrizeImage } from "@/components/shop/PrizeImage";
+import { requireAdminPage } from "@/lib/auth/guards";
+import { getUserStore } from "@/lib/data";
+import type { Prize } from "@/lib/domain/types";
+import { CATEGORY_LABELS, minCost, prizeOptions, TYPE_LABELS } from "@/lib/points/catalogue";
+import { duplicatePrizeAction, setPrizeFlagsAction } from "../points-actions";
+
+export const dynamic = "force-dynamic";
+
+function stockSummary(p: Prize): string {
+  const options = prizeOptions(p);
+  if (p.type === "apparel") {
+    const total = options.reduce((n, o) => n + (o.stock ?? 0), 0);
+    const out = options.filter((o) => o.stock === 0).length;
+    return `${total} in stock${out ? ` · ${out} sold out` : ""}`;
+  }
+  if (p.type === "gift_card") return `${options.length} amount${options.length === 1 ? "" : "s"}`;
+  return p.stock === null ? "Unlimited" : `${p.stock} left`;
+}
+
+function state(p: Prize) {
+  if (p.isArchived) return <span className="status-badge status-declined">Archived</span>;
+  if (!p.isPublished) return <span className="status-badge status-requested">Draft</span>;
+  return <span className="status-badge status-delivered">In the shop</span>;
+}
+
+export default async function AdminPrizesPage() {
+  await requireAdminPage("/admin/prizes");
+  const store = await getUserStore();
+  const prizes = await store.listPrizes({ includeHidden: true });
+  const urls = await store.prizeImageUrls(prizes.flatMap((p) => p.images.slice(0, 1)));
+  const active = prizes.filter((p) => !p.isArchived);
+  const archived = prizes.filter((p) => p.isArchived);
+
+  const row = (p: Prize) => (
+    <li key={p.id} className="admin-prize-row">
+      <PrizeImage src={urls.get(p.images[0]?.id ?? "")} alt="" type={p.type} className="thumb-image" />
+      <div className="admin-prize-name">
+        <Link href={`/admin/prizes/${p.id}`}>
+          <strong>{p.name}</strong>
+        </Link>
+        {p.isExample ? <span className="pill warn">Example</span> : null}
+        <p className="muted small">
+          {TYPE_LABELS[p.type]} · {CATEGORY_LABELS[p.category]} · {p.type === "gift_card" || p.type === "apparel" ? "from " : ""}
+          {(minCost(p) ?? 0).toLocaleString("en-US")} pts · {stockSummary(p)}
+        </p>
+      </div>
+      {state(p)}
+      <div className="row-actions">
+        <Link href={`/admin/prizes/${p.id}`} className="button ghost small">
+          Edit
+        </Link>
+        <ActionForm action={duplicatePrizeAction} submitLabel="Duplicate" variant="secondary" className="inline-action">
+          <input type="hidden" name="id" value={p.id} />
+        </ActionForm>
+        {!p.isArchived ? (
+          <ActionForm action={setPrizeFlagsAction} submitLabel={p.isPublished ? "Unpublish" : "Publish"} variant="secondary" className="inline-action">
+            <input type="hidden" name="id" value={p.id} />
+            <input type="hidden" name="change" value={p.isPublished ? "unpublish" : "publish"} />
+          </ActionForm>
+        ) : null}
+        <ActionForm action={setPrizeFlagsAction} submitLabel={p.isArchived ? "Restore" : "Archive"} variant="secondary" className="inline-action">
+          <input type="hidden" name="id" value={p.id} />
+          <input type="hidden" name="change" value={p.isArchived ? "unarchive" : "archive"} />
+        </ActionForm>
+      </div>
+    </li>
+  );
+
+  return (
+    <main>
+      <div className="toolbar">
+        <h1>Prizes</h1>
+        <div className="toolbar-end">
+          <Link href="/prizes" className="button ghost">
+            View the shop
+          </Link>
+          <Link href="/admin/prizes/new" className="button primary">
+            + Add prize
+          </Link>
+        </div>
+      </div>
+      <p className="muted">
+        Published prizes show in the shop. Archiving hides a prize but keeps its history (past requests still show it).
+        Seeded <span className="pill warn">Example</span> prizes are there to edit or archive.
+      </p>
+      <section className="card">
+        <h2>Catalogue ({active.length})</h2>
+        {active.length === 0 ? <p className="muted empty">No prizes yet. Add your first one.</p> : <ul className="admin-prize-list">{active.map(row)}</ul>}
+      </section>
+      {archived.length > 0 ? (
+        <section className="card">
+          <h2>Archived ({archived.length})</h2>
+          <ul className="admin-prize-list">{archived.map(row)}</ul>
+        </section>
+      ) : null}
+    </main>
+  );
+}

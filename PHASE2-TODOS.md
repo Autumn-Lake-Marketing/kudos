@@ -10,7 +10,7 @@ step. Each step is checked off only after its Check (from the Phase 2 brief) pas
 - [x] 5. Give kudos with optional per-recipient points (`+25`, modal picker); points-off path
 - [x] 6. Slack `/kudos balance` and `/kudos prizes`; status DMs; admin notify on new requests
 - [x] 7. Employee shop: grid, categories, filters, detail, checkout + address, history, leaderboard
-- [ ] 8. Admin: add-prize wizard + uploads, duplicate/archive, fulfillment queue, adjustments, budget/rate, CSV, analytics, recap top earners
+- [x] 8. Admin: add-prize wizard + uploads, duplicate/archive, fulfillment queue, adjustments, budget/rate, CSV, analytics, recap top earners
 - [ ] 9. FulfillmentProvider + manual provider; dark stubs for Tremendous and Printful; README
 - [ ] 10. lint, typecheck, test, build green; docs; no secrets or other-product copy
 - [ ] 11. Push; open one PR into `feat/kudos-phase1`; checks green
@@ -60,6 +60,18 @@ step. Each step is checked off only after its Check (from the Phase 2 brief) pas
   calls the transactional function through the service-role writer.
 - **Screenshots** are taken from demo mode (`KUDOS_DEMO_MODE=1`, in-memory fake seed, mocked
   sign-in), not from staging.
+- **Add prize** is a two-screen wizard: pick a type, then one form with numbered sections
+  (details → photos → cost & options → publish). Apparel has a "quick fill" (sizes × colors ×
+  stock each). A prize's type can't change after it's created (duplicate it instead).
+- **Retired options are deactivated, never deleted** (old redemptions point at them);
+  re-adding the same amount or size + color reactivates the old row. Removing a photo deletes
+  the image row but keeps the Storage object (duplicated prizes may share it).
+- **Catalogue writes use the admin's RLS session** (admin-only policies and Storage upload);
+  ledger, redemption and stock writes use the service-role writer after `assertAdmin()`.
+- **Exports:** ledger CSV and redemptions CSV (with shipping details for fulfillment,
+  estimated USD per row) — never gift-card codes; formula-looking text is neutralized.
+- **Weekly recap** adds a "Top point earners" section (top 3 by points received that week)
+  only when points are on; with points off the card is identical to Phase 1.
 - **Seed balances:** every fake person gets a labeled +300 "starting balance" adjustment so
   staging has points to spend, and each fake giver gives at most one monthly allowance (100)
   across the whole 8-week history, so no calendar month is over the limit whenever the seed is
@@ -69,6 +81,16 @@ step. Each step is checked off only after its Check (from the Phase 2 brief) pas
 
 ## Check log
 
+- Step 8: `test/admin-points.test.ts` → 26 tests and `src/lib/points/prize-form.test.ts` → 10
+  tests passed: every new admin action refuses members and signed-out callers (and the two
+  export routes 403), add-prize with denominations + Storage upload, bad photos refused, apparel
+  edit (per-variant stock, retire, add; type locked), 40+ variant rows kept on save, duplicate,
+  archive/unpublish hide from shop, transitions (approve keeps hold, decline before ordered
+  returns points + stock + note DM, decline after ordered refused, ordered spends once, gift-card
+  code stored apart and DM'd, https-only tracking), adjustments (reason, never below zero),
+  settings validation, spend estimate = spent this month × rate, CSVs without codes, recap top
+  earners on / identical Phase 1 card off. Existing recap tests pass. Wizard driven end to end in
+  a browser (demo mode) with an upload. Full suite 35 files, 425 tests; lint and typecheck clean.
 - Step 7: `test/shop.test.ts` → 17 tests passed (redeem action: hold + admin notice + redirect,
   person always from the session, gift-card amount, apparel address + stock, sold out,
   overspend, signed out / stranger / points off, archived; pages: home cards, grid categories

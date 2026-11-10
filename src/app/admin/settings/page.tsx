@@ -2,8 +2,10 @@ import { ActionForm } from "@/components/ActionForm";
 import { requireAdminPage } from "@/lib/auth/guards";
 import { appTimezone } from "@/lib/config";
 import { getAdminDeps } from "@/lib/data";
+import { formatUsd, monthWindow, spendEstimate } from "@/lib/points/math";
 import type { SlackChannel } from "@/lib/slack/client";
 import { saveSettingsAction } from "../actions";
+import { savePointsSettingsAction } from "../points-actions";
 
 export const dynamic = "force-dynamic";
 
@@ -37,6 +39,8 @@ export default async function SettingsPage() {
   await requireAdminPage("/admin/settings");
   const { store, slack } = await getAdminDeps();
   const settings = await store.getSettings();
+  const month = monthWindow(new Date(), appTimezone());
+  const estimate = spendEstimate(await store.listLedger({ kinds: ["spend"], from: month.start, to: month.end }), month, settings.dollarsPerPoint);
   let channels: SlackChannel[] | null = null;
   let channelError: string | null = null;
   try {
@@ -71,6 +75,43 @@ export default async function SettingsPage() {
             <input type="checkbox" name="celebrationsEnabled" defaultChecked={settings.celebrationsEnabled} /> Post birthdays and
             work anniversaries (every morning)
           </label>
+        </ActionForm>
+      </section>
+      <section className="card">
+        <h2>Points &amp; prizes</h2>
+        <p className="muted small">
+          Monthly spend estimate: <strong>{formatUsd(estimate.dollars)}</strong> ({estimate.points.toLocaleString("en-US")} points spent on
+          placed orders this month × {formatUsd(settings.dollarsPerPoint)}). A planning estimate, not a payment.
+        </p>
+        <ActionForm action={savePointsSettingsAction} submitLabel="Save points settings" className="settings-form">
+          <label className="check">
+            <input type="checkbox" name="pointsEnabled" defaultChecked={settings.pointsEnabled} /> Points and the prize shop are on
+          </label>
+          <p className="muted small">Off: kudos work exactly as before; the shop, balances and point pickers are hidden and attaching points is refused.</p>
+          <label className="field">
+            <span>Monthly giving allowance (points per person)</span>
+            <input name="monthlyAllowance" inputMode="numeric" pattern="[0-9]*" required defaultValue={settings.monthlyAllowance} />
+          </label>
+          <p className="muted small">Resets on the 1st of each month ({appTimezone()}). Unused points don&apos;t roll over.</p>
+          <label className="field">
+            <span>Point options when giving kudos</span>
+            <input name="pointOptions" required defaultValue={settings.pointOptions.join(", ")} />
+          </label>
+          <p className="muted small">Comma-separated; 0 (no points) is always included.</p>
+          <label className="field">
+            <span>Value of one point (USD, for the budget estimate)</span>
+            <input name="dollarsPerPoint" inputMode="decimal" required defaultValue={settings.dollarsPerPoint.toFixed(2)} />
+          </label>
+          <label className="check">
+            <input type="checkbox" name="leaderboardEnabled" defaultChecked={settings.leaderboardEnabled} /> Show the points leaderboard
+          </label>
+          <ChannelField
+            name="fulfillmentChannelId"
+            label="Announce new prize requests in"
+            value={settings.fulfillmentChannelId}
+            channels={channels}
+            optionalLabel="Nowhere: DM each admin instead"
+          />
         </ActionForm>
       </section>
       <section className="card">

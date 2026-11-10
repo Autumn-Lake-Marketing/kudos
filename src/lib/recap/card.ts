@@ -71,6 +71,11 @@ export function weeklyRecapCard(
     blocks.push({ type: "section", text: { type: "mrkdwn", text: `*Top values*\n${lines.join("\n")}` } });
   }
 
+  if (recap.topEarners && recap.topEarners.length > 0) {
+    const lines = recap.topEarners.map((t, i) => `${["🥇", "🥈", "🥉"][i] ?? "•"} ${who(people, t.personId)} · ${plural(t.earned, "point")}`);
+    blocks.push({ type: "section", text: { type: "mrkdwn", text: `*Top point earners*\n${lines.join("\n")}` } });
+  }
+
   const shown = recap.shoutOuts.slice(0, SHOUT_OUT_LIMIT).map((s) => `${who(people, s.personId)} (${s.received})`);
   const more = recap.shoutOuts.length - shown.length;
   blocks.push({
