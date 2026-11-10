@@ -222,4 +222,136 @@ insert into public.kudos_recipients (kudos_id, person_id) values
   ('20000000-0000-4000-8000-000000000063', '10000000-0000-4000-8000-000000000009')
 on conflict do nothing;
 
+-- Phase 2: example prizes (labeled as editable examples), points history and redemptions in
+-- every status. Images are generic placeholders served from /prize-placeholders.
+
+insert into public.prizes (id, type, category, name, description, brand, point_cost, stock, is_published, is_archived, is_example, sort_order) values
+  ('40000000-0000-4000-8000-000000000001', 'custom', 'experiences', 'Extra PTO half-day', 'Take an extra half-day off, on us. Pick the day with your manager. Example prize: edit, unpublish or archive it in Admin → Prizes.', null, 500, null, true, false, true, 1),
+  ('40000000-0000-4000-8000-000000000002', 'custom', 'experiences', 'Team lunch on us', 'Lunch for you and your team, anywhere nearby. Example prize: edit, unpublish or archive it in Admin → Prizes.', null, 300, null, true, false, true, 2),
+  ('40000000-0000-4000-8000-000000000003', 'custom', 'experiences', 'Pick the next team playlist', 'You choose what plays in the office (or on the team call) for a week. Example prize: edit, unpublish or archive it in Admin → Prizes.', null, 50, null, true, false, true, 3),
+  ('40000000-0000-4000-8000-000000000004', 'apparel', 'apparel', 'Team T-shirt', 'A soft cotton tee in our team colors. Pick your size and color; we ship it to you. Example prize: edit, unpublish or archive it in Admin → Prizes.', null, 200, null, true, false, true, 4),
+  ('40000000-0000-4000-8000-000000000005', 'gift_card', 'gift_cards', 'Coffee gift card', 'A digital gift card for coffee and snacks, sent to you by email code. Example prize: edit, unpublish or archive it in Admin → Prizes.', 'Example Coffee Co.', null, null, true, false, true, 5),
+  ('40000000-0000-4000-8000-000000000006', 'donation', 'give_back', 'Donate to a local food bank', 'Turn your points into a $10 donation. We send it and let you know when it''s done. Example prize: edit, unpublish or archive it in Admin → Prizes.', 'Example Community Food Bank', 100, null, true, false, true, 6)
+on conflict (id) do nothing;
+
+insert into public.prize_denominations (id, prize_id, value_cents, point_cost, is_active, sort_order) values
+  ('50000000-0000-4000-8000-000000000101', '40000000-0000-4000-8000-000000000005', 1000, 100, true, 0),
+  ('50000000-0000-4000-8000-000000000102', '40000000-0000-4000-8000-000000000005', 2500, 250, true, 1),
+  ('50000000-0000-4000-8000-000000000103', '40000000-0000-4000-8000-000000000005', 5000, 500, true, 2)
+on conflict (id) do nothing;
+
+insert into public.prize_variants (id, prize_id, size, color, stock, is_active, sort_order) values
+  ('50000000-0000-4000-8000-000000000201', '40000000-0000-4000-8000-000000000004', 'S', 'Navy', 3, true, 0),
+  ('50000000-0000-4000-8000-000000000202', '40000000-0000-4000-8000-000000000004', 'M', 'Navy', 4, true, 1),
+  ('50000000-0000-4000-8000-000000000203', '40000000-0000-4000-8000-000000000004', 'L', 'Navy', 2, true, 2),
+  ('50000000-0000-4000-8000-000000000204', '40000000-0000-4000-8000-000000000004', 'XL', 'Navy', 0, true, 3),
+  ('50000000-0000-4000-8000-000000000205', '40000000-0000-4000-8000-000000000004', 'S', 'Heather grey', 2, true, 4),
+  ('50000000-0000-4000-8000-000000000206', '40000000-0000-4000-8000-000000000004', 'M', 'Heather grey', 3, true, 5),
+  ('50000000-0000-4000-8000-000000000207', '40000000-0000-4000-8000-000000000004', 'L', 'Heather grey', 1, true, 6),
+  ('50000000-0000-4000-8000-000000000208', '40000000-0000-4000-8000-000000000004', 'XL', 'Heather grey', 2, true, 7)
+on conflict (id) do nothing;
+
+insert into public.prize_images (id, prize_id, storage_path, url, alt, sort_order) values
+  ('50000000-0000-4000-8000-000000000901', '40000000-0000-4000-8000-000000000001', null, '/prize-placeholders/pto.svg', 'Sun over a calendar page', 0),
+  ('50000000-0000-4000-8000-000000000902', '40000000-0000-4000-8000-000000000002', null, '/prize-placeholders/lunch.svg', 'A plate with a fork and knife', 0),
+  ('50000000-0000-4000-8000-000000000903', '40000000-0000-4000-8000-000000000003', null, '/prize-placeholders/playlist.svg', 'Music notes', 0),
+  ('50000000-0000-4000-8000-000000000904', '40000000-0000-4000-8000-000000000004', null, '/prize-placeholders/tshirt-navy.svg', 'Navy T-shirt', 0),
+  ('50000000-0000-4000-8000-000000000905', '40000000-0000-4000-8000-000000000004', null, '/prize-placeholders/tshirt-grey.svg', 'Heather grey T-shirt', 1),
+  ('50000000-0000-4000-8000-000000000906', '40000000-0000-4000-8000-000000000005', null, '/prize-placeholders/coffee-card.svg', 'Gift card with a coffee cup', 0),
+  ('50000000-0000-4000-8000-000000000907', '40000000-0000-4000-8000-000000000006', null, '/prize-placeholders/donation.svg', 'A heart held in two hands', 0)
+on conflict (id) do nothing;
+
+insert into public.redemptions (id, person_id, prize_id, denomination_id, variant_id, prize_name, option_label, points, stock_reserved, status, ship_name, ship_line1, ship_line2, ship_city, ship_region, ship_postal_code, ship_country, ship_phone, tracking_url, admin_note, provider, requested_at, approved_at, ordered_at, shipped_at, delivered_at, declined_at, updated_at) values
+  ('80000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', '40000000-0000-4000-8000-000000000005', '50000000-0000-4000-8000-000000000102', null, 'Coffee gift card', '$25', 250, false, 'requested', null, null, null, null, null, null, null, null, null, null, 'manual', now() - interval '2880 minutes', null, null, null, null, null, now() - interval '2880 minutes'),
+  ('80000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000002', '40000000-0000-4000-8000-000000000004', null, '50000000-0000-4000-8000-000000000202', 'Team T-shirt', 'M · Navy', 200, true, 'requested', 'Daniel Levi', '12 Example Street', 'Apt 2', 'Sampletown', 'Example Region', '00002', 'Example Country', '+1 555 0102', null, null, 'manual', now() - interval '1440 minutes', null, null, null, null, null, now() - interval '1440 minutes'),
+  ('80000000-0000-4000-8000-000000000003', '10000000-0000-4000-8000-000000000003', '40000000-0000-4000-8000-000000000002', null, null, 'Team lunch on us', null, 300, false, 'approved', null, null, null, null, null, null, null, null, null, null, 'manual', now() - interval '7200 minutes', now() - interval '5760 minutes', null, null, null, null, now() - interval '5760 minutes'),
+  ('80000000-0000-4000-8000-000000000004', '10000000-0000-4000-8000-000000000004', '40000000-0000-4000-8000-000000000005', '50000000-0000-4000-8000-000000000101', null, 'Coffee gift card', '$10', 100, false, 'ordered', null, null, null, null, null, null, null, null, null, null, 'manual', now() - interval '12960 minutes', now() - interval '11520 minutes', now() - interval '10080 minutes', null, null, null, now() - interval '10080 minutes'),
+  ('80000000-0000-4000-8000-000000000005', '10000000-0000-4000-8000-000000000005', '40000000-0000-4000-8000-000000000004', null, '50000000-0000-4000-8000-000000000207', 'Team T-shirt', 'L · Heather grey', 200, true, 'shipped', 'Priya Raman', '15 Example Street', null, 'Sampletown', 'Example Region', '00005', 'Example Country', '+1 555 0105', 'https://tracking.example.com/KUDOS-EXAMPLE-0001', null, 'manual', now() - interval '20160 minutes', now() - interval '18720 minutes', now() - interval '17280 minutes', now() - interval '14400 minutes', null, null, now() - interval '14400 minutes'),
+  ('80000000-0000-4000-8000-000000000006', '10000000-0000-4000-8000-000000000006', '40000000-0000-4000-8000-000000000003', null, null, 'Pick the next team playlist', null, 50, false, 'delivered', null, null, null, null, null, null, null, null, null, null, 'manual', now() - interval '28800 minutes', now() - interval '28080 minutes', now() - interval '27360 minutes', null, now() - interval '25920 minutes', null, now() - interval '25920 minutes'),
+  ('80000000-0000-4000-8000-000000000007', '10000000-0000-4000-8000-000000000007', '40000000-0000-4000-8000-000000000006', null, null, 'Donate to a local food bank', null, 100, false, 'delivered', null, null, null, null, null, null, null, null, null, null, 'manual', now() - interval '36000 minutes', now() - interval '34560 minutes', now() - interval '33120 minutes', null, now() - interval '31680 minutes', null, now() - interval '31680 minutes'),
+  ('80000000-0000-4000-8000-000000000008', '10000000-0000-4000-8000-000000000008', '40000000-0000-4000-8000-000000000002', null, null, 'Team lunch on us', null, 300, false, 'declined', null, null, null, null, null, null, null, null, null, 'Example: team lunches are paused until the new office opens. Your points are back.', 'manual', now() - interval '8640 minutes', null, null, null, null, now() - interval '7200 minutes', now() - interval '7200 minutes')
+on conflict (id) do nothing;
+
+insert into public.points_ledger (id, kind, person_id, amount, giver_id, kudos_id, redemption_id, reason, created_by, created_at) values
+  ('60000000-0000-4000-8000-000000000001', 'adjust', '10000000-0000-4000-8000-000000000001', 300, null, null, null, 'Example: starting balance so staging has points to spend', 'kudos-seed@example.com', now() - interval '82080 minutes'),
+  ('60000000-0000-4000-8000-000000000002', 'adjust', '10000000-0000-4000-8000-000000000002', 300, null, null, null, 'Example: starting balance so staging has points to spend', 'kudos-seed@example.com', now() - interval '82080 minutes'),
+  ('60000000-0000-4000-8000-000000000003', 'adjust', '10000000-0000-4000-8000-000000000003', 300, null, null, null, 'Example: starting balance so staging has points to spend', 'kudos-seed@example.com', now() - interval '82080 minutes'),
+  ('60000000-0000-4000-8000-000000000004', 'adjust', '10000000-0000-4000-8000-000000000004', 300, null, null, null, 'Example: starting balance so staging has points to spend', 'kudos-seed@example.com', now() - interval '82080 minutes'),
+  ('60000000-0000-4000-8000-000000000005', 'adjust', '10000000-0000-4000-8000-000000000005', 300, null, null, null, 'Example: starting balance so staging has points to spend', 'kudos-seed@example.com', now() - interval '82080 minutes'),
+  ('60000000-0000-4000-8000-000000000006', 'adjust', '10000000-0000-4000-8000-000000000006', 300, null, null, null, 'Example: starting balance so staging has points to spend', 'kudos-seed@example.com', now() - interval '82080 minutes'),
+  ('60000000-0000-4000-8000-000000000007', 'adjust', '10000000-0000-4000-8000-000000000007', 300, null, null, null, 'Example: starting balance so staging has points to spend', 'kudos-seed@example.com', now() - interval '82080 minutes'),
+  ('60000000-0000-4000-8000-000000000008', 'adjust', '10000000-0000-4000-8000-000000000008', 300, null, null, null, 'Example: starting balance so staging has points to spend', 'kudos-seed@example.com', now() - interval '82080 minutes'),
+  ('60000000-0000-4000-8000-000000000009', 'adjust', '10000000-0000-4000-8000-000000000009', 300, null, null, null, 'Example: starting balance so staging has points to spend', 'kudos-seed@example.com', now() - interval '82080 minutes'),
+  ('60000000-0000-4000-8000-000000000010', 'adjust', '10000000-0000-4000-8000-000000000010', 300, null, null, null, 'Example: starting balance so staging has points to spend', 'kudos-seed@example.com', now() - interval '82080 minutes'),
+  ('60000000-0000-4000-8000-000000000011', 'adjust', '10000000-0000-4000-8000-000000000011', 300, null, null, null, 'Example: starting balance so staging has points to spend', 'kudos-seed@example.com', now() - interval '82080 minutes'),
+  ('60000000-0000-4000-8000-000000000012', 'adjust', '10000000-0000-4000-8000-000000000012', 300, null, null, null, 'Example: starting balance so staging has points to spend', 'kudos-seed@example.com', now() - interval '82080 minutes'),
+  ('60000000-0000-4000-8000-000000000013', 'adjust', '10000000-0000-4000-8000-000000000013', 300, null, null, null, 'Example: starting balance so staging has points to spend', 'kudos-seed@example.com', now() - interval '82080 minutes'),
+  ('60000000-0000-4000-8000-000000000014', 'adjust', '10000000-0000-4000-8000-000000000014', 300, null, null, null, 'Example: starting balance so staging has points to spend', 'kudos-seed@example.com', now() - interval '82080 minutes'),
+  ('60000000-0000-4000-8000-000000000015', 'adjust', '10000000-0000-4000-8000-000000000015', 300, null, null, null, 'Example: starting balance so staging has points to spend', 'kudos-seed@example.com', now() - interval '82080 minutes'),
+  ('60000000-0000-4000-8000-000000000016', 'give', '10000000-0000-4000-8000-000000000009', 10, '10000000-0000-4000-8000-000000000005', '20000000-0000-4000-8000-000000000063', null, null, null, now() - interval '75920 minutes'),
+  ('60000000-0000-4000-8000-000000000017', 'give', '10000000-0000-4000-8000-000000000007', 10, '10000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000064', null, null, null, now() - interval '73938 minutes'),
+  ('60000000-0000-4000-8000-000000000018', 'give', '10000000-0000-4000-8000-000000000013', 25, '10000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000064', null, null, null, now() - interval '73938 minutes'),
+  ('60000000-0000-4000-8000-000000000019', 'give', '10000000-0000-4000-8000-000000000008', 10, '10000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000064', null, null, null, now() - interval '73938 minutes'),
+  ('60000000-0000-4000-8000-000000000020', 'give', '10000000-0000-4000-8000-000000000001', 10, '10000000-0000-4000-8000-000000000010', '20000000-0000-4000-8000-000000000066', null, null, null, now() - interval '72327 minutes'),
+  ('60000000-0000-4000-8000-000000000021', 'give', '10000000-0000-4000-8000-000000000005', 50, '10000000-0000-4000-8000-000000000012', '20000000-0000-4000-8000-000000000065', null, null, null, now() - interval '71205 minutes'),
+  ('60000000-0000-4000-8000-000000000022', 'give', '10000000-0000-4000-8000-000000000008', 10, '10000000-0000-4000-8000-000000000012', '20000000-0000-4000-8000-000000000065', null, null, null, now() - interval '71205 minutes'),
+  ('60000000-0000-4000-8000-000000000023', 'give', '10000000-0000-4000-8000-000000000007', 10, '10000000-0000-4000-8000-000000000003', '20000000-0000-4000-8000-000000000059', null, null, null, now() - interval '68667 minutes'),
+  ('60000000-0000-4000-8000-000000000024', 'give', '10000000-0000-4000-8000-000000000009', 10, '10000000-0000-4000-8000-000000000008', '20000000-0000-4000-8000-000000000060', null, null, null, now() - interval '68282 minutes'),
+  ('60000000-0000-4000-8000-000000000025', 'give', '10000000-0000-4000-8000-000000000011', 25, '10000000-0000-4000-8000-000000000008', '20000000-0000-4000-8000-000000000060', null, null, null, now() - interval '68282 minutes'),
+  ('60000000-0000-4000-8000-000000000026', 'give', '10000000-0000-4000-8000-000000000009', 25, '10000000-0000-4000-8000-000000000012', '20000000-0000-4000-8000-000000000055', null, null, null, now() - interval '65520 minutes'),
+  ('60000000-0000-4000-8000-000000000027', 'give', '10000000-0000-4000-8000-000000000008', 10, '10000000-0000-4000-8000-000000000003', '20000000-0000-4000-8000-000000000057', null, null, null, now() - interval '65048 minutes'),
+  ('60000000-0000-4000-8000-000000000028', 'give', '10000000-0000-4000-8000-000000000015', 10, '10000000-0000-4000-8000-000000000008', '20000000-0000-4000-8000-000000000046', null, null, null, now() - interval '60176 minutes'),
+  ('60000000-0000-4000-8000-000000000029', 'give', '10000000-0000-4000-8000-000000000015', 10, '10000000-0000-4000-8000-000000000008', '20000000-0000-4000-8000-000000000054', null, null, null, now() - interval '58707 minutes'),
+  ('60000000-0000-4000-8000-000000000030', 'give', '10000000-0000-4000-8000-000000000014', 25, '10000000-0000-4000-8000-000000000008', '20000000-0000-4000-8000-000000000054', null, null, null, now() - interval '58707 minutes'),
+  ('60000000-0000-4000-8000-000000000031', 'give', '10000000-0000-4000-8000-000000000008', 10, '10000000-0000-4000-8000-000000000014', '20000000-0000-4000-8000-000000000047', null, null, null, now() - interval '57258 minutes'),
+  ('60000000-0000-4000-8000-000000000032', 'give', '10000000-0000-4000-8000-000000000008', 10, '10000000-0000-4000-8000-000000000003', '20000000-0000-4000-8000-000000000049', null, null, null, now() - interval '53750 minutes'),
+  ('60000000-0000-4000-8000-000000000033', 'give', '10000000-0000-4000-8000-000000000009', 10, '10000000-0000-4000-8000-000000000007', '20000000-0000-4000-8000-000000000050', null, null, null, now() - interval '52183 minutes'),
+  ('60000000-0000-4000-8000-000000000034', 'give', '10000000-0000-4000-8000-000000000003', 25, '10000000-0000-4000-8000-000000000007', '20000000-0000-4000-8000-000000000050', null, null, null, now() - interval '52183 minutes'),
+  ('60000000-0000-4000-8000-000000000035', 'give', '10000000-0000-4000-8000-000000000013', 10, '10000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000053', null, null, null, now() - interval '51383 minutes'),
+  ('60000000-0000-4000-8000-000000000036', 'give', '10000000-0000-4000-8000-000000000007', 50, '10000000-0000-4000-8000-000000000005', '20000000-0000-4000-8000-000000000043', null, null, null, now() - interval '48869 minutes'),
+  ('60000000-0000-4000-8000-000000000037', 'give', '10000000-0000-4000-8000-000000000013', 10, '10000000-0000-4000-8000-000000000005', '20000000-0000-4000-8000-000000000043', null, null, null, now() - interval '48869 minutes'),
+  ('60000000-0000-4000-8000-000000000038', 'give', '10000000-0000-4000-8000-000000000011', 10, '10000000-0000-4000-8000-000000000008', '20000000-0000-4000-8000-000000000042', null, null, null, now() - interval '46593 minutes'),
+  ('60000000-0000-4000-8000-000000000039', 'give', '10000000-0000-4000-8000-000000000012', 10, '10000000-0000-4000-8000-000000000008', '20000000-0000-4000-8000-000000000042', null, null, null, now() - interval '46593 minutes'),
+  ('60000000-0000-4000-8000-000000000040', 'give', '10000000-0000-4000-8000-000000000009', 10, '10000000-0000-4000-8000-000000000014', '20000000-0000-4000-8000-000000000039', null, null, null, now() - interval '45096 minutes'),
+  ('60000000-0000-4000-8000-000000000041', 'give', '10000000-0000-4000-8000-000000000012', 10, '10000000-0000-4000-8000-000000000014', '20000000-0000-4000-8000-000000000039', null, null, null, now() - interval '45096 minutes'),
+  ('60000000-0000-4000-8000-000000000042', 'give', '10000000-0000-4000-8000-000000000008', 25, '10000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000044', null, null, null, now() - interval '44029 minutes'),
+  ('60000000-0000-4000-8000-000000000043', 'give', '10000000-0000-4000-8000-000000000015', 25, '10000000-0000-4000-8000-000000000006', '20000000-0000-4000-8000-000000000037', null, null, null, now() - interval '37170 minutes'),
+  ('60000000-0000-4000-8000-000000000076', 'hold', '10000000-0000-4000-8000-000000000007', 100, null, null, '80000000-0000-4000-8000-000000000007', null, null, now() - interval '36000 minutes'),
+  ('60000000-0000-4000-8000-000000000044', 'give', '10000000-0000-4000-8000-000000000001', 25, '10000000-0000-4000-8000-000000000007', '20000000-0000-4000-8000-000000000036', null, null, null, now() - interval '35683 minutes'),
+  ('60000000-0000-4000-8000-000000000045', 'give', '10000000-0000-4000-8000-000000000003', 50, '10000000-0000-4000-8000-000000000004', '20000000-0000-4000-8000-000000000034', null, null, null, now() - interval '34836 minutes'),
+  ('60000000-0000-4000-8000-000000000077', 'spend', '10000000-0000-4000-8000-000000000007', 100, null, null, '80000000-0000-4000-8000-000000000007', null, 'kudos-seed@example.com', now() - interval '33120 minutes'),
+  ('60000000-0000-4000-8000-000000000046', 'give', '10000000-0000-4000-8000-000000000010', 10, '10000000-0000-4000-8000-000000000009', '20000000-0000-4000-8000-000000000035', null, null, null, now() - interval '30394 minutes'),
+  ('60000000-0000-4000-8000-000000000074', 'hold', '10000000-0000-4000-8000-000000000006', 50, null, null, '80000000-0000-4000-8000-000000000006', null, null, now() - interval '28800 minutes'),
+  ('60000000-0000-4000-8000-000000000047', 'give', '10000000-0000-4000-8000-000000000013', 50, '10000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000027', null, null, null, now() - interval '28419 minutes'),
+  ('60000000-0000-4000-8000-000000000048', 'give', '10000000-0000-4000-8000-000000000012', 10, '10000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000027', null, null, null, now() - interval '28419 minutes'),
+  ('60000000-0000-4000-8000-000000000075', 'spend', '10000000-0000-4000-8000-000000000006', 50, null, null, '80000000-0000-4000-8000-000000000006', null, 'kudos-seed@example.com', now() - interval '27360 minutes'),
+  ('60000000-0000-4000-8000-000000000049', 'give', '10000000-0000-4000-8000-000000000009', 10, '10000000-0000-4000-8000-000000000005', '20000000-0000-4000-8000-000000000025', null, null, null, now() - interval '27310 minutes'),
+  ('60000000-0000-4000-8000-000000000050', 'give', '10000000-0000-4000-8000-000000000009', 50, '10000000-0000-4000-8000-000000000004', '20000000-0000-4000-8000-000000000028', null, null, null, now() - interval '25548 minutes'),
+  ('60000000-0000-4000-8000-000000000051', 'give', '10000000-0000-4000-8000-000000000015', 10, '10000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000029', null, null, null, now() - interval '22873 minutes'),
+  ('60000000-0000-4000-8000-000000000052', 'give', '10000000-0000-4000-8000-000000000011', 25, '10000000-0000-4000-8000-000000000003', '20000000-0000-4000-8000-000000000031', null, null, null, now() - interval '21632 minutes'),
+  ('60000000-0000-4000-8000-000000000053', 'give', '10000000-0000-4000-8000-000000000012', 25, '10000000-0000-4000-8000-000000000014', '20000000-0000-4000-8000-000000000030', null, null, null, now() - interval '20437 minutes'),
+  ('60000000-0000-4000-8000-000000000072', 'hold', '10000000-0000-4000-8000-000000000005', 200, null, null, '80000000-0000-4000-8000-000000000005', null, null, now() - interval '20160 minutes'),
+  ('60000000-0000-4000-8000-000000000054', 'give', '10000000-0000-4000-8000-000000000012', 10, '10000000-0000-4000-8000-000000000005', '20000000-0000-4000-8000-000000000019', null, null, null, now() - interval '18830 minutes'),
+  ('60000000-0000-4000-8000-000000000055', 'give', '10000000-0000-4000-8000-000000000005', 50, '10000000-0000-4000-8000-000000000006', '20000000-0000-4000-8000-000000000016', null, null, null, now() - interval '18785 minutes'),
+  ('60000000-0000-4000-8000-000000000073', 'spend', '10000000-0000-4000-8000-000000000005', 200, null, null, '80000000-0000-4000-8000-000000000005', null, 'kudos-seed@example.com', now() - interval '17280 minutes'),
+  ('60000000-0000-4000-8000-000000000056', 'give', '10000000-0000-4000-8000-000000000011', 10, '10000000-0000-4000-8000-000000000012', '20000000-0000-4000-8000-000000000014', null, null, null, now() - interval '16687 minutes'),
+  ('60000000-0000-4000-8000-000000000057', 'give', '10000000-0000-4000-8000-000000000012', 10, '10000000-0000-4000-8000-000000000003', '20000000-0000-4000-8000-000000000015', null, null, null, now() - interval '16411 minutes'),
+  ('60000000-0000-4000-8000-000000000058', 'give', '10000000-0000-4000-8000-000000000006', 10, '10000000-0000-4000-8000-000000000003', '20000000-0000-4000-8000-000000000015', null, null, null, now() - interval '16411 minutes'),
+  ('60000000-0000-4000-8000-000000000059', 'give', '10000000-0000-4000-8000-000000000003', 10, '10000000-0000-4000-8000-000000000007', '20000000-0000-4000-8000-000000000012', null, null, null, now() - interval '14788 minutes'),
+  ('60000000-0000-4000-8000-000000000060', 'give', '10000000-0000-4000-8000-000000000012', 10, '10000000-0000-4000-8000-000000000006', '20000000-0000-4000-8000-000000000017', null, null, null, now() - interval '14739 minutes'),
+  ('60000000-0000-4000-8000-000000000061', 'give', '10000000-0000-4000-8000-000000000006', 10, '10000000-0000-4000-8000-000000000007', '20000000-0000-4000-8000-000000000020', null, null, null, now() - interval '13169 minutes'),
+  ('60000000-0000-4000-8000-000000000062', 'give', '10000000-0000-4000-8000-000000000004', 10, '10000000-0000-4000-8000-000000000010', '20000000-0000-4000-8000-000000000021', null, null, null, now() - interval '13072 minutes'),
+  ('60000000-0000-4000-8000-000000000070', 'hold', '10000000-0000-4000-8000-000000000004', 100, null, null, '80000000-0000-4000-8000-000000000004', null, null, now() - interval '12960 minutes'),
+  ('60000000-0000-4000-8000-000000000071', 'spend', '10000000-0000-4000-8000-000000000004', 100, null, null, '80000000-0000-4000-8000-000000000004', null, 'kudos-seed@example.com', now() - interval '10080 minutes'),
+  ('60000000-0000-4000-8000-000000000078', 'hold', '10000000-0000-4000-8000-000000000008', 300, null, null, '80000000-0000-4000-8000-000000000008', null, null, now() - interval '8640 minutes'),
+  ('60000000-0000-4000-8000-000000000063', 'give', '10000000-0000-4000-8000-000000000001', 10, '10000000-0000-4000-8000-000000000009', '20000000-0000-4000-8000-000000000008', null, null, null, now() - interval '7672 minutes'),
+  ('60000000-0000-4000-8000-000000000064', 'give', '10000000-0000-4000-8000-000000000013', 10, '10000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000009', null, null, null, now() - interval '7527 minutes'),
+  ('60000000-0000-4000-8000-000000000069', 'hold', '10000000-0000-4000-8000-000000000003', 300, null, null, '80000000-0000-4000-8000-000000000003', null, null, now() - interval '7200 minutes'),
+  ('60000000-0000-4000-8000-000000000079', 'release', '10000000-0000-4000-8000-000000000008', 300, null, null, '80000000-0000-4000-8000-000000000008', null, 'kudos-seed@example.com', now() - interval '7200 minutes'),
+  ('60000000-0000-4000-8000-000000000065', 'give', '10000000-0000-4000-8000-000000000008', 10, '10000000-0000-4000-8000-000000000015', '20000000-0000-4000-8000-000000000011', null, null, null, now() - interval '4407 minutes'),
+  ('60000000-0000-4000-8000-000000000067', 'hold', '10000000-0000-4000-8000-000000000001', 250, null, null, '80000000-0000-4000-8000-000000000001', null, null, now() - interval '2880 minutes'),
+  ('60000000-0000-4000-8000-000000000068', 'hold', '10000000-0000-4000-8000-000000000002', 200, null, null, '80000000-0000-4000-8000-000000000002', null, null, now() - interval '1440 minutes'),
+  ('60000000-0000-4000-8000-000000000066', 'give', '10000000-0000-4000-8000-000000000013', 50, '10000000-0000-4000-8000-000000000010', '20000000-0000-4000-8000-000000000005', null, null, null, now() - interval '542 minutes')
+on conflict (id) do nothing;
+
 commit;

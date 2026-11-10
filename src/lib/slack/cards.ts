@@ -1,4 +1,6 @@
+import { appLink } from "@/lib/config";
 import type { CompanyValue, Person } from "@/lib/domain/types";
+import { pointsPhrase } from "@/lib/points/math";
 import type { Block } from "./client";
 import { joinNames, mention, quote } from "./mrkdwn";
 
@@ -33,17 +35,28 @@ export function kudosCard(input: KudosCardInput): { text: string; blocks: Block[
   return { text: `${headline}${input.value ? ` for ${input.value.name}` : ""}`, blocks };
 }
 
-/** The DM each recipient gets. */
+/** The DM each recipient gets. Points (if any) are only mentioned here, never on the public card. */
 export function kudosDm(
-  input: KudosCardInput & { recipient: Person; cardPermalink: string | null },
+  input: KudosCardInput & { recipient: Person; cardPermalink: string | null; points?: number },
 ): { text: string; blocks: Block[] } {
   const others = input.recipients.filter((r) => r.id !== input.recipient.id);
   const withOthers = others.length > 0 ? ` (together with ${joinNames(others.map(mention))})` : "";
-  const headline = `:sparkles: You got kudos from ${mention(input.giver)}${withOthers}!`;
+  const points = input.points ?? 0;
+  const headline = `:sparkles: You got kudos from ${mention(input.giver)}${withOthers}${points > 0 ? `, with ${pointsPhrase(points)}` : ""}!`;
   const blocks: Block[] = [
     { type: "section", text: { type: "mrkdwn", text: `*${headline}*` } },
     { type: "section", text: { type: "mrkdwn", text: quote(input.message) } },
   ];
+  if (points > 0) {
+    const shop = appLink("/prizes");
+    blocks.push({
+      type: "section",
+      text: {
+        type: "mrkdwn",
+        text: `:gem: *+${pointsPhrase(points)}* added to your balance. ${shop ? `<${shop}|Browse prizes>` : "Browse prizes on the Kudos site"} or type \`/kudos balance\`.`,
+      },
+    });
+  }
   const context: string[] = [];
   const value = valueLine(input.value);
   if (value) context.push(value);

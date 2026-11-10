@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480" role="img" aria-label="Navy T-shirt">
+  <rect width="640" height="480" fill="#dfe6ff"/>
+  <path d="M250 80 200 96 110 150l40 80 50-24v194h240V206l50 24 40-80-90-54-50-16c-8 34-36 54-70 54s-62-20-70-54z" fill="#26346b"/>
+  <path d="M250 80c8 34 36 54 70 54s62-20 70-54" fill="none" stroke="#ffffff" stroke-opacity="0.35" stroke-width="8"/>
+  <circle cx="380" cy="190" r="16" fill="#ffffff" fill-opacity="0.5"/>
+</svg>

@@ -1,6 +1,42 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { CelebrationDate, CelebrationKind, CompanyValue, Kudos, KudosSource, Person, Settings } from "@/lib/domain/types";
-import type { KudosQuery, KudosStore, NewKudos, SlackPersonInput, ValueInput } from "./store";
+import { PRIZE_IMAGE_BUCKET } from "@/lib/config";
+import type {
+  CelebrationDate,
+  CelebrationKind,
+  CompanyValue,
+  FulfillmentProviderId,
+  Kudos,
+  KudosSource,
+  LedgerEntry,
+  LedgerKind,
+  Person,
+  PointsConfig,
+  Prize,
+  PrizeCategory,
+  PrizeImage,
+  PrizeType,
+  Redemption,
+  RedemptionStatus,
+  Settings,
+} from "@/lib/domain/types";
+import { denominationKey, stockToSave, syncChildren, variantKey } from "./prize-sync";
+import {
+  PointsRuleError,
+  type KudosQuery,
+  type KudosStore,
+  type LedgerQuery,
+  type NewKudos,
+  type NewKudosWithPoints,
+  type NewRedemption,
+  type PointsAdjustmentInput,
+  type PrizeImageInput,
+  type PrizeInput,
+  type PrizeQuery,
+  type RedemptionQuery,
+  type RedemptionTransitionInput,
+  type SlackPersonInput,
+  type ValueInput,
+} from "./store";
 
 interface PersonRow {
   id: string;
@@ -51,9 +87,233 @@ interface SettingsRow {
   celebrations_enabled: boolean;
   last_recap_week_start: string | null;
   last_celebrations_date: string | null;
+  points_enabled: boolean;
+  monthly_allowance: number;
+  point_options: number[];
+  leaderboard_enabled: boolean;
+  /** numeric comes back from PostgREST as a number or a string. */
+  dollars_per_point: number | string;
+  fulfillment_channel_id: string | null;
+}
+
+interface LedgerRow {
+  id: string;
+  kind: LedgerKind;
+  person_id: string;
+  amount: number;
+  giver_id: string | null;
+  kudos_id: string | null;
+  redemption_id: string | null;
+  reason: string | null;
+  created_by: string | null;
+  created_at: string;
+}
+
+interface DenominationRow {
+  id: string;
+  prize_id: string;
+  value_cents: number;
+  point_cost: number;
+  is_active: boolean;
+  sort_order: number;
+}
+
+interface VariantRow {
+  id: string;
+  prize_id: string;
+  size: string;
+  color: string;
+  stock: number;
+  is_active: boolean;
+  sort_order: number;
+}
+
+interface ImageRow {
+  id: string;
+  prize_id: string;
+  storage_path: string | null;
+  url: string | null;
+  alt: string;
+  sort_order: number;
+}
+
+interface PrizeRow {
+  id: string;
+  type: PrizeType;
+  category: PrizeCategory;
+  name: string;
+  description: string;
+  brand: string | null;
+  point_cost: number | null;
+  stock: number | null;
+  is_published: boolean;
+  is_archived: boolean;
+  is_example: boolean;
+  sort_order: number;
+  created_at: string;
+  prize_denominations?: DenominationRow[];
+  prize_variants?: VariantRow[];
+  prize_images?: ImageRow[];
+}
+
+interface RedemptionRow {
+  id: string;
+  person_id: string;
+  prize_id: string;
+  denomination_id: string | null;
+  variant_id: string | null;
+  prize_name: string;
+  option_label: string | null;
+  points: number;
+  stock_reserved: boolean;
+  status: RedemptionStatus;
+  ship_name: string | null;
+  ship_line1: string | null;
+  ship_line2: string | null;
+  ship_city: string | null;
+  ship_region: string | null;
+  ship_postal_code: string | null;
+  ship_country: string | null;
+  ship_phone: string | null;
+  tracking_url: string | null;
+  admin_note: string | null;
+  provider: FulfillmentProviderId;
+  provider_ref: string | null;
+  requested_at: string;
+  approved_at: string | null;
+  ordered_at: string | null;
+  shipped_at: string | null;
+  delivered_at: string | null;
+  declined_at: string | null;
 }
 
 const PAGE_SIZE = 1000;
+const PRIZE_SELECT = "*, prize_denominations(*), prize_variants(*), prize_images(*)";
+/** Signed prize image URLs last an hour (pages are rendered per request). */
+const SIGNED_URL_SECONDS = 3600;
+
+const date = (v: string | null) => (v ? new Date(v) : null);
+const bySort = <T extends { sort_order: number }>(rows: T[] | undefined) => [...(rows ?? [])].sort((a, b) => a.sort_order - b.sort_order);
+
+function toLedger(r: LedgerRow): LedgerEntry {
+  return {
+    id: r.id,
+    kind: r.kind,
+    personId: r.person_id,
+    amount: r.amount,
+    giverId: r.giver_id,
+    kudosId: r.kudos_id,
+    redemptionId: r.redemption_id,
+    reason: r.reason,
+    createdBy: r.created_by,
+    createdAt: new Date(r.created_at),
+  };
+}
+
+function toPrize(r: PrizeRow): Prize {
+  return {
+    id: r.id,
+    type: r.type,
+    category: r.category,
+    name: r.name,
+    description: r.description,
+    brand: r.brand,
+    pointCost: r.point_cost,
+    stock: r.stock,
+    isPublished: r.is_published,
+    isArchived: r.is_archived,
+    isExample: r.is_example,
+    sortOrder: r.sort_order,
+    denominations: bySort(r.prize_denominations).map((d) => ({
+      id: d.id,
+      prizeId: d.prize_id,
+      valueCents: d.value_cents,
+      pointCost: d.point_cost,
+      isActive: d.is_active,
+      sortOrder: d.sort_order,
+    })),
+    variants: bySort(r.prize_variants).map((v) => ({
+      id: v.id,
+      prizeId: v.prize_id,
+      size: v.size,
+      color: v.color,
+      stock: v.stock,
+      isActive: v.is_active,
+      sortOrder: v.sort_order,
+    })),
+    images: bySort(r.prize_images).map((i) => ({
+      id: i.id,
+      prizeId: i.prize_id,
+      storagePath: i.storage_path,
+      url: i.url,
+      alt: i.alt,
+      sortOrder: i.sort_order,
+    })),
+    createdAt: new Date(r.created_at),
+  };
+}
+
+function toRedemption(r: RedemptionRow): Redemption {
+  return {
+    id: r.id,
+    personId: r.person_id,
+    prizeId: r.prize_id,
+    denominationId: r.denomination_id,
+    variantId: r.variant_id,
+    prizeName: r.prize_name,
+    optionLabel: r.option_label,
+    points: r.points,
+    stockReserved: r.stock_reserved,
+    status: r.status,
+    shipping:
+      r.ship_line1 && r.ship_name && r.ship_city && r.ship_postal_code && r.ship_country
+        ? {
+            name: r.ship_name,
+            line1: r.ship_line1,
+            line2: r.ship_line2,
+            city: r.ship_city,
+            region: r.ship_region,
+            postalCode: r.ship_postal_code,
+            country: r.ship_country,
+            phone: r.ship_phone ?? "",
+          }
+        : null,
+    trackingUrl: r.tracking_url,
+    adminNote: r.admin_note,
+    provider: r.provider,
+    providerRef: r.provider_ref,
+    requestedAt: new Date(r.requested_at),
+    approvedAt: date(r.approved_at),
+    orderedAt: date(r.ordered_at),
+    shippedAt: date(r.shipped_at),
+    deliveredAt: date(r.delivered_at),
+    declinedAt: date(r.declined_at),
+  };
+}
+
+function prizeColumns(p: PrizeInput) {
+  return {
+    type: p.type,
+    category: p.category,
+    name: p.name.trim(),
+    description: p.description.trim(),
+    brand: p.brand?.trim() || null,
+    point_cost: p.pointCost,
+    stock: p.stock,
+    is_published: p.isPublished,
+    sort_order: p.sortOrder,
+  };
+}
+
+/** Points rules raise plain exceptions (SQLSTATE P0001) with a message meant for people. */
+function rpcResult<T>(result: { data: unknown; error: { message: string; code?: string } | null }, what: string): T {
+  if (result.error) {
+    if (result.error.code === "P0001") throw new PointsRuleError(result.error.message);
+    throw new Error(`${what}: ${result.error.message}`);
+  }
+  if (result.data === null || result.data === undefined) throw new Error(`${what}: no data`);
+  return result.data as T;
+}
 
 function toPerson(r: PersonRow): Person {
   return {
@@ -113,6 +373,12 @@ function toSettings(r: SettingsRow): Settings {
     celebrationsEnabled: r.celebrations_enabled,
     lastRecapWeekStart: r.last_recap_week_start,
     lastCelebrationsDate: r.last_celebrations_date,
+    pointsEnabled: r.points_enabled,
+    monthlyAllowance: r.monthly_allowance,
+    pointOptions: [...r.point_options].sort((a, b) => a - b),
+    leaderboardEnabled: r.leaderboard_enabled,
+    dollarsPerPoint: Number(r.dollars_per_point),
+    fulfillmentChannelId: r.fulfillment_channel_id,
   };
 }
 
@@ -124,6 +390,12 @@ function settingsColumns(s: Partial<Settings>): Partial<SettingsRow> {
   if (s.celebrationsEnabled !== undefined) out.celebrations_enabled = s.celebrationsEnabled;
   if (s.lastRecapWeekStart !== undefined) out.last_recap_week_start = s.lastRecapWeekStart;
   if (s.lastCelebrationsDate !== undefined) out.last_celebrations_date = s.lastCelebrationsDate;
+  if (s.pointsEnabled !== undefined) out.points_enabled = s.pointsEnabled;
+  if (s.monthlyAllowance !== undefined) out.monthly_allowance = s.monthlyAllowance;
+  if (s.pointOptions !== undefined) out.point_options = s.pointOptions;
+  if (s.leaderboardEnabled !== undefined) out.leaderboard_enabled = s.leaderboardEnabled;
+  if (s.dollarsPerPoint !== undefined) out.dollars_per_point = s.dollarsPerPoint;
+  if (s.fulfillmentChannelId !== undefined) out.fulfillment_channel_id = s.fulfillmentChannelId;
   return out;
 }
 
@@ -279,5 +551,285 @@ export class SupabaseStore implements KudosStore {
         "update settings",
       ) as SettingsRow,
     );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Points
+  // ---------------------------------------------------------------------------
+
+  async getPointsConfig(): Promise<PointsConfig> {
+    const row = check(await this.db.rpc("points_config").single(), "points config") as {
+      points_enabled: boolean;
+      monthly_allowance: number;
+      point_options: number[];
+      leaderboard_enabled: boolean;
+    };
+    return {
+      pointsEnabled: row.points_enabled,
+      monthlyAllowance: row.monthly_allowance,
+      pointOptions: [...row.point_options].sort((a, b) => a - b),
+      leaderboardEnabled: row.leaderboard_enabled,
+    };
+  }
+
+  async listLedger(query: LedgerQuery = {}) {
+    const out: LedgerEntry[] = [];
+    for (let offset = 0; ; offset += PAGE_SIZE) {
+      let q = this.db.from("points_ledger").select("*").order("created_at").order("id");
+      if (query.personId) q = q.eq("person_id", query.personId);
+      if (query.giverId) q = q.eq("kind", "give").eq("giver_id", query.giverId);
+      if (query.kinds) q = q.in("kind", query.kinds);
+      if (query.from) q = q.gte("created_at", query.from.toISOString());
+      if (query.to) q = q.lt("created_at", query.to.toISOString());
+      const rows = check(await q.range(offset, offset + PAGE_SIZE - 1), "list ledger") as LedgerRow[];
+      out.push(...rows.map(toLedger));
+      if (rows.length < PAGE_SIZE) break;
+    }
+    return out;
+  }
+
+  async pointsLeaderboard(query: { from?: Date; to?: Date; limit: number }) {
+    const rows = check(
+      await this.db.rpc("points_leaderboard", {
+        p_from: query.from?.toISOString() ?? null,
+        p_to: query.to?.toISOString() ?? null,
+        p_limit: query.limit,
+      }),
+      "leaderboard",
+    ) as { person_id: string; earned: number; givers: number }[];
+    return rows.map((r) => ({ personId: r.person_id, earned: r.earned, givers: r.givers }));
+  }
+
+  async insertKudosWithPoints(input: NewKudosWithPoints) {
+    const row = rpcResult<KudosRow>(
+      await this.db
+        .rpc("create_kudos_with_points", {
+          p_giver_id: input.giverId,
+          p_recipient_ids: input.recipientIds,
+          p_points: input.points,
+          p_value_id: input.valueId,
+          p_message: input.message,
+          p_source: input.source,
+          p_context_permalink: input.contextPermalink,
+          p_timezone: input.timeZone,
+        })
+        .single(),
+      "create kudos with points",
+    );
+    return toKudos({ ...row, kudos_recipients: input.recipientIds.map((person_id) => ({ person_id })) });
+  }
+
+  async adjustPoints(input: PointsAdjustmentInput) {
+    return toLedger(
+      rpcResult<LedgerRow>(
+        await this.db
+          .rpc("adjust_points", { p_person_id: input.personId, p_amount: input.amount, p_reason: input.reason, p_actor: input.actor })
+          .single(),
+        "adjust points",
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Prize catalogue
+  // ---------------------------------------------------------------------------
+
+  async listPrizes(query: PrizeQuery = {}) {
+    let q = this.db.from("prizes").select(PRIZE_SELECT).order("sort_order").order("name");
+    if (!query.includeHidden) q = q.eq("is_published", true).eq("is_archived", false);
+    return (check(await q, "list prizes") as PrizeRow[]).map(toPrize);
+  }
+
+  async getPrize(id: string) {
+    const res = await this.db.from("prizes").select(PRIZE_SELECT).eq("id", id).maybeSingle();
+    if (res.error) throw new Error(`get prize: ${res.error.message}`);
+    return res.data ? toPrize(res.data as PrizeRow) : null;
+  }
+
+  async savePrize(id: string | null, input: PrizeInput) {
+    let prizeId = id;
+    if (prizeId) {
+      const columns: Partial<ReturnType<typeof prizeColumns>> = prizeColumns(input);
+      // Unchanged stock field: keep the current value (requests may have reserved units since).
+      if (input.stockWas !== undefined && input.stock === input.stockWas) delete columns.stock;
+      check(await this.db.from("prizes").update(columns).eq("id", prizeId).select("id").single(), "update prize");
+    } else {
+      prizeId = (check(await this.db.from("prizes").insert(prizeColumns(input)).select("id").single(), "create prize") as { id: string }).id;
+    }
+    const existing = (await this.getPrize(prizeId))!;
+
+    const denoms = syncChildren(existing.denominations, input.denominations, denominationKey, denominationKey);
+    for (const u of denoms.update) {
+      const res = await this.db
+        .from("prize_denominations")
+        .update({ point_cost: u.input.pointCost, is_active: u.input.isActive, sort_order: u.sortOrder })
+        .eq("id", u.id);
+      if (res.error) throw new Error(`save amount: ${res.error.message}`);
+    }
+    if (denoms.insert.length > 0) {
+      const res = await this.db.from("prize_denominations").insert(
+        denoms.insert.map((i) => ({
+          prize_id: prizeId,
+          value_cents: i.input.valueCents,
+          point_cost: i.input.pointCost,
+          is_active: i.input.isActive,
+          sort_order: i.sortOrder,
+        })),
+      );
+      if (res.error) throw new Error(`add amount: ${res.error.message}`);
+    }
+    if (denoms.deactivate.length > 0) {
+      const res = await this.db.from("prize_denominations").update({ is_active: false }).in("id", denoms.deactivate);
+      if (res.error) throw new Error(`retire amount: ${res.error.message}`);
+    }
+
+    const variants = syncChildren(existing.variants, input.variants, variantKey, variantKey);
+    for (const u of variants.update) {
+      // The size and color are the row's key and never change; only stock, order and status do.
+      const keep = stockToSave(u.input, u.input.id === u.id, Number.NaN);
+      const patch: Record<string, unknown> = { is_active: u.input.isActive, sort_order: u.sortOrder };
+      if (!Number.isNaN(keep)) patch.stock = keep;
+      const res = await this.db.from("prize_variants").update(patch).eq("id", u.id);
+      if (res.error) throw new Error(`save variant: ${res.error.message}`);
+    }
+    if (variants.insert.length > 0) {
+      const res = await this.db.from("prize_variants").insert(
+        variants.insert.map((i) => ({
+          prize_id: prizeId,
+          size: i.input.size.trim(),
+          color: i.input.color.trim(),
+          stock: i.input.stock,
+          is_active: i.input.isActive,
+          sort_order: i.sortOrder,
+        })),
+      );
+      if (res.error) throw new Error(`add variant: ${res.error.message}`);
+    }
+    if (variants.deactivate.length > 0) {
+      const res = await this.db.from("prize_variants").update({ is_active: false }).in("id", variants.deactivate);
+      if (res.error) throw new Error(`retire variant: ${res.error.message}`);
+    }
+
+    return (await this.getPrize(prizeId))!;
+  }
+
+  async setPrizeFlags(id: string, flags: { isPublished?: boolean; isArchived?: boolean }) {
+    const patch: Record<string, boolean> = {};
+    if (flags.isPublished !== undefined) patch.is_published = flags.isPublished;
+    if (flags.isArchived !== undefined) patch.is_archived = flags.isArchived;
+    check(await this.db.from("prizes").update(patch).eq("id", id).select("id").single(), "update prize");
+  }
+
+  async addPrizeImage(prizeId: string, image: PrizeImageInput) {
+    const count = await this.db.from("prize_images").select("id", { count: "exact", head: true }).eq("prize_id", prizeId);
+    const row = check(
+      await this.db
+        .from("prize_images")
+        .insert({ prize_id: prizeId, storage_path: image.storagePath, url: image.url, alt: image.alt, sort_order: count.count ?? 0 })
+        .select("*")
+        .single(),
+      "add image",
+    ) as ImageRow;
+    return { id: row.id, prizeId: row.prize_id, storagePath: row.storage_path, url: row.url, alt: row.alt, sortOrder: row.sort_order };
+  }
+
+  async removePrizeImage(imageId: string) {
+    // The Storage object is kept: duplicated prizes may share it.
+    const res = await this.db.from("prize_images").delete().eq("id", imageId);
+    if (res.error) throw new Error(`remove image: ${res.error.message}`);
+  }
+
+  async uploadPrizeImage(path: string, data: Blob, contentType: string) {
+    const res = await this.db.storage.from(PRIZE_IMAGE_BUCKET).upload(path, data, { contentType, upsert: false });
+    if (res.error) throw new Error(`upload image: ${res.error.message}`);
+  }
+
+  async prizeImageUrls(images: PrizeImage[]) {
+    const out = new Map<string, string>();
+    const stored = images.filter((i) => i.storagePath);
+    if (stored.length > 0) {
+      const res = await this.db.storage.from(PRIZE_IMAGE_BUCKET).createSignedUrls(
+        [...new Set(stored.map((i) => i.storagePath!))],
+        SIGNED_URL_SECONDS,
+      );
+      const byPath = new Map((res.data ?? []).filter((d) => d.signedUrl).map((d) => [d.path, d.signedUrl]));
+      for (const i of stored) {
+        const url = byPath.get(i.storagePath!);
+        if (url) out.set(i.id, url);
+      }
+    }
+    for (const i of images) if (i.url) out.set(i.id, i.url);
+    return out;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Redemptions
+  // ---------------------------------------------------------------------------
+
+  async listRedemptions(query: RedemptionQuery = {}) {
+    const out: Redemption[] = [];
+    for (let offset = 0; ; offset += PAGE_SIZE) {
+      let q = this.db.from("redemptions").select("*").order("requested_at", { ascending: false }).order("id");
+      if (query.personId) q = q.eq("person_id", query.personId);
+      if (query.statuses) q = q.in("status", query.statuses);
+      if (query.from) q = q.gte("requested_at", query.from.toISOString());
+      const pageSize = query.limit ? Math.min(PAGE_SIZE, query.limit - out.length) : PAGE_SIZE;
+      const rows = check(await q.range(offset, offset + pageSize - 1), "list redemptions") as RedemptionRow[];
+      out.push(...rows.map(toRedemption));
+      if (rows.length < pageSize || (query.limit && out.length >= query.limit)) break;
+    }
+    return out;
+  }
+
+  async getRedemption(id: string) {
+    const res = await this.db.from("redemptions").select("*").eq("id", id).maybeSingle();
+    if (res.error) throw new Error(`get redemption: ${res.error.message}`);
+    return res.data ? toRedemption(res.data as RedemptionRow) : null;
+  }
+
+  async requestRedemption(input: NewRedemption) {
+    const s = input.shipping;
+    const shipping = s
+      ? { name: s.name, line1: s.line1, line2: s.line2, city: s.city, region: s.region, postal_code: s.postalCode, country: s.country, phone: s.phone }
+      : null;
+    return toRedemption(
+      rpcResult<RedemptionRow>(
+        await this.db
+          .rpc("request_redemption", {
+            p_person_id: input.personId,
+            p_prize_id: input.prizeId,
+            p_denomination_id: input.denominationId,
+            p_variant_id: input.variantId,
+            p_shipping: shipping,
+          })
+          .single(),
+        "request redemption",
+      ),
+    );
+  }
+
+  async transitionRedemption(input: RedemptionTransitionInput) {
+    return toRedemption(
+      rpcResult<RedemptionRow>(
+        await this.db
+          .rpc("transition_redemption", {
+            p_redemption_id: input.redemptionId,
+            p_to: input.to,
+            p_actor: input.actor,
+            p_note: input.note ?? null,
+            p_tracking_url: input.trackingUrl ?? null,
+            p_gift_card_code: input.giftCardCode ?? null,
+            p_provider_ref: input.providerRef ?? null,
+          })
+          .single(),
+        "update redemption",
+      ),
+    );
+  }
+
+  async getGiftCardCode(redemptionId: string) {
+    const res = await this.db.from("redemption_codes").select("code").eq("redemption_id", redemptionId).maybeSingle();
+    if (res.error) throw new Error(`get code: ${res.error.message}`);
+    return (res.data as { code: string } | null)?.code ?? null;
   }
 }

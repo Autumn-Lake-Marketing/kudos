@@ -1,0 +1,139 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Header } from "@/components/Header";
+import { PrizeImage } from "@/components/shop/PrizeImage";
+import {
+  CATEGORIES,
+  CATEGORY_LABELS,
+  filterPrizes,
+  isInStock,
+  minCost,
+  parseShopFilters,
+  prizeOptions,
+  type ShopFilters,
+} from "@/lib/points/catalogue";
+import { balanceOf } from "@/lib/points/math";
+import { getShopContext } from "@/lib/shop/context";
+
+export const dynamic = "force-dynamic";
+
+function shopHref(filters: ShopFilters, patch: Partial<ShopFilters>): string {
+  const f = { ...filters, ...patch };
+  const params = new URLSearchParams();
+  if (f.category) params.set("category", f.category);
+  if (f.minPoints !== null) params.set("min", String(f.minPoints));
+  if (f.maxPoints !== null) params.set("max", String(f.maxPoints));
+  if (f.inStockOnly) params.set("stock", "1");
+  const query = params.toString();
+  return query ? `/prizes?${query}` : "/prizes";
+}
+
+export default async function PrizesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const { user, store, me, isAdmin, config } = await getShopContext("/prizes");
+  if (!config.pointsEnabled) notFound();
+
+  const filters = parseShopFilters(await searchParams);
+  const [prizes, own] = await Promise.all([store.listPrizes(), me ? store.listLedger({ personId: me.id }) : Promise.resolve([])]);
+  const shown = filterPrizes(prizes, filters);
+  const urls = await store.prizeImageUrls(shown.flatMap((p) => p.images.slice(0, 1)));
+  const available = me ? balanceOf(own, me.id).available : 0;
+  const counts = new Map(CATEGORIES.map((c) => [c, prizes.filter((p) => p.category === c).length]));
+  const filtered = filters.minPoints !== null || filters.maxPoints !== null || filters.inStockOnly;
+
+  return (
+    <>
+      <Header email={user.email} isAdmin={isAdmin} points={config} />
+      <main className="page">
+        <div className="shop-head">
+          <div>
+            <h1>Prize shop</h1>
+            <p className="muted">Turn the points your teammates gave you into something nice.</p>
+          </div>
+          {me ? (
+            <p className="balance-chip" aria-label="Your balance">
+              <strong>{available.toLocaleString("en-US")}</strong> points to spend
+            </p>
+          ) : null}
+        </div>
+        {!me ? (
+          <div className="notice">We couldn&apos;t match your sign-in email to a teammate, so you can browse but not redeem.</div>
+        ) : null}
+
+        <nav className="category-tabs" aria-label="Categories">
+          <Link href={shopHref(filters, { category: null })} className={filters.category === null ? "chip selected" : "chip"} aria-current={filters.category === null ? "page" : undefined}>
+            All <span>{prizes.length}</span>
+          </Link>
+          {CATEGORIES.map((c) => (
+            <Link key={c} href={shopHref(filters, { category: c })} className={filters.category === c ? "chip selected" : "chip"} aria-current={filters.category === c ? "page" : undefined}>
+              {CATEGORY_LABELS[c]} <span>{counts.get(c)}</span>
+            </Link>
+          ))}
+        </nav>
+
+        <form className="filter-bar" method="get" action="/prizes">
+          {filters.category ? <input type="hidden" name="category" value={filters.category} /> : null}
+          <label className="field inline">
+            <span>Points from</span>
+            <input type="number" name="min" min={0} step={1} inputMode="numeric" defaultValue={filters.minPoints ?? ""} placeholder="0" />
+          </label>
+          <label className="field inline">
+            <span>to</span>
+            <input type="number" name="max" min={0} step={1} inputMode="numeric" defaultValue={filters.maxPoints ?? ""} placeholder="Any" />
+          </label>
+          <label className="check">
+            <input type="checkbox" name="stock" value="1" defaultChecked={filters.inStockOnly} /> In stock only
+          </label>
+          <button type="submit" className="button secondary small">
+            Apply
+          </button>
+          {filtered ? (
+            <Link href={shopHref(filters, { minPoints: null, maxPoints: null, inStockOnly: false })} className="button ghost small">
+              Clear filters
+            </Link>
+          ) : null}
+        </form>
+
+        {shown.length === 0 ? (
+          <p className="card muted empty">No prizes match. Try another category or clear the filters.</p>
+        ) : (
+          <ul className="prize-grid">
+            {shown.map((p) => {
+              const cost = minCost(p) ?? 0;
+              const inStock = isInStock(p);
+              const several = prizeOptions(p).length > 1;
+              const short = cost - available;
+              return (
+                <li key={p.id}>
+                  <Link href={`/prizes/${p.id}`} className={inStock ? "prize-card" : "prize-card sold-out"}>
+                    <div className="prize-card-media">
+                      <PrizeImage src={urls.get(p.images[0]?.id ?? "")} alt={p.images[0]?.alt ?? ""} type={p.type} />
+                      <span className="prize-tag">{CATEGORY_LABELS[p.category]}</span>
+                      {p.isExample ? <span className="prize-tag example">Example</span> : null}
+                    </div>
+                    <div className="prize-card-body">
+                      <h2>{p.name}</h2>
+                      {p.brand ? <p className="muted small">{p.brand}</p> : null}
+                      <p className="prize-cost">
+                        {several ? <span className="muted">from </span> : null}
+                        <strong>{cost.toLocaleString("en-US")}</strong> pts
+                      </p>
+                      <p className="prize-status small">
+                        {!inStock ? (
+                          <span className="pill warn">Out of stock</span>
+                        ) : me && short <= 0 ? (
+                          <span className="affordable">✓ You can redeem this</span>
+                        ) : me ? (
+                          <span className="muted">{short.toLocaleString("en-US")} more points to go</span>
+                        ) : null}
+                      </p>
+                    </div>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </main>
+    </>
+  );
+}

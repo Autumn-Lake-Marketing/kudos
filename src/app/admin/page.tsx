@@ -8,6 +8,7 @@ import { requireAdminPage } from "@/lib/auth/guards";
 import { appTimezone } from "@/lib/config";
 import { getUserStore } from "@/lib/data";
 import { percent } from "@/lib/format";
+import { formatUsd, monthWindow, spendEstimate, totalOf } from "@/lib/points/math";
 import { formatCalendarDate } from "@/lib/time/zoned";
 
 export const dynamic = "force-dynamic";
@@ -22,11 +23,18 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   const weeks = lastWeeks(new Date(), timeZone, weeksCount);
 
   const store = await getUserStore();
-  const [kudos, people, values] = await Promise.all([
-    store.listKudos({ from: weeks[0]!.start, to: weeks[weeks.length - 1]!.end }),
+  const range = { start: weeks[0]!.start, end: weeks[weeks.length - 1]!.end };
+  const month = monthWindow(new Date(), timeZone);
+  const [kudos, people, values, settings] = await Promise.all([
+    store.listKudos({ from: range.start, to: range.end }),
     store.listPeople(),
     store.listValues({ includeInactive: true }),
+    store.getSettings(),
   ]);
+  // Points analytics only when points are on (Phase 1 dashboard otherwise).
+  const ledger = settings.pointsEnabled
+    ? await store.listLedger({ kinds: ["give", "spend"], from: range.start < month.start ? range.start : month.start })
+    : null;
 
   const perWeek = kudosPerWeek(kudos, weeks);
   const byValue = kudosByValue(kudos, values);
@@ -61,6 +69,18 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
         <StatTile label="Giving participation" value={percent(part.givingRate)} note={`${part.givers} of ${part.activePeople} gave kudos`} />
         <StatTile label="Average per week" value={(kudos.length / weeksCount).toFixed(1)} />
       </div>
+
+      {ledger ? (
+        <div className="stat-row">
+          <StatTile label="Points given" value={totalOf(ledger, "give", range).toLocaleString("en-US")} note={`With kudos, last ${weeksCount} weeks`} />
+          <StatTile label="Points redeemed" value={totalOf(ledger, "spend", range).toLocaleString("en-US")} note={`Spent on placed orders, last ${weeksCount} weeks`} />
+          <StatTile
+            label="Spend estimate this month"
+            value={formatUsd(spendEstimate(ledger, month, settings.dollarsPerPoint).dollars)}
+            note={`Points spent this month × ${formatUsd(settings.dollarsPerPoint)}`}
+          />
+        </div>
+      ) : null}
 
       <section className="card">
         <h2>Kudos over time</h2>

@@ -40,7 +40,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 const { getSessionUser } = await import("@/lib/auth/session");
-const { getUserStore } = await import("@/lib/data");
+const { getUserStore, getPointsWriter } = await import("@/lib/data");
 const { default: LoginPage } = await import("@/app/login/page");
 const { signInWithGoogle } = await import("@/app/login/actions");
 const { default: RootLayout } = await import("@/app/layout");
@@ -93,6 +93,11 @@ describe("open access off (the default): sign-in is required", () => {
     expect(await storeClientKind()).toBe("user");
   });
 
+  it("points writes use the service role, because only it may run the points functions", async () => {
+    const writer = (await getPointsWriter()) as unknown as { db: { kind: string } };
+    expect(writer.db.kind).toBe("service");
+  });
+
   it("the sign-in page is shown and the button starts Google sign-in", async () => {
     await expect(loginPage()).resolves.toBeTruthy();
     await expect(signInWithGoogle(signInForm("/"))).rejects.toThrow("REDIRECT:https://accounts.example.com/oauth");
@@ -126,6 +131,11 @@ describe("open access on (KUDOS_OPEN_ACCESS=1) on a Vercel production build", ()
 
   it("the stand-in reads real Supabase data through the server-side service client", async () => {
     expect(await storeClientKind()).toBe("service");
+  });
+
+  it("points writes (redeem, approve, adjust) still go through the server-side service client", async () => {
+    const writer = (await getPointsWriter()) as unknown as { db: { kind: string } };
+    expect(writer.db.kind).toBe("service");
   });
 
   it("/login sends you home", async () => {

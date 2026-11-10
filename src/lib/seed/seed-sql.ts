@@ -11,6 +11,65 @@ function rows(values: (string | number | boolean | null)[][]): string {
   return values.map((r) => `  (${r.map(lit).join(", ")})`).join(",\n");
 }
 
+/** A raw SQL expression (used for relative timestamps), never quoted. */
+class Raw {
+  constructor(readonly sql: string) {}
+}
+
+const ago = (minutes: number | undefined) => new Raw(minutes === undefined ? "null" : `now() - interval '${minutes} minutes'`);
+
+function mixedRows(values: (string | number | boolean | null | Raw)[][]): string {
+  return values.map((r) => `  (${r.map((v) => (v instanceof Raw ? v.sql : lit(v))).join(", ")})`).join(",\n");
+}
+
+/** Phase 2: the example catalogue, points history and redemptions. */
+function renderPointsSql(data: ReturnType<typeof buildFakeData>): string {
+  const prizes = data.prizes;
+  const denominations = prizes.flatMap((p) => p.denominations);
+  const variants = prizes.flatMap((p) => p.variants);
+  const images = prizes.flatMap((p) => p.images);
+  return `
+-- Phase 2: example prizes (labeled as editable examples), points history and redemptions in
+-- every status. Images are generic placeholders served from /prize-placeholders.
+
+insert into public.prizes (id, type, category, name, description, brand, point_cost, stock, is_published, is_archived, is_example, sort_order) values
+${rows(prizes.map((p) => [p.id, p.type, p.category, p.name, p.description, p.brand, p.pointCost, p.stock, p.isPublished, p.isArchived, p.isExample, p.sortOrder]))}
+on conflict (id) do nothing;
+
+insert into public.prize_denominations (id, prize_id, value_cents, point_cost, is_active, sort_order) values
+${rows(denominations.map((d) => [d.id, d.prizeId, d.valueCents, d.pointCost, d.isActive, d.sortOrder]))}
+on conflict (id) do nothing;
+
+insert into public.prize_variants (id, prize_id, size, color, stock, is_active, sort_order) values
+${rows(variants.map((v) => [v.id, v.prizeId, v.size, v.color, v.stock, v.isActive, v.sortOrder]))}
+on conflict (id) do nothing;
+
+insert into public.prize_images (id, prize_id, storage_path, url, alt, sort_order) values
+${rows(images.map((i) => [i.id, i.prizeId, i.storagePath, i.url, i.alt, i.sortOrder]))}
+on conflict (id) do nothing;
+
+insert into public.redemptions (id, person_id, prize_id, denomination_id, variant_id, prize_name, option_label, points, stock_reserved, status, ship_name, ship_line1, ship_line2, ship_city, ship_region, ship_postal_code, ship_country, ship_phone, tracking_url, admin_note, provider, requested_at, approved_at, ordered_at, shipped_at, delivered_at, declined_at, updated_at) values
+${mixedRows(
+  data.redemptions.map((r) => {
+    const s = r.shipping;
+    const times = r.minutesAgo;
+    const last = Math.min(...Object.values(times));
+    return [
+      r.id, r.personId, r.prizeId, r.denominationId, r.variantId, r.prizeName, r.optionLabel, r.points, r.stockReserved, r.status,
+      s?.name ?? null, s?.line1 ?? null, s?.line2 ?? null, s?.city ?? null, s?.region ?? null, s?.postalCode ?? null, s?.country ?? null, s?.phone ?? null,
+      r.trackingUrl, r.adminNote, r.provider,
+      ago(times.requested), ago(times.approved), ago(times.ordered), ago(times.shipped), ago(times.delivered), ago(times.declined), ago(last),
+    ];
+  }),
+)}
+on conflict (id) do nothing;
+
+insert into public.points_ledger (id, kind, person_id, amount, giver_id, kudos_id, redemption_id, reason, created_by, created_at) values
+${mixedRows(data.ledger.map((e) => [e.id, e.kind, e.personId, e.amount, e.giverId, e.kudosId, e.redemptionId, e.reason, e.createdBy, ago(e.minutesAgo)]))}
+on conflict (id) do nothing;
+`;
+}
+
 /** Renders supabase/seed.sql from the deterministic fake data. */
 export function renderSeedSql(): string {
   const data = buildFakeData();
@@ -45,7 +104,7 @@ on conflict (id) do nothing;
 insert into public.kudos_recipients (kudos_id, person_id) values
 ${rows(data.kudos.flatMap((k) => k.recipientIds.map((r) => [k.id, r])))}
 on conflict do nothing;
-
+${renderPointsSql(data)}
 commit;
 `;
 }

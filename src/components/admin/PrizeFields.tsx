@@ -1,0 +1,224 @@
+import type { Prize, PrizeType } from "@/lib/domain/types";
+import { CATEGORIES, CATEGORY_LABELS, formatDenomination, TYPE_LABELS } from "@/lib/points/catalogue";
+import { formatUsd } from "@/lib/points/math";
+import { ALLOWED_IMAGE_TYPES, DENOMINATION_ROWS, MAX_IMAGES_PER_SAVE, suggestedPoints, variantRowCount } from "@/lib/points/prize-form";
+
+export const WIZARD_STEPS = ["Type", "Details", "Photos", "Cost & options", "Publish"] as const;
+
+/** The numbered steps of the add-prize flow, shown above the form. */
+export function WizardSteps({ current }: { current: number }) {
+  return (
+    <ol className="wizard-steps" aria-label="Steps">
+      {WIZARD_STEPS.map((label, i) => (
+        <li key={label} className={i < current ? "done" : i === current ? "current" : ""} aria-current={i === current ? "step" : undefined}>
+          <span>{i + 1}</span> {label}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** Every field of the add / edit prize form, by section. Rows left empty are ignored. */
+export function PrizeFields({ type, prize, dollarsPerPoint }: { type: PrizeType; prize?: Prize; dollarsPerPoint: number }) {
+  const denominations = (prize?.denominations ?? []).filter((d) => d.isActive);
+  const variants = (prize?.variants ?? []).filter((v) => v.isActive);
+  const example = suggestedPoints(2500, dollarsPerPoint);
+  return (
+    <>
+      <input type="hidden" name="type" value={type} />
+      {prize ? <input type="hidden" name="id" value={prize.id} /> : null}
+
+      <fieldset className="wizard-section">
+        <legend>
+          <span className="step-number">2</span> Details
+        </legend>
+        <div className="form-grid">
+          <label className="field full">
+            <span>Name</span>
+            <input name="name" required maxLength={120} defaultValue={prize?.name ?? ""} placeholder={NAME_PLACEHOLDER[type]} />
+          </label>
+          {type === "gift_card" || type === "donation" ? (
+            <label className="field full">
+              <span>{type === "gift_card" ? "Brand" : "Charity"}</span>
+              <input name="brand" required maxLength={120} defaultValue={prize?.brand ?? ""} placeholder={type === "gift_card" ? "e.g. a local coffee shop" : "e.g. a local food bank"} />
+            </label>
+          ) : null}
+          {type === "custom" ? (
+            <label className="field">
+              <span>Shop category</span>
+              <select name="category" defaultValue={prize?.category ?? "experiences"}>
+                {CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {CATEGORY_LABELS[c]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <p className="muted small full">
+              Shop category: <strong>{CATEGORY_LABELS[type === "gift_card" ? "gift_cards" : type === "apparel" ? "apparel" : "give_back"]}</strong>
+            </p>
+          )}
+          <label className="field full">
+            <span>Description</span>
+            <textarea name="description" rows={3} maxLength={2000} defaultValue={prize?.description ?? ""} placeholder="What do they get, and how does it work?" />
+          </label>
+        </div>
+      </fieldset>
+
+      <fieldset className="wizard-section">
+        <legend>
+          <span className="step-number">3</span> Photos
+        </legend>
+        <p className="muted small">
+          Uploads go to Supabase Storage (PNG, JPEG, WebP or GIF, up to 2 MB each, {MAX_IMAGES_PER_SAVE} at a time). Use your own
+          photos or generic images, not other companies&apos; logos.
+        </p>
+        <div className="form-grid">
+          <label className="field full">
+            <span>Upload photos</span>
+            <input type="file" name="images" multiple accept={Object.keys(ALLOWED_IMAGE_TYPES).join(",")} />
+          </label>
+          <label className="field">
+            <span>…or an image link (optional)</span>
+            <input name="imageUrl" type="url" placeholder="https://…" />
+          </label>
+          <label className="field">
+            <span>Describe the photo (for screen readers)</span>
+            <input name="imageAlt" maxLength={200} placeholder="e.g. Navy T-shirt, front" />
+          </label>
+        </div>
+      </fieldset>
+
+      <fieldset className="wizard-section">
+        <legend>
+          <span className="step-number">4</span> Cost &amp; options
+        </legend>
+        <p className="muted small">
+          Budget rate: 1 point = {formatUsd(dollarsPerPoint)}
+          {example ? `, so a $25 value is about ${example} points` : ""}. Change it in Settings.
+        </p>
+        {type === "gift_card" ? (
+          <table className="rows-table">
+            <thead>
+              <tr>
+                <th>Amount (USD)</th>
+                <th>Point cost</th>
+              </tr>
+            </thead>
+            <tbody>
+              {Array.from({ length: DENOMINATION_ROWS }, (_, i) => {
+                const d = denominations[i];
+                return (
+                  <tr key={i}>
+                    <td>
+                      {d ? <input type="hidden" name={`denom.${i}.id`} value={d.id} /> : null}
+                      <input name={`denom.${i}.amount`} inputMode="decimal" defaultValue={d ? formatDenomination(d.valueCents).slice(1) : ""} placeholder={i === 0 ? "10" : ""} aria-label={`Amount ${i + 1}`} />
+                    </td>
+                    <td>
+                      <input name={`denom.${i}.points`} inputMode="numeric" defaultValue={d?.pointCost ?? ""} placeholder={i === 0 ? String(suggestedPoints(1000, dollarsPerPoint) ?? "") : ""} aria-label={`Point cost ${i + 1}`} />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        ) : (
+          <div className="form-grid">
+            <label className="field">
+              <span>Point cost{type === "apparel" ? " (every size and color)" : ""}</span>
+              <input name="pointCost" required inputMode="numeric" pattern="[0-9]*" defaultValue={prize?.pointCost ?? ""} placeholder="e.g. 250" />
+            </label>
+            {type === "custom" ? (
+              <label className="field">
+                <span>Stock (empty = unlimited)</span>
+                <input name="stock" inputMode="numeric" pattern="[0-9]*" defaultValue={prize?.stock ?? ""} />
+                {prize ? <input type="hidden" name="stockWas" value={prize.stock === null ? "unlimited" : String(prize.stock)} /> : null}
+              </label>
+            ) : null}
+          </div>
+        )}
+        {type === "apparel" ? (
+          <>
+            <div className="quick-fill">
+              <p className="small">
+                <strong>Quick fill:</strong> list sizes and colors to add every combination at once.
+              </p>
+              <div className="form-grid three">
+                <label className="field">
+                  <span>Sizes</span>
+                  <input name="quickSizes" placeholder="S, M, L, XL" />
+                </label>
+                <label className="field">
+                  <span>Colors</span>
+                  <input name="quickColors" placeholder="Navy, Heather grey" />
+                </label>
+                <label className="field">
+                  <span>Stock each</span>
+                  <input name="quickStock" inputMode="numeric" placeholder="5" />
+                </label>
+              </div>
+            </div>
+            <table className="rows-table">
+              <thead>
+                <tr>
+                  <th>Size</th>
+                  <th>Color</th>
+                  <th>Stock</th>
+                </tr>
+              </thead>
+              <tbody>
+                {Array.from({ length: variantRowCount(variants.length) }, (_, i) => {
+                  const v = variants[i];
+                  return (
+                    <tr key={i}>
+                      <td>
+                        {v ? (
+                          <>
+                            <input type="hidden" name={`variant.${i}.id`} value={v.id} />
+                            <input type="hidden" name={`variant.${i}.stockWas`} value={v.stock} />
+                          </>
+                        ) : null}
+                        <input name={`variant.${i}.size`} maxLength={40} defaultValue={v?.size ?? ""} aria-label={`Size ${i + 1}`} />
+                      </td>
+                      <td>
+                        <input name={`variant.${i}.color`} maxLength={40} defaultValue={v?.color ?? ""} aria-label={`Color ${i + 1}`} />
+                      </td>
+                      <td>
+                        <input name={`variant.${i}.stock`} inputMode="numeric" defaultValue={v?.stock ?? ""} aria-label={`Stock ${i + 1}`} />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            <p className="muted small">Clear a row to retire that size and color; past orders keep it.</p>
+          </>
+        ) : null}
+      </fieldset>
+
+      <fieldset className="wizard-section">
+        <legend>
+          <span className="step-number">5</span> Publish
+        </legend>
+        <div className="form-grid">
+          <label className="check full">
+            <input type="checkbox" name="isPublished" defaultChecked={prize?.isPublished ?? true} /> Show it in the prize shop
+          </label>
+          <label className="field">
+            <span>Order in the shop (lower first)</span>
+            <input name="sortOrder" inputMode="numeric" defaultValue={prize?.sortOrder ?? 10} />
+          </label>
+        </div>
+        <p className="muted small">Type: {TYPE_LABELS[type]}. A prize&apos;s type can&apos;t change later; duplicate it to start a new one.</p>
+      </fieldset>
+    </>
+  );
+}
+
+const NAME_PLACEHOLDER: Record<PrizeType, string> = {
+  custom: "e.g. Extra PTO half-day",
+  gift_card: "e.g. Coffee gift card",
+  apparel: "e.g. Team hoodie",
+  donation: "e.g. Donate to a local food bank",
+};

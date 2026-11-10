@@ -57,6 +57,11 @@ describe("vercel.json crons", () => {
     ]);
   });
 
+  it("the Phase 2 branch never deploys on its own (it needs its migrations applied first)", () => {
+    const config = JSON.parse(read("vercel.json")) as { git?: { deploymentEnabled?: Record<string, boolean> } };
+    expect(config.git?.deploymentEnabled?.["feat/kudos-phase2"]).toBe(false);
+  });
+
   it("every cron path is a route guarded by the cron secret", () => {
     for (const cron of crons) {
       const file = path.join(root, "src", "app", ...cron.path.split("/").filter(Boolean), "route.ts");

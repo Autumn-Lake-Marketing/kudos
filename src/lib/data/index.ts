@@ -24,6 +24,24 @@ export async function getUserStore(): Promise<KudosStore> {
 }
 
 /**
+ * For points writes (redeem, approve, decline, adjust): the service-role store, because the
+ * Postgres functions that change points, redemptions and stock are executable by the service
+ * role only. Call it only after checking the caller on the server (a signed-in teammate acting
+ * for themselves, or assertAdmin()), and never pass a person id that came from the browser.
+ */
+export async function getPointsWriter(): Promise<KudosStore> {
+  if (isDemoMode()) return demoDeps().store;
+  return new SupabaseStore(createServiceSupabase());
+}
+
+/** Slack client for redemption notifications, or null when the bot token isn't set (nothing is sent). */
+export function getNotificationSlack(): SlackClient | null {
+  if (isDemoMode()) return demoDeps().slack;
+  const token = process.env.SLACK_BOT_TOKEN;
+  return token ? new WebSlackClient(token) : null;
+}
+
+/**
  * For admin server actions (call assertAdmin() first): the admin's own store (see
  * getUserStore) plus the Slack bot client for test-mode runs and user sync.
  */
