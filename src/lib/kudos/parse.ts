@@ -1,9 +1,16 @@
 import type { CompanyValue } from "@/lib/domain/types";
 
+export type CommandKind = "help" | "kudos" | "balance" | "prizes";
+
 export interface ParsedKudosCommand {
-  kind: "help" | "kudos";
+  kind: CommandKind;
   /** Slack user ids mentioned at the start of the command, in order, without duplicates. */
   recipientSlackIds: string[];
+  /**
+   * Points per recipient from `+N` (0 when none). `@a +25 @b +10` gives each their own amount;
+   * a `+N` after the last person (or after the value) goes to everyone without their own.
+   */
+  pointsBySlackId: Record<string, number>;
   valueId: string | null;
   /** Set when the user wrote a #value we don't know (we refuse rather than guess). */
   unknownValue: string | null;
@@ -35,6 +42,9 @@ const HASHTAG = /^#([\p{L}\p{N}_-]+)/u;
 // A Slack-escaped channel reference, e.g. when a #channel happens to share a value's name.
 const CHANNEL_REF = /^<#[CG][A-Z0-9]+\|([^>]+)>/;
 const LEADING_PUNCTUATION = /^[\s:,\-–—]+/;
+// "+25", "+25 pts", "+25 points". Up to six digits; anything bigger stays in the message.
+const POINTS = /^\s*\+(\d{1,6})(?:\s*(?:pts?|points?)\b)?(?!\d)/i;
+const SUBCOMMANDS: Record<string, CommandKind> = { help: "help", "?": "help", balance: "balance", prizes: "prizes" };
 
 /**
  * Parses `/kudos @person [@person…] [#value | Value Name] message`.
@@ -42,18 +52,36 @@ const LEADING_PUNCTUATION = /^[\s:,\-–—]+/;
  */
 export function parseKudosCommand(text: string, values: CompanyValue[]): ParsedKudosCommand {
   let rest = text.trim();
-  const empty: ParsedKudosCommand = { kind: "kudos", recipientSlackIds: [], valueId: null, unknownValue: null, message: "" };
-  if (/^(help|\?)$/i.test(rest)) return { ...empty, kind: "help" };
+  const empty: ParsedKudosCommand = {
+    kind: "kudos",
+    recipientSlackIds: [],
+    pointsBySlackId: {},
+    valueId: null,
+    unknownValue: null,
+    message: "",
+  };
+  const sub = SUBCOMMANDS[rest.toLowerCase()];
+  if (sub) return { ...empty, kind: sub };
 
   const recipients: string[] = [];
+  const own: Record<string, number> = {};
+  let shared: number | null = null;
   for (;;) {
     const m = MENTION.exec(rest);
     if (!m) break;
     const id = m[1] as string;
-    if (!recipients.includes(id)) recipients.push(id);
+    const isNew = !recipients.includes(id);
+    if (isNew) recipients.push(id);
     rest = rest.slice(m[0].length);
+    const points = POINTS.exec(rest);
+    if (points) rest = rest.slice(points[0].length);
     const sep = SEPARATOR_BEFORE_MENTION.exec(rest);
-    if (!sep) break;
+    if (!sep) {
+      // `+N` after the last person is for everyone who doesn't have their own amount.
+      if (points) shared = Number(points[1]);
+      break;
+    }
+    if (points && isNew) own[id] = Number(points[1]);
     rest = rest.slice(sep[0].length);
   }
   rest = rest.trim();
@@ -87,11 +115,29 @@ export function parseKudosCommand(text: string, values: CompanyValue[]): ParsedK
     }
   }
 
+  // `@a #teamwork +25 thanks` works too.
+  if (shared === null && recipients.length > 0) {
+    const points = POINTS.exec(rest);
+    if (points) {
+      shared = Number(points[1]);
+      rest = rest.slice(points[0].length);
+    }
+  }
+
+  const pointsBySlackId: Record<string, number> = {};
+  for (const id of recipients) pointsBySlackId[id] = own[id] ?? shared ?? 0;
+
   return {
     kind: "kudos",
     recipientSlackIds: recipients,
+    pointsBySlackId,
     valueId,
     unknownValue,
     message: rest.replace(LEADING_PUNCTUATION, "").trim(),
   };
+}
+
+/** Total points a parsed command attaches. */
+export function totalPoints(pointsBySlackId: Record<string, number>): number {
+  return Object.values(pointsBySlackId).reduce((n, a) => n + a, 0);
 }

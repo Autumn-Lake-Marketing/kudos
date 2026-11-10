@@ -13,3 +13,17 @@ export const DEFAULT_MONTHLY_ALLOWANCE = 100;
 export const DEFAULT_POINT_OPTIONS: readonly number[] = [0, 10, 25, 50];
 /** Budget estimate: 1 point = $0.10. */
 export const DEFAULT_DOLLARS_PER_POINT = 0.1;
+
+/** Supabase Storage bucket for prize photos (created by the prize_images_storage migration). */
+export const PRIZE_IMAGE_BUCKET = "kudos-prize-images";
+
+/** Public URL of the app without a trailing slash (for links in Slack), or null if not set. */
+export function siteUrl(): string | null {
+  return process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/+$/, "") || null;
+}
+
+/** Absolute link to a page of the app for Slack messages, or null if the site URL isn't set. */
+export function appLink(path: string): string | null {
+  const base = siteUrl();
+  return base ? `${base}${path}` : null;
+}

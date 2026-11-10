@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_VALUES } from "@/lib/domain/default-values";
-import { parseKudosCommand, valueTag } from "./parse";
+import { parseKudosCommand, totalPoints, valueTag } from "./parse";
 
 const values = [...DEFAULT_VALUES];
 const id = (name: string) => values.find((v) => v.name === name)!.id;
@@ -10,6 +10,7 @@ describe("parseKudosCommand", () => {
     expect(parseKudosCommand("<@U0ALICE|alice> #teamwork thanks for jumping in!", values)).toEqual({
       kind: "kudos",
       recipientSlackIds: ["U0ALICE"],
+      pointsBySlackId: { U0ALICE: 0 },
       valueId: id("Teamwork"),
       unknownValue: null,
       message: "thanks for jumping in!",
@@ -85,5 +86,73 @@ describe("parseKudosCommand", () => {
       "#integrity",
       "#growth",
     ]);
+  });
+});
+
+describe("parseKudosCommand: subcommands", () => {
+  it.each([
+    ["help", "help"],
+    ["?", "help"],
+    ["HELP", "help"],
+    ["balance", "balance"],
+    [" Balance ", "balance"],
+    ["prizes", "prizes"],
+  ])("%j → %s", (text, kind) => {
+    expect(parseKudosCommand(text, values).kind).toBe(kind);
+  });
+
+  it("still treats other text as kudos", () => {
+    expect(parseKudosCommand("balance the books with <@U0ALICE>", values).kind).toBe("kudos");
+  });
+});
+
+describe("parseKudosCommand: +points", () => {
+  it("+N after one person is their points", () => {
+    const parsed = parseKudosCommand("<@U0ALICE> +25 #teamwork thanks!", values);
+    expect(parsed).toMatchObject({ recipientSlackIds: ["U0ALICE"], pointsBySlackId: { U0ALICE: 25 }, valueId: id("Teamwork"), message: "thanks!" });
+  });
+
+  it("+N after several people goes to each of them", () => {
+    const parsed = parseKudosCommand("<@U0ALICE> <@U0BOB> +10 great launch", values);
+    expect(parsed.pointsBySlackId).toEqual({ U0ALICE: 10, U0BOB: 10 });
+    expect(totalPoints(parsed.pointsBySlackId)).toBe(20);
+    expect(parsed.message).toBe("great launch");
+  });
+
+  it("splits different amounts per recipient", () => {
+    const parsed = parseKudosCommand("<@U0ALICE> +25, <@U0BOB> +10 and <@U0CARA> great launch", values);
+    expect(parsed.recipientSlackIds).toEqual(["U0ALICE", "U0BOB", "U0CARA"]);
+    expect(parsed.pointsBySlackId).toEqual({ U0ALICE: 25, U0BOB: 10, U0CARA: 0 });
+  });
+
+  it("a trailing +N fills in only the people without their own amount", () => {
+    const parsed = parseKudosCommand("<@U0ALICE> +50 <@U0BOB> <@U0CARA> +10 thanks", values);
+    expect(parsed.pointsBySlackId).toEqual({ U0ALICE: 50, U0BOB: 10, U0CARA: 10 });
+  });
+
+  it("accepts +N after the value, and pts / points suffixes", () => {
+    expect(parseKudosCommand("<@U0ALICE> #growth +25 pts thanks", values)).toMatchObject({
+      pointsBySlackId: { U0ALICE: 25 },
+      valueId: id("Growth"),
+      message: "thanks",
+    });
+    expect(parseKudosCommand("<@U0ALICE> +10 points: thanks", values)).toMatchObject({ pointsBySlackId: { U0ALICE: 10 }, message: "thanks" });
+  });
+
+  it("no +N means 0 points (plain kudos)", () => {
+    const parsed = parseKudosCommand("<@U0ALICE> <@U0BOB> thanks", values);
+    expect(parsed.pointsBySlackId).toEqual({ U0ALICE: 0, U0BOB: 0 });
+    expect(totalPoints(parsed.pointsBySlackId)).toBe(0);
+  });
+
+  it("leaves + inside the message alone", () => {
+    const parsed = parseKudosCommand("<@U0ALICE> thanks, +1 on the idea", values);
+    expect(parsed.pointsBySlackId).toEqual({ U0ALICE: 0 });
+    expect(parsed.message).toBe("thanks, +1 on the idea");
+    expect(parseKudosCommand("<@U0ALICE> +1234567 thanks", values).pointsBySlackId).toEqual({ U0ALICE: 0 });
+  });
+
+  it("keeps the first amount for a repeated person", () => {
+    expect(parseKudosCommand("<@U0ALICE> +25 <@U0ALICE> +50 <@U0BOB> thanks", values).pointsBySlackId).toEqual({ U0ALICE: 25, U0BOB: 0 });
   });
 });

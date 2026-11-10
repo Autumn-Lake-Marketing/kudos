@@ -1,8 +1,40 @@
 import { DEFAULT_DOLLARS_PER_POINT, DEFAULT_MONTHLY_ALLOWANCE, DEFAULT_POINT_OPTIONS } from "@/lib/config";
 import { DEFAULT_VALUES } from "@/lib/domain/default-values";
-import type { CelebrationDate, CelebrationKind, CompanyValue, Kudos, Person, Settings } from "@/lib/domain/types";
+import type {
+  CelebrationDate,
+  CelebrationKind,
+  CompanyValue,
+  Kudos,
+  LedgerEntry,
+  Person,
+  PointsConfig,
+  Prize,
+  PrizeImage,
+  Redemption,
+  Settings,
+} from "@/lib/domain/types";
+import { formatDenomination, variantLabel } from "@/lib/points/catalogue";
+import { allowanceUsed, balanceOf, monthWindow } from "@/lib/points/math";
+import { planTransition, STATUS_TIMESTAMP } from "@/lib/points/redemptions";
 import type { FakeData } from "@/lib/seed/fake-data";
-import type { KudosQuery, KudosStore, NewKudos, SlackPersonInput, ValueInput } from "./store";
+import { denominationKey, syncChildren, variantKey } from "./prize-sync";
+import {
+  PointsRuleError,
+  type KudosQuery,
+  type KudosStore,
+  type LedgerQuery,
+  type NewKudos,
+  type NewKudosWithPoints,
+  type NewRedemption,
+  type PointsAdjustmentInput,
+  type PrizeImageInput,
+  type PrizeInput,
+  type PrizeQuery,
+  type RedemptionQuery,
+  type RedemptionTransitionInput,
+  type SlackPersonInput,
+  type ValueInput,
+} from "./store";
 
 const DEFAULT_SETTINGS: Settings = {
   kudosChannelId: null,
@@ -25,15 +57,33 @@ function newId(): string {
   return `mem-${Date.now().toString(36)}-${idCounter}`;
 }
 
-/** In-memory store for unit tests and local demo mode. Mirrors the database constraints we rely on. */
+const clone = <T>(value: T): T => structuredClone(value);
+const ago = (now: Date, minutes: number | undefined) => (minutes === undefined ? null : new Date(now.getTime() - minutes * 60_000));
+
+/**
+ * In-memory store for unit tests and local demo mode. Mirrors the database constraints we rely
+ * on, including the Phase 2 Postgres functions: every points write checks and writes with no
+ * await in between, so (like a locked transaction) concurrent calls can't interleave.
+ */
 export class MemoryStore implements KudosStore {
   people: Person[] = [];
   values: CompanyValue[] = DEFAULT_VALUES.map((v) => ({ ...v }));
   kudos: Kudos[] = [];
   celebrations: CelebrationDate[] = [];
-  settings: Settings = { ...DEFAULT_SETTINGS };
+  settings: Settings = { ...DEFAULT_SETTINGS, pointOptions: [...DEFAULT_SETTINGS.pointOptions] };
+  ledger: LedgerEntry[] = [];
+  prizes: Prize[] = [];
+  redemptions: Redemption[] = [];
+  /** Gift-card codes, kept apart from redemptions like the redemption_codes table. */
+  giftCardCodes = new Map<string, string>();
+  /** Uploaded prize images (demo mode), by Storage path. */
+  uploads = new Map<string, { data: Buffer; contentType: string }>();
+  /** Clock for ledger and redemption timestamps (tests can pin it). */
+  now: () => Date = () => new Date();
 
-  constructor(init: Partial<Pick<MemoryStore, "people" | "values" | "kudos" | "celebrations" | "settings">> = {}) {
+  constructor(
+    init: Partial<Pick<MemoryStore, "people" | "values" | "kudos" | "celebrations" | "settings" | "ledger" | "prizes" | "redemptions">> = {},
+  ) {
     Object.assign(this, init);
   }
 
@@ -55,6 +105,17 @@ export class MemoryStore implements KudosStore {
         createdAt: new Date(now.getTime() - k.minutesAgo * 60_000),
       })),
       settings: { ...DEFAULT_SETTINGS, ...settings },
+      prizes: data.prizes.map((p) => ({ ...clone(p), createdAt: new Date(now.getTime() - 60 * 24 * 60 * 60_000) })),
+      ledger: data.ledger.map(({ minutesAgo, ...e }) => ({ ...e, createdAt: ago(now, minutesAgo)! })),
+      redemptions: data.redemptions.map(({ minutesAgo, ...r }) => ({
+        ...clone(r),
+        requestedAt: ago(now, minutesAgo.requested)!,
+        approvedAt: ago(now, minutesAgo.approved),
+        orderedAt: ago(now, minutesAgo.ordered),
+        shippedAt: ago(now, minutesAgo.shipped),
+        deliveredAt: ago(now, minutesAgo.delivered),
+        declinedAt: ago(now, minutesAgo.declined),
+      })),
     });
   }
 
@@ -112,6 +173,10 @@ export class MemoryStore implements KudosStore {
   }
 
   async insertKudos(input: NewKudos) {
+    return { ...this.insertKudosNow(input) };
+  }
+
+  private insertKudosNow(input: NewKudos): Kudos {
     if (input.recipientIds.length === 0) throw new Error("At least one recipient is required");
     const kudos: Kudos = {
       id: newId(),
@@ -119,10 +184,10 @@ export class MemoryStore implements KudosStore {
       recipientIds: [...new Set(input.recipientIds)],
       slackChannelId: null,
       slackMessageTs: null,
-      createdAt: new Date(),
+      createdAt: this.now(),
     };
     this.kudos.push(kudos);
-    return { ...kudos };
+    return kudos;
   }
 
   async setKudosSlackMessage(kudosId: string, channelId: string, ts: string) {
@@ -160,5 +225,312 @@ export class MemoryStore implements KudosStore {
   async updateSettings(patch: Partial<Settings>) {
     this.settings = { ...this.settings, ...patch };
     return { ...this.settings };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Points (mirrors create_kudos_with_points / adjust_points)
+  // ---------------------------------------------------------------------------
+
+  async getPointsConfig(): Promise<PointsConfig> {
+    const { pointsEnabled, monthlyAllowance, pointOptions, leaderboardEnabled } = this.settings;
+    return { pointsEnabled, monthlyAllowance, pointOptions: [...pointOptions], leaderboardEnabled };
+  }
+
+  async listLedger(query: LedgerQuery = {}) {
+    return this.ledger
+      .filter((e) => !query.personId || e.personId === query.personId)
+      .filter((e) => !query.giverId || (e.kind === "give" && e.giverId === query.giverId))
+      .filter((e) => !query.kinds || query.kinds.includes(e.kind))
+      .filter((e) => !query.from || e.createdAt >= query.from)
+      .filter((e) => !query.to || e.createdAt < query.to)
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+      .map((e) => ({ ...e }));
+  }
+
+  private addLedger(e: Omit<LedgerEntry, "id" | "createdAt" | "giverId" | "kudosId" | "redemptionId" | "reason" | "createdBy"> & Partial<LedgerEntry>) {
+    const entry: LedgerEntry = {
+      giverId: null,
+      kudosId: null,
+      redemptionId: null,
+      reason: null,
+      createdBy: null,
+      ...e,
+      id: newId(),
+      createdAt: this.now(),
+    };
+    this.ledger.push(entry);
+    return entry;
+  }
+
+  private available(personId: string) {
+    return balanceOf(this.ledger, personId).available;
+  }
+
+  async insertKudosWithPoints(input: NewKudosWithPoints) {
+    const { recipientIds, points } = input;
+    if (recipientIds.length === 0) throw new PointsRuleError("A kudos needs at least one recipient");
+    if (points.length !== recipientIds.length) throw new PointsRuleError("Give a points amount for each recipient");
+    if (recipientIds.includes(input.giverId)) throw new PointsRuleError("You cannot give kudos or points to yourself");
+    if (new Set(recipientIds).size !== recipientIds.length) throw new PointsRuleError("Each recipient can only be listed once");
+    if (points.some((a) => !Number.isInteger(a) || a < 0)) throw new PointsRuleError("Points cannot be negative");
+    const total = points.reduce((n, a) => n + a, 0);
+    if (total > 0) {
+      if (!this.settings.pointsEnabled) throw new PointsRuleError("Points are turned off, so kudos cannot carry points right now");
+      if (points.some((a) => a > 0 && !this.settings.pointOptions.includes(a))) {
+        throw new PointsRuleError(`Points must be one of the allowed amounts (${this.settings.pointOptions.join(", ")})`);
+      }
+      if (!this.people.some((p) => p.id === input.giverId)) throw new PointsRuleError("Unknown giver");
+      const used = allowanceUsed(this.ledger, input.giverId, monthWindow(this.now(), input.timeZone));
+      if (used + total > this.settings.monthlyAllowance) {
+        throw new PointsRuleError(
+          `Not enough points left this month: ${used} of ${this.settings.monthlyAllowance} used, ${total} more requested`,
+        );
+      }
+    }
+    const { points: _points, timeZone: _tz, ...kudosInput } = input;
+    const kudos = this.insertKudosNow(kudosInput);
+    recipientIds.forEach((personId, i) => {
+      const amount = points[i]!;
+      if (amount > 0) this.addLedger({ kind: "give", personId, amount, giverId: input.giverId, kudosId: kudos.id });
+    });
+    return { ...kudos, recipientIds: [...kudos.recipientIds] };
+  }
+
+  async adjustPoints(input: PointsAdjustmentInput) {
+    if (!Number.isInteger(input.amount) || input.amount === 0) throw new PointsRuleError("Enter a points amount other than zero");
+    if (input.reason.trim().length < 3) throw new PointsRuleError("A reason is required for every adjustment");
+    if (!this.people.some((p) => p.id === input.personId)) throw new PointsRuleError("Unknown person");
+    const available = this.available(input.personId);
+    if (available + input.amount < 0) throw new PointsRuleError(`That would take the balance below zero (${available} available)`);
+    return { ...this.addLedger({ kind: "adjust", personId: input.personId, amount: input.amount, reason: input.reason.trim(), createdBy: input.actor }) };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Prize catalogue
+  // ---------------------------------------------------------------------------
+
+  async listPrizes(query: PrizeQuery = {}) {
+    return this.prizes
+      .filter((p) => query.includeHidden || (p.isPublished && !p.isArchived))
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name))
+      .map(clone);
+  }
+
+  async getPrize(id: string) {
+    const prize = this.prizes.find((p) => p.id === id);
+    return prize ? clone(prize) : null;
+  }
+
+  async savePrize(id: string | null, input: PrizeInput) {
+    const existing = id ? this.prizes.find((p) => p.id === id) : undefined;
+    if (id && !existing) throw new Error("Prize not found");
+    const prizeId = existing?.id ?? newId();
+    const denominations = (existing?.denominations ?? []).map((d) => ({ ...d }));
+    const denomPlan = syncChildren(denominations, input.denominations, denominationKey, denominationKey);
+    for (const id of denomPlan.deactivate) denominations.find((d) => d.id === id)!.isActive = false;
+    for (const u of denomPlan.update) {
+      const { id: _id, ...fields } = u.input;
+      Object.assign(denominations.find((d) => d.id === u.id)!, fields, { sortOrder: u.sortOrder });
+    }
+    for (const i of denomPlan.insert) {
+      const { id: _id, ...fields } = i.input;
+      denominations.push({ ...fields, id: newId(), prizeId, sortOrder: i.sortOrder });
+    }
+    const variants = (existing?.variants ?? []).map((v) => ({ ...v }));
+    const variantPlan = syncChildren(variants, input.variants, variantKey, variantKey);
+    for (const id of variantPlan.deactivate) variants.find((v) => v.id === id)!.isActive = false;
+    for (const u of variantPlan.update) {
+      const { id: _id, ...fields } = u.input;
+      Object.assign(variants.find((v) => v.id === u.id)!, fields, { size: fields.size.trim(), color: fields.color.trim(), sortOrder: u.sortOrder });
+    }
+    for (const i of variantPlan.insert) {
+      const { id: _id, ...fields } = i.input;
+      variants.push({ ...fields, size: fields.size.trim(), color: fields.color.trim(), id: newId(), prizeId, sortOrder: i.sortOrder });
+    }
+    const prize: Prize = {
+      id: prizeId,
+      type: input.type,
+      category: input.category,
+      name: input.name.trim(),
+      description: input.description.trim(),
+      brand: input.brand?.trim() || null,
+      pointCost: input.pointCost,
+      stock: input.stock,
+      isPublished: input.isPublished,
+      isArchived: existing?.isArchived ?? false,
+      isExample: existing?.isExample ?? false,
+      sortOrder: input.sortOrder,
+      denominations,
+      variants,
+      images: existing?.images ?? [],
+      createdAt: existing?.createdAt ?? this.now(),
+    };
+    if (existing) Object.assign(existing, prize);
+    else this.prizes.push(prize);
+    return clone(prize);
+  }
+
+  async setPrizeFlags(id: string, flags: { isPublished?: boolean; isArchived?: boolean }) {
+    const prize = this.prizes.find((p) => p.id === id);
+    if (!prize) throw new Error("Prize not found");
+    if (flags.isPublished !== undefined) prize.isPublished = flags.isPublished;
+    if (flags.isArchived !== undefined) prize.isArchived = flags.isArchived;
+  }
+
+  async addPrizeImage(prizeId: string, image: PrizeImageInput) {
+    const prize = this.prizes.find((p) => p.id === prizeId);
+    if (!prize) throw new Error("Prize not found");
+    if ((image.storagePath === null) === (image.url === null)) throw new Error("An image needs a Storage path or a URL");
+    const created: PrizeImage = { id: newId(), prizeId, ...image, sortOrder: prize.images.length };
+    prize.images.push(created);
+    return { ...created };
+  }
+
+  async removePrizeImage(imageId: string) {
+    for (const prize of this.prizes) prize.images = prize.images.filter((i) => i.id !== imageId);
+  }
+
+  async uploadPrizeImage(path: string, data: Blob, contentType: string) {
+    this.uploads.set(path, { data: Buffer.from(await data.arrayBuffer()), contentType });
+  }
+
+  async prizeImageUrls(images: PrizeImage[]) {
+    const out = new Map<string, string>();
+    for (const image of images) {
+      if (image.url) out.set(image.id, image.url);
+      else if (image.storagePath) {
+        const upload = this.uploads.get(image.storagePath);
+        if (upload) out.set(image.id, `data:${upload.contentType};base64,${upload.data.toString("base64")}`);
+      }
+    }
+    return out;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Redemptions (mirrors request_redemption / transition_redemption)
+  // ---------------------------------------------------------------------------
+
+  async listRedemptions(query: RedemptionQuery = {}) {
+    const rows = this.redemptions
+      .filter((r) => !query.personId || r.personId === query.personId)
+      .filter((r) => !query.statuses || query.statuses.includes(r.status))
+      .filter((r) => !query.from || r.requestedAt >= query.from)
+      .sort((a, b) => b.requestedAt.getTime() - a.requestedAt.getTime());
+    return (query.limit ? rows.slice(0, query.limit) : rows).map(clone);
+  }
+
+  async getRedemption(id: string) {
+    const r = this.redemptions.find((x) => x.id === id);
+    return r ? clone(r) : null;
+  }
+
+  async requestRedemption(input: NewRedemption) {
+    if (!this.settings.pointsEnabled) throw new PointsRuleError("Points are turned off, so the prize shop is closed");
+    const person = this.people.find((p) => p.id === input.personId && p.isActive && !p.isBot);
+    if (!person) throw new PointsRuleError("Only active teammates can redeem prizes");
+    const prize = this.prizes.find((p) => p.id === input.prizeId);
+    if (!prize || !prize.isPublished || prize.isArchived) throw new PointsRuleError("That prize is not available");
+
+    let cost: number;
+    let label: string | null = null;
+    let reserve: () => void = () => {};
+    let shipping = null;
+    if (prize.type === "gift_card") {
+      if (input.variantId) throw new PointsRuleError("Gift cards have amounts, not sizes");
+      const denom = prize.denominations.find((d) => d.id === input.denominationId && d.isActive);
+      if (!denom) throw new PointsRuleError("Pick one of the gift card amounts");
+      cost = denom.pointCost;
+      label = formatDenomination(denom.valueCents);
+    } else if (prize.type === "apparel") {
+      if (input.denominationId) throw new PointsRuleError("Apparel has sizes and colors, not amounts");
+      const variant = prize.variants.find((v) => v.id === input.variantId && v.isActive);
+      if (!variant) throw new PointsRuleError("Pick one of the sizes and colors");
+      if (variant.stock <= 0) throw new PointsRuleError("That size and color is out of stock");
+      const s = input.shipping;
+      const clean = (v: string | null | undefined) => v?.trim() || null;
+      shipping = s && {
+        name: clean(s.name),
+        line1: clean(s.line1),
+        line2: clean(s.line2),
+        city: clean(s.city),
+        region: clean(s.region),
+        postalCode: clean(s.postalCode),
+        country: clean(s.country),
+        phone: clean(s.phone),
+      };
+      if (!shipping?.name || !shipping.line1 || !shipping.city || !shipping.postalCode || !shipping.country || !shipping.phone) {
+        throw new PointsRuleError("A shipping address is required for physical items");
+      }
+      cost = prize.pointCost!;
+      label = variantLabel(variant);
+      reserve = () => {
+        variant.stock -= 1;
+      };
+    } else {
+      if (input.denominationId || input.variantId) throw new PointsRuleError("This prize has no options to pick");
+      if (prize.stock !== null && prize.stock <= 0) throw new PointsRuleError("That prize is out of stock");
+      cost = prize.pointCost!;
+      reserve = () => {
+        if (prize.stock !== null) prize.stock -= 1;
+      };
+    }
+
+    const available = this.available(person.id);
+    if (available < cost) throw new PointsRuleError(`Not enough points: ${available} available, ${cost} needed`);
+
+    reserve();
+    const redemption: Redemption = {
+      id: newId(),
+      personId: person.id,
+      prizeId: prize.id,
+      denominationId: input.denominationId,
+      variantId: input.variantId,
+      prizeName: prize.name,
+      optionLabel: label,
+      points: cost,
+      status: "requested",
+      shipping: shipping as Redemption["shipping"],
+      trackingUrl: null,
+      adminNote: null,
+      provider: "manual",
+      providerRef: null,
+      requestedAt: this.now(),
+      approvedAt: null,
+      orderedAt: null,
+      shippedAt: null,
+      deliveredAt: null,
+      declinedAt: null,
+    };
+    this.redemptions.push(redemption);
+    this.addLedger({ kind: "hold", personId: person.id, amount: cost, redemptionId: redemption.id });
+    return clone(redemption);
+  }
+
+  async transitionRedemption(input: RedemptionTransitionInput) {
+    const r = this.redemptions.find((x) => x.id === input.redemptionId);
+    if (!r) throw new PointsRuleError("Redemption not found");
+    const plan = planTransition(r.status, input.to);
+    if (!plan.ok) throw new PointsRuleError(plan.message);
+    const prize = this.prizes.find((p) => p.id === r.prizeId);
+    const code = input.giftCardCode?.trim() || null;
+    if (code && prize?.type !== "gift_card") throw new PointsRuleError("Only gift cards have a code");
+
+    if (plan.ledger) this.addLedger({ kind: plan.ledger, personId: r.personId, amount: r.points, redemptionId: r.id, createdBy: input.actor });
+    if (plan.restock && prize) {
+      const variant = prize.variants.find((v) => v.id === r.variantId);
+      if (variant) variant.stock += 1;
+      else if (prize.stock !== null) prize.stock += 1;
+    }
+    if (code) this.giftCardCodes.set(r.id, code);
+    r.status = input.to;
+    r[STATUS_TIMESTAMP[input.to]] = this.now();
+    r.trackingUrl = input.trackingUrl?.trim() || r.trackingUrl;
+    r.adminNote = input.note?.trim() || r.adminNote;
+    r.providerRef = input.providerRef?.trim() || r.providerRef;
+    return clone(r);
+  }
+
+  async getGiftCardCode(redemptionId: string) {
+    return this.giftCardCodes.get(redemptionId) ?? null;
   }
 }

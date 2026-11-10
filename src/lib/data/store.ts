@@ -1,4 +1,22 @@
-import type { CelebrationDate, CelebrationKind, CompanyValue, Kudos, KudosSource, Person, Settings } from "@/lib/domain/types";
+import type {
+  CelebrationDate,
+  CelebrationKind,
+  CompanyValue,
+  Kudos,
+  KudosSource,
+  LedgerEntry,
+  LedgerKind,
+  Person,
+  PointsConfig,
+  Prize,
+  PrizeCategory,
+  PrizeImage,
+  PrizeType,
+  Redemption,
+  RedemptionStatus,
+  Settings,
+  ShippingAddress,
+} from "@/lib/domain/types";
 
 /** Person fields we learn from Slack (users.list / users.info / events). */
 export interface SlackPersonInput {
@@ -33,6 +51,120 @@ export interface KudosQuery {
 
 export type ValueInput = Pick<CompanyValue, "name" | "emoji" | "description" | "sortOrder" | "isActive">;
 
+// ---------------------------------------------------------------------------
+// Phase 2: points, prizes and redemptions
+// ---------------------------------------------------------------------------
+
+/**
+ * A points rule refused a write (not enough points, out of stock, points turned off…). The
+ * message comes from the Postgres function (or MemoryStore's mirror of it) and is safe to show.
+ */
+export class PointsRuleError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PointsRuleError";
+  }
+}
+
+export interface LedgerQuery {
+  /** Entries about this person (recipient / requester / adjusted). */
+  personId?: string;
+  /** give entries by this giver. */
+  giverId?: string;
+  kinds?: LedgerKind[];
+  /** Inclusive. */
+  from?: Date;
+  /** Exclusive. */
+  to?: Date;
+}
+
+export interface NewKudosWithPoints extends NewKudos {
+  /** Points for each recipient, aligned with recipientIds (0 = kudos only). */
+  points: number[];
+  /** For the monthly allowance window. */
+  timeZone: string;
+}
+
+export interface PointsAdjustmentInput {
+  personId: string;
+  /** Either sign, never zero. */
+  amount: number;
+  reason: string;
+  /** Admin email. */
+  actor: string;
+}
+
+export interface PrizeQuery {
+  /** Include unpublished and archived prizes (admin views). */
+  includeHidden?: boolean;
+}
+
+export interface DenominationInput {
+  /** Existing denomination to update; omitted = new. */
+  id?: string;
+  valueCents: number;
+  pointCost: number;
+  isActive: boolean;
+}
+
+export interface VariantInput {
+  id?: string;
+  size: string;
+  color: string;
+  stock: number;
+  isActive: boolean;
+}
+
+export interface PrizeInput {
+  type: PrizeType;
+  category: PrizeCategory;
+  name: string;
+  description: string;
+  brand: string | null;
+  pointCost: number | null;
+  stock: number | null;
+  isPublished: boolean;
+  sortOrder: number;
+  /** Gift cards. Existing denominations left out are deactivated (never deleted). */
+  denominations: DenominationInput[];
+  /** Apparel. Existing variants left out are deactivated (never deleted). */
+  variants: VariantInput[];
+}
+
+export interface PrizeImageInput {
+  storagePath: string | null;
+  url: string | null;
+  alt: string;
+}
+
+export interface RedemptionQuery {
+  personId?: string;
+  statuses?: RedemptionStatus[];
+  /** Requested at or after. */
+  from?: Date;
+  limit?: number;
+}
+
+export interface NewRedemption {
+  personId: string;
+  prizeId: string;
+  denominationId: string | null;
+  variantId: string | null;
+  shipping: ShippingAddress | null;
+}
+
+export interface RedemptionTransitionInput {
+  redemptionId: string;
+  to: RedemptionStatus;
+  /** Admin email. */
+  actor: string;
+  note?: string | null;
+  trackingUrl?: string | null;
+  /** Gift cards only. Stored apart from the redemption; never logged. */
+  giftCardCode?: string | null;
+  providerRef?: string | null;
+}
+
 /**
  * Everything the app reads and writes. Implemented by SupabaseStore (production) and
  * MemoryStore (tests and local demo mode).
@@ -60,4 +192,38 @@ export interface KudosStore {
 
   getSettings(): Promise<Settings>;
   updateSettings(patch: Partial<Settings>): Promise<Settings>;
+
+  // Points. Writes go through the service-role Postgres functions (transactional).
+  /** Points settings any signed-in teammate may read. */
+  getPointsConfig(): Promise<PointsConfig>;
+  /** Oldest first. With a member's session, RLS limits this to every give plus their own entries. */
+  listLedger(query?: LedgerQuery): Promise<LedgerEntry[]>;
+  /** Saves the kudos, its recipients and the give entries atomically, within the allowance. */
+  insertKudosWithPoints(input: NewKudosWithPoints): Promise<Kudos>;
+  adjustPoints(input: PointsAdjustmentInput): Promise<LedgerEntry>;
+
+  // Prize catalogue (admins write through RLS).
+  /** Shop order (sort order, then name). Published, unarchived prizes unless includeHidden. */
+  listPrizes(query?: PrizeQuery): Promise<Prize[]>;
+  getPrize(id: string): Promise<Prize | null>;
+  /** Creates (id null) or updates a prize with its denominations and variants. */
+  savePrize(id: string | null, input: PrizeInput): Promise<Prize>;
+  setPrizeFlags(id: string, flags: { isPublished?: boolean; isArchived?: boolean }): Promise<void>;
+  addPrizeImage(prizeId: string, image: PrizeImageInput): Promise<PrizeImage>;
+  removePrizeImage(imageId: string): Promise<void>;
+  /** Uploads to the kudos-prize-images Storage bucket (admins only). */
+  uploadPrizeImage(path: string, data: Blob, contentType: string): Promise<void>;
+  /** Displayable URL per image id: short-lived signed URLs for Storage, the URL itself otherwise. */
+  prizeImageUrls(images: PrizeImage[]): Promise<Map<string, string>>;
+
+  // Redemptions. Writes go through the service-role Postgres functions (transactional).
+  /** Newest first. */
+  listRedemptions(query?: RedemptionQuery): Promise<Redemption[]>;
+  getRedemption(id: string): Promise<Redemption | null>;
+  /** Checks the option, reserves stock and holds the points, or throws PointsRuleError. */
+  requestRedemption(input: NewRedemption): Promise<Redemption>;
+  /** Approve / decline (releases) / ordered (spends) / shipped / delivered, or throws PointsRuleError. */
+  transitionRedemption(input: RedemptionTransitionInput): Promise<Redemption>;
+  /** The requester and admins only (RLS). */
+  getGiftCardCode(redemptionId: string): Promise<string | null>;
 }

@@ -1,6 +1,9 @@
-import type { KudosStore } from "@/lib/data/store";
+import { appTimezone } from "@/lib/config";
+import { PointsRuleError, type KudosStore } from "@/lib/data/store";
 import type { CompanyValue, Kudos, KudosSource, Person } from "@/lib/domain/types";
 import { ensurePeople } from "@/lib/people/sync";
+import { checkGive } from "@/lib/points/math";
+import { givingAllowance } from "@/lib/points/service";
 import { kudosCard, kudosDm } from "@/lib/slack/cards";
 import type { SlackClient } from "@/lib/slack/client";
 import { MAX_MESSAGE_LENGTH, MAX_RECIPIENTS } from "@/lib/slack/views";
@@ -18,9 +21,11 @@ export interface KudosDraft {
   message: string;
   source: KudosSource;
   contextPermalink: string | null;
+  /** Points per recipient Slack id (missing = 0). Optional; plain kudos have none. */
+  pointsBySlackId?: Record<string, number>;
 }
 
-export type DraftField = "recipients" | "value" | "message";
+export type DraftField = "recipients" | "value" | "message" | "points";
 
 export interface PreparedKudos {
   draft: KudosDraft;
@@ -28,6 +33,11 @@ export interface PreparedKudos {
   recipients: Person[];
   value: CompanyValue | null;
   channelId: string;
+  /** Points for each recipient, aligned with `recipients`. All zero for plain kudos. */
+  points: number[];
+  totalPoints: number;
+  /** Giver's allowance left after this kudos; null when no points are attached. */
+  remainingAfter: number | null;
 }
 
 export type PrepareResult = ({ ok: true } & PreparedKudos) | { ok: false; field: DraftField; error: string };
@@ -58,6 +68,12 @@ export async function prepareKudos(deps: KudosDeps, draft: KudosDraft): Promise<
     return fail("message", "Kudos isn't connected to a channel yet. Ask an admin to choose one in Kudos admin → Settings.");
   }
 
+  const requestedPoints = recipientSlackIds.map((id) => draft.pointsBySlackId?.[id] ?? 0);
+  const totalPoints = requestedPoints.reduce((n, a) => n + a, 0);
+  if (totalPoints > 0 && !settings.pointsEnabled) {
+    return fail("points", "Points are turned off right now, so kudos can't carry points. Send it without points.");
+  }
+
   const people = await ensurePeople(deps, [draft.giverSlackId, ...recipientSlackIds]);
   const giver = people.get(draft.giverSlackId);
   if (!giver) return fail("recipients", "We couldn't find your Slack profile. Please try again.");
@@ -71,10 +87,51 @@ export async function prepareKudos(deps: KudosDeps, draft: KudosDraft): Promise<
     recipients.push(person);
   }
 
-  return { ok: true, draft: { ...draft, message, recipientSlackIds }, giver, recipients, value, channelId: settings.kudosChannelId };
+  // Plain kudos never touch points, so with points off (or 0 points) this is the Phase 1 path.
+  let remainingAfter: number | null = null;
+  if (totalPoints > 0) {
+    const allowance = await givingAllowance(deps.store, giver.id, settings.monthlyAllowance, new Date(), appTimezone());
+    const check = checkGive({
+      giverId: giver.id,
+      recipients: recipients.map((r, i) => ({ personId: r.id, amount: requestedPoints[i]! })),
+      config: settings,
+      remaining: allowance.remaining,
+    });
+    if (!check.ok) return fail(check.problem === "self" ? "recipients" : "points", check.message);
+    remainingAfter = allowance.remaining - totalPoints;
+  }
+
+  return {
+    ok: true,
+    draft: { ...draft, message, recipientSlackIds },
+    giver,
+    recipients,
+    value,
+    channelId: settings.kudosChannelId,
+    points: requestedPoints,
+    totalPoints,
+    remainingAfter,
+  };
 }
 
+/**
+ * Saves the kudos: with points through the transactional create_kudos_with_points function
+ * (which re-checks the allowance under a lock), otherwise exactly as in Phase 1. Throws
+ * PointsRuleError if a points rule refuses it (e.g. the allowance ran out in the meantime).
+ */
 export async function saveKudos(deps: KudosDeps, prepared: PreparedKudos): Promise<Kudos> {
+  if (prepared.totalPoints > 0) {
+    return deps.store.insertKudosWithPoints({
+      giverId: prepared.giver.id,
+      recipientIds: prepared.recipients.map((r) => r.id),
+      valueId: prepared.value?.id ?? null,
+      message: prepared.draft.message,
+      source: prepared.draft.source,
+      contextPermalink: prepared.draft.contextPermalink,
+      points: prepared.points,
+      timeZone: appTimezone(),
+    });
+  }
   return deps.store.insertKudos({
     giverId: prepared.giver.id,
     recipientIds: prepared.recipients.map((r) => r.id),
@@ -112,12 +169,12 @@ export async function announceKudos(deps: KudosDeps, prepared: PreparedKudos, ku
     result.errors.push(`card: ${error instanceof Error ? error.message : String(error)}`);
   }
 
-  for (const recipient of prepared.recipients) {
+  for (const [i, recipient] of prepared.recipients.entries()) {
     if (!recipient.slackUserId) continue;
     try {
       await deps.slack.postMessage({
         channel: recipient.slackUserId,
-        ...kudosDm({ ...cardInput, recipient, cardPermalink: result.cardPermalink }),
+        ...kudosDm({ ...cardInput, recipient, cardPermalink: result.cardPermalink, points: prepared.points[i] ?? 0 }),
       });
       result.dmsSent += 1;
     } catch (error) {
@@ -134,6 +191,20 @@ export async function giveKudos(
 ): Promise<{ ok: true; kudos: Kudos; announce: AnnounceResult } | { ok: false; field: DraftField; error: string }> {
   const prepared = await prepareKudos(deps, draft);
   if (!prepared.ok) return prepared;
-  const kudos = await saveKudos(deps, prepared);
+  let kudos: Kudos;
+  try {
+    kudos = await saveKudos(deps, prepared);
+  } catch (error) {
+    if (error instanceof PointsRuleError) return { ok: false, field: "points", error: friendlyPointsError(error) };
+    throw error;
+  }
   return { ok: true, kudos, announce: await announceKudos(deps, prepared, kudos) };
+}
+
+/** A database refusal, phrased for the giver. */
+export function friendlyPointsError(error: PointsRuleError): string {
+  if (/Not enough points left this month/.test(error.message)) {
+    return "You don't have enough points left to give this month (someone may have just used them). Try a smaller amount.";
+  }
+  return `${error.message.replace(/\.$/, "")}.`;
 }

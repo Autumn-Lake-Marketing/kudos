@@ -1,4 +1,5 @@
 import type { CompanyValue, KudosSource } from "@/lib/domain/types";
+import { formatCalendarDate, type CalendarDate } from "@/lib/time/zoned";
 import type { Block } from "./client";
 import { KUDOS_MODAL_CALLBACK_ID } from "./ids";
 
@@ -17,6 +18,46 @@ export interface KudosModalInitial {
   recipientSlackIds?: string[];
   valueId?: string | null;
   message?: string;
+  /** Points for each person. */
+  points?: number;
+}
+
+/** The giver's points for the picker; null/omitted when points are off (no picker). */
+export interface ModalPoints {
+  options: number[];
+  remaining: number;
+  allowance: number;
+  resetsOn: CalendarDate;
+}
+
+function pointsOption(n: number) {
+  return { text: plain(n === 0 ? "No points" : `+${n} points`), value: String(n) };
+}
+
+/** Only amounts they can still afford for one person; the total is checked again on submit. */
+function pointsBlock(points: ModalPoints, initial: number | undefined): Block {
+  const affordable = points.options.filter((n) => n === 0 || n <= points.remaining);
+  const options = (affordable.includes(0) ? affordable : [0, ...affordable]).map(pointsOption);
+  const reset = formatCalendarDate(points.resetsOn);
+  const select: Record<string, unknown> = {
+    type: "static_select",
+    action_id: "value",
+    placeholder: plain("No points"),
+    options,
+    initial_option: pointsOption(initial !== undefined && affordable.includes(initial) ? initial : 0),
+  };
+  return {
+    type: "input",
+    block_id: "points",
+    optional: true,
+    label: plain("Points for each person"),
+    hint: plain(
+      points.remaining > 0
+        ? `You have ${points.remaining} of ${points.allowance} points left to give this month. Your allowance resets on ${reset}.`
+        : `You've given all ${points.allowance} of your points this month. They reset on ${reset}; kudos without points still work.`,
+    ),
+    element: select,
+  };
 }
 
 function plain(text: string) {
@@ -27,7 +68,12 @@ function valueOption(v: CompanyValue) {
   return { text: plain(`${v.emoji} ${v.name}`.trim().slice(0, 75)), value: v.id };
 }
 
-export function kudosModal(values: CompanyValue[], metadata: KudosModalMetadata, initial: KudosModalInitial = {}): Block {
+export function kudosModal(
+  values: CompanyValue[],
+  metadata: KudosModalMetadata,
+  initial: KudosModalInitial = {},
+  points: ModalPoints | null = null,
+): Block {
   const recipients: Record<string, unknown> = {
     type: "multi_users_select",
     action_id: "value",
@@ -61,6 +107,7 @@ export function kudosModal(values: CompanyValue[], metadata: KudosModalMetadata,
     blocks.push({ type: "input", block_id: "value", optional: true, label: plain("Which value did they show?"), element: valueSelect });
   }
   blocks.push({ type: "input", block_id: "message", label: plain("Your message"), element: message });
+  if (points) blocks.push(pointsBlock(points, initial.points));
   if (metadata.source === "message_shortcut") {
     blocks.push({ type: "context", elements: [{ type: "mrkdwn", text: "We'll link the message you're recognizing them for." }] });
   }
@@ -80,7 +127,7 @@ export function kudosModal(values: CompanyValue[], metadata: KudosModalMetadata,
 export function readKudosModal(view: {
   private_metadata?: string;
   state?: { values?: Record<string, Record<string, { selected_users?: string[]; selected_option?: { value?: string } | null; value?: string | null }>> };
-}): { metadata: KudosModalMetadata; recipientSlackIds: string[]; valueId: string | null; message: string } {
+}): { metadata: KudosModalMetadata; recipientSlackIds: string[]; valueId: string | null; message: string; points: number } {
   let metadata: KudosModalMetadata = { source: "modal" };
   try {
     const parsed = JSON.parse(view.private_metadata || "{}") as Partial<KudosModalMetadata>;
@@ -94,5 +141,6 @@ export function readKudosModal(view: {
     recipientSlackIds: state.recipients?.value?.selected_users ?? [],
     valueId: state.value?.value?.selected_option?.value ?? null,
     message: state.message?.value?.value ?? "",
+    points: Number.parseInt(state.points?.value?.selected_option?.value ?? "0", 10) || 0,
   };
 }

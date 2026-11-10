@@ -7,7 +7,7 @@ step. Each step is checked off only after its Check (from the Phase 2 brief) pas
 - [x] 2. Repo-only migrations: ledger, prizes, denominations, variants, images, redemptions, settings, Storage, transactional functions, RLS
 - [x] 3. Seed: example catalogue, fake ledger, one redemption per status
 - [x] 4. Domain types and pure allowance / balance / estimate math + tests
-- [ ] 5. Give kudos with optional per-recipient points (`+25`, modal picker); points-off path
+- [x] 5. Give kudos with optional per-recipient points (`+25`, modal picker); points-off path
 - [ ] 6. Slack `/kudos balance` and `/kudos prizes`; status DMs; admin notify on new requests
 - [ ] 7. Employee shop: grid, categories, filters, detail, checkout + address, history, leaderboard
 - [ ] 8. Admin: add-prize wizard + uploads, duplicate/archive, fulfillment queue, adjustments, budget/rate, CSV, analytics, recap top earners
@@ -38,6 +38,16 @@ step. Each step is checked off only after its Check (from the Phase 2 brief) pas
 - **Adjustments can't take a balance below zero**, and need a reason of 3+ characters.
 - **Storage bucket** is `kudos-prize-images` (private, 2 MB per image, png/jpeg/webp/gif); the
   app serves short-lived signed URLs. Policies are scoped to that bucket only.
+- **`+N` syntax:** `+N` right after a person is their own amount (`@a +25 @b +10`); a `+N`
+  after the last person (or after the value tag) goes to everyone without their own amount
+  (`@a @b +10` = 10 each). `+1` later in the message stays text.
+- **The modal has one picker, "points for each person"** (same amount for everyone picked);
+  different amounts per person are done with the slash command. The picker only lists amounts
+  the giver can still afford and shows "N of 100 left, resets on <date>".
+- **Points stay private to the people involved:** the public kudos card is unchanged; the
+  points appear in each recipient's DM and the giver's confirmation.
+- **Plain kudos never touch points** (0 points → the Phase 1 `create_kudos` path), so with
+  points off the give flow is exactly Phase 1.
 - **Seed balances:** every fake person gets a labeled +300 "starting balance" adjustment so
   staging has points to spend, and each fake giver gives at most one monthly allowance (100)
   across the whole 8-week history, so no calendar month is over the limit whenever the seed is
@@ -47,6 +57,11 @@ step. Each step is checked off only after its Check (from the Phase 2 brief) pas
 
 ## Check log
 
+- Step 5: `test/slack/points-flow.test.ts` → 15 tests passed with the fake Slack client: 0
+  points, split per-recipient amounts, shared amounts, allowance exhaustion, option limits,
+  self-gift refusal, a database refusal, concurrent gives, points-off rejection (slash, form,
+  service, store), and the modal picker. Parser tests cover `+N` and `balance` / `prizes` /
+  `help`. All Phase 1 kudos tests still pass. Full suite 31 files, 356 tests; lint clean.
 - Step 4: `src/lib/points/{math,catalogue}.test.ts` → 39 tests passed: empty ledger,
   1st-of-month reset with no rollover, timezone edges (Hebron vs UTC vs New York, year end, DST
   month), no overspend, no self-gift, hold → release on decline, ordered → spend without a
