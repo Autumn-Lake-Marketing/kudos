@@ -286,11 +286,18 @@ describe("Tremendous on: failures stay approved, keep the hold, and retry safely
     expect(ctx.slack.posted).toHaveLength(1);
   });
 
-  it("checking an unconfirmed order that never reached Tremendous unblocks a retry or a decline", async () => {
+  it("checking an unconfirmed order that never reached Tremendous unblocks a retry or a decline (once it can't still be on its way)", async () => {
     const id = await approvedGiftCard();
     fake.failNext(/^POST \/orders$/, "network");
     await expect(fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON)).rejects.toThrow(/Couldn't reach Tremendous/);
     expect(get(id).providerStatus).toBe("pending");
+    // Moments later, "no such order" isn't proof yet: it stays pending (no decline), and checking
+    // again doesn't restart the wait.
+    const sentAt = get(id).providerUpdatedAt;
+    await expect(checkVendorOrder(ctx.store, { redemptionId: id, actor: ADMIN_EMAIL }, TREMENDOUS_ON)).rejects.toThrow(/doesn't show this order yet/);
+    expect(get(id)).toMatchObject({ providerStatus: "pending", providerUpdatedAt: sentAt, providerMessage: expect.stringMatching(/^Not confirmed yet: Couldn't reach Tremendous/) });
+    await expect(fulfil(ctx.store, step(id, "declined"), TREMENDOUS_ON)).rejects.toThrow(/can't be declined yet/);
+    get(id).providerUpdatedAt = new Date(Date.now() - 3 * 60_000);
     await expect(checkVendorOrder(ctx.store, { redemptionId: id, actor: ADMIN_EMAIL }, TREMENDOUS_ON)).rejects.toThrow(/Tremendous has no order for this request, so nothing was bought/);
     expect(get(id)).toMatchObject({ status: "approved", providerStatus: "failed" });
     await fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON);
@@ -330,15 +337,61 @@ describe("Tremendous on: orders waiting for approval", () => {
     expect(ctx.slack.posted).toHaveLength(1);
   });
 
-  it("an order canceled in Tremendous becomes a failure, which can then be declined (no spend)", async () => {
+  it("an order canceled in Tremendous becomes a failure that isn't retried (Tremendous wouldn't take it), and can be declined", async () => {
     fake.newOrderStatus = "PENDING APPROVAL";
     const id = await approvedGiftCard();
     await fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON);
     fake.setStatus(fake.orders[0]!.id, "CANCELED");
     await expect(checkVendorOrder(ctx.store, { redemptionId: id, actor: ADMIN_EMAIL }, TREMENDOUS_ON)).rejects.toThrow(/as canceled, so no gift card was delivered/);
-    expect(get(id)).toMatchObject({ status: "approved", providerStatus: "failed" });
+    expect(get(id)).toMatchObject({ status: "approved", providerStatus: "failed", providerRef: fake.orders[0]!.id });
+    const calls = fake.calls.length;
+    await expect(fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON)).rejects.toThrow(/won't take a second order for the same request\. Decline it/);
+    expect(fake.calls).toHaveLength(calls);
     await fulfil(ctx.store, step(id, "declined"), TREMENDOUS_ON);
     expect(entries(id).sort()).toEqual(["hold", "release"]);
+  });
+
+  it("an order completed in Tremendous whose link can't be fetched is still marked ordered (one spend) and can't be declined", async () => {
+    fake.newOrderStatus = "PENDING APPROVAL";
+    const id = await approvedGiftCard();
+    await fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON);
+    fake.setStatus(fake.orders[0]!.id, "EXECUTED");
+    fake.failNext(/generate_link$/, 403);
+    await checkVendorOrder(ctx.store, { redemptionId: id, actor: ADMIN_EMAIL }, TREMENDOUS_ON);
+    expect(get(id)).toMatchObject({ status: "ordered", providerStatus: "placed", providerMessage: expect.stringMatching(/Couldn't get the gift card link yet/) });
+    expect(entries(id)).toEqual(["hold", "spend"]);
+    await expect(fulfil(ctx.store, step(id, "declined"), TREMENDOUS_ON)).rejects.toThrow(/Cannot decline once the order is placed/);
+    // "Send the link" failing again keeps it placed; then it works.
+    fake.failNext(/generate_link$/, 429);
+    await expect(fulfil(ctx.store, step(id, "shipped"), TREMENDOUS_ON)).rejects.toThrow(/Couldn't get the gift card link yet/);
+    expect(get(id)).toMatchObject({ status: "ordered", providerStatus: "placed" });
+    await fulfil(ctx.store, step(id, "shipped"), TREMENDOUS_ON);
+    expect(get(id).status).toBe("shipped");
+    expect(await ctx.store.getGiftCardCode(id)).toMatch(/FAKELINK-/);
+    expect(entries(id)).toEqual(["hold", "spend"]);
+    expect(fake.purchases).toBe(1);
+  });
+
+  it("once Tremendous completed it, a later error never turns it back into a failure that could be declined", async () => {
+    const id = await approvedGiftCard();
+    // Completed at Tremendous, but saving "ordered" hit a database hiccup.
+    const real = ctx.store.transitionRedemption.bind(ctx.store);
+    const spy = vi.spyOn(ctx.store, "transitionRedemption").mockImplementationOnce(async () => {
+      throw new Error("update redemption: connection reset");
+    });
+    await expect(fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON)).rejects.toThrow(/couldn't save it/);
+    spy.mockImplementation(real);
+    expect(get(id)).toMatchObject({ status: "approved", providerStatus: "placed" });
+    // A check that hits a definite error still leaves it placed.
+    fake.failNext(/^GET \/orders\//, 401);
+    await expect(checkVendorOrder(ctx.store, { redemptionId: id, actor: ADMIN_EMAIL }, TREMENDOUS_ON)).rejects.toThrow(/didn't accept the API key/);
+    expect(get(id).providerStatus).toBe("placed");
+    await expect(ctx.store.recordProviderAttempt({ redemptionId: id, provider: "tremendous", status: "failed", providerRef: null, message: "x" })).rejects.toThrow(/already completed/);
+    await expect(fulfil(ctx.store, step(id, "declined"), TREMENDOUS_ON)).rejects.toThrow(/can't be declined yet/);
+    await checkVendorOrder(ctx.store, { redemptionId: id, actor: ADMIN_EMAIL }, TREMENDOUS_ON);
+    expect(get(id).status).toBe("shipped");
+    expect(entries(id)).toEqual(["hold", "spend"]);
+    expect(fake.purchases).toBe(1);
   });
 
   it("with Tremendous turned off while an order waits, it can't be checked or bypassed from Kudos", async () => {

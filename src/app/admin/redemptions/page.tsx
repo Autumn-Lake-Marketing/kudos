@@ -96,6 +96,14 @@ function Actions({ r, prize, vendor }: { r: Redemption; prize: Prize | undefined
             </ActionForm>
           );
         }
+        if (to === "ordered" && vendor && r.providerStatus === "failed" && r.providerRef) {
+          return (
+            <p key={to} className="muted small">
+              {vendor.name} order {r.providerRef} ended without delivering, and {vendor.name} won&apos;t take a second order for the same
+              request. Decline it (the points go back) so they can request it again, or turn {vendor.name} off and buy it by hand.
+            </p>
+          );
+        }
         if (to === "ordered" && vendor) {
           return (
             <ActionForm

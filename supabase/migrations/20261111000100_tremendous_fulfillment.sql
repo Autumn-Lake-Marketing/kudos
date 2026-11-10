@@ -11,7 +11,9 @@
 -- Product mapping: which Tremendous product a gift-card amount is bought as
 -- ---------------------------------------------------------------------------
 
--- Null = not mapped (fulfilled by hand). Tremendous product ids are 4-20 capital letters/digits.
+-- Null = not mapped: with Tremendous off that changes nothing (gift cards are bought by hand);
+-- with it on, ordering that amount is refused until it's mapped. Tremendous product ids are 4-20
+-- capital letters/digits.
 -- Admins set it through the existing prize_denominations admin policies; members can read it
 -- along with the rest of a published prize (it's a catalogue id, not a secret).
 alter table public.prize_denominations
@@ -40,7 +42,8 @@ alter table public.redemptions
 -- ---------------------------------------------------------------------------
 
 -- Saves the state of a vendor order on an approved or ordered redemption. It never touches
--- points, stock or status: those still change only in transition_redemption().
+-- points, stock or status: those still change only in transition_redemption(). Once placed
+-- (completed and paid at the vendor) it stays placed.
 create or replace function public.record_redemption_provider(
   p_redemption_id uuid,
   p_provider text,
@@ -68,6 +71,10 @@ begin
   end if;
   if r.status not in ('approved', 'ordered') then
     raise exception 'Only approved or ordered redemptions go to a fulfillment provider (this one is %)', r.status;
+  end if;
+  -- A completed vendor order was paid for: it never goes back to pending or failed.
+  if r.provider_status = 'placed' and p_status <> 'placed' then
+    raise exception 'That % order was already completed, so it can''t go back to %', r.provider, p_status;
   end if;
 
   update public.redemptions x set

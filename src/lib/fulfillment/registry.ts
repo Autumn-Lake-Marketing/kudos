@@ -35,18 +35,18 @@ export function providerFor(prize: Pick<Prize, "type">, env: Env = providerEnv()
 }
 
 /**
- * Who handles the next step of this redemption. Before it's ordered, the prize type and flags
- * decide (providerFor). Once it's ordered, it stays with whoever placed the order: Tremendous
- * only if Tremendous actually completed it and is still turned on; anything ordered by hand
- * (or with Tremendous switched off since) carries on by hand.
+ * Who handles the next step of this redemption. The prize type and flags decide (providerFor),
+ * except for a gift card that's already ordered: it stays with whoever placed the order,
+ * Tremendous only if Tremendous actually completed it and is still turned on; one ordered by
+ * hand (or with Tremendous switched off since) carries on by hand.
  */
 export function providerForRedemption(
   prize: Pick<Prize, "type">,
   redemption: Pick<Redemption, "status" | "provider" | "providerStatus">,
   env: Env = providerEnv(),
 ): FulfillmentProvider {
-  if (redemption.status === "requested" || redemption.status === "approved") return providerFor(prize, env);
-  if (prize.type === "gift_card" && redemption.provider === "tremendous" && redemption.providerStatus === "placed") {
+  if (prize.type !== "gift_card" || redemption.status === "requested" || redemption.status === "approved") return providerFor(prize, env);
+  if (redemption.provider === "tremendous" && redemption.providerStatus === "placed") {
     const tremendous = new TremendousGiftCardProvider(env);
     if (tremendous.isEnabled()) return tremendous;
   }

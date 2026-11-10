@@ -88,3 +88,17 @@ step. Each step is checked off only after its Check (from the Tremendous brief) 
   it again from their redemption page). It's never logged, exported or put in an alert's text.
 - **This branch doesn't auto-deploy** (`vercel.json` `git.deploymentEnabled`), like the Phase 2
   branch: the code needs the new migration first. Preview deploys aren't part of this work.
+- **Fixes from an independent review (before the PR):**
+  - A completed (`EXECUTED`) order is never recorded as a failure. If its link can't be
+    fetched, it's still marked `ordered` (one spend) with a note, and **Send the link** fetches
+    it later. A `placed` attempt never goes back to pending or failed (enforced in
+    `record_redemption_provider()` and mirrored in `MemoryStore`), so a bought card can't be
+    declined.
+  - "No such order" within 2 minutes of sending is "not confirmed", not "nothing was bought"
+    (the first request may still be on its way), and checking again doesn't restart that wait.
+  - Tremendous answers every repeat of an `external_id` with the first order (from its docs), so
+    a `FAILED` / `CANCELED` order isn't offered as a retry: the queue says to decline it (the
+    points go back) so the person can request it again, or to buy it by hand with Tremendous off.
+    The test fake now behaves the same way.
+  - Printful routing is exactly as before for every step (only gift cards stay with the
+    provider that ordered them).

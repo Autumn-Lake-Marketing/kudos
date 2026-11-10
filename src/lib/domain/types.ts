@@ -116,7 +116,7 @@ export interface PrizeDenomination {
   pointCost: number;
   isActive: boolean;
   sortOrder: number;
-  /** The Tremendous product this amount is bought as (null = not mapped; fulfilled by hand). */
+  /** The Tremendous product this amount is bought as (null = not mapped: by hand with Tremendous off, refused with it on). */
   tremendousProductId: string | null;
 }
 

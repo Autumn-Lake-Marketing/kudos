@@ -30,6 +30,12 @@ const DEAD = new Set(["FAILED", "CANCELED"]);
 /** Kudos gift-card amounts are in US dollars. */
 const CURRENCY = "USD";
 
+/**
+ * How long after sending an order a "no such order" answer still isn't proof that nothing was
+ * bought (the first request may still be on its way). Longer than the client timeout.
+ */
+export const IN_FLIGHT_MS = 2 * 60_000;
+
 export interface ProductMatch {
   id: string;
   name: string;
@@ -107,25 +113,34 @@ export class TremendousGiftCardProvider implements FulfillmentProvider {
     return denom as PrizeDenomination & { tremendousProductId: string };
   }
 
-  /** What an order means for Kudos: done (with its link), still waiting, or failed. */
+  /**
+   * What an order means for Kudos: done (with its link when we can get it), still waiting, or
+   * failed. A completed order is never reported as a failure: the gift card was bought, so it
+   * must be marked ordered even if fetching its link fails (the admin sends the link later).
+   */
   private async outcome(client: TremendousClient, order: TremendousOrder): Promise<PlacedOrder> {
     if (order.status === "EXECUTED") {
       const reward = order.rewards?.[0];
-      if (!reward?.id) throw new ProviderOrderError(this.id, `Tremendous completed order ${order.id} but sent no reward with it. Check it in Tremendous.`, order.id);
+      if (!reward?.id) {
+        return { providerRef: order.id, giftCardCode: null, vendorStatus: order.status, note: `Tremendous completed order ${order.id} but sent no reward with it. Check it in Tremendous.` };
+      }
       let link = reward.delivery?.link ?? null;
+      let note: string | null = null;
       if (!link) {
         try {
           link = await client.generateRewardLink(reward.id);
         } catch (error) {
-          throw vendorError(error, order.id);
+          note = `Couldn't get the gift card link yet: ${vendorError(error).message} Use “Send the link” to try again.`;
         }
       }
-      return { providerRef: order.id, giftCardCode: link, vendorStatus: order.status };
+      return { providerRef: order.id, giftCardCode: link, vendorStatus: order.status, note };
     }
     if (DEAD.has(order.status)) {
+      // Tremendous answers every later request with the same external_id with this same order,
+      // so it can't be re-sent for this redemption.
       throw new ProviderOrderError(
         this.id,
-        `Tremendous marked order ${order.id} as ${order.status.toLowerCase()}, so no gift card was delivered. You can order it again or decline the request.`,
+        `Tremendous marked order ${order.id} as ${order.status.toLowerCase()}, so no gift card was delivered. Tremendous won't take a second order for the same request: decline it (the points go back) so they can request it again, or turn Tremendous off and buy it by hand.`,
         order.id,
       );
     }
@@ -167,6 +182,11 @@ export class TremendousGiftCardProvider implements FulfillmentProvider {
       found = await client.getOrder(ref);
     } catch (error) {
       if (error instanceof TremendousApiError && error.status === 404) {
+        // Right after sending, the first request may still be on its way: not proof of anything yet.
+        const sentAt = r.providerStatus === "pending" && !r.providerRef ? r.providerUpdatedAt : null;
+        if (sentAt && Date.now() - sentAt.getTime() < IN_FLIGHT_MS) {
+          throw new ProviderOrderError(this.id, "Tremendous doesn't show this order yet; it was sent moments ago. Wait a couple of minutes, then check again.", null, true, true);
+        }
         throw new ProviderOrderError(this.id, "Tremendous has no order for this request, so nothing was bought. You can order it again or decline it.");
       }
       throw vendorError(error, r.providerRef);
@@ -186,7 +206,9 @@ export class TremendousGiftCardProvider implements FulfillmentProvider {
       throw vendorError(error, ref);
     }
     const result = await this.outcome(client, found);
-    if (!result.giftCardCode) throw new ProviderOrderError(this.id, `Tremendous order ${ref} isn't complete yet (${result.vendorStatus}). Try again once it is.`, ref);
+    if (!result.giftCardCode) {
+      throw new ProviderOrderError(this.id, result.note ?? `Tremendous order ${ref} isn't complete yet (${result.vendorStatus}). Try again once it is.`, ref);
+    }
     return { code: result.giftCardCode };
   }
 

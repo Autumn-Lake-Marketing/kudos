@@ -323,9 +323,11 @@ sent).
 | What Tremendous says | What Kudos does | Points |
 | --- | --- | --- |
 | Done | Marks it **Ordered**, saves the gift card link and marks it **Shipped**; the person gets a Slack DM with an "Open your gift card" link (and sees it on their redemption page) | Spent once, at Ordered |
+| Done, but the link couldn't be fetched | Marks it **Ordered** with a note; press **Send the link** to fetch and send it | Spent once, at Ordered |
 | Waiting (e.g. the order needs approval in Tremendous) | Stays **Approved** with the Tremendous order id; press **Check Tremendous** later | Still on hold |
 | Not confirmed (timeout, network error, Tremendous server error) | Stays **Approved**, marked "not confirmed"; press **Check Tremendous** | Still on hold |
-| Refused or failed (e.g. not enough funds, a bad product ID) | Stays **Approved** with the reason; fix it and **Retry**, or decline | Still on hold (declining returns them) |
+| Refused (e.g. not enough funds, a bad product ID) | Stays **Approved** with the reason; fix it and **Retry**, or decline | Still on hold (declining returns them) |
+| Tremendous failed or canceled the order itself | Stays **Approved** with the reason. Tremendous won't take a second order for the same request, so decline it and they can request it again (or turn Tremendous off and buy it by hand) | Still on hold (declining returns them) |
 
 Nothing is ever bought twice: each order carries the redemption id as its Tremendous
 `external_id`, so a retry, a double click or a check gets the same order back. While an order is

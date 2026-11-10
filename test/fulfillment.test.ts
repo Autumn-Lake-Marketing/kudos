@@ -139,6 +139,16 @@ describe("with a flag turned on", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it("the Printful stub refuses every later step too, as before", async () => {
+    const shirt = store.redemptions.find((r) => r.variantId && r.status === "ordered") ?? store.redemptions.find((r) => r.variantId && r.status === "shipped")!;
+    const env = { KUDOS_PRINTFUL_ENABLED: "1" };
+    expect(providerForRedemption({ type: "apparel" }, shirt, env)).toBeInstanceOf(PrintfulProvider);
+    const to = shirt.status === "ordered" ? "shipped" : "delivered";
+    await expect(fulfil(store, step(shirt.id, to, { trackingUrl: "https://tracking.example.com/Q" }), env)).rejects.toBeInstanceOf(ProviderNotImplementedError);
+    expect(store.redemptions.find((r) => r.id === shirt.id)!.status).toBe(shirt.status);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
   it("the Printful stub refuses to place an order, so no points are spent", async () => {
     const shirt = store.redemptions.find((r) => r.status === "requested" && r.variantId)!;
     await fulfil(store, step(shirt.id, "approved"), { KUDOS_PRINTFUL_ENABLED: "1" });

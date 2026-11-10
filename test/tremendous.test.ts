@@ -187,7 +187,12 @@ describe("placing an order", () => {
         delivery: { method: "LINK" },
       },
     });
-    expect(placed).toEqual({ providerRef: fake.orders[0]!.id, giftCardCode: expect.stringMatching(/^https:\/\/testflight\.tremendous\.com\/rewards\/redeem\/FAKELINK-/), vendorStatus: "EXECUTED" });
+    expect(placed).toEqual({
+      providerRef: fake.orders[0]!.id,
+      giftCardCode: expect.stringMatching(/^https:\/\/testflight\.tremendous\.com\/rewards\/redeem\/FAKELINK-/),
+      vendorStatus: "EXECUTED",
+      note: null,
+    });
     expect(fake.purchases).toBe(1);
   });
 
@@ -254,7 +259,43 @@ describe("placing an order", () => {
       .catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ProviderOrderError);
     expect((error as ProviderOrderError).providerRef).toBe(fake.orders[0]!.id);
-    expect((error as Error).message).toBe(`Tremendous marked order ${fake.orders[0]!.id} as failed, so no gift card was delivered. You can order it again or decline the request.`);
+    expect((error as Error).message).toBe(
+      `Tremendous marked order ${fake.orders[0]!.id} as failed, so no gift card was delivered. Tremendous won't take a second order for the same request: decline it (the points go back) so they can request it again, or turn Tremendous off and buy it by hand.`,
+    );
+    // Like the real API, a repeat with the same external_id answers with that same order.
+    await expect(adapter().placeOrder(order(), { providerRef: null })).rejects.toThrow(/as failed/);
+    expect(fake.orders).toHaveLength(1);
+  });
+
+  it("a completed order is never reported as a failure, even when its link can't be fetched", async () => {
+    fake.newOrderStatus = "PENDING APPROVAL";
+    await adapter().placeOrder(order(), { providerRef: null });
+    const id = fake.orders[0]!.id;
+    fake.setStatus(id, "EXECUTED");
+    const pending = { provider: "tremendous" as const, providerRef: id, providerStatus: "pending" as const };
+    for (const failure of [403, 429, 500, "timeout"] as const) {
+      fake.failNext(/^POST \/rewards\/.+\/generate_link$/, failure);
+      const checked = await adapter().checkOrder(order(pending));
+      expect(checked).toMatchObject({ providerRef: id, giftCardCode: null, note: expect.stringMatching(/^Couldn't get the gift card link yet: .* Use “Send the link” to try again\.$/) });
+      expect(checked.pending).toBeUndefined();
+    }
+    expect(fake.purchases).toBe(1);
+  });
+
+  it("a 'no such order' right after sending isn't proof that nothing was bought", async () => {
+    const justSent = { provider: "tremendous" as const, providerStatus: "pending" as const, providerRef: null, providerUpdatedAt: new Date() };
+    const error = (await adapter()
+      .checkOrder(order(justSent))
+      .catch((e: unknown) => e)) as ProviderOrderError;
+    expect(error).toBeInstanceOf(ProviderOrderError);
+    expect(error.uncertain).toBe(true);
+    expect(error.message).toMatch(/doesn't show this order yet; it was sent moments ago/);
+    const longAgo = { ...justSent, providerUpdatedAt: new Date(Date.now() - 3 * 60_000) };
+    const definite = (await adapter()
+      .checkOrder(order(longAgo))
+      .catch((e: unknown) => e)) as ProviderOrderError;
+    expect(definite.uncertain).toBe(false);
+    expect(definite.message).toMatch(/has no order for this request, so nothing was bought/);
   });
 
   it("gets a fresh link for an order already completed (e.g. saving it was interrupted)", async () => {

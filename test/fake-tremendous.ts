@@ -152,7 +152,8 @@ export class FakeTremendous {
     const externalId = body.external_id as string;
     const reward = body.reward as { products: string[]; value: { denomination: number; currency_code: string }; delivery: { method: string } };
     const payload = JSON.stringify(body);
-    const existing = this.orders.filter((o) => o.externalId === externalId && o.status !== "FAILED" && o.status !== "CANCELED").at(-1);
+    // Like the real API: every later request with the same external_id answers with the first order.
+    const existing = this.orders.find((o) => o.externalId === externalId);
     if (existing) {
       // The docs don't promise the link in a replay, so the fake leaves it out (the worst case).
       if (existing.payload === payload) return Response.json({ order: this.orderJson(existing, false) }, { status: 201 });

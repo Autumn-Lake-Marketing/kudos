@@ -24,6 +24,8 @@ export interface PlacedOrder {
   vendorStatus?: string | null;
   /** Gift cards the vendor delivers to us: the reward link or code. Never logged. */
   giftCardCode?: string | null;
+  /** Something the admin should know about a completed order (e.g. its link couldn't be fetched yet). */
+  note?: string | null;
 }
 
 export interface FulfillmentProvider {
@@ -74,6 +76,7 @@ export class ProviderConfigError extends Error {
  * marked failed or canceled). The message is safe to show an admin; providerRef is the vendor's
  * order id when one exists. `uncertain` means the order may still exist at the vendor (a timeout,
  * a network error, a 5xx), so it has to be checked before anyone declines or re-orders by hand.
+ * `nothingNew` means the answer taught us nothing, so the saved attempt should stay as it is.
  */
 export class ProviderOrderError extends Error {
   constructor(
@@ -81,6 +84,7 @@ export class ProviderOrderError extends Error {
     message: string,
     readonly providerRef: string | null = null,
     readonly uncertain: boolean = false,
+    readonly nothingNew: boolean = false,
   ) {
     super(message);
     this.name = "ProviderOrderError";

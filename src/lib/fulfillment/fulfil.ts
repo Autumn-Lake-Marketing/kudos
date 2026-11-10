@@ -64,9 +64,11 @@ function safeMessage(error: unknown, provider: VendorProvider): string {
  * a hiccup fetching the link doesn't undo the purchase.
  */
 async function recordFailure(store: KudosStore, provider: VendorProvider, r: Redemption, error: unknown): Promise<Error> {
+  // Nothing learned (e.g. it was only just sent): keep the saved attempt and its time as they are.
+  if (error instanceof ProviderOrderError && error.nothingNew) return new PointsRuleError(error.message);
   const known = error instanceof ProviderOrderError || error instanceof ProviderConfigError;
   const uncertain = !known || (error instanceof ProviderOrderError && error.uncertain);
-  const status = r.status === "ordered" ? "placed" : uncertain ? (r.providerStatus === "placed" ? "placed" : "pending") : "failed";
+  const status = r.status === "ordered" || r.providerStatus === "placed" ? "placed" : uncertain ? "pending" : "failed";
   const base = safeMessage(error, provider);
   const message = uncertain && status === "pending" ? `Not confirmed yet: ${base} Use “Check ${vendorName(provider)}” to see where it stands.` : base;
   try {
@@ -99,11 +101,11 @@ async function settle(store: KudosStore, provider: VendorProvider, order: Fulfil
       message: `Waiting in ${vendorName(provider)}: ${placed.vendorStatus ?? "not complete yet"}. Nothing is spent until it's done.`,
     });
   }
-  // Done at the vendor. Saying so first means it can't be declined or bought again by hand.
-  await store.recordProviderAttempt({ redemptionId: id, provider: provider.id, status: "placed", providerRef: placed.providerRef, message: null });
   const step = (to: "ordered" | "shipped", extra: Partial<RedemptionTransitionInput> = {}) =>
     store.transitionRedemption({ redemptionId: id, to, actor, note: null, trackingUrl: null, giftCardCode: null, providerRef: placed.providerRef, ...extra });
   try {
+    // Done at the vendor. Saying so first means it can't be declined or bought again by hand.
+    await store.recordProviderAttempt({ redemptionId: id, provider: provider.id, status: "placed", providerRef: placed.providerRef, message: placed.note ?? null });
     let r = (await store.getRedemption(id))!;
     // Another click may already have finished it; the database refuses any second spend anyway.
     if (r.status === "approved") r = await step("ordered");
@@ -124,6 +126,12 @@ async function orderWithVendor(store: KudosStore, provider: VendorProvider, orde
   // Already sent: look it up instead of ordering again.
   if (r.provider === provider.id && (r.providerStatus === "pending" || r.providerStatus === "placed")) {
     return checkWithVendor(store, provider, order, input.actor);
+  }
+  // A vendor order that ended failed or canceled answers every repeat itself (same external_id).
+  if (r.provider === provider.id && r.providerStatus === "failed" && r.providerRef) {
+    throw new PointsRuleError(
+      `${vendorName(provider)} order ${r.providerRef} ended without delivering, and ${vendorName(provider)} won't take a second order for the same request. Decline it (the points go back) so they can request it again, or turn ${vendorName(provider)} off and buy it by hand`,
+    );
   }
   // Mark it as in flight before calling the vendor, so it can't be declined meanwhile.
   await store.recordProviderAttempt({ redemptionId: r.id, provider: provider.id, status: "pending", providerRef: null, message: `Sending the order to ${vendorName(provider)}.` });

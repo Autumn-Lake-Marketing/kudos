@@ -152,12 +152,21 @@ describe("Tremendous columns, function and guard (PGlite)", () => {
     await record(r.id, "pending", "ORDERID002", "PENDING APPROVAL");
     await expect(transition(r.id, "declined")).rejects.toThrow(/A Tremendous order is open for this redemption, so it can't be declined yet/);
     await expect(transition(r.id, "ordered")).rejects.toThrow(/A Tremendous order is still pending/);
-    await record(r.id, "placed", "ORDERID002", null);
-    await expect(transition(r.id, "declined")).rejects.toThrow(/can't be declined yet/);
-    expect(await ledger(r.id)).toEqual(["hold"]);
     await record(r.id, "failed", null, "Tremendous canceled order ORDERID002");
     expect(await transition(r.id, "declined")).toMatchObject({ status: "declined" });
     expect((await ledger(r.id)).sort()).toEqual(["hold", "release"]);
+  });
+
+  it("a placed (completed and paid) vendor order can't be declined, and never goes back to pending or failed", async () => {
+    const r = await request(BOB);
+    await transition(r.id, "approved");
+    await record(r.id, "placed", "ORDERID004", null);
+    await expect(transition(r.id, "declined")).rejects.toThrow(/can't be declined yet/);
+    for (const status of ["failed", "pending"]) {
+      await expect(record(r.id, status, null, "x")).rejects.toThrow(/That tremendous order was already completed, so it can't go back to/);
+    }
+    expect(await record(r.id, "placed", null, "Couldn't get the gift card link yet")).toMatchObject({ provider_status: "placed", provider_ref: "ORDERID004" });
+    expect(await ledger(r.id)).toEqual(["hold"]);
   });
 
   it("a placed vendor order is marked ordered (one spend) and its link saved as the code", async () => {

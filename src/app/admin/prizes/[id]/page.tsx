@@ -99,7 +99,12 @@ function TremendousProducts({ prize }: { prize: Prize }) {
       <ul className="small">
         {amounts.map((d) => (
           <li key={d.id}>
-            {formatDenomination(d.valueCents)}: {d.tremendousProductId ? <code>{d.tremendousProductId}</code> : <span className="muted">not linked (bought by hand)</span>}
+            {formatDenomination(d.valueCents)}:{" "}
+            {d.tremendousProductId ? (
+              <code>{d.tremendousProductId}</code>
+            ) : (
+              <span className="muted">{on ? "not linked yet, so it can't be ordered through Tremendous" : "not linked"}</span>
+            )}
           </li>
         ))}
       </ul>

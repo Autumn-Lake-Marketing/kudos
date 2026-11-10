@@ -556,6 +556,9 @@ export class MemoryStore implements KudosStore {
     if (r.status !== "approved" && r.status !== "ordered") {
       throw new PointsRuleError(`Only approved or ordered redemptions go to a fulfillment provider (this one is ${r.status})`);
     }
+    if (r.providerStatus === "placed" && input.status !== "placed") {
+      throw new PointsRuleError(`That ${r.provider} order was already completed, so it can't go back to ${input.status}`);
+    }
     r.provider = input.provider;
     r.providerStatus = input.status;
     r.providerRef = input.providerRef?.trim() || r.providerRef;
