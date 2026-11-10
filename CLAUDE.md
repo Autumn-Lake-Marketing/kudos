@@ -1,7 +1,9 @@
 # Kudos — notes for Claude
 
-In-house employee recognition app. Product lock for Phase 1 lives in the PR description / README;
-build only what Phase 1 lists, nothing from "Out of scope".
+In-house employee recognition app. Phase 1 (kudos, recap, celebrations, admin) is PR #1 on
+`feat/kudos-phase1`. Phase 2 (points and prizes) is built on `feat/kudos-phase2` and merges into
+`feat/kudos-phase1`, never straight into `main`. Build only what the current phase's product lock
+lists, nothing from its "Out of scope".
 
 ## Stack
 - Next.js (App Router) + TypeScript, deployed on Vercel (crons in `vercel.json`).
@@ -20,11 +22,29 @@ build only what Phase 1 lists, nothing from "Out of scope".
    workspace. Migrations are repo files only.
 4. Don't copy Matter (matterapp.com) code, branding, copy or ritual names (including their
    Friday feedback ritual name). Use our own wording.
-5. Seed and test data use fake people only (`@example.com` emails).
+5. Seed and test data use fake people only (`@example.com` emails) and generic placeholder
+   images (no real brand logos).
+6. Points: the append-only `points_ledger` is the source of truth. Balances, allowance used and
+   holds are always derived from it; never store a running balance, never update or delete
+   ledger rows (fix mistakes with an `adjust` entry and a reason).
+7. Money: there are no payments, payouts or real vendor orders. Fulfillment is manual. The
+   gift-card (Tremendous) and print-on-demand (Printful) adapters are stubs that stay dark:
+   behind env flags, no HTTP calls, no vendor keys in the repo. Gift-card codes are never
+   logged, exported to CSV, seeded or committed.
 
 ## Conventions
 - Admin allowlist lives in one place: `src/lib/auth/allowlist.ts` (mirrored into the
   `admin_allowlist` table by migration; a test keeps them in sync).
 - Slack calls go through the `SlackClient` interface (`src/lib/slack/client.ts`); tests use the fake.
 - Business logic (recap, MVP, celebrations, parsing) is pure functions with unit tests.
-- Default timezone is `Asia/Hebron` (`src/lib/config.ts`).
+- Default timezone is `Asia/Hebron` (`src/lib/config.ts`). Monthly allowances reset on the 1st
+  in `KUDOS_TIMEZONE`.
+- Points math (allowance, balances, holds, spend estimate, redemption status machine) is pure
+  in `src/lib/points`; the Postgres functions in `supabase/migrations` enforce the same rules
+  transactionally and `MemoryStore` mirrors them for tests and demo mode.
+- Ledger, redemption and stock writes go through `service_role`-only Postgres functions, called
+  server-side only after the caller is checked (Slack signature, signed-in member, or admin).
+- Fulfillment goes through the `FulfillmentProvider` interface (`src/lib/fulfillment`);
+  `manual` is the default and the only live provider.
+- Points off (Settings) must give exactly the Phase 1 behavior: no shop, balances or pickers,
+  and attaching points is refused. `KUDOS_OPEN_ACCESS` staging must keep working.
