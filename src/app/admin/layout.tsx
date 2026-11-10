@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Header } from "@/components/Header";
 import { requireAdminPage } from "@/lib/auth/guards";
+import { getUserStore } from "@/lib/data";
 
 export const dynamic = "force-dynamic";
 
@@ -14,9 +15,10 @@ const TABS = [
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const admin = await requireAdminPage();
+  const config = await (await getUserStore()).getPointsConfig();
   return (
     <>
-      <Header email={admin.email} isAdmin />
+      <Header email={admin.email} isAdmin points={config} />
       <div className="page">
         <nav className="tabs" aria-label="Admin">
           {TABS.map((t) => (

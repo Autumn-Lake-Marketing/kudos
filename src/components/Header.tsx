@@ -1,7 +1,17 @@
 import Link from "next/link";
 import { isDemoMode } from "@/lib/demo";
+import type { PointsConfig } from "@/lib/domain/types";
 
-export function Header({ email, isAdmin }: { email: string | null; isAdmin: boolean }) {
+export function Header({
+  email,
+  isAdmin,
+  points = null,
+}: {
+  email: string | null;
+  isAdmin: boolean;
+  /** Shop links show only when points are on (and the leaderboard only when it's on too). */
+  points?: Pick<PointsConfig, "pointsEnabled" | "leaderboardEnabled"> | null;
+}) {
   return (
     <header className="site-header">
       <div className="site-header-inner">
@@ -10,6 +20,13 @@ export function Header({ email, isAdmin }: { email: string | null; isAdmin: bool
         </Link>
         <nav className="site-nav" aria-label="Main">
           <Link href="/">Home</Link>
+          {points?.pointsEnabled ? (
+            <>
+              <Link href="/prizes">Prizes</Link>
+              <Link href="/redemptions">My redemptions</Link>
+              {points.leaderboardEnabled ? <Link href="/leaderboard">Leaderboard</Link> : null}
+            </>
+          ) : null}
           {isAdmin ? <Link href="/admin">Admin</Link> : null}
         </nav>
         <div className="site-user">

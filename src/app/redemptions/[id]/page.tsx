@@ -1,0 +1,115 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Header } from "@/components/Header";
+import { StatusBadge, StatusTracker } from "@/components/shop/Status";
+import { appTimezone } from "@/lib/config";
+import { pointsPhrase } from "@/lib/points/math";
+import { getShopContext } from "@/lib/shop/context";
+
+export const dynamic = "force-dynamic";
+
+const POINTS_STATE = {
+  requested: "on hold",
+  approved: "on hold",
+  ordered: "spent",
+  shipped: "spent",
+  delivered: "spent",
+  declined: "returned to your balance",
+} as const;
+
+export default async function RedemptionPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ placed?: string }>;
+}) {
+  const { id } = await params;
+  const { user, store, me, isAdmin, config } = await getShopContext(`/redemptions/${id}`);
+  if (!config.pointsEnabled) notFound();
+  const redemption = await store.getRedemption(id);
+  // RLS already limits this to the requester and admins; check again for the open-access reader.
+  if (!redemption || (redemption.personId !== me?.id && !isAdmin)) notFound();
+  const code = redemption.status === "shipped" || redemption.status === "delivered" ? await store.getGiftCardCode(redemption.id) : null;
+  const placed = (await searchParams).placed === "1";
+  const s = redemption.shipping;
+
+  return (
+    <>
+      <Header email={user.email} isAdmin={isAdmin} points={config} />
+      <main className="page narrow-page">
+        <nav className="breadcrumb" aria-label="Breadcrumb">
+          <Link href="/redemptions">My redemptions</Link>
+        </nav>
+        {placed ? (
+          <div className="notice success" role="status">
+            🎉 Request placed! We&apos;re holding {pointsPhrase(redemption.points)}. You&apos;ll get a Slack DM when it moves along.
+          </div>
+        ) : null}
+        <div className="shop-head">
+          <div>
+            <h1>{redemption.prizeName}</h1>
+            {redemption.optionLabel ? <p className="muted">{redemption.optionLabel}</p> : null}
+          </div>
+          <StatusBadge status={redemption.status} />
+        </div>
+
+        <section className="card">
+          <StatusTracker redemption={redemption} timeZone={appTimezone()} />
+          <p className="muted small">
+            {pointsPhrase(redemption.points)} {POINTS_STATE[redemption.status]}.
+          </p>
+        </section>
+
+        {code ? (
+          <section className="card code-card">
+            <h2>Your gift card code</h2>
+            <p className="gift-code">
+              <code>{code}</code>
+            </p>
+            <p className="muted small">Keep it private; it works like cash.</p>
+          </section>
+        ) : null}
+
+        {redemption.trackingUrl ? (
+          <section className="card">
+            <h2>Tracking</h2>
+            <a href={redemption.trackingUrl} target="_blank" rel="noopener noreferrer nofollow">
+              Track your package ↗
+            </a>
+          </section>
+        ) : null}
+
+        {redemption.adminNote ? (
+          <section className="card">
+            <h2>Note from the team</h2>
+            <p>{redemption.adminNote}</p>
+          </section>
+        ) : null}
+
+        {s ? (
+          <section className="card">
+            <h2>Shipping to</h2>
+            <address className="address">
+              {s.name}
+              <br />
+              {s.line1}
+              {s.line2 ? (
+                <>
+                  <br />
+                  {s.line2}
+                </>
+              ) : null}
+              <br />
+              {[s.city, s.region, s.postalCode].filter(Boolean).join(", ")}
+              <br />
+              {s.country}
+              <br />
+              <span className="muted">{s.phone}</span>
+            </address>
+          </section>
+        ) : null}
+      </main>
+    </>
+  );
+}

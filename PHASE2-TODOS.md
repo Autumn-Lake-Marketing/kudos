@@ -9,7 +9,7 @@ step. Each step is checked off only after its Check (from the Phase 2 brief) pas
 - [x] 4. Domain types and pure allowance / balance / estimate math + tests
 - [x] 5. Give kudos with optional per-recipient points (`+25`, modal picker); points-off path
 - [x] 6. Slack `/kudos balance` and `/kudos prizes`; status DMs; admin notify on new requests
-- [ ] 7. Employee shop: grid, categories, filters, detail, checkout + address, history, leaderboard
+- [x] 7. Employee shop: grid, categories, filters, detail, checkout + address, history, leaderboard
 - [ ] 8. Admin: add-prize wizard + uploads, duplicate/archive, fulfillment queue, adjustments, budget/rate, CSV, analytics, recap top earners
 - [ ] 9. FulfillmentProvider + manual provider; dark stubs for Tremendous and Printful; README
 - [ ] 10. lint, typecheck, test, build green; docs; no secrets or other-product copy
@@ -53,6 +53,13 @@ step. Each step is checked off only after its Check (from the Phase 2 brief) pas
   or phone). Gift-card codes appear only in the requester's DM (sent once, on shipped, or on
   delivered if shipped was skipped), never in the notification text or admin notices.
 - **Manifest:** only the `/kudos` usage hint and descriptions changed (repo file; no live app).
+- **Points off hides the shop completely:** shop, redemption and leaderboard pages return 404,
+  nav links and home balance cards disappear. Leaderboard off → `/leaderboard` is a 404 too.
+- **Checkout is server-rendered:** the detail page's picker submits to a checkout page; the
+  redeem action takes the person from the session only, pre-checks for friendly errors, then
+  calls the transactional function through the service-role writer.
+- **Screenshots** are taken from demo mode (`KUDOS_DEMO_MODE=1`, in-memory fake seed, mocked
+  sign-in), not from staging.
 - **Seed balances:** every fake person gets a labeled +300 "starting balance" adjustment so
   staging has points to spend, and each fake giver gives at most one monthly allowance (100)
   across the whole 8-week history, so no calendar month is over the limit whenever the seed is
@@ -62,6 +69,14 @@ step. Each step is checked off only after its Check (from the Phase 2 brief) pas
 
 ## Check log
 
+- Step 7: `test/shop.test.ts` → 17 tests passed (redeem action: hold + admin notice + redirect,
+  person always from the session, gift-card amount, apparel address + stock, sold out,
+  overspend, signed out / stranger / points off, archived; pages: home cards, grid categories
+  and filters, detail options, checkout address only for physical items, My redemptions,
+  redemption page privacy + gift-card code, leaderboard month/all-time/off; points off → no
+  cards or links and every shop page 404s). Open-access test: points writes use the service
+  client. Full suite 33 files, 389 tests; lint clean; `npm run build` passes. Screenshots in
+  `docs/screenshots/phase2/` (demo mode).
 - Step 6: `test/slack/shop-notify.test.ts` → 14 tests passed with the fake Slack client:
   `/kudos balance` (allowance, balance, holds, shop link), `/kudos prizes` (affordable list,
   closest prize, no site URL), points-off notice, a DM for approve / decline (note, points

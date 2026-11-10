@@ -1,10 +1,12 @@
 import { Header } from "@/components/Header";
 import { buildKudosContext, KudosList } from "@/components/KudosItem";
+import { PointsCards } from "@/components/shop/PointsCards";
 import { StatTile } from "@/components/StatTile";
 import { isAdminEmail } from "@/lib/auth/allowlist";
 import { requireUserPage } from "@/lib/auth/guards";
 import { appTimezone } from "@/lib/config";
 import { getUserStore } from "@/lib/data";
+import { pointsSnapshot } from "@/lib/points/service";
 
 export const dynamic = "force-dynamic";
 
@@ -13,13 +15,18 @@ const FEED_LIMIT = 30;
 export default async function HomePage() {
   const user = await requireUserPage("/");
   const store = await getUserStore();
-  const [me, people, values, feed] = await Promise.all([
+  const [me, people, values, feed, config] = await Promise.all([
     user.email ? store.getPersonByEmail(user.email) : Promise.resolve(null),
     store.listPeople(),
     store.listValues({ includeInactive: true }),
     store.listKudos({ limit: FEED_LIMIT }),
+    store.getPointsConfig(),
   ]);
-  const mine = me ? await store.listKudos({ personId: me.id }) : [];
+  const [mine, points] = await Promise.all([
+    me ? store.listKudos({ personId: me.id }) : Promise.resolve([]),
+    // Points off: no balance or allowance anywhere (Phase 1 home page).
+    me && config.pointsEnabled ? pointsSnapshot(store, me.id, new Date(), appTimezone()) : Promise.resolve(null),
+  ]);
   const received = mine.filter((k) => me && k.recipientIds.includes(me.id));
   const given = mine.filter((k) => me && k.giverId === me.id);
   const ctx = buildKudosContext(people, values, appTimezone());
@@ -27,7 +34,7 @@ export default async function HomePage() {
 
   return (
     <>
-      <Header email={user.email} isAdmin={isAdmin} />
+      <Header email={user.email} isAdmin={isAdmin} points={config} />
       <main className="page">
         <section className="hero">
           <h1>{me ? `Hi ${me.displayName} 👋` : "Welcome to Kudos"}</h1>
@@ -36,6 +43,8 @@ export default async function HomePage() {
             message&apos;s ⋯ menu.
           </p>
         </section>
+
+        {points ? <PointsCards balance={points.balance} allowance={points.allowance} /> : null}
 
         {!me ? (
           <div className="notice">
