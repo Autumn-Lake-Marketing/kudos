@@ -2,6 +2,7 @@ import { ActionForm } from "@/components/ActionForm";
 import { requireAdminPage } from "@/lib/auth/guards";
 import { appTimezone } from "@/lib/config";
 import { getAdminDeps } from "@/lib/data";
+import { providerStatuses } from "@/lib/fulfillment/registry";
 import { formatUsd, monthWindow, spendEstimate } from "@/lib/points/math";
 import type { SlackChannel } from "@/lib/slack/client";
 import { saveSettingsAction } from "../actions";
@@ -113,6 +114,37 @@ export default async function SettingsPage() {
             optionalLabel="Nowhere: DM each admin instead"
           />
         </ActionForm>
+      </section>
+      <section className="card">
+        <h2>Fulfillment providers</h2>
+        <p className="muted small">
+          Fulfillment is manual in this phase. The gift-card and print-on-demand adapters are stubs: off unless their env flag is{" "}
+          <code>1</code>, and even then they place no orders. See the README before changing anything here.
+        </p>
+        <table>
+          <thead>
+            <tr>
+              <th>Provider</th>
+              <th>Status</th>
+              <th>Settings present</th>
+            </tr>
+          </thead>
+          <tbody>
+            {providerStatuses().map((p) => (
+              <tr key={p.id}>
+                <td>{p.label}</td>
+                <td>{p.id === "manual" ? "On (default)" : p.enabled ? "Flag on, stub only" : "Off"}</td>
+                <td className="small">
+                  {Object.keys(p.configured).length === 0
+                    ? "Nothing needed"
+                    : Object.entries(p.configured)
+                        .map(([name, present]) => `${name}: ${present ? "set" : "empty"}`)
+                        .join(" · ")}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </section>
       <section className="card">
         <h2>Schedule</h2>

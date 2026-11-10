@@ -8,6 +8,7 @@ import { assertAdmin } from "@/lib/auth/guards";
 import { getAdminDeps, getNotificationSlack, getPointsWriter } from "@/lib/data";
 import { PointsRuleError } from "@/lib/data/store";
 import type { RedemptionStatus } from "@/lib/domain/types";
+import { fulfil } from "@/lib/fulfillment/fulfil";
 import { parseTrackingUrl } from "@/lib/points/catalogue";
 import { parsePointOptions } from "@/lib/points/math";
 import {
@@ -148,8 +149,9 @@ export async function duplicatePrizeAction(_prev: ActionResult, formData: FormDa
 // ---------------------------------------------------------------------------
 
 /**
- * Moves a redemption along (manual fulfillment) and DMs the requester. Declines return the
- * held points; "ordered" makes the spend final; declining after that is refused by the database.
+ * Moves a redemption along through its fulfillment provider (manual unless a stub's flag is on)
+ * and DMs the requester. Declines return the held points; "ordered" makes the spend final;
+ * declining after that is refused by the database.
  */
 export async function transitionRedemptionAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
   const admin = await assertAdmin();
@@ -164,7 +166,7 @@ export async function transitionRedemptionAction(_prev: ActionResult, formData: 
   let redemption;
   try {
     const writer = await getPointsWriter();
-    redemption = await writer.transitionRedemption({
+    redemption = await fulfil(writer, {
       redemptionId: text(formData, "id"),
       to,
       actor: admin.email,

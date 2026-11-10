@@ -11,7 +11,7 @@ step. Each step is checked off only after its Check (from the Phase 2 brief) pas
 - [x] 6. Slack `/kudos balance` and `/kudos prizes`; status DMs; admin notify on new requests
 - [x] 7. Employee shop: grid, categories, filters, detail, checkout + address, history, leaderboard
 - [x] 8. Admin: add-prize wizard + uploads, duplicate/archive, fulfillment queue, adjustments, budget/rate, CSV, analytics, recap top earners
-- [ ] 9. FulfillmentProvider + manual provider; dark stubs for Tremendous and Printful; README
+- [x] 9. FulfillmentProvider + manual provider; dark stubs for Tremendous and Printful; README
 - [ ] 10. lint, typecheck, test, build green; docs; no secrets or other-product copy
 - [ ] 11. Push; open one PR into `feat/kudos-phase1`; checks green
 
@@ -72,6 +72,11 @@ step. Each step is checked off only after its Check (from the Phase 2 brief) pas
   estimated USD per row) — never gift-card codes; formula-looking text is neutralized.
 - **Weekly recap** adds a "Top point earners" section (top 3 by points received that week)
   only when points are on; with points off the card is identical to Phase 1.
+- **Gift-card stub is Tremendous** (the spec allows Tremendous or Tango Card); Tango Card would
+  fit the same interface. Apparel stub is Printful.
+- **Stubs stay dark even with their flag on:** flag off → `ProviderDisabledError` ("turned
+  off… nothing was ordered"); flag on → `ProviderNotImplementedError` ("stub only… no order was
+  placed"). Neither makes an HTTP call; a refusal records nothing (no spend, no status change).
 - **Seed balances:** every fake person gets a labeled +300 "starting balance" adjustment so
   staging has points to spend, and each fake giver gives at most one monthly allowance (100)
   across the whole 8-week history, so no calendar month is over the limit whenever the seed is
@@ -81,6 +86,12 @@ step. Each step is checked off only after its Check (from the Phase 2 brief) pas
 
 ## Check log
 
+- Step 9: `test/fulfillment.test.ts` → 14 tests passed: flags off → every type is manual, a full
+  gift-card / apparel / custom fulfillment never calls any stub method (spies) or `fetch`;
+  direct stub calls → clear "turned off" error; flag on → stub refuses "stub only" and nothing is
+  recorded; manual provider passes through and needs a gift-card code; every provider env name
+  is in the README, in `.env.example` (empty) and read by the registry; stubs contain no
+  `fetch`/URLs. Full suite 36 files, 439 tests; lint and typecheck clean.
 - Step 8: `test/admin-points.test.ts` → 26 tests and `src/lib/points/prize-form.test.ts` → 10
   tests passed: every new admin action refuses members and signed-out callers (and the two
   export routes 403), add-prize with denominations + Storage upload, bad photos refused, apparel

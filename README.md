@@ -194,6 +194,42 @@ from a migration (a test checks they match). To change admins, edit both in one 
 Everyone else who signs in with Google and is in the team directory (synced from Slack) sees
 their own kudos and the team feed.
 
+## Fulfillment providers
+
+In this phase **every prize is fulfilled by hand** (the "manual" provider): an admin buys the
+gift card, orders the T-shirt or books the lunch themselves, then moves the request along in
+**Admin → Redemptions** and pastes the order reference, tracking link or gift-card code. Kudos
+never buys anything, never charges a card and never sends money.
+
+The code also has two **stub** adapters behind the same `FulfillmentProvider` interface
+(`src/lib/fulfillment`), so a later phase can automate ordering without changing the rest of the
+app:
+
+| Adapter | For | Env flag | Settings a real version would need |
+| --- | --- | --- | --- |
+| Tremendous | Gift cards (Tango Card would fit the same slot) | `KUDOS_TREMENDOUS_ENABLED` | `KUDOS_TREMENDOUS_API_KEY`, `KUDOS_TREMENDOUS_FUNDING_SOURCE_ID` |
+| Printful | Print-on-demand apparel | `KUDOS_PRINTFUL_ENABLED` | `KUDOS_PRINTFUL_API_KEY`, `KUDOS_PRINTFUL_STORE_ID` |
+
+**Leave all of these empty.** With a flag off (the default) the adapter is never used and any
+call to it returns a clear "turned off" error. Even with a flag set to `1` the stub places no
+orders and makes no network calls; it refuses with a "stub only" message, so the admin has to
+fulfill by hand. **Admin → Settings → Fulfillment providers** shows each adapter's status and
+whether its settings are present (never their values).
+
+What a later phase would need before turning one on (plain English):
+
+1. **A business account with the vendor**, set up by Avi: for Tremendous (or Tango Card) a
+   funded balance to pay for gift cards; for Printful a store with the products, sizes and colors
+   that match the Apparel prizes.
+2. **Sandbox first.** Use the vendor's test environment and test keys, never live keys, until
+   orders look right end to end.
+3. **Replace the stub's method bodies** (place order, issue code, mark shipped) with real API
+   calls, keep the "turned off" check, and add tests with a fake HTTP client. The code would be
+   saved through the same `transition_redemption` database function, so points rules don't change.
+4. **Put the keys in Vercel's environment variables only**, never in the repo (they stay empty
+   in `.env.example`), then set the flag to `1` on staging, try it, and only later on production.
+5. **Decide the budget guardrails** (who approves, spending caps) before anything is automatic.
+
 ## Moving to production (later, only with Avi's OK)
 
 Same steps as staging, with **new** projects: a separate Supabase project (run the migrations
