@@ -320,17 +320,21 @@ What a later phase would need before turning one on (plain English):
 
 ## Trying Phase 2 on staging (later)
 
-Nothing from Phase 2 has been applied to the staging database yet. When Avi wants to try it on
-`kudos-staging` (Supabase `shared-internal-tools`):
+Nothing from Phase 2 has been applied to the staging database or deployed. The Phase 2 branch
+doesn't deploy on its own: `vercel.json` turns off automatic Vercel builds for
+`feat/kudos-phase2` (`git.deploymentEnabled`), because the code needs the Phase 2 tables to
+exist first. When Avi wants to try it on `kudos-staging` (Supabase `shared-internal-tools`),
+**do it in this order**:
 
-1. Merge Phase 2 into the Phase 1 branch (or deploy the Phase 2 branch as a staging preview).
-2. In the staging Supabase **SQL Editor**, run the three Phase 2 migrations in filename order:
-   `20261110000100_points_and_prizes_schema.sql`, `20261110000200_points_functions.sql`,
-   `20261110000300_prize_images_storage.sql` (this one creates the private
-   `kudos-prize-images` Storage bucket and its admin-only upload policies). They only add Kudos
-   tables, columns, functions and that one bucket; they don't touch anything else in the project.
-3. Optional, staging only: re-run `supabase/seed.sql` to add the example prizes, points history
+1. **Database first.** In the staging Supabase **SQL Editor**, run the three Phase 2 migrations
+   in filename order: `20261110000100_points_and_prizes_schema.sql`,
+   `20261110000200_points_functions.sql`, `20261110000300_prize_images_storage.sql` (this one
+   creates the private `kudos-prize-images` Storage bucket and its admin-only upload policies).
+   They only add Kudos tables, columns, functions and that one bucket, and the Phase 1 app keeps
+   working on top of them, so this is safe to do before the code changes.
+2. Optional, staging only: re-run `supabase/seed.sql` to add the example prizes, points history
    and redemptions (it skips rows that already exist).
+3. **Then the code:** merge Phase 2 into the Phase 1 branch so staging redeploys with it.
 4. Open the staging site. With `KUDOS_OPEN_ACCESS=1` you're Avi (an admin): check
    **Admin → Settings → Points & prizes**, then try **Prizes**, a checkout, and
    **Admin → Redemptions**. In Slack, try `/kudos @someone +10 thanks` and `/kudos balance`.

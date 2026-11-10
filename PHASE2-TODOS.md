@@ -90,6 +90,11 @@ step. Each step is checked off only after its Check (from the Phase 2 brief) pas
 - **Stubs stay dark even with their flag on:** flag off → `ProviderDisabledError` ("turned
   off… nothing was ordered"); flag on → `ProviderNotImplementedError` ("stub only… no order was
   placed"). Neither makes an HTTP call; a refusal records nothing (no spend, no status change).
+- **No automatic Vercel builds of this branch:** `vercel.json` sets
+  `git.deploymentEnabled["feat/kudos-phase2"] = false`, because the code needs the Phase 2
+  schema first. The staging order is migrations first, then merge. Two automatic branch
+  previews were built by the project's Git integration before this guard (not triggered by me,
+  not the staging domain); deleting them needs Vercel access, which only Avi has.
 - **Seed balances:** every fake person gets a labeled +300 "starting balance" adjustment so
   staging has points to spend, and each fake giver gives at most one monthly allowance (100)
   across the whole 8-week history, so no calendar month is over the limit whenever the seed is
@@ -99,6 +104,9 @@ step. Each step is checked off only after its Check (from the Phase 2 brief) pas
 
 ## Check log
 
+- After step 11: added the `vercel.json` guard against automatic builds of this branch (plus a
+  docs test) and put "migrations first, then merge" in the README and PR. Suite 37 files, 453
+  tests.
 - Step 11: pushed `feat/kudos-phase2` (new branch, no force); opened
   https://github.com/AutumnAvi/kudos/pull/2 into `feat/kudos-phase1` (PR #1 untouched). GitHub
   CI run 42831214051 on `57355cc`: `checks` pass (npm ci, lint, typecheck, test — 37 files
