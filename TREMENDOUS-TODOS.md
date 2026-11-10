@@ -7,7 +7,7 @@ step. Each step is checked off only after its Check (from the Tremendous brief) 
 - [x] 2. Repo-only migration `20261111000100_tremendous_fulfillment.sql` (not applied anywhere): `prize_denominations.tremendous_product_id`; `redemptions.provider_status` / `provider_message` / `provider_updated_at`; service-role `record_redemption_provider()`; `redemptions_vendor_guard` trigger; no new tables or policies. Types, both stores, fake data and the prize form updated; PGlite tests green
 - [x] 3. `src/lib/fulfillment/tremendous/` (config, client, adapter) replaces the Tremendous stub; Printful stays a stub in `stubs.ts`. Idempotent `POST /orders` (201 replay / 409 → reuse via `GET /orders/{external_id}`), `LINK` delivery, `generate_link`, `GET /products`, `GET /funding_sources`. Flag off = the existing "turned off" error with no HTTP. `test/tremendous.test.ts` (mocked HTTP via `test/fake-tremendous.ts`) covers create, retry after timeout (one purchase), 409 reuse, pending/check, disabled/missing config/missing mapping, error mapping
 - [x] 4. Admin: Tremendous product ID per amount on the prize form, product search/lookup on the prize page (`searchTremendousProductsAction`), "Order / Retry with Tremendous" and "Check Tremendous" (`checkVendorOrderAction`) in the queue, balance on Settings (one `GET /funding_sources`, only when on), provider status shows presence only. `fulfil()` + `checkVendorOrder()` + `providerForRedemption()` wired. Check: flag off = manual, nothing sent or recorded; flag on + mapped product = one idempotent order (`test/tremendous-fulfil.test.ts`, `test/fulfillment.test.ts`)
-- [ ] 5. Link stored in `redemption_codes`, Slack DM via existing notify, status transitions (spend once, failures stay approved)
+- [x] 5. The reward link is saved through `transition_redemption()` into `redemption_codes` (requester/admin RLS), DMed with the existing `notifyRequester` (shown as "Open your gift card", never in the alert text, sent once), shown as a link on the requester's page; never in CSV exports or logs. Success = `approved → ordered` (one spend) `→ shipped`; failures stay approved with the reason and retry safely; no decline after ordered. Tests in `test/tremendous-fulfil.test.ts`
 - [ ] 6. Mocked HTTP tests; lint, typecheck, test, build green; README and `.env.example`; grep for secrets and other-product names
 - [ ] 7. Push; open one PR into `feat/kudos-phase1` (not `main`); Vercel env vars in the PR body; CI green
 
@@ -79,3 +79,9 @@ step. Each step is checked off only after its Check (from the Tremendous brief) 
 - **Balance** is shown on Settings → Fulfillment providers when Tremendous is on (one
   `GET /funding_sources` per page view; `meta.available_amount`, which Tremendous notes may lag
   a little). Never shown: the key or any other value of an env setting.
+- **Stops at `shipped`.** A Tremendous gift card goes `approved → ordered → shipped` in one
+  click (the link is the "code", like a pasted one); the admin marks it delivered as before. The
+  requester gets one DM, for `shipped`, with the link (not separate "ordered" and "shipped" DMs).
+- **The link is stored**, as the brief asks, in `redemption_codes` with the same tight RLS as
+  pasted codes (Tremendous suggests not storing links; Kudos keeps it so the requester can open
+  it again from their redemption page). It's never logged, exported or put in an alert's text.

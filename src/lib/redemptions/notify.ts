@@ -34,6 +34,11 @@ function link(url: string | null, label: string): string | null {
   return url ? `<${url}|${label}>` : null;
 }
 
+/** A gift card delivered as a redemption link (Tremendous) rather than a code to type in. */
+export function isGiftCardLink(code: string): boolean {
+  return /^https:\/\/[^\s<>|]+$/.test(code);
+}
+
 /** The DM a requester gets when their redemption moves to `r.status`. */
 export function statusDm(r: Redemption, giftCardCode: string | null): { text: string; blocks: Block[] } {
   const item = itemName(r);
@@ -53,7 +58,12 @@ export function statusDm(r: Redemption, giftCardCode: string | null): { text: st
     if (giftCardCode) {
       blocks.push({
         type: "section",
-        text: { type: "mrkdwn", text: `*Your gift card code:* \`${escapeMrkdwn(giftCardCode)}\`\nKeep it private; it works like cash.` },
+        text: {
+          type: "mrkdwn",
+          text: isGiftCardLink(giftCardCode)
+            ? `*Your gift card:* <${giftCardCode}|Open your gift card>\nKeep this link private; it works like cash.`
+            : `*Your gift card code:* \`${escapeMrkdwn(giftCardCode)}\`\nKeep it private; it works like cash.`,
+        },
       });
     }
     if (r.trackingUrl) blocks.push({ type: "section", text: { type: "mrkdwn", text: `:link: <${r.trackingUrl}|Track your package>` } });

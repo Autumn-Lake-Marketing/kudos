@@ -31,6 +31,9 @@ vi.mock("next/navigation", () => ({
 }));
 
 const actions = await import("@/app/admin/points-actions");
+const { GET: exportRedemptions } = await import("@/app/admin/export/redemptions/route");
+const { GET: exportLedger } = await import("@/app/admin/export/ledger/route");
+const { statusDm } = await import("@/lib/redemptions/notify");
 
 const ADMIN_EMAIL = ADMIN_EMAILS[0]!;
 const ADMIN: SessionUser = { id: "u-admin", email: ADMIN_EMAIL, emailVerified: true };
@@ -166,7 +169,34 @@ describe("Tremendous on: success", () => {
     const dm = ctx.slack.posted[0]!;
     expect(dm.channel).toBe(requester.slackUserId);
     expect(dm.text).not.toContain("FAKELINK");
-    expect(JSON.stringify(dm.blocks)).toMatch(/FAKELINK-/);
+    expect(JSON.stringify(dm.blocks)).toMatch(/<https:\/\/testflight\.tremendous\.com\/rewards\/redeem\/FAKELINK-[^|]+\|Open your gift card>/);
+    expect(JSON.stringify(dm.blocks)).toContain("Keep this link private");
+
+    // It's ordered now: no decline (fix mistakes with an adjustment), and exports never carry the link.
+    expect(await actions.transitionRedemptionAction(null, form({ id, to: "declined" }))).toMatchObject({
+      ok: false,
+      message: "Cannot decline once the order is placed (it is shipped); use a manual points adjustment instead.",
+    });
+    for (const csv of [await (await exportRedemptions()).text(), await (await exportLedger()).text()]) {
+      expect(csv).not.toMatch(/FAKELINK|rewards\/redeem/);
+    }
+    // Marking it delivered later doesn't send the link a second time.
+    await actions.transitionRedemptionAction(null, form({ id, to: "delivered" }));
+    await flush();
+    expect(ctx.slack.posted).toHaveLength(2);
+    expect(JSON.stringify(ctx.slack.posted[1]!.blocks)).not.toContain("FAKELINK");
+  });
+
+  it("the DM shows a link as a link and a pasted code as a code", () => {
+    const r = { ...ctx.store.redemptions[0]!, status: "shipped" as const, prizeName: "Coffee gift card", optionLabel: "$25", trackingUrl: null };
+    const asLink = statusDm(r, "https://testflight.tremendous.com/rewards/redeem/FAKELINK-ABC");
+    expect(JSON.stringify(asLink.blocks)).toContain("<https://testflight.tremendous.com/rewards/redeem/FAKELINK-ABC|Open your gift card>");
+    expect(asLink.text).not.toContain("FAKELINK");
+    const asCode = statusDm(r, "TEST-CODE-1234");
+    expect(JSON.stringify(asCode.blocks)).toContain("*Your gift card code:* `TEST-CODE-1234`");
+    // Anything that isn't a clean https link is shown as text, never as a Slack link.
+    expect(JSON.stringify(statusDm(r, "http://example.com/x").blocks)).toContain("*Your gift card code:*");
+    expect(JSON.stringify(statusDm(r, "https://example.com/a|b").blocks)).toContain("*Your gift card code:*");
   });
 
   it("finishes the link step on its own if saving it was interrupted ('Send the link'), without buying again", async () => {
