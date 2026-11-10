@@ -5,7 +5,7 @@ step. Each step is checked off only after its Check (from the Tremendous brief) 
 
 - [x] 1. Orient: worktree on `feat/kudos-tremendous`, based on `4bcd80f` (`origin/feat/kudos-phase1`, Phase 2 merged); read fulfillment code, tests, Phase 2 spec; checklist added
 - [x] 2. Repo-only migration `20261111000100_tremendous_fulfillment.sql` (not applied anywhere): `prize_denominations.tremendous_product_id`; `redemptions.provider_status` / `provider_message` / `provider_updated_at`; service-role `record_redemption_provider()`; `redemptions_vendor_guard` trigger; no new tables or policies. Types, both stores, fake data and the prize form updated; PGlite tests green
-- [ ] 3. Tremendous client + adapter (idempotent `POST /orders`, `LINK` delivery, `GET /products`, `GET /funding_sources`); disabled path makes no HTTP
+- [x] 3. `src/lib/fulfillment/tremendous/` (config, client, adapter) replaces the Tremendous stub; Printful stays a stub in `stubs.ts`. Idempotent `POST /orders` (201 replay / 409 → reuse via `GET /orders/{external_id}`), `LINK` delivery, `generate_link`, `GET /products`, `GET /funding_sources`. Flag off = the existing "turned off" error with no HTTP. `test/tremendous.test.ts` (mocked HTTP via `test/fake-tremendous.ts`) covers create, retry after timeout (one purchase), 409 reuse, pending/check, disabled/missing config/missing mapping, error mapping
 - [ ] 4. Admin: product id per denomination, product search/lookup, retry and check-status actions, sandbox balance; `fulfil()` wired for gift cards
 - [ ] 5. Link stored in `redemption_codes`, Slack DM via existing notify, status transitions (spend once, failures stay approved)
 - [ ] 6. Mocked HTTP tests; lint, typecheck, test, build green; README and `.env.example`; grep for secrets and other-product names
@@ -45,3 +45,19 @@ step. Each step is checked off only after its Check (from the Tremendous brief) 
 - **Product id format:** Tremendous ids are 4-20 capital letters/digits (from their API schema);
   the form upper-cases what the admin types and the column has a check constraint. An empty
   field on the form clears the mapping; a save that leaves the field out keeps it.
+- **Sandbox by default.** `KUDOS_TREMENDOUS_BASE_URL` empty = `https://testflight.tremendous.com/api/v2`;
+  any other value must be https and is used as given (production only when set on purpose).
+  The Settings label says "(sandbox)" or "(live account)" from the URL.
+- **One reward per order, LINK delivery, USD.** Kudos amounts are US dollars, so orders use
+  `currency_code: USD` and the product search lists USD products. The recipient's name and
+  email go on the reward for Tremendous's records; with LINK delivery Tremendous sends nothing.
+- **Idempotency:** `external_id` is the redemption id. A 201 replay or a 409 (same id,
+  different details, e.g. the product mapping changed) both reuse the existing order (409 →
+  `GET /orders/{external_id}`). If the replay carries no link, a fresh one comes from
+  `POST /rewards/{id}/generate_link` (Tremendous only returns links at creation).
+- **Order states:** `EXECUTED` = done (link saved and sent). `OPEN` / `PENDING APPROVAL` /
+  `PENDING INTERNAL PAYMENT APPROVAL` / `PENDING SETTLEMENT` (and any state we don't know) =
+  pending: nothing spent, the admin checks it later. `FAILED` / `CANCELED` = failed.
+- **Errors are admin-safe text** built from the status code and Tremendous's short
+  `errors.message` / `errors.payload` (links stripped, key scrubbed, 240 chars max). No request
+  or response bodies are logged anywhere. Requests time out after 15 seconds.

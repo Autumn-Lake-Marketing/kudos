@@ -295,7 +295,7 @@ app:
 
 | Adapter | For | Env flag | Settings a real version would need |
 | --- | --- | --- | --- |
-| Tremendous | Gift cards (Tango Card would fit the same slot) | `KUDOS_TREMENDOUS_ENABLED` | `KUDOS_TREMENDOUS_API_KEY`, `KUDOS_TREMENDOUS_FUNDING_SOURCE_ID` |
+| Tremendous | Gift cards (Tango Card would fit the same slot) | `KUDOS_TREMENDOUS_ENABLED` | `KUDOS_TREMENDOUS_API_KEY`, `KUDOS_TREMENDOUS_FUNDING_SOURCE_ID`, optional `KUDOS_TREMENDOUS_BASE_URL` |
 | Printful | Print-on-demand apparel | `KUDOS_PRINTFUL_ENABLED` | `KUDOS_PRINTFUL_API_KEY`, `KUDOS_PRINTFUL_STORE_ID` |
 
 **Leave all of these empty.** With a flag off (the default) the adapter is never used and any

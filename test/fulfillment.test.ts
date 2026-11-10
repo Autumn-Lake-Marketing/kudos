@@ -4,9 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryStore } from "@/lib/data/memory-store";
 import { fulfil, type FulfilInput } from "@/lib/fulfillment/fulfil";
 import { ManualProvider } from "@/lib/fulfillment/manual";
-import { ProviderDisabledError, ProviderNotImplementedError, type FulfillmentOrder } from "@/lib/fulfillment/provider";
+import { ProviderConfigError, ProviderDisabledError, type FulfillmentOrder } from "@/lib/fulfillment/provider";
 import { providerEnv, providerFor, providerStatuses } from "@/lib/fulfillment/registry";
-import { PrintfulProvider, TremendousGiftCardProvider } from "@/lib/fulfillment/stubs";
+import { PrintfulProvider } from "@/lib/fulfillment/stubs";
+import { TremendousGiftCardProvider } from "@/lib/fulfillment/tremendous/provider";
 import { buildFakeData } from "@/lib/seed/fake-data";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -14,6 +15,7 @@ const PROVIDER_ENV = [
   "KUDOS_TREMENDOUS_ENABLED",
   "KUDOS_TREMENDOUS_API_KEY",
   "KUDOS_TREMENDOUS_FUNDING_SOURCE_ID",
+  "KUDOS_TREMENDOUS_BASE_URL",
   "KUDOS_PRINTFUL_ENABLED",
   "KUDOS_PRINTFUL_API_KEY",
   "KUDOS_PRINTFUL_STORE_ID",
@@ -116,7 +118,7 @@ describe("with a flag turned on (still dark)", () => {
 
     const gift = byStatus("ordered");
     const ledger = store.ledger.length;
-    await expect(fulfil(store, step(gift.id, "shipped", { giftCardCode: "TEST-CODE-4444" }), env)).rejects.toBeInstanceOf(ProviderNotImplementedError);
+    await expect(fulfil(store, step(gift.id, "shipped", { giftCardCode: "TEST-CODE-4444" }), env)).rejects.toBeInstanceOf(ProviderConfigError);
     expect(store.ledger).toHaveLength(ledger);
     expect(store.redemptions.find((r) => r.id === gift.id)!.status).toBe("ordered");
     expect(await store.getGiftCardCode(gift.id)).toBeNull();

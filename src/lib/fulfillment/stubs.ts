@@ -1,13 +1,15 @@
 /**
- * Dark stubs for later vendor integrations. They hold no keys, make no HTTP calls and place no
- * orders: with the flag off every call throws ProviderDisabledError, and with it on every call
- * throws ProviderNotImplementedError. A later phase replaces the method bodies (see README).
+ * Dark stub for a later vendor integration (Printful). It holds no keys, makes no HTTP calls and
+ * places no orders: with the flag off every call throws ProviderDisabledError, and with it on
+ * every call throws ProviderNotImplementedError. A later phase replaces the method bodies (see
+ * README). Gift cards have a real adapter now: ./tremendous/provider.ts.
  */
 import { ProviderDisabledError, ProviderNotImplementedError, type Env, type FulfillmentOrder, type FulfillmentProvider } from "./provider";
 
 abstract class StubProvider implements FulfillmentProvider {
-  abstract readonly id: "tremendous" | "printful";
+  abstract readonly id: "printful";
   abstract readonly label: string;
+  readonly automatic = true;
   /** Env flag that would turn the adapter on. */
   abstract readonly flag: string;
   /** Env names a real integration would need (presence only is reported; values are never read out). */
@@ -44,14 +46,6 @@ abstract class StubProvider implements FulfillmentProvider {
   async markDelivered(_order: FulfillmentOrder): Promise<void> {
     return this.refuse();
   }
-}
-
-/** Gift-card API (Tremendous; Tango Card would fit the same interface). */
-export class TremendousGiftCardProvider extends StubProvider {
-  readonly id = "tremendous" as const;
-  readonly label = "Tremendous gift cards (stub)";
-  readonly flag = "KUDOS_TREMENDOUS_ENABLED";
-  readonly settings = ["KUDOS_TREMENDOUS_API_KEY", "KUDOS_TREMENDOUS_FUNDING_SOURCE_ID"] as const;
 }
 
 /** Print-on-demand apparel (Printful). */
