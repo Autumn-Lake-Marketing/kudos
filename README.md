@@ -39,9 +39,10 @@ dashboard.
 - **Admin:** an **Add prize** flow with photo uploads, duplicate/archive, a **Redemptions**
   fulfillment queue, manual points adjustments, points settings, a monthly spend estimate,
   points in analytics and the weekly recap, and CSV exports of the ledger and redemptions.
-- **No money moves.** Fulfillment is manual; vendor adapters are switched-off stubs (see
-  [Fulfillment providers](#fulfillment-providers)). An admin can turn all of points off, and
-  Kudos then works exactly like Phase 1.
+- **No real money moves by default.** Fulfillment is manual. Gift cards can be bought
+  through the Tremendous **sandbox** (test money) when its env flag is on; the Printful adapter
+  is a switched-off stub (see [Fulfillment providers](#fulfillment-providers)). An admin can
+  turn all of points off, and Kudos then works exactly like Phase 1.
 
 ---
 
@@ -267,8 +268,9 @@ in **Admin → Points**.
   companies' logos.
 - **Admin → Redemptions:** the fulfillment queue (oldest first). Approve, decline (with an
   optional note), mark ordered, shipped (paste the tracking link, or the gift-card code) and
-  delivered. New requests are announced in the channel you pick in Settings, or DM'd to each
-  admin.
+  delivered. With Tremendous on, gift cards are ordered there instead and the link is sent for
+  you (see [Gift cards through Tremendous](#gift-cards-through-tremendous-sandbox)). New
+  requests are announced in the channel you pick in Settings, or DM'd to each admin.
 - **Admin → Points:** manual adjustments (reason required), everyone's balances, recent
   ledger entries, and CSV exports of the ledger and of redemptions (gift-card codes are never
   exported).
@@ -284,39 +286,97 @@ or exported.
 
 ## Fulfillment providers
 
-In this phase **every prize is fulfilled by hand** (the "manual" provider): an admin buys the
-gift card, orders the T-shirt or books the lunch themselves, then moves the request along in
+Every prize is **fulfilled by hand by default** (the "manual" provider): an admin buys the gift
+card, orders the T-shirt or books the lunch themselves, then moves the request along in
 **Admin → Redemptions** and pastes the order reference, tracking link or gift-card code. Kudos
-never buys anything, never charges a card and never sends money.
+never charges a card and never sends money.
 
-The code also has two **stub** adapters behind the same `FulfillmentProvider` interface
-(`src/lib/fulfillment`), so a later phase can automate ordering without changing the rest of the
-app:
+Two vendor adapters sit behind the same `FulfillmentProvider` interface (`src/lib/fulfillment`):
 
-| Adapter | For | Env flag | Settings a real version would need |
-| --- | --- | --- | --- |
-| Tremendous | Gift cards (Tango Card would fit the same slot) | `KUDOS_TREMENDOUS_ENABLED` | `KUDOS_TREMENDOUS_API_KEY`, `KUDOS_TREMENDOUS_FUNDING_SOURCE_ID`, optional `KUDOS_TREMENDOUS_BASE_URL` |
-| Printful | Print-on-demand apparel | `KUDOS_PRINTFUL_ENABLED` | `KUDOS_PRINTFUL_API_KEY`, `KUDOS_PRINTFUL_STORE_ID` |
+| Adapter | For | Env flag | Other settings | State |
+| --- | --- | --- | --- | --- |
+| Tremendous | Gift cards | `KUDOS_TREMENDOUS_ENABLED` | `KUDOS_TREMENDOUS_API_KEY`, `KUDOS_TREMENDOUS_FUNDING_SOURCE_ID`, optional `KUDOS_TREMENDOUS_BASE_URL` | Real adapter, **sandbox by default** |
+| Printful | Print-on-demand apparel | `KUDOS_PRINTFUL_ENABLED` | `KUDOS_PRINTFUL_API_KEY`, `KUDOS_PRINTFUL_STORE_ID` | Dark stub: leave these empty |
 
-**Leave all of these empty.** With a flag off (the default) the adapter is never used and any
-call to it returns a clear "turned off" error. Even with a flag set to `1` the stub places no
-orders and makes no network calls; it refuses with a "stub only" message, so the admin has to
-fulfill by hand. **Admin → Settings → Fulfillment providers** shows each adapter's status and
-whether its settings are present (never their values).
+With a flag off (the default) the adapter is never used, makes no network calls, and any call
+to it returns a clear "turned off" error. The Printful stub places no orders even with its flag
+on; it refuses with a "stub only" message. **Admin → Settings → Fulfillment providers** shows
+each adapter's status and which settings are present (never their values) and, when Tremendous
+is on, the Tremendous balance.
 
-What a later phase would need before turning one on (plain English):
+### Gift cards through Tremendous (sandbox)
 
-1. **A business account with the vendor**, set up by Avi: for Tremendous (or Tango Card) a
-   funded balance to pay for gift cards; for Printful a store with the products, sizes and colors
-   that match the Apparel prizes.
-2. **Sandbox first.** Use the vendor's test environment and test keys, never live keys, until
-   orders look right end to end.
-3. **Replace the stub's method bodies** (place order, issue code, mark shipped) with real API
-   calls, keep the "turned off" check, and add tests with a fake HTTP client. The code would be
-   saved through the same `transition_redemption` database function, so points rules don't change.
+With `KUDOS_TREMENDOUS_ENABLED=1`, approved gift-card requests are bought through
+[Tremendous](https://developers.tremendous.com) instead of by hand. Kudos talks to the
+**Tremendous sandbox** (`https://testflight.tremendous.com/api/v2`, test money only) unless
+`KUDOS_TREMENDOUS_BASE_URL` is set to something else. It only uses the production API
+(`https://api.tremendous.com/api/v2`) if that variable is set to it on purpose.
+
+**One-time setup (admins):** open each gift card in **Admin → Prizes**, and give every amount
+its **Tremendous product ID**. The **Tremendous products** box on the prize page searches the
+catalogue by name or ID and says which of the prize's amounts each product sells. An amount
+with no product ID can't be ordered while Tremendous is on (the queue says so, and nothing is
+sent).
+
+**In the queue:** approve the request as usual, then press **Order with Tremendous**:
+
+| What Tremendous says | What Kudos does | Points |
+| --- | --- | --- |
+| Done | Marks it **Ordered**, saves the gift card link and marks it **Shipped**; the person gets a Slack DM with an "Open your gift card" link (and sees it on their redemption page) | Spent once, at Ordered |
+| Waiting (e.g. the order needs approval in Tremendous) | Stays **Approved** with the Tremendous order id; press **Check Tremendous** later | Still on hold |
+| Not confirmed (timeout, network error, Tremendous server error) | Stays **Approved**, marked "not confirmed"; press **Check Tremendous** | Still on hold |
+| Refused or failed (e.g. not enough funds, a bad product ID) | Stays **Approved** with the reason; fix it and **Retry**, or decline | Still on hold (declining returns them) |
+
+Nothing is ever bought twice: each order carries the redemption id as its Tremendous
+`external_id`, so a retry, a double click or a check gets the same order back. While an order is
+open at Tremendous (waiting or not confirmed) the request can't be declined or ordered again by
+hand until it's been checked. As before, an ordered request can't be declined; fix mistakes with
+an adjustment in **Admin → Points**.
+
+Tremendous never emails anyone (orders use its `LINK` delivery). The link works like cash: it's
+stored like a pasted gift-card code (visible to the person and to admins only), sent only in the
+person's own DM, and never logged, exported or shown in Slack alert text. Error messages in the
+admin pages never include the API key or a link.
+
+**Turning it off:** clear `KUDOS_TREMENDOUS_ENABLED` (or set it to anything but `1`). Gift cards
+go back to being fulfilled by hand. Requests that Tremendous already completed can still be
+marked delivered by hand.
+
+### Turning Tremendous on for staging (Avi)
+
+1. **Database first.** In the staging Supabase **SQL Editor**, run
+   `supabase/migrations/20261111000100_tremendous_fulfillment.sql`. It only adds columns, one
+   function and one check to the Kudos tables (nothing else in that project), and the current
+   app keeps working on top of it. Do this **before** this branch is merged, because the new
+   code saves the product ID column. (`vercel.json` turns off automatic Vercel builds for
+   `feat/kudos-tremendous`, so the branch doesn't deploy before then.)
+2. **Then the env vars**, in the Vercel project `kudos-staging` (Settings → Environment
+   Variables, then redeploy):
+
+   | Name | Value |
+   | --- | --- |
+   | `KUDOS_TREMENDOUS_ENABLED` | `1` |
+   | `KUDOS_TREMENDOUS_API_KEY` | the **sandbox** API key from the Tremendous dashboard (paste it yourself; never in the repo or a chat) |
+   | `KUDOS_TREMENDOUS_FUNDING_SOURCE_ID` | `Q5VJ2HHF3Z3Q` (the sandbox balance) |
+   | `KUDOS_TREMENDOUS_BASE_URL` | `https://testflight.tremendous.com/api/v2` (the sandbox; empty means the same) |
+
+3. **Map the products** (see above), then try a gift-card request end to end: request it in
+   the shop, approve it, **Order with Tremendous**, and check the Slack DM.
+
+Going live later means a funded production Tremendous account, a production key, and
+`KUDOS_TREMENDOUS_BASE_URL=https://api.tremendous.com/api/v2`, only with Avi's OK and after
+deciding the budget guardrails (who approves, spending caps).
+
+### Printful later (plain English)
+
+1. **A Printful store**, set up by Avi, with the products, sizes and colors that match the
+   Apparel prizes.
+2. **Sandbox or test orders first**, never live keys, until orders look right end to end.
+3. **Replace the stub's method bodies** with real API calls, keep the "turned off" check, and
+   add tests with a fake HTTP client (as the Tremendous adapter does). Results are saved through
+   the same `transition_redemption` database function, so points rules don't change.
 4. **Put the keys in Vercel's environment variables only**, never in the repo (they stay empty
-   in `.env.example`), then set the flag to `1` on staging, try it, and only later on production.
-5. **Decide the budget guardrails** (who approves, spending caps) before anything is automatic.
+   in `.env.example`).
 
 ## Trying Phase 2 on staging (later)
 
@@ -341,7 +401,9 @@ exist first. When Avi wants to try it on `kudos-staging` (Supabase `shared-inter
 5. To switch points off again, untick **Points and the prize shop are on** in Settings:
    kudos go back to exactly the Phase 1 behavior.
 
-No new environment variables are needed for this. Leave the fulfillment provider variables empty.
+No new environment variables are needed for this. Leave the fulfillment provider variables
+empty until you turn on Tremendous (see
+[Turning Tremendous on for staging](#turning-tremendous-on-for-staging-avi)).
 
 ## Moving to production (later, only with Avi's OK)
 
@@ -378,7 +440,10 @@ npm run build && npm run lint && npm run typecheck && npm test
   overspend, holds and returns, no double spend), the Postgres points functions and RLS on
   every new table, giving points, `/kudos balance` / `prizes`, redemption DMs, the shop and
   admin pages, CSV exports, the recap's top earners, and that the provider stubs are never
-  called while their flags are off.
+  called while their flags are off. The Tremendous adapter is tested against an in-memory fake
+  of its API (`test/fake-tremendous.ts`, no network): one order per redemption on retries,
+  timeouts and 409s, orders waiting for approval, error messages, the link DM, and that nothing
+  is sent while the flag is off.
 
 ### How it fits together
 
@@ -389,7 +454,7 @@ npm run build && npm run lint && npm run typecheck && npm test
 | Web pages | `src/app/page.tsx` (home), `src/app/admin/*` |
 | Business logic (pure, tested) | `src/lib/{kudos,recap,celebrations,analytics,points}` |
 | Prize shop and redemptions | `src/app/{prizes,redemptions,leaderboard}`, `src/app/admin/{prizes,redemptions,points}` |
-| Fulfillment providers | `src/lib/fulfillment` (manual + dark stubs) |
+| Fulfillment providers | `src/lib/fulfillment` (manual, Tremendous in `tremendous/`, Printful stub) |
 | Data access | `src/lib/data` (Supabase, or in-memory for tests and demo) |
-| Database | `supabase/migrations` (Phase 2: `20261110…`, not applied yet), `supabase/seed.sql` |
+| Database | `supabase/migrations` (Phase 2: `20261110…`, Tremendous: `20261111…`, not applied yet), `supabase/seed.sql` |
 | Slack app | `slack/manifest.yml` |

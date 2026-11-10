@@ -6,7 +6,8 @@
   ],
   "git": {
     "deploymentEnabled": {
-      "feat/kudos-phase2": false
+      "feat/kudos-phase2": false,
+      "feat/kudos-tremendous": false
     }
   }
 }

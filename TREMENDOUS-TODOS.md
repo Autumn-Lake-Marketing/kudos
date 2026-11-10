@@ -8,13 +8,14 @@ step. Each step is checked off only after its Check (from the Tremendous brief) 
 - [x] 3. `src/lib/fulfillment/tremendous/` (config, client, adapter) replaces the Tremendous stub; Printful stays a stub in `stubs.ts`. Idempotent `POST /orders` (201 replay / 409 → reuse via `GET /orders/{external_id}`), `LINK` delivery, `generate_link`, `GET /products`, `GET /funding_sources`. Flag off = the existing "turned off" error with no HTTP. `test/tremendous.test.ts` (mocked HTTP via `test/fake-tremendous.ts`) covers create, retry after timeout (one purchase), 409 reuse, pending/check, disabled/missing config/missing mapping, error mapping
 - [x] 4. Admin: Tremendous product ID per amount on the prize form, product search/lookup on the prize page (`searchTremendousProductsAction`), "Order / Retry with Tremendous" and "Check Tremendous" (`checkVendorOrderAction`) in the queue, balance on Settings (one `GET /funding_sources`, only when on), provider status shows presence only. `fulfil()` + `checkVendorOrder()` + `providerForRedemption()` wired. Check: flag off = manual, nothing sent or recorded; flag on + mapped product = one idempotent order (`test/tremendous-fulfil.test.ts`, `test/fulfillment.test.ts`)
 - [x] 5. The reward link is saved through `transition_redemption()` into `redemption_codes` (requester/admin RLS), DMed with the existing `notifyRequester` (shown as "Open your gift card", never in the alert text, sent once), shown as a link on the requester's page; never in CSV exports or logs. Success = `approved → ordered` (one spend) `→ shipped`; failures stay approved with the reason and retry safely; no decline after ordered. Tests in `test/tremendous-fulfil.test.ts`
-- [ ] 6. Mocked HTTP tests; lint, typecheck, test, build green; README and `.env.example`; grep for secrets and other-product names
+- [x] 6. lint, typecheck, test (511) and build green; README (Fulfillment providers → Tremendous sandbox, staging steps and the Vercel env vars), `supabase/README.md`, `CLAUDE.md` rule 7, `.env.example` (`KUDOS_TREMENDOUS_BASE_URL=` added, every value empty); grep found no secrets and no other-product names in user-facing copy; demo-mode render check of the queue, Settings and prize pages (flag on, no key, so no HTTP)
 - [ ] 7. Push; open one PR into `feat/kudos-phase1` (not `main`); Vercel env vars in the PR body; CI green
 
 ## Notes
 
-- The live sandbox smoke test is skipped: `KUDOS_TREMENDOUS_SANDBOX_API_KEY` isn't in this
-  process environment. Every Tremendous test mocks HTTP.
+- The optional live sandbox smoke test was skipped: the box-only sandbox key isn't in this
+  process environment (only its presence was checked; no value was read). Every Tremendous
+  test mocks HTTP.
 - API field names checked against developers.tremendous.com (Nov 10 2026): `POST /orders` takes
   `external_id`, `payment.funding_source_id` and one `reward` (`products`, `value.denomination`,
   `value.currency_code`, `recipient`, `delivery.method`). It answers 200 for a new order, 201
@@ -85,3 +86,5 @@ step. Each step is checked off only after its Check (from the Tremendous brief) 
 - **The link is stored**, as the brief asks, in `redemption_codes` with the same tight RLS as
   pasted codes (Tremendous suggests not storing links; Kudos keeps it so the requester can open
   it again from their redemption page). It's never logged, exported or put in an alert's text.
+- **This branch doesn't auto-deploy** (`vercel.json` `git.deploymentEnabled`), like the Phase 2
+  branch: the code needs the new migration first. Preview deploys aren't part of this work.

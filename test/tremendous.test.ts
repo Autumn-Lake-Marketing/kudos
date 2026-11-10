@@ -148,7 +148,11 @@ describe("turned off or not set up", () => {
     await expect(provider.placeOrder(order(), { providerRef: null })).rejects.toThrow(
       "Tremendous is turned on but not set up: KUDOS_TREMENDOUS_API_KEY is empty; KUDOS_TREMENDOUS_FUNDING_SOURCE_ID is empty. Nothing was ordered.",
     );
-    await expect(provider.balance()).rejects.toBeInstanceOf(ProviderConfigError);
+    await expect(provider.balance()).rejects.toThrow(
+      "Tremendous is turned on but not set up: KUDOS_TREMENDOUS_API_KEY is empty; KUDOS_TREMENDOUS_FUNDING_SOURCE_ID is empty.",
+    );
+    await expect(provider.balance()).rejects.not.toThrow(/Nothing was ordered/);
+    await expect(provider.searchProducts("coffee")).rejects.toBeInstanceOf(ProviderConfigError);
     expect(fake.calls).toHaveLength(0);
   });
 

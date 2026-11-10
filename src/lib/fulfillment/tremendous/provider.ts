@@ -86,11 +86,11 @@ export class TremendousGiftCardProvider implements FulfillmentProvider {
   }
 
   /** The client, or a clear refusal before any HTTP call (flag off, or settings missing). */
-  private client(): TremendousClient {
+  private client(ordering = true): TremendousClient {
     if (!this.isEnabled()) throw new ProviderDisabledError(this.id, this.flag);
     const config = tremendousConfig(this.env);
     if (!config.ok) {
-      throw new ProviderConfigError(this.id, `Tremendous is turned on but not set up: ${config.problems.join("; ")}. Nothing was ordered.`);
+      throw new ProviderConfigError(this.id, `Tremendous is turned on but not set up: ${config.problems.join("; ")}.${ordering ? " Nothing was ordered." : ""}`);
     }
     return new TremendousClient(config.config, this.fetchImpl);
   }
@@ -205,7 +205,7 @@ export class TremendousGiftCardProvider implements FulfillmentProvider {
    * USD products only (Kudos amounts are dollars).
    */
   async searchProducts(query: string, limit = 20): Promise<ProductMatch[]> {
-    const client = this.client();
+    const client = this.client(false);
     const q = query.trim().toLowerCase();
     if (!q) return [];
     let products: TremendousProduct[];
@@ -224,7 +224,7 @@ export class TremendousGiftCardProvider implements FulfillmentProvider {
 
   /** The configured funding source's available balance (one cheap GET). */
   async balance(): Promise<TremendousBalance> {
-    const client = this.client();
+    const client = this.client(false);
     const wanted = this.env.KUDOS_TREMENDOUS_FUNDING_SOURCE_ID!.trim();
     let sources;
     try {

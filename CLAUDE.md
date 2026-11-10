@@ -27,10 +27,14 @@ lists, nothing from its "Out of scope".
 6. Points: the append-only `points_ledger` is the source of truth. Balances, allowance used and
    holds are always derived from it; never store a running balance, never update or delete
    ledger rows (fix mistakes with an `adjust` entry and a reason).
-7. Money: there are no payments, payouts or real vendor orders. Fulfillment is manual. The
-   gift-card (Tremendous) and print-on-demand (Printful) adapters are stubs that stay dark:
-   behind env flags, no HTTP calls, no vendor keys in the repo. Gift-card codes are never
-   logged, exported to CSV, seeded or committed.
+7. Money: there are no payments, payouts or card charges. Fulfillment is manual by default.
+   The Tremendous gift-card adapter is real but sandbox-first: off unless
+   `KUDOS_TREMENDOUS_ENABLED=1` (then no HTTP calls at all), the sandbox base URL unless
+   `KUDOS_TREMENDOUS_BASE_URL` is set, and its tests mock HTTP (`test/fake-tremendous.ts`).
+   Never call production Tremendous or read a real key from here. The print-on-demand
+   (Printful) adapter is a stub that stays dark: behind an env flag, no HTTP calls. No vendor
+   keys in the repo. Gift-card codes and reward links are never logged, exported to CSV,
+   seeded or committed.
 
 ## Conventions
 - Admin allowlist lives in one place: `src/lib/auth/allowlist.ts` (mirrored into the
@@ -45,6 +49,8 @@ lists, nothing from its "Out of scope".
 - Ledger, redemption and stock writes go through `service_role`-only Postgres functions, called
   server-side only after the caller is checked (Slack signature, signed-in member, or admin).
 - Fulfillment goes through the `FulfillmentProvider` interface (`src/lib/fulfillment`);
-  `manual` is the default and the only live provider.
+  `manual` is the default. Tremendous (gift cards, `src/lib/fulfillment/tremendous`) moves a
+  redemption only through the same `transition_redemption()` steps (spend once on `ordered`);
+  vendor attempts are saved with `record_redemption_provider()` and never change points.
 - Points off (Settings) must give exactly the Phase 1 behavior: no shop, balances or pickers,
   and attaching points is refused. `KUDOS_OPEN_ACCESS` staging must keep working.
