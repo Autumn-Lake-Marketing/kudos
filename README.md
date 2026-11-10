@@ -22,6 +22,27 @@ dashboard.
   channel settings, analytics, CSV export and **test mode** buttons to run the recap,
   celebrations and Slack sync on demand.
 
+**What's in Phase 2 (points and prizes)**
+
+- **Points with kudos:** everyone gets a monthly giving allowance (100 points by default) that
+  resets on the 1st of the month (no rollover). Add points per person when you give kudos
+  (`/kudos @maya +25 thanks!`, or the points picker in the form). Points you receive never
+  expire. Nobody can give points to themselves.
+- **Prize shop:** a balance card on the home page, a **Prizes** catalogue (Gift cards,
+  Apparel, Experiences, Give back) with filters, prize pages with amounts or sizes and colors,
+  a checkout (with a shipping address for physical items), **My redemptions** with order status,
+  and a **Leaderboard** (this month or all time; admins can hide it).
+- **Four prize types:** custom rewards (extra PTO, team lunch…), gift cards with several
+  amounts, apparel with size × color variants and stock, and donations to a listed charity.
+- **Slack:** `/kudos balance` and `/kudos prizes`, a DM at every step of a redemption (with the
+  tracking link or gift-card code), and a notice to admins for each new request.
+- **Admin:** an **Add prize** flow with photo uploads, duplicate/archive, a **Redemptions**
+  fulfillment queue, manual points adjustments, points settings, a monthly spend estimate,
+  points in analytics and the weekly recap, and CSV exports of the ledger and redemptions.
+- **No money moves.** Fulfillment is manual; vendor adapters are switched-off stubs (see
+  [Fulfillment providers](#fulfillment-providers)). An admin can turn all of points off, and
+  Kudos then works exactly like Phase 1.
+
 ---
 
 ## Set up staging (step by step)
@@ -58,8 +79,14 @@ if you want to try giving kudos to someone else.
      ```
 
    The seed adds 15 fictional employees (all `@example.com`), their birthdays and work
-   anniversaries, and about 8 weeks of kudos so the analytics look real. **Only load the seed
+   anniversaries, and about 8 weeks of kudos so the analytics look real, plus (Phase 2) six
+   example prizes, a points history and a few redemptions in every status. **Only load the seed
    on staging, never on production.**
+
+   > **Phase 2 is not applied yet.** The Phase 2 migrations (`20261110…` files: points,
+   > prizes, redemptions and the prize-image Storage bucket) are in the repo only. Apply them
+   > later, all together and in filename order, when Avi decides to try Phase 2 on staging. See
+   > [Trying Phase 2 on staging (later)](#trying-phase-2-on-staging-later).
 
 ### 3. Turn on Google sign-in
 
@@ -170,7 +197,17 @@ redeploy.
 | `/kudos @maya @dan great launch` | Kudos for both (the value is optional) |
 | `/kudos` | Opens the form |
 | `/kudos help` | Shows how it works and the value tags |
+| `/kudos @maya +25 thanks!` | Kudos with 25 points for Maya (from your monthly allowance) |
+| `/kudos @maya +25 @dan +10 great launch` | Different points for each person |
+| `/kudos @maya @dan +10 great launch` | 10 points each |
+| `/kudos balance` | Points left to give this month, your balance to spend, and a shop link |
+| `/kudos prizes` | The same, plus prizes you can redeem right now |
 | **⋯ → Give kudos** on a message | Opens the form with the message's author filled in and links that message |
+
+Point amounts are the options set in **Admin → Settings** (0 / 10 / 25 / 50 by default). The
+form has a "Points for each person" picker that shows how many points you have left. Points
+show up in each recipient's DM, not on the public card. If points are turned off, `+25` is
+refused with a short explanation and plain kudos work as before.
 
 Value tags are the value name in lowercase with dashes, e.g. `#going-the-extra-mile`. Typing
 the full name (`Going the Extra Mile`) right after the people works too. If a tag isn't a
@@ -193,6 +230,57 @@ Admin access is limited to the three emails above. The list lives in one place,
 from a migration (a test checks they match). To change admins, edit both in one pull request.
 Everyone else who signs in with Google and is in the team directory (synced from Slack) sees
 their own kudos and the team feed.
+
+## Points and the prize shop
+
+**For everyone:** your home page shows **Your balance** (points you can spend, plus any on
+hold) and **Left to give this month**. Open **Prizes**, pick a prize (and an amount or a size
+and color), check out, and the points are **held** right away. An admin approves it, orders it
+and marks it shipped and delivered; you get a Slack DM at each step and can follow it under
+**My redemptions** (tracking link or gift-card code included). If a request is declined, the
+held points come straight back.
+
+**How points are counted:** an append-only ledger records every change (kudos points, holds,
+returned holds, final spends and admin adjustments with a reason). Balances are always worked
+out from it, entries are never edited, and every points change runs in a single database
+transaction, so two requests at the same moment can't spend the same points and stock can't go
+below zero.
+
+| Status | Points |
+| --- | --- |
+| Requested | Held (your balance can't go below zero) |
+| Approved | Still held |
+| Ordered | The hold becomes a final spend |
+| Shipped / Delivered | Nothing more is charged |
+| Declined (only before it's ordered) | The hold is returned |
+
+After a prize is ordered it can't be declined; an admin fixes mistakes with a manual adjustment
+in **Admin → Points**.
+
+**For admins:**
+
+- **Admin → Prizes → Add prize:** pick a type (custom reward, gift card, apparel & swag,
+  donation), fill in the details, upload photos (stored in Supabase Storage), set the cost (one
+  cost, a cost per gift-card amount, or stock per size and color) and publish. Duplicate,
+  unpublish or archive (hides it from the shop but keeps its history). The seeded prizes are
+  labeled **Example**: edit or archive them. Use your own photos or generic images, not other
+  companies' logos.
+- **Admin → Redemptions:** the fulfillment queue (oldest first). Approve, decline (with an
+  optional note), mark ordered, shipped (paste the tracking link, or the gift-card code) and
+  delivered. New requests are announced in the channel you pick in Settings, or DM'd to each
+  admin.
+- **Admin → Points:** manual adjustments (reason required), everyone's balances, recent
+  ledger entries, and CSV exports of the ledger and of redemptions (gift-card codes are never
+  exported).
+- **Admin → Settings → Points & prizes:** turn points on or off, the monthly allowance, the
+  point options, the leaderboard, the value of a point for budgeting (default **1 point =
+  $0.10**) and where new requests are announced. The **monthly spend estimate** (points spent on
+  placed orders this month × that value) shows here, on the Points page and in Analytics, next to
+  points given and redeemed. It's a planning estimate, not a payment system.
+- The **weekly recap** adds the week's top point earners when points are on.
+
+Gift-card codes are only visible to the person who redeemed and to admins, and are never logged
+or exported.
 
 ## Fulfillment providers
 
@@ -230,6 +318,27 @@ What a later phase would need before turning one on (plain English):
    in `.env.example`), then set the flag to `1` on staging, try it, and only later on production.
 5. **Decide the budget guardrails** (who approves, spending caps) before anything is automatic.
 
+## Trying Phase 2 on staging (later)
+
+Nothing from Phase 2 has been applied to the staging database yet. When Avi wants to try it on
+`kudos-staging` (Supabase `shared-internal-tools`):
+
+1. Merge Phase 2 into the Phase 1 branch (or deploy the Phase 2 branch as a staging preview).
+2. In the staging Supabase **SQL Editor**, run the three Phase 2 migrations in filename order:
+   `20261110000100_points_and_prizes_schema.sql`, `20261110000200_points_functions.sql`,
+   `20261110000300_prize_images_storage.sql` (this one creates the private
+   `kudos-prize-images` Storage bucket and its admin-only upload policies). They only add Kudos
+   tables, columns, functions and that one bucket; they don't touch anything else in the project.
+3. Optional, staging only: re-run `supabase/seed.sql` to add the example prizes, points history
+   and redemptions (it skips rows that already exist).
+4. Open the staging site. With `KUDOS_OPEN_ACCESS=1` you're Avi (an admin): check
+   **Admin → Settings → Points & prizes**, then try **Prizes**, a checkout, and
+   **Admin → Redemptions**. In Slack, try `/kudos @someone +10 thanks` and `/kudos balance`.
+5. To switch points off again, untick **Points and the prize shop are on** in Settings:
+   kudos go back to exactly the Phase 1 behavior.
+
+No new environment variables are needed for this. Leave the fulfillment provider variables empty.
+
 ## Moving to production (later, only with Avi's OK)
 
 Same steps as staging, with **new** projects: a separate Supabase project (run the migrations
@@ -261,7 +370,11 @@ npm run build && npm run lint && npm run typecheck && npm test
 - **Tests** cover the recap and Kudos MVP, week and timezone edges, celebrations (including
   Feb 29), CSV import, the `/kudos` parser and flow (with a fake Slack client), Slack signature
   checks, the admin allowlist, and row level security (the real migrations run in an
-  in-memory Postgres).
+  in-memory Postgres). Phase 2 adds the points math (allowance resets, no rollover, no
+  overspend, holds and returns, no double spend), the Postgres points functions and RLS on
+  every new table, giving points, `/kudos balance` / `prizes`, redemption DMs, the shop and
+  admin pages, CSV exports, the recap's top earners, and that the provider stubs are never
+  called while their flags are off.
 
 ### How it fits together
 
@@ -270,7 +383,9 @@ npm run build && npm run lint && npm run typecheck && npm test
 | Slack endpoints (signature-checked) | `src/app/api/slack/{commands,interactions,events}` |
 | Scheduled jobs (cron-secret-checked) | `src/app/api/cron/{weekly-recap,celebrations}` |
 | Web pages | `src/app/page.tsx` (home), `src/app/admin/*` |
-| Business logic (pure, tested) | `src/lib/{kudos,recap,celebrations,analytics}` |
+| Business logic (pure, tested) | `src/lib/{kudos,recap,celebrations,analytics,points}` |
+| Prize shop and redemptions | `src/app/{prizes,redemptions,leaderboard}`, `src/app/admin/{prizes,redemptions,points}` |
+| Fulfillment providers | `src/lib/fulfillment` (manual + dark stubs) |
 | Data access | `src/lib/data` (Supabase, or in-memory for tests and demo) |
-| Database | `supabase/migrations`, `supabase/seed.sql` |
+| Database | `supabase/migrations` (Phase 2: `20261110…`, not applied yet), `supabase/seed.sql` |
 | Slack app | `slack/manifest.yml` |

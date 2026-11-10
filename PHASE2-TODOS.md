@@ -12,7 +12,7 @@ step. Each step is checked off only after its Check (from the Phase 2 brief) pas
 - [x] 7. Employee shop: grid, categories, filters, detail, checkout + address, history, leaderboard
 - [x] 8. Admin: add-prize wizard + uploads, duplicate/archive, fulfillment queue, adjustments, budget/rate, CSV, analytics, recap top earners
 - [x] 9. FulfillmentProvider + manual provider; dark stubs for Tremendous and Printful; README
-- [ ] 10. lint, typecheck, test, build green; docs; no secrets or other-product copy
+- [x] 10. lint, typecheck, test, build green; docs; no secrets or other-product copy
 - [ ] 11. Push; open one PR into `feat/kudos-phase1`; checks green
 
 ## Decisions
@@ -86,6 +86,14 @@ step. Each step is checked off only after its Check (from the Phase 2 brief) pas
 
 ## Check log
 
+- Step 10: `npm run lint` exit 0; `npm run typecheck` exit 0; `npm test` → 36 files, 439 tests,
+  exit 0; `npm run build` exit 0 (28 routes). README covers Phase 2 (what's new, Slack usage,
+  points and the shop, fulfillment providers, "Trying Phase 2 on staging (later)" with the
+  migrations and Storage bucket to apply later); `supabase/README.md` lists the Phase 2
+  migrations as not applied. Greps: no tracked env files besides `.env.example`; no key-like
+  strings (only a test placeholder); no mention of the other product or its Friday ritual
+  outside the CLAUDE.md rule itself; no real admin emails in `src/` outside the allowlist
+  (Phase 1 tests only).
 - Step 9: `test/fulfillment.test.ts` → 14 tests passed: flags off → every type is manual, a full
   gift-card / apparel / custom fulfillment never calls any stub method (spies) or `fetch`;
   direct stub calls → clear "turned off" error; flag on → stub refuses "stub only" and nothing is

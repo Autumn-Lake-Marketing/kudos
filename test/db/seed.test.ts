@@ -105,7 +105,7 @@ describe("Phase 2 seed: example catalogue, points history, redemptions", () => {
       expect(kudos.giverId).toBe(g.giverId);
     }
     // Every giver stays within one monthly allowance over the whole history, so any calendar
-    // month is within the limit no matter when the seed is loaded.
+    // month is within the limit whenever the seed is loaded.
     const perGiver = new Map<string, number>();
     for (const g of gives) perGiver.set(g.giverId!, (perGiver.get(g.giverId!) ?? 0) + g.amount);
     for (const total of perGiver.values()) expect(total).toBeLessThanOrEqual(100);
