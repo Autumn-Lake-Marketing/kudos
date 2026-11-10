@@ -4,7 +4,7 @@ TodoWrite isn't available in this session, so progress is tracked here and updat
 step. Each step is checked off only after its Check (from the Tremendous brief) passes.
 
 - [x] 1. Orient: worktree on `feat/kudos-tremendous`, based on `4bcd80f` (`origin/feat/kudos-phase1`, Phase 2 merged); read fulfillment code, tests, Phase 2 spec; checklist added
-- [ ] 2. Repo-only migration: Tremendous product id on `prize_denominations`; provider status / error fields on `redemptions`; service-role function to record vendor attempts; decline guard; tight RLS
+- [x] 2. Repo-only migration `20261111000100_tremendous_fulfillment.sql` (not applied anywhere): `prize_denominations.tremendous_product_id`; `redemptions.provider_status` / `provider_message` / `provider_updated_at`; service-role `record_redemption_provider()`; `redemptions_vendor_guard` trigger; no new tables or policies. Types, both stores, fake data and the prize form updated; PGlite tests green
 - [ ] 3. Tremendous client + adapter (idempotent `POST /orders`, `LINK` delivery, `GET /products`, `GET /funding_sources`); disabled path makes no HTTP
 - [ ] 4. Admin: product id per denomination, product search/lookup, retry and check-status actions, sandbox balance; `fulfil()` wired for gift cards
 - [ ] 5. Link stored in `redemption_codes`, Slack DM via existing notify, status transitions (spend once, failures stay approved)
@@ -28,3 +28,20 @@ step. Each step is checked off only after its Check (from the Tremendous brief) 
 ## Decisions
 
 (Ambiguities resolved with the simplest choice; copied into the PR description.)
+
+- **Vendor state lives on `redemptions`** (`provider_status` pending / placed / failed,
+  `provider_message`, `provider_updated_at`), as the brief suggests, instead of a new table. The
+  existing select policy (requester and admins) covers them, like `provider` and `provider_ref`.
+  `provider_message` only ever holds wording that's safe to show (never a key, link or code).
+- **A vendor attempt never changes status or points by itself.** `record_redemption_provider()`
+  only saves the attempt; points still move only through `transition_redemption()` (spend once
+  on `ordered`). A failed or still-pending vendor order leaves the redemption at `approved` with
+  the hold kept. No new statuses.
+- **Guard trigger instead of editing `transition_redemption()`** (keeps the migration additive):
+  while a vendor order is pending or placed, declining is refused (it would return points for a
+  card that may still be bought), and while it's pending, marking it ordered by hand is refused
+  (it could buy it twice). It runs inside the locked transition, so there's no race.
+  `MemoryStore` mirrors it.
+- **Product id format:** Tremendous ids are 4-20 capital letters/digits (from their API schema);
+  the form upper-cases what the admin types and the column has a check constraint. An empty
+  field on the form clears the mapping; a save that leaves the field out keeps it.

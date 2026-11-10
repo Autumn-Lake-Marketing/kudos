@@ -99,30 +99,49 @@ export function PrizeFields({ type, prize, dollarsPerPoint }: { type: PrizeType;
           {example ? `, so a $25 value is about ${example} points` : ""}. Change it in Settings.
         </p>
         {type === "gift_card" ? (
-          <table className="rows-table">
-            <thead>
-              <tr>
-                <th>Amount (USD)</th>
-                <th>Point cost</th>
-              </tr>
-            </thead>
-            <tbody>
-              {Array.from({ length: DENOMINATION_ROWS }, (_, i) => {
-                const d = denominations[i];
-                return (
-                  <tr key={i}>
-                    <td>
-                      {d ? <input type="hidden" name={`denom.${i}.id`} value={d.id} /> : null}
-                      <input name={`denom.${i}.amount`} inputMode="decimal" defaultValue={d ? formatDenomination(d.valueCents).slice(1) : ""} placeholder={i === 0 ? "10" : ""} aria-label={`Amount ${i + 1}`} />
-                    </td>
-                    <td>
-                      <input name={`denom.${i}.points`} inputMode="numeric" defaultValue={d?.pointCost ?? ""} placeholder={i === 0 ? String(suggestedPoints(1000, dollarsPerPoint) ?? "") : ""} aria-label={`Point cost ${i + 1}`} />
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          <>
+            <table className="rows-table">
+              <thead>
+                <tr>
+                  <th>Amount (USD)</th>
+                  <th>Point cost</th>
+                  <th>Tremendous product ID (optional)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {Array.from({ length: DENOMINATION_ROWS }, (_, i) => {
+                  const d = denominations[i];
+                  return (
+                    <tr key={i}>
+                      <td>
+                        {d ? <input type="hidden" name={`denom.${i}.id`} value={d.id} /> : null}
+                        <input name={`denom.${i}.amount`} inputMode="decimal" defaultValue={d ? formatDenomination(d.valueCents).slice(1) : ""} placeholder={i === 0 ? "10" : ""} aria-label={`Amount ${i + 1}`} />
+                      </td>
+                      <td>
+                        <input name={`denom.${i}.points`} inputMode="numeric" defaultValue={d?.pointCost ?? ""} placeholder={i === 0 ? String(suggestedPoints(1000, dollarsPerPoint) ?? "") : ""} aria-label={`Point cost ${i + 1}`} />
+                      </td>
+                      <td>
+                        <input
+                          name={`denom.${i}.product`}
+                          maxLength={20}
+                          pattern="[A-Za-z0-9]{4,20}"
+                          autoComplete="off"
+                          spellCheck={false}
+                          defaultValue={d?.tremendousProductId ?? ""}
+                          aria-label={`Tremendous product ID ${i + 1}`}
+                        />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            <p className="muted small">
+              Each amount needs a Tremendous product ID when Tremendous ordering is on (see Settings → Fulfillment providers); look
+              one up with the product search on the prize&apos;s edit page. With Tremendous off, this column is ignored and admins buy
+              gift cards by hand.
+            </p>
+          </>
         ) : (
           <div className="form-grid">
             <label className="field">

@@ -15,6 +15,7 @@ import type {
   PrizeCategory,
   PrizeImage,
   PrizeType,
+  ProviderOrderStatus,
   Redemption,
   RedemptionStatus,
   Settings,
@@ -32,6 +33,7 @@ import {
   type PrizeImageInput,
   type PrizeInput,
   type PrizeQuery,
+  type ProviderAttemptInput,
   type RedemptionQuery,
   type RedemptionTransitionInput,
   type SlackPersonInput,
@@ -116,6 +118,7 @@ interface DenominationRow {
   point_cost: number;
   is_active: boolean;
   sort_order: number;
+  tremendous_product_id: string | null;
 }
 
 interface VariantRow {
@@ -179,6 +182,9 @@ interface RedemptionRow {
   admin_note: string | null;
   provider: FulfillmentProviderId;
   provider_ref: string | null;
+  provider_status: ProviderOrderStatus | null;
+  provider_message: string | null;
+  provider_updated_at: string | null;
   requested_at: string;
   approved_at: string | null;
   ordered_at: string | null;
@@ -231,6 +237,7 @@ function toPrize(r: PrizeRow): Prize {
       pointCost: d.point_cost,
       isActive: d.is_active,
       sortOrder: d.sort_order,
+      tremendousProductId: d.tremendous_product_id ?? null,
     })),
     variants: bySort(r.prize_variants).map((v) => ({
       id: v.id,
@@ -282,6 +289,9 @@ function toRedemption(r: RedemptionRow): Redemption {
     adminNote: r.admin_note,
     provider: r.provider,
     providerRef: r.provider_ref,
+    providerStatus: r.provider_status ?? null,
+    providerMessage: r.provider_message ?? null,
+    providerUpdatedAt: date(r.provider_updated_at ?? null),
     requestedAt: new Date(r.requested_at),
     approvedAt: date(r.approved_at),
     orderedAt: date(r.ordered_at),
@@ -660,10 +670,10 @@ export class SupabaseStore implements KudosStore {
 
     const denoms = syncChildren(existing.denominations, input.denominations, denominationKey, denominationKey);
     for (const u of denoms.update) {
-      const res = await this.db
-        .from("prize_denominations")
-        .update({ point_cost: u.input.pointCost, is_active: u.input.isActive, sort_order: u.sortOrder })
-        .eq("id", u.id);
+      const patch: Record<string, unknown> = { point_cost: u.input.pointCost, is_active: u.input.isActive, sort_order: u.sortOrder };
+      // Left out = keep the saved product mapping.
+      if (u.input.tremendousProductId !== undefined) patch.tremendous_product_id = u.input.tremendousProductId;
+      const res = await this.db.from("prize_denominations").update(patch).eq("id", u.id);
       if (res.error) throw new Error(`save amount: ${res.error.message}`);
     }
     if (denoms.insert.length > 0) {
@@ -674,6 +684,7 @@ export class SupabaseStore implements KudosStore {
           point_cost: i.input.pointCost,
           is_active: i.input.isActive,
           sort_order: i.sortOrder,
+          tremendous_product_id: i.input.tremendousProductId ?? null,
         })),
       );
       if (res.error) throw new Error(`add amount: ${res.error.message}`);
@@ -823,6 +834,23 @@ export class SupabaseStore implements KudosStore {
           })
           .single(),
         "update redemption",
+      ),
+    );
+  }
+
+  async recordProviderAttempt(input: ProviderAttemptInput) {
+    return toRedemption(
+      rpcResult<RedemptionRow>(
+        await this.db
+          .rpc("record_redemption_provider", {
+            p_redemption_id: input.redemptionId,
+            p_provider: input.provider,
+            p_status: input.status,
+            p_provider_ref: input.providerRef,
+            p_message: input.message,
+          })
+          .single(),
+        "record fulfillment attempt",
       ),
     );
   }

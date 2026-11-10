@@ -79,6 +79,26 @@ describe("parsePrizeForm", () => {
     expect(parsePrizeForm("gift_card", reader({ name: "Card", brand: "B", "denom.0.amount": "10", "denom.0.points": "" }))).toMatchObject({ ok: false });
   });
 
+  it("gift card: an optional Tremendous product id per amount (upper-cased, validated)", () => {
+    const base = { name: "Coffee gift card", brand: "Example Coffee Co." };
+    const result = parsePrizeForm(
+      "gift_card",
+      reader({ ...base, "denom.0.amount": "10", "denom.0.points": "100", "denom.0.product": " testprod01 ", "denom.1.amount": "25", "denom.1.points": "250" }),
+    );
+    expect(result.ok && result.input.denominations).toEqual([
+      { valueCents: 1000, pointCost: 100, isActive: true, tremendousProductId: "TESTPROD01" },
+      { valueCents: 2500, pointCost: 250, isActive: true, tremendousProductId: null },
+    ]);
+    for (const bad of ["abc", "TOO-LONG-AND-DASHED", "has space", "X".repeat(21)]) {
+      expect(parsePrizeForm("gift_card", reader({ ...base, "denom.0.amount": "10", "denom.0.points": "100", "denom.0.product": bad })), bad).toMatchObject({
+        ok: false,
+        message: expect.stringMatching(/Tremendous product ID is 4 to 20 letters and digits/),
+      });
+    }
+    // A product id on its own row still needs the amount and points.
+    expect(parsePrizeForm("gift_card", reader({ ...base, "denom.0.product": "TESTPROD01" }))).toMatchObject({ ok: false, message: expect.stringMatching(/Amount 1/) });
+  });
+
   it("apparel: size × color rows with per-variant stock, plus quick fill", () => {
     const result = parsePrizeForm(
       "apparel",
@@ -148,6 +168,9 @@ describe("helpers", () => {
     expect(copy.variants).toHaveLength(7);
     expect(copy.variants.every((v) => !("id" in v))).toBe(true);
     expect(duplicatePrizeInput({ ...shirt, name: "x".repeat(120) }).name).toHaveLength(120);
+    const card: Prize = { ...examplePrizes().find((p) => p.type === "gift_card")!, createdAt: new Date() };
+    card.denominations[0]!.tremendousProductId = "TESTPROD01";
+    expect(duplicatePrizeInput(card).denominations[0]).toEqual({ valueCents: 1000, pointCost: 100, isActive: true, tremendousProductId: "TESTPROD01" });
   });
 
   it("only accepts small images of the allowed types, stored under the prize", () => {

@@ -12,6 +12,7 @@ import type {
   PrizeCategory,
   PrizeImage,
   PrizeType,
+  ProviderOrderStatus,
   Redemption,
   RedemptionStatus,
   Settings,
@@ -106,6 +107,8 @@ export interface DenominationInput {
   valueCents: number;
   pointCost: number;
   isActive: boolean;
+  /** Tremendous product id (null or left out = not mapped). */
+  tremendousProductId?: string | null;
 }
 
 export interface VariantInput {
@@ -171,6 +174,17 @@ export interface RedemptionTransitionInput {
   providerRef?: string | null;
 }
 
+/** The state of a vendor order on an approved or ordered redemption (never points or status). */
+export interface ProviderAttemptInput {
+  redemptionId: string;
+  provider: Exclude<Redemption["provider"], "manual">;
+  status: ProviderOrderStatus;
+  /** The vendor's order id, when known (an empty value keeps the saved one). */
+  providerRef: string | null;
+  /** Why it failed, or the vendor's waiting state. Never a key, link or code. */
+  message: string | null;
+}
+
 /**
  * Everything the app reads and writes. Implemented by SupabaseStore (production) and
  * MemoryStore (tests and local demo mode).
@@ -232,6 +246,8 @@ export interface KudosStore {
   requestRedemption(input: NewRedemption): Promise<Redemption>;
   /** Approve / decline (releases) / ordered (spends) / shipped / delivered, or throws PointsRuleError. */
   transitionRedemption(input: RedemptionTransitionInput): Promise<Redemption>;
+  /** Saves a vendor attempt (pending / placed / failed) without touching points or status. */
+  recordProviderAttempt(input: ProviderAttemptInput): Promise<Redemption>;
   /** The requester and admins only (RLS). */
   getGiftCardCode(redemptionId: string): Promise<string | null>;
 }

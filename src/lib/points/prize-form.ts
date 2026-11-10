@@ -1,11 +1,12 @@
 /**
  * The admin "Add prize" / edit form, parsed and validated without touching the database. Field
  * names: name, description, brand, category, pointCost, stock, isPublished, sortOrder;
- * denom.N.{id,amount,points}; variant.N.{id,size,color,stock}; quickSizes / quickColors /
+ * denom.N.{id,amount,points,product}; variant.N.{id,size,color,stock}; quickSizes / quickColors /
  * quickStock to fill a size × color grid in one go.
  */
 import type { Prize, PrizeCategory, PrizeType } from "@/lib/domain/types";
 import type { DenominationInput, PrizeInput, VariantInput } from "@/lib/data/store";
+import { normalizeProductId, TREMENDOUS_ID } from "@/lib/fulfillment/tremendous/config";
 import { CATEGORIES, categoryForType, PRIZE_TYPES } from "./catalogue";
 
 export const DENOMINATION_ROWS = 6;
@@ -106,14 +107,18 @@ export function parsePrizeForm(type: PrizeType, read: FormReader): PrizeFormResu
     for (let i = 0; i < DENOMINATION_ROWS; i++) {
       const amount = read(`denom.${i}.amount`).trim();
       const points = read(`denom.${i}.points`).trim();
-      if (!amount && !points) continue;
+      const product = normalizeProductId(read(`denom.${i}.product`));
+      if (!amount && !points && !product) continue;
       const valueCents = parseDollars(amount);
       if (valueCents === null) return { ok: false, message: `Amount ${i + 1}: enter a dollar value like 25 or 12.50.` };
       const pointCostN = wholeNumber(points, 1, MAX_POINT_COST);
       if (pointCostN === null) return { ok: false, message: `Amount ${i + 1}: set its point cost (a whole number).` };
       if (denominations.some((d) => d.valueCents === valueCents)) return { ok: false, message: "Each gift card amount can only be listed once." };
+      if (product && !TREMENDOUS_ID.test(product)) {
+        return { ok: false, message: `Amount ${i + 1}: a Tremendous product ID is 4 to 20 letters and digits (e.g. ABCD1234), or leave it empty.` };
+      }
       const id = read(`denom.${i}.id`).trim();
-      denominations.push({ ...(id ? { id } : {}), valueCents, pointCost: pointCostN, isActive: true });
+      denominations.push({ ...(id ? { id } : {}), valueCents, pointCost: pointCostN, isActive: true, tremendousProductId: product });
     }
     if (denominations.length === 0) return { ok: false, message: "Add at least one gift card amount with its point cost." };
   }
@@ -193,7 +198,9 @@ export function duplicatePrizeInput(prize: Prize): PrizeInput {
     stock: prize.stock,
     isPublished: false,
     sortOrder: prize.sortOrder,
-    denominations: prize.denominations.filter((d) => d.isActive).map((d) => ({ valueCents: d.valueCents, pointCost: d.pointCost, isActive: true })),
+    denominations: prize.denominations
+      .filter((d) => d.isActive)
+      .map((d) => ({ valueCents: d.valueCents, pointCost: d.pointCost, isActive: true, tremendousProductId: d.tremendousProductId })),
     variants: prize.variants.filter((v) => v.isActive).map((v) => ({ size: v.size, color: v.color, stock: v.stock, isActive: true })),
   };
 }
