@@ -70,15 +70,17 @@ export class ProviderConfigError extends Error {
 }
 
 /**
- * The vendor answered, but the order didn't go through (an HTTP error, a timeout, or an order it
+ * A vendor call didn't produce a usable order (an HTTP error, a timeout, or an order the vendor
  * marked failed or canceled). The message is safe to show an admin; providerRef is the vendor's
- * order id when one exists.
+ * order id when one exists. `uncertain` means the order may still exist at the vendor (a timeout,
+ * a network error, a 5xx), so it has to be checked before anyone declines or re-orders by hand.
  */
 export class ProviderOrderError extends Error {
   constructor(
     readonly provider: FulfillmentProviderId,
     message: string,
     readonly providerRef: string | null = null,
+    readonly uncertain: boolean = false,
   ) {
     super(message);
     this.name = "ProviderOrderError";

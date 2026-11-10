@@ -9,7 +9,8 @@ import { ProviderDisabledError, ProviderNotImplementedError, type Env, type Fulf
 abstract class StubProvider implements FulfillmentProvider {
   abstract readonly id: "printful";
   abstract readonly label: string;
-  readonly automatic = true;
+  /** A stub never places orders: it takes the plain path and refuses before anything is recorded. */
+  readonly automatic = false;
   /** Env flag that would turn the adapter on. */
   abstract readonly flag: string;
   /** Env names a real integration would need (presence only is reported; values are never read out). */

@@ -6,7 +6,7 @@ step. Each step is checked off only after its Check (from the Tremendous brief) 
 - [x] 1. Orient: worktree on `feat/kudos-tremendous`, based on `4bcd80f` (`origin/feat/kudos-phase1`, Phase 2 merged); read fulfillment code, tests, Phase 2 spec; checklist added
 - [x] 2. Repo-only migration `20261111000100_tremendous_fulfillment.sql` (not applied anywhere): `prize_denominations.tremendous_product_id`; `redemptions.provider_status` / `provider_message` / `provider_updated_at`; service-role `record_redemption_provider()`; `redemptions_vendor_guard` trigger; no new tables or policies. Types, both stores, fake data and the prize form updated; PGlite tests green
 - [x] 3. `src/lib/fulfillment/tremendous/` (config, client, adapter) replaces the Tremendous stub; Printful stays a stub in `stubs.ts`. Idempotent `POST /orders` (201 replay / 409 → reuse via `GET /orders/{external_id}`), `LINK` delivery, `generate_link`, `GET /products`, `GET /funding_sources`. Flag off = the existing "turned off" error with no HTTP. `test/tremendous.test.ts` (mocked HTTP via `test/fake-tremendous.ts`) covers create, retry after timeout (one purchase), 409 reuse, pending/check, disabled/missing config/missing mapping, error mapping
-- [ ] 4. Admin: product id per denomination, product search/lookup, retry and check-status actions, sandbox balance; `fulfil()` wired for gift cards
+- [x] 4. Admin: Tremendous product ID per amount on the prize form, product search/lookup on the prize page (`searchTremendousProductsAction`), "Order / Retry with Tremendous" and "Check Tremendous" (`checkVendorOrderAction`) in the queue, balance on Settings (one `GET /funding_sources`, only when on), provider status shows presence only. `fulfil()` + `checkVendorOrder()` + `providerForRedemption()` wired. Check: flag off = manual, nothing sent or recorded; flag on + mapped product = one idempotent order (`test/tremendous-fulfil.test.ts`, `test/fulfillment.test.ts`)
 - [ ] 5. Link stored in `redemption_codes`, Slack DM via existing notify, status transitions (spend once, failures stay approved)
 - [ ] 6. Mocked HTTP tests; lint, typecheck, test, build green; README and `.env.example`; grep for secrets and other-product names
 - [ ] 7. Push; open one PR into `feat/kudos-phase1` (not `main`); Vercel env vars in the PR body; CI green
@@ -61,3 +61,21 @@ step. Each step is checked off only after its Check (from the Tremendous brief) 
 - **Errors are admin-safe text** built from the status code and Tremendous's short
   `errors.message` / `errors.payload` (links stripped, key scrubbed, 240 chars max). No request
   or response bodies are logged anywhere. Requests time out after 15 seconds.
+- **With Tremendous on, every gift card goes through it.** An amount with no product ID fails
+  clearly ("isn't linked to a Tremendous product yet", no HTTP call) and stays approved; map it
+  and retry, or turn Tremendous off to buy by hand. Custom, apparel and donation prizes stay
+  manual. A gift card already ordered by hand stays manual after Tremendous is turned on, and
+  one Tremendous completed stays with Tremendous only while it's on.
+- **Uncertain vs definite failures.** A timeout, network error, 5xx or unreadable answer may
+  still have created the order, so the redemption stays `pending` ("Not confirmed yet") and the
+  queue only offers **Check Tremendous** (a GET by order id, or by the redemption id as
+  `external_id`; never a purchase). A refusal (4xx), a missing mapping or setting, a `FAILED` /
+  `CANCELED` order, or "no such order" is `failed`: retry or decline. A pending/placed order is
+  marked `pending` *before* the POST, so a decline can't slip in while it's in flight.
+- **"Order with Tremendous" on a pending order just checks it** (no second POST).
+- **Product search** lists USD products whose name contains the text, or the exact product ID,
+  and says which of the prize's amounts each one sells (from `skus[].min/max`). It's a server
+  action shown only when Tremendous is on; saving a product ID doesn't call Tremendous.
+- **Balance** is shown on Settings → Fulfillment providers when Tremendous is on (one
+  `GET /funding_sources` per page view; `meta.available_amount`, which Tremendous notes may lag
+  a little). Never shown: the key or any other value of an env setting.

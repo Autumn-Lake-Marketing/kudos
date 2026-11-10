@@ -1,0 +1,350 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
+import type { SessionUser } from "@/lib/auth/authorize";
+import { MemoryStore } from "@/lib/data/memory-store";
+import type { Prize } from "@/lib/domain/types";
+import { checkVendorOrder, fulfil, type FulfilInput } from "@/lib/fulfillment/fulfil";
+import { buildFakeData } from "@/lib/seed/fake-data";
+import { FakeSlackClient } from "@/lib/slack/fake-client";
+import { FakeTremendous, TREMENDOUS_ON } from "./fake-tremendous";
+
+const ctx = vi.hoisted(() => ({
+  user: null as SessionUser | null,
+  store: null as unknown as MemoryStore,
+  slack: null as unknown as FakeSlackClient,
+  deferred: [] as (() => Promise<void>)[],
+}));
+
+vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user }));
+vi.mock("@/lib/data", () => ({
+  getAdminDeps: async () => ({ store: ctx.store, slack: ctx.slack }),
+  getUserStore: async () => ctx.store,
+  getPointsWriter: async () => ctx.store,
+  getNotificationSlack: () => ctx.slack,
+}));
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+vi.mock("next/server", () => ({ after: (task: () => Promise<void>) => void ctx.deferred.push(task) }));
+vi.mock("next/navigation", () => ({
+  redirect: (url: string) => {
+    throw new Error(`REDIRECT:${url}`);
+  },
+}));
+
+const actions = await import("@/app/admin/points-actions");
+
+const ADMIN_EMAIL = ADMIN_EMAILS[0]!;
+const ADMIN: SessionUser = { id: "u-admin", email: ADMIN_EMAIL, emailVerified: true };
+const OFF = {};
+
+let fake: FakeTremendous;
+let coffee: Prize;
+let requesterId: string;
+const logged: string[] = [];
+
+const step = (redemptionId: string, to: FulfilInput["to"], extra: Partial<FulfilInput> = {}): FulfilInput => ({
+  redemptionId,
+  to,
+  actor: ADMIN_EMAIL,
+  note: null,
+  trackingUrl: null,
+  giftCardCode: null,
+  providerRef: null,
+  ...extra,
+});
+const get = (id: string) => ctx.store.redemptions.find((r) => r.id === id)!;
+const entries = (id: string) => ctx.store.ledger.filter((e) => e.redemptionId === id).map((e) => e.kind);
+const posts = (kind: "POST" | "GET", path: RegExp) => fake.calls.filter((c) => c.method === kind && path.test(c.path)).length;
+const form = (fields: Record<string, string>) => {
+  const fd = new FormData();
+  for (const [k, v] of Object.entries(fields)) fd.append(k, v);
+  return fd;
+};
+const flush = async () => {
+  while (ctx.deferred.length) await ctx.deferred.shift()!();
+};
+
+/** A $25 coffee gift card request, approved and waiting to be ordered. */
+async function approvedGiftCard(valueCents = 2500): Promise<string> {
+  const denom = coffee.denominations.find((d) => d.valueCents === valueCents)!;
+  const r = await ctx.store.requestRedemption({ personId: requesterId, prizeId: coffee.id, denominationId: denom.id, variantId: null, shipping: null });
+  await ctx.store.transitionRedemption({ redemptionId: r.id, to: "approved", actor: ADMIN_EMAIL });
+  return r.id;
+}
+
+function useEnv(env: Record<string, string>) {
+  for (const name of ["KUDOS_TREMENDOUS_ENABLED", "KUDOS_TREMENDOUS_API_KEY", "KUDOS_TREMENDOUS_FUNDING_SOURCE_ID", "KUDOS_TREMENDOUS_BASE_URL"]) {
+    vi.stubEnv(name, env[name] ?? "");
+  }
+}
+
+beforeEach(async () => {
+  ctx.store = MemoryStore.fromFakeData(buildFakeData(), new Date(), { kudosChannelId: "C0KUDOS" });
+  ctx.store.people.forEach((p, i) => (p.slackUserId = `U0SEED${String(i + 1).padStart(2, "0")}`));
+  ctx.slack = new FakeSlackClient();
+  ctx.deferred = [];
+  ctx.user = ADMIN;
+  // The admin maps every amount of the example coffee card to a (fake) Tremendous product.
+  const card = ctx.store.prizes.find((p) => p.type === "gift_card")!;
+  await ctx.store.savePrize(card.id, {
+    ...card,
+    denominations: card.denominations.map((d) => ({ id: d.id, valueCents: d.valueCents, pointCost: d.pointCost, isActive: d.isActive, tremendousProductId: "FAKECOFFEE1" })),
+    variants: [],
+  });
+  coffee = ctx.store.prizes.find((p) => p.id === card.id)!;
+  const person = ctx.store.people.find((p) => p.isActive && !p.isBot)!;
+  requesterId = person.id;
+  await ctx.store.adjustPoints({ personId: requesterId, amount: 5000, reason: "test credit", actor: ADMIN_EMAIL });
+
+  fake = new FakeTremendous();
+  vi.stubGlobal("fetch", fake.fetch);
+  useEnv(OFF);
+  logged.length = 0;
+  for (const level of ["log", "info", "warn", "error", "debug"] as const) {
+    vi.spyOn(console, level).mockImplementation((...args: unknown[]) => void logged.push(args.map((a) => (a instanceof Error ? `${a.name} ${a.message}` : String(a))).join(" ")));
+  }
+});
+
+afterEach(() => {
+  // Gift-card links never reach a log line.
+  expect(logged.join("\n")).not.toMatch(/FAKELINK|rewards\/redeem/);
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+describe("Tremendous off (the default)", () => {
+  it("gift cards are ordered by hand; nothing is sent to Tremendous and no vendor state is recorded", async () => {
+    const id = await approvedGiftCard();
+    await fulfil(ctx.store, step(id, "ordered", { providerRef: "RECEIPT-1" }), OFF);
+    await fulfil(ctx.store, step(id, "shipped", { giftCardCode: "TEST-CODE-7777" }), OFF);
+    expect(get(id)).toMatchObject({ status: "shipped", provider: "manual", providerRef: "RECEIPT-1", providerStatus: null, providerMessage: null });
+    expect(await ctx.store.getGiftCardCode(id)).toBe("TEST-CODE-7777");
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  it("the queue actions behave as before (no product search either)", async () => {
+    const id = await approvedGiftCard();
+    expect(await actions.transitionRedemptionAction(null, form({ id, to: "ordered" }))).toMatchObject({ ok: true, message: expect.stringMatching(/^Marked ordered/) });
+    expect(await actions.searchTremendousProductsAction(null, form({ query: "coffee", prizeId: coffee.id }))).toMatchObject({ ok: false, message: expect.stringMatching(/ordering is off/) });
+    await expect(actions.checkVendorOrderAction(null, form({ id }))).resolves.toMatchObject({ ok: false });
+    expect(fake.calls).toHaveLength(0);
+  });
+});
+
+describe("Tremendous on: success", () => {
+  it("one idempotent order: approved → ordered (one spend) → shipped with the link saved as the code", async () => {
+    const id = await approvedGiftCard();
+    const done = await fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON);
+    expect(done).toMatchObject({ status: "shipped", provider: "tremendous", providerStatus: "placed", providerRef: fake.orders[0]!.id, providerMessage: null });
+    expect(fake.calls[0]!.body).toMatchObject({ external_id: id, reward: { products: ["FAKECOFFEE1"], value: { denomination: 25, currency_code: "USD" }, delivery: { method: "LINK" } } });
+    expect(await ctx.store.getGiftCardCode(id)).toMatch(/^https:\/\/testflight\.tremendous\.com\/rewards\/redeem\/FAKELINK-/);
+    expect(entries(id)).toEqual(["hold", "spend"]);
+    expect(fake.purchases).toBe(1);
+
+    // A second click is refused by the status machine before any HTTP call.
+    await expect(fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON)).rejects.toThrow(/Cannot move a redemption from shipped to ordered/);
+    expect(fake.calls).toHaveLength(1);
+    // Delivered is a plain step (no vendor call).
+    await fulfil(ctx.store, step(id, "delivered"), TREMENDOUS_ON);
+    expect(get(id).status).toBe("delivered");
+    expect(fake.calls).toHaveLength(1);
+    expect(entries(id)).toEqual(["hold", "spend"]);
+  });
+
+  it("the admin action orders it and the requester gets the link in a Slack DM (never in the alert text)", async () => {
+    useEnv(TREMENDOUS_ON);
+    const id = await approvedGiftCard();
+    const result = await actions.transitionRedemptionAction(null, form({ id, to: "ordered" }));
+    expect(result).toEqual({
+      ok: true,
+      message: `Ordered from Tremendous (order ${fake.orders[0]!.id}). 250 points are now spent and the gift card link was saved; they'll get it in a Slack DM.`,
+    });
+    expect(JSON.stringify(result)).not.toContain("FAKELINK");
+    await flush();
+    const requester = ctx.store.people.find((p) => p.id === requesterId)!;
+    expect(ctx.slack.posted).toHaveLength(1);
+    const dm = ctx.slack.posted[0]!;
+    expect(dm.channel).toBe(requester.slackUserId);
+    expect(dm.text).not.toContain("FAKELINK");
+    expect(JSON.stringify(dm.blocks)).toMatch(/FAKELINK-/);
+  });
+
+  it("finishes the link step on its own if saving it was interrupted ('Send the link'), without buying again", async () => {
+    const id = await approvedGiftCard();
+    const real = ctx.store.transitionRedemption.bind(ctx.store);
+    const spy = vi.spyOn(ctx.store, "transitionRedemption").mockImplementationOnce(real).mockImplementationOnce(async () => {
+      throw new Error("update redemption: connection reset");
+    });
+    await expect(fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON)).rejects.toThrow(
+      /Tremendous completed order ORD\d+, but Kudos couldn't save it \(update redemption: connection reset\)\. Nothing will be bought twice/,
+    );
+    spy.mockRestore();
+    expect(get(id)).toMatchObject({ status: "ordered", providerStatus: "placed" });
+    expect(await ctx.store.getGiftCardCode(id)).toBeNull();
+
+    useEnv(TREMENDOUS_ON);
+    expect(await actions.transitionRedemptionAction(null, form({ id, to: "shipped" }))).toMatchObject({ ok: true, message: expect.stringMatching(/^Link saved and sent/) });
+    expect(get(id).status).toBe("shipped");
+    expect(await ctx.store.getGiftCardCode(id)).toMatch(/FAKELINK-/);
+    expect(fake.purchases).toBe(1);
+    expect(posts("POST", /^\/orders$/)).toBe(1);
+    expect(entries(id)).toEqual(["hold", "spend"]);
+  });
+});
+
+describe("Tremendous on: failures stay approved, keep the hold, and retry safely", () => {
+  it("a refusal (402) is recorded with its reason; a retry later buys exactly once", async () => {
+    useEnv(TREMENDOUS_ON);
+    const id = await approvedGiftCard();
+    fake.failNext(/^POST \/orders$/, 402);
+    const failed = await actions.transitionRedemptionAction(null, form({ id, to: "ordered" }));
+    expect(failed).toEqual({ ok: false, message: expect.stringMatching(/doesn't have enough funds to place the gift card order \(402\)\. Add funds, then retry/) });
+    expect(get(id)).toMatchObject({ status: "approved", provider: "tremendous", providerStatus: "failed", providerMessage: expect.stringMatching(/enough funds/) });
+    expect(entries(id)).toEqual(["hold"]);
+    await flush();
+    expect(ctx.slack.posted).toHaveLength(0);
+
+    const retried = await actions.transitionRedemptionAction(null, form({ id, to: "ordered" }));
+    expect(retried).toMatchObject({ ok: true, message: expect.stringMatching(/^Ordered from Tremendous/) });
+    expect(get(id)).toMatchObject({ status: "shipped", providerStatus: "placed", providerMessage: null });
+    expect(fake.purchases).toBe(1);
+    expect(entries(id)).toEqual(["hold", "spend"]);
+  });
+
+  it("a definite failure can be declined (points come back); nothing was bought", async () => {
+    const id = await approvedGiftCard();
+    fake.failNext(/^POST \/orders$/, 422);
+    await expect(fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON)).rejects.toThrow(/rejected the request/);
+    await fulfil(ctx.store, step(id, "declined", { note: "Out of budget" }), TREMENDOUS_ON);
+    expect(get(id).status).toBe("declined");
+    expect(entries(id).sort()).toEqual(["hold", "release"]);
+    expect(fake.purchases).toBe(0);
+  });
+
+  it("an amount with no product mapped fails clearly with no HTTP call, then works once it's mapped", async () => {
+    const id = await approvedGiftCard();
+    coffee.denominations.find((d) => d.id === get(id).denominationId)!.tremendousProductId = null;
+    await expect(fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON)).rejects.toThrow(/isn't linked to a Tremendous product yet/);
+    expect(get(id)).toMatchObject({ status: "approved", providerStatus: "failed", providerMessage: expect.stringMatching(/isn't linked/) });
+    expect(fake.calls).toHaveLength(0);
+    coffee.denominations.find((d) => d.id === get(id).denominationId)!.tremendousProductId = "FAKECOFFEE1";
+    await fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON);
+    expect(get(id).status).toBe("shipped");
+    expect(fake.purchases).toBe(1);
+  });
+
+  it("a timeout is 'not confirmed': no decline or second order until it's checked; checking finds the order Tremendous made", async () => {
+    useEnv(TREMENDOUS_ON);
+    const id = await approvedGiftCard();
+    fake.failNext(/^POST \/orders$/, "timeout", { afterHandling: true });
+    const result = await actions.transitionRedemptionAction(null, form({ id, to: "ordered" }));
+    expect(result).toMatchObject({ ok: false, message: expect.stringMatching(/^Not confirmed yet: Tremendous didn't answer within 15 seconds.*Use “Check Tremendous”/) });
+    expect(get(id)).toMatchObject({ status: "approved", providerStatus: "pending" });
+    expect(entries(id)).toEqual(["hold"]);
+
+    expect(await actions.transitionRedemptionAction(null, form({ id, to: "declined" }))).toMatchObject({
+      ok: false,
+      message: "A Tremendous order is open for this redemption, so it can't be declined yet. Check its status first.",
+    });
+    const checked = await actions.checkVendorOrderAction(null, form({ id }));
+    expect(checked).toMatchObject({ ok: true, message: expect.stringMatching(/^Ordered from Tremendous/) });
+    expect(get(id).status).toBe("shipped");
+    expect(fake.purchases).toBe(1);
+    expect(posts("POST", /^\/orders$/)).toBe(1);
+    expect(entries(id)).toEqual(["hold", "spend"]);
+    await flush();
+    expect(ctx.slack.posted).toHaveLength(1);
+  });
+
+  it("checking an unconfirmed order that never reached Tremendous unblocks a retry or a decline", async () => {
+    const id = await approvedGiftCard();
+    fake.failNext(/^POST \/orders$/, "network");
+    await expect(fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON)).rejects.toThrow(/Couldn't reach Tremendous/);
+    expect(get(id).providerStatus).toBe("pending");
+    await expect(checkVendorOrder(ctx.store, { redemptionId: id, actor: ADMIN_EMAIL }, TREMENDOUS_ON)).rejects.toThrow(/Tremendous has no order for this request, so nothing was bought/);
+    expect(get(id)).toMatchObject({ status: "approved", providerStatus: "failed" });
+    await fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON);
+    expect(get(id).status).toBe("shipped");
+    expect(fake.purchases).toBe(1);
+  });
+});
+
+describe("Tremendous on: orders waiting for approval", () => {
+  it("records the order id and keeps the hold; ordering again only checks; once approved it's spent once and sent", async () => {
+    useEnv(TREMENDOUS_ON);
+    fake.newOrderStatus = "PENDING APPROVAL";
+    const id = await approvedGiftCard();
+    const first = await actions.transitionRedemptionAction(null, form({ id, to: "ordered" }));
+    const orderId = fake.orders[0]!.id;
+    expect(first).toEqual({ ok: true, message: "Waiting in Tremendous: PENDING APPROVAL. Nothing is spent until it's done. The points stay on hold." });
+    expect(get(id)).toMatchObject({ status: "approved", provider: "tremendous", providerStatus: "pending", providerRef: orderId });
+    expect(entries(id)).toEqual(["hold"]);
+    await flush();
+    expect(ctx.slack.posted).toHaveLength(0);
+
+    // Neither a decline nor a hand-placed order can slip in while it's waiting.
+    await expect(fulfil(ctx.store, step(id, "declined"), OFF)).rejects.toThrow(/can't be declined yet/);
+    await expect(fulfil(ctx.store, step(id, "ordered", { providerRef: "BY-HAND" }), OFF)).rejects.toThrow(/still pending/);
+    // Ordering again just looks it up (GET), never POSTs a second order.
+    await fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON);
+    expect(posts("POST", /^\/orders$/)).toBe(1);
+    expect(posts("GET", /^\/orders\//)).toBe(1);
+
+    fake.setStatus(orderId, "EXECUTED");
+    expect(await actions.checkVendorOrderAction(null, form({ id }))).toMatchObject({ ok: true, message: expect.stringMatching(/^Ordered from Tremendous \(order ORD/) });
+    expect(get(id)).toMatchObject({ status: "shipped", providerStatus: "placed" });
+    expect(await ctx.store.getGiftCardCode(id)).toMatch(/FAKELINK-/);
+    expect(entries(id)).toEqual(["hold", "spend"]);
+    expect(posts("POST", /^\/orders$/)).toBe(1);
+    await flush();
+    expect(ctx.slack.posted).toHaveLength(1);
+  });
+
+  it("an order canceled in Tremendous becomes a failure, which can then be declined (no spend)", async () => {
+    fake.newOrderStatus = "PENDING APPROVAL";
+    const id = await approvedGiftCard();
+    await fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON);
+    fake.setStatus(fake.orders[0]!.id, "CANCELED");
+    await expect(checkVendorOrder(ctx.store, { redemptionId: id, actor: ADMIN_EMAIL }, TREMENDOUS_ON)).rejects.toThrow(/as canceled, so no gift card was delivered/);
+    expect(get(id)).toMatchObject({ status: "approved", providerStatus: "failed" });
+    await fulfil(ctx.store, step(id, "declined"), TREMENDOUS_ON);
+    expect(entries(id).sort()).toEqual(["hold", "release"]);
+  });
+
+  it("with Tremendous turned off while an order waits, it can't be checked or bypassed from Kudos", async () => {
+    fake.newOrderStatus = "PENDING APPROVAL";
+    const id = await approvedGiftCard();
+    await fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON);
+    const calls = fake.calls.length;
+    await expect(checkVendorOrder(ctx.store, { redemptionId: id, actor: ADMIN_EMAIL }, OFF)).rejects.toThrow(/Tremendous is turned off, so its order can't be checked/);
+    await expect(fulfil(ctx.store, step(id, "ordered"), OFF)).rejects.toThrow(/still pending/);
+    expect(fake.calls).toHaveLength(calls);
+  });
+});
+
+describe("product search (admin)", () => {
+  it("finds products by name or id and says which of the prize's amounts they sell", async () => {
+    useEnv(TREMENDOUS_ON);
+    const result = await actions.searchTremendousProductsAction(null, form({ query: "example", prizeId: coffee.id }));
+    expect(result).toMatchObject({ ok: true, message: expect.stringMatching(/^3 matches\. Copy a product ID/) });
+    expect(result!.details).toEqual([
+      "FAKECOFFEE1 · Example Coffee eGift (merchant card) · USD 5–100 · fits every amount",
+      "FAKEBOOKS01 · Example Books Card (merchant card) · USD 10–50 · fits every amount",
+      "FAKEVISA001 · Example Prepaid Card (visa card) · USD 1–2000 · fits every amount",
+    ]);
+    fake.products[1]!.skus = [{ min: 20, max: 30, currency_code: "USD" }];
+    expect((await actions.searchTremendousProductsAction(null, form({ query: "FAKEBOOKS01", prizeId: coffee.id })))!.details).toEqual([
+      "FAKEBOOKS01 · Example Books Card (merchant card) · USD 20–30 · doesn't sell $10, $50",
+    ]);
+    expect(await actions.searchTremendousProductsAction(null, form({ query: "zzz", prizeId: coffee.id }))).toMatchObject({ ok: true, message: expect.stringMatching(/No USD products/) });
+    expect(await actions.searchTremendousProductsAction(null, form({ query: "x", prizeId: coffee.id }))).toMatchObject({ ok: false });
+  });
+
+  it("is admin-only", async () => {
+    useEnv(TREMENDOUS_ON);
+    ctx.user = { id: "u-maya", email: "maya.cohen@example.com", emailVerified: true };
+    await expect(actions.searchTremendousProductsAction(null, form({ query: "coffee", prizeId: coffee.id }))).rejects.toThrow();
+    await expect(actions.checkVendorOrderAction(null, form({ id: "x" }))).rejects.toThrow();
+    expect(fake.calls).toHaveLength(0);
+  });
+});

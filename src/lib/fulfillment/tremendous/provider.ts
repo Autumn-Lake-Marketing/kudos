@@ -47,11 +47,17 @@ export interface TremendousBalance {
   currency: string;
 }
 
-/** Turns anything the client threw into a ProviderOrderError with an admin-safe message. */
+/**
+ * Turns anything the client threw into a ProviderOrderError with an admin-safe message. Timeouts,
+ * network errors, 5xx and unreadable answers are uncertain: the order may exist anyway.
+ */
 function vendorError(error: unknown, providerRef: string | null = null): ProviderOrderError {
   if (error instanceof ProviderOrderError) return error;
-  if (error instanceof TremendousApiError) return new ProviderOrderError("tremendous", error.message, providerRef);
-  return new ProviderOrderError("tremendous", "Something unexpected went wrong talking to Tremendous. Retrying is safe: it reuses the same order.", providerRef);
+  if (error instanceof TremendousApiError) {
+    const uncertain = error.kind !== "http" || (error.status !== null && error.status >= 500);
+    return new ProviderOrderError("tremendous", error.message, providerRef, uncertain);
+  }
+  return new ProviderOrderError("tremendous", "Something unexpected went wrong talking to Tremendous. Retrying is safe: it reuses the same order.", providerRef, true);
 }
 
 export class TremendousGiftCardProvider implements FulfillmentProvider {

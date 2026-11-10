@@ -1776,9 +1776,28 @@ th {
   margin-top: 0;
 }
 
-.fulfil-actions .muted {
+.fulfil-actions .muted,
+.fulfil-actions .notice {
   flex-basis: 100%;
   margin: 0;
+}
+
+/* Where a vendor order stands (Tremendous gift cards). */
+.vendor-state {
+  border-left: 3px solid var(--border);
+  padding-left: 0.6rem;
+}
+
+.vendor-state.vendor-placed {
+  border-left-color: var(--good);
+}
+
+.vendor-state.vendor-failed {
+  border-left-color: var(--critical);
+}
+
+.gift-code a {
+  word-break: break-all;
 }
 
 @media (max-width: 860px) {

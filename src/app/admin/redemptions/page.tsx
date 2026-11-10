@@ -6,28 +6,77 @@ import { appTimezone } from "@/lib/config";
 import { getUserStore } from "@/lib/data";
 import type { Person, Prize, Redemption, RedemptionStatus } from "@/lib/domain/types";
 import { formatDateTime } from "@/lib/format";
+import { providerFor, providerForRedemption } from "@/lib/fulfillment/registry";
+import { formatDenomination } from "@/lib/points/catalogue";
 import { dollarsFor, formatUsd } from "@/lib/points/math";
 import { isOpen, NEXT_STATUSES, REDEMPTION_STATUSES, STATUS_LABELS } from "@/lib/points/redemptions";
-import { transitionRedemptionAction } from "../points-actions";
+import { checkVendorOrderAction, transitionRedemptionAction } from "../points-actions";
 
 export const dynamic = "force-dynamic";
 
 const FILTERS = ["open", ...REDEMPTION_STATUSES, "all"] as const;
 type Filter = (typeof FILTERS)[number];
 
-function Actions({ r, prize }: { r: Redemption; prize: Prize | undefined }) {
+/** The vendor that handles this redemption's next step (Tremendous for gift cards when it's on), if any. */
+type Vendor = { name: string } | null;
+
+function vendorFor(r: Redemption, prize: Prize | undefined): Vendor {
+  if (!prize) return null;
+  const provider = providerForRedemption(prize, r);
+  return provider.automatic && provider.id !== "manual" ? { name: provider.id === "tremendous" ? "Tremendous" : provider.id } : null;
+}
+
+const VENDOR_STATE = { pending: "waiting", placed: "order completed", failed: "last attempt failed" } as const;
+
+function VendorState({ r, timeZone }: { r: Redemption; timeZone: string }) {
+  if (!r.providerStatus || r.provider === "manual") return null;
+  const name = r.provider === "tremendous" ? "Tremendous" : r.provider;
+  return (
+    <p className={`small vendor-state vendor-${r.providerStatus}`}>
+      <strong>
+        {name}: {VENDOR_STATE[r.providerStatus]}
+      </strong>
+      {r.providerMessage ? ` · ${r.providerMessage}` : ""}
+      {r.providerUpdatedAt ? <span className="muted"> · {formatDateTime(r.providerUpdatedAt, timeZone)}</span> : null}
+    </p>
+  );
+}
+
+function Actions({ r, prize, vendor }: { r: Redemption; prize: Prize | undefined; vendor: Vendor }) {
   const giftCard = prize?.type === "gift_card";
   const physical = prize?.type === "apparel";
   // A gift card is delivered by sending its code ("shipped"), so it can't skip that step.
   const steps = NEXT_STATUSES[r.status].filter((to) => !(giftCard && to === "delivered" && !r.shippedAt));
+  // An open vendor order has to be checked before anything else (no decline, no second order).
+  const vendorOpen = Boolean(vendor) && r.status === "approved" && (r.providerStatus === "pending" || r.providerStatus === "placed");
+  const denom = prize?.denominations.find((d) => d.id === r.denominationId);
   const hidden = (to: RedemptionStatus) => (
     <>
       <input type="hidden" name="id" value={r.id} />
       <input type="hidden" name="to" value={to} />
     </>
   );
+  if (vendor && vendorOpen) {
+    return (
+      <div className="fulfil-actions">
+        <ActionForm action={checkVendorOrderAction} submitLabel={`Check ${vendor.name}`} className="inline-form">
+          <input type="hidden" name="id" value={r.id} />
+        </ActionForm>
+        <p className="muted small">
+          A {vendor.name} order is open, so this can&apos;t be declined or ordered again until it&apos;s checked. Checking never buys
+          anything; once {vendor.name} completes it, it&apos;s marked ordered and the link is sent.
+        </p>
+      </div>
+    );
+  }
   return (
     <div className="fulfil-actions">
+      {vendor && r.status === "approved" && denom && !denom.tremendousProductId ? (
+        <p className="notice small">
+          The {formatDenomination(denom.valueCents)} amount isn&apos;t linked to a {vendor.name} product yet.{" "}
+          {prize ? <Link href={`/admin/prizes/${prize.id}`}>Add its product ID</Link> : null} before ordering.
+        </p>
+      ) : null}
       {steps.map((to) => {
         if (to === "approved") {
           return (
@@ -44,6 +93,24 @@ function Actions({ r, prize }: { r: Redemption; prize: Prize | undefined }) {
                 <span>Note to them (optional)</span>
                 <input name="note" maxLength={1000} placeholder="Why it can't happen" />
               </label>
+            </ActionForm>
+          );
+        }
+        if (to === "ordered" && vendor) {
+          return (
+            <ActionForm
+              key={to}
+              action={transitionRedemptionAction}
+              submitLabel={`${r.providerStatus === "failed" ? "Retry the order" : "Order"} with ${vendor.name} (spends ${r.points} pts once it's done)`}
+            >
+              {hidden(to)}
+            </ActionForm>
+          );
+        }
+        if (to === "shipped" && vendor) {
+          return (
+            <ActionForm key={to} action={transitionRedemptionAction} submitLabel="Send the link" className="inline-form">
+              {hidden(to)}
             </ActionForm>
           );
         }
@@ -91,6 +158,7 @@ function Actions({ r, prize }: { r: Redemption; prize: Prize | undefined }) {
 
 function Card({ r, person, prize, rate, timeZone }: { r: Redemption; person: Person | undefined; prize: Prize | undefined; rate: number; timeZone: string }) {
   const s = r.shipping;
+  const vendor = vendorFor(r, prize);
   return (
     <li className="card fulfil-card">
       <div className="fulfil-head">
@@ -121,11 +189,16 @@ function Card({ r, person, prize, rate, timeZone }: { r: Redemption; person: Per
             </a>
           </p>
         ) : null}
-        {prize?.type === "gift_card" && r.shippedAt ? <p className="small">Gift card code sent ✓</p> : null}
-        {r.providerRef ? <p className="small muted">Order ref: {r.providerRef}</p> : null}
+        {prize?.type === "gift_card" && r.shippedAt ? <p className="small">Gift card {r.provider === "tremendous" ? "link" : "code"} sent ✓</p> : null}
+        {r.providerRef ? (
+          <p className="small muted">
+            {r.provider === "manual" ? "Order ref" : `${r.provider === "tremendous" ? "Tremendous" : r.provider} order`}: {r.providerRef}
+          </p>
+        ) : null}
+        <VendorState r={r} timeZone={timeZone} />
         {r.adminNote ? <p className="small">Note: {r.adminNote}</p> : null}
       </div>
-      <Actions r={r} prize={prize} />
+      <Actions r={r} prize={prize} vendor={vendor} />
     </li>
   );
 }
@@ -149,6 +222,7 @@ export default async function FulfillmentPage({ searchParams }: { searchParams: 
   const prizesById = new Map(prizes.map((p) => [p.id, p]));
   const count = (f: Filter) => (f === "all" ? all.length : f === "open" ? all.filter((r) => isOpen(r.status)).length : all.filter((r) => r.status === f).length);
   const timeZone = appTimezone();
+  const tremendousOn = providerFor({ type: "gift_card" }).id === "tremendous";
 
   return (
     <main>
@@ -163,6 +237,9 @@ export default async function FulfillmentPage({ searchParams }: { searchParams: 
       <p className="muted">
         Fulfillment is manual: approve, place the order yourself, then mark it ordered, shipped (paste the tracking link or gift card
         code) and delivered. The requester gets a Slack DM at each step.
+        {tremendousOn
+          ? " Gift cards are the exception while Tremendous ordering is on: approve, then “Order with Tremendous” buys the card and sends them its link."
+          : ""}
       </p>
       <nav className="category-tabs" aria-label="Filter by status">
         {FILTERS.map((f) => (
