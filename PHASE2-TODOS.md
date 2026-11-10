@@ -13,7 +13,7 @@ step. Each step is checked off only after its Check (from the Phase 2 brief) pas
 - [x] 8. Admin: add-prize wizard + uploads, duplicate/archive, fulfillment queue, adjustments, budget/rate, CSV, analytics, recap top earners
 - [x] 9. FulfillmentProvider + manual provider; dark stubs for Tremendous and Printful; README
 - [x] 10. lint, typecheck, test, build green; docs; no secrets or other-product copy
-- [ ] 11. Push; open one PR into `feat/kudos-phase1`; checks green
+- [x] 11. Push; open one PR into `feat/kudos-phase1`; checks green
 
 ## Decisions
 
@@ -99,6 +99,11 @@ step. Each step is checked off only after its Check (from the Phase 2 brief) pas
 
 ## Check log
 
+- Step 11: pushed `feat/kudos-phase2` (new branch, no force); opened
+  https://github.com/AutumnAvi/kudos/pull/2 into `feat/kudos-phase1` (PR #1 untouched). GitHub
+  CI run 42831214051 on `57355cc`: `checks` pass (npm ci, lint, typecheck, test — 37 files
+  passed, build all green). Vercel's Git integration built a preview automatically on push (not
+  triggered by me; no production or staging deploy, no migrations applied).
 - Review fixes (independent review subagent, model not reported; no model was set): 8 findings
   fixed, each with a test: `+N` parsing (Phase 1 "+1" text, "+25%"), stale stock on prize
   save, unique-key clash when retyping options, restore re-publishing, members reading all gives
