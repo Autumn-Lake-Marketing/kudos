@@ -25,6 +25,7 @@ import {
   parsePrizeForm,
 } from "@/lib/points/prize-form";
 import { REDEMPTION_STATUSES } from "@/lib/points/redemptions";
+import { awaitsLinkDelivery, deliverGiftCardLink, type DeliveryResult } from "@/lib/redemptions/deliver";
 import { notifyRequester } from "@/lib/redemptions/notify";
 import type { ActionResult } from "./actions";
 
@@ -164,12 +165,39 @@ function dmAfter(writer: KudosStore, before: RedemptionStatus | null, done: Rede
   return true;
 }
 
+/**
+ * A Tremendous gift card whose link was just saved goes out now (one DM) and is marked delivered
+ * once it's sent; anything else gets the usual status DM after the response.
+ */
+async function deliverOrDm(writer: KudosStore, before: RedemptionStatus | null, done: Redemption, actor: string): Promise<{ redemption: Redemption; dm: boolean; delivery: DeliveryResult | null }> {
+  if (before !== "shipped" && awaitsLinkDelivery(done)) {
+    const delivery = await deliverGiftCardLink({ store: writer, slack: getNotificationSlack() }, done, actor);
+    return { redemption: delivery.redemption, dm: delivery.sent, delivery };
+  }
+  return { redemption: done, dm: dmAfter(writer, before, done), delivery: null };
+}
+
+/** "the gift card link was sent to them in a Slack DM, so it's marked delivered", or why not. */
+function linkOutcome(delivery: DeliveryResult | null): string {
+  if (!delivery) return "the gift card link was saved";
+  if (delivery.sent && !delivery.problem) return "the gift card link was sent to them in a Slack DM, so it's marked delivered";
+  if (delivery.sent) return `the gift card link was sent to them in a Slack DM, but ${delivery.problem}`;
+  return `the gift card link was saved, but it couldn't be sent: ${delivery.problem}. Use “Send the link” to try again, or mark it delivered once they have it`;
+}
+
+/** "Send the link" on an ordered gift card: the link was fetched and saved; did it go out? */
+function linkSavedMessage(delivery: DeliveryResult | null): string {
+  if (!delivery) return "Link saved and shown on their redemption page";
+  if (delivery.sent) return `Link saved and sent to them in a Slack DM, ${delivery.problem ? `but ${delivery.problem}` : "so it's marked delivered"}`;
+  return `Link saved, but it couldn't be sent: ${delivery.problem}. Use “Send the link” to try again, or mark it delivered once they have it`;
+}
+
 /** What a vendor order step did, for the admin (never the link itself). */
-function vendorOutcome(r: Redemption, dm: boolean): ActionResult {
+function vendorOutcome(r: Redemption, delivery: DeliveryResult | null): ActionResult {
   const vendor = r.provider === "tremendous" ? "Tremendous" : r.provider;
   const ref = r.providerRef ? ` (order ${r.providerRef})` : "";
-  if (r.status === "shipped") {
-    return { ok: true, message: `Ordered from ${vendor}${ref}. ${r.points} points are now spent and the gift card link was saved${dm ? "; they'll get it in a Slack DM" : ""}.` };
+  if (r.status === "shipped" || r.status === "delivered") {
+    return { ok: true, message: `Ordered from ${vendor}${ref}. ${r.points} points are now spent and ${linkOutcome(delivery)}.` };
   }
   if (r.status === "ordered") return { ok: true, message: `Ordered from ${vendor}${ref}. ${r.points} points are now spent. Use “Send the link” to send it.` };
   return { ok: true, message: `${r.providerMessage ?? `Waiting in ${vendor}.`} The points stay on hold.` };
@@ -193,12 +221,13 @@ export async function transitionRedemptionAction(_prev: ActionResult, formData: 
 
   let redemption: Redemption;
   let dm = false;
+  let delivery: DeliveryResult | null = null;
   try {
     const writer = await getPointsWriter();
     const id = text(formData, "id");
     const before = (await writer.getRedemption(id))?.status ?? null;
-    redemption = await fulfil(writer, { redemptionId: id, to, actor: admin.email, note, trackingUrl: tracking.url, giftCardCode, providerRef });
-    dm = dmAfter(writer, before, redemption);
+    const done = await fulfil(writer, { redemptionId: id, to, actor: admin.email, note, trackingUrl: tracking.url, giftCardCode, providerRef });
+    ({ redemption, dm, delivery } = await deliverOrDm(writer, before, done, admin.email));
   } catch (error) {
     revalidateShop();
     return { ok: false, message: errorMessage(error) };
@@ -206,11 +235,11 @@ export async function transitionRedemptionAction(_prev: ActionResult, formData: 
   revalidateShop();
   revalidatePath(`/redemptions/${redemption.id}`);
   if (redemption.provider !== "manual" && (to === "ordered" || (to === "shipped" && redemption.providerStatus === "placed"))) {
-    if (to === "shipped") return { ok: true, message: `Link saved and ${dm ? "sent to them in a Slack DM" : "shown on their redemption page"}.` };
-    return vendorOutcome(redemption, dm);
+    if (to === "shipped") return { ok: true, message: `${linkSavedMessage(delivery)}.` };
+    return vendorOutcome(redemption, delivery);
   }
   const messages: Record<Exclude<RedemptionStatus, "requested">, string> = {
-    approved: "Approved. The points stay on hold.",
+    approved: "Approved. Their points are set aside until it's ordered.",
     declined: `Declined. ${redemption.points} points went back to their balance.`,
     ordered: `Marked ordered. ${redemption.points} points are now spent.`,
     shipped: giftCardCode ? "Code saved and sent to them." : "Marked shipped.",
@@ -226,18 +255,41 @@ export async function transitionRedemptionAction(_prev: ActionResult, formData: 
 export async function checkVendorOrderAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
   const admin = await assertAdmin();
   let redemption: Redemption;
-  let dm = false;
+  let delivery: DeliveryResult | null = null;
   try {
     const writer = await getPointsWriter();
-    redemption = await checkVendorOrder(writer, { redemptionId: text(formData, "id"), actor: admin.email });
-    dm = dmAfter(writer, "approved", redemption);
+    const done = await checkVendorOrder(writer, { redemptionId: text(formData, "id"), actor: admin.email });
+    ({ redemption, delivery } = await deliverOrDm(writer, "approved", done, admin.email));
   } catch (error) {
     revalidateShop();
     return { ok: false, message: errorMessage(error) };
   }
   revalidateShop();
   revalidatePath(`/redemptions/${redemption.id}`);
-  return vendorOutcome(redemption, dm);
+  return vendorOutcome(redemption, delivery);
+}
+
+/**
+ * "Send the link" for a Tremendous gift card whose link is saved but didn't reach them: DM it
+ * again, and mark it delivered once it's sent. Never buys anything.
+ */
+export async function sendGiftCardLinkAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  const admin = await assertAdmin();
+  let delivery: DeliveryResult;
+  try {
+    const writer = await getPointsWriter();
+    const r = await writer.getRedemption(text(formData, "id"));
+    if (!r) return { ok: false, message: "That redemption doesn't exist anymore." };
+    if (!awaitsLinkDelivery(r)) return { ok: false, message: "Only a Tremendous gift card whose link is saved but not yet sent can be sent from here." };
+    delivery = await deliverGiftCardLink({ store: writer, slack: getNotificationSlack() }, r, admin.email);
+  } catch (error) {
+    revalidateShop();
+    return { ok: false, message: errorMessage(error) };
+  }
+  revalidateShop();
+  revalidatePath(`/redemptions/${delivery.redemption.id}`);
+  if (!delivery.sent) return { ok: false, message: `Couldn't send the link: ${delivery.problem}.` };
+  return { ok: true, message: `${linkOutcome(delivery).replace(/^the gift card link was/, "The gift card link was")}.` };
 }
 
 /**

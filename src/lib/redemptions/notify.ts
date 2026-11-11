@@ -78,10 +78,14 @@ export function statusDm(r: Redemption, giftCardCode: string | null): { text: st
   return { text: headline, blocks };
 }
 
-/** What admins see for a new request (no address details beyond city and country). */
-export function newRequestNotice(r: Redemption, requester: Person): { text: string; blocks: Block[] } {
+/**
+ * What admins see for a new request (no address details beyond city and country). `note` says
+ * how auto-approve handled it, if it's on.
+ */
+export function newRequestNotice(r: Redemption, requester: Person, note: string | null = null): { text: string; blocks: Block[] } {
   const headline = `:inbox_tray: *New prize request* from ${mention(requester)}: ${itemName(r)} for ${pointsPhrase(r.points)}.`;
   const blocks: Block[] = [{ type: "section", text: { type: "mrkdwn", text: headline } }];
+  if (note) blocks.push({ type: "section", text: { type: "mrkdwn", text: escapeMrkdwn(note) } });
   const context: string[] = [];
   if (r.shipping) context.push(`Ships to ${escapeMrkdwn(r.shipping.city)}, ${escapeMrkdwn(r.shipping.country)}`);
   const queue = link(appLink("/admin/redemptions"), "Open the fulfillment queue");
@@ -108,12 +112,12 @@ export async function notifyRequester(deps: NotifyDeps, r: Redemption): Promise<
 }
 
 /** Tell admins about a new request: the fulfillment channel if set, otherwise a DM to each admin in Slack. */
-export async function notifyAdminsOfRequest(deps: NotifyDeps, r: Redemption): Promise<NotifyResult> {
+export async function notifyAdminsOfRequest(deps: NotifyDeps, r: Redemption, note: string | null = null): Promise<NotifyResult> {
   const result: NotifyResult = { sent: 0, errors: [] };
   const [settings, people] = await Promise.all([deps.store.getSettings(), deps.store.listPeople()]);
   const requester = people.find((p) => p.id === r.personId);
   if (!requester) return { ...result, errors: ["requester not found"] };
-  const message = newRequestNotice(r, requester);
+  const message = newRequestNotice(r, requester, note);
   const targets = settings.fulfillmentChannelId
     ? [settings.fulfillmentChannelId]
     : people.filter((p) => p.isActive && p.slackUserId && isAdminEmail(p.email)).map((p) => p.slackUserId!);
