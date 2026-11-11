@@ -301,6 +301,7 @@ export function buildFakePoints(people: Person[], kudos: FakeKudos[], seedWeeks:
       providerStatus: null,
       providerMessage: null,
       providerUpdatedAt: null,
+      linkDmAt: null,
       minutesAgo,
     };
   });

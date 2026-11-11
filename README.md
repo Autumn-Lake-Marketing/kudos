@@ -285,7 +285,8 @@ in **Admin → Points**.
   exported).
 - **Admin → Settings → Points & prizes:** turn points on or off; the giving defaults for anyone
   without their own setting (giving on or off, the allowance amount, and how often it resets:
-  weekly, every two weeks, monthly, quarterly, or manual); the point options, the leaderboard,
+  weekly, every two weeks, monthly, quarterly, or manual; switching to manual starts everyone
+  fresh at that moment); the point options, the leaderboard,
   the value of a point for budgeting (default **1 point = $0.10**), where new requests are
   announced, and **Gift card requests**: *Manual approval* (the default) or *Auto-approve gift
   cards*. **Reset allowances now** gives everyone a fresh allowance from that moment. The
@@ -359,7 +360,8 @@ sent).
 | Refused (e.g. not enough funds, a bad product ID) | Stays **Approved** with the reason; fix it and **Retry**, or decline | Still on hold (declining returns them) |
 | Tremendous failed or canceled the order itself | Stays **Approved** with the reason. Tremendous won't take a second order for the same request, so decline it and they can request it again (or turn Tremendous off and buy it by hand) | Still on hold (declining returns them) |
 
-Nothing is ever bought twice: each order carries the redemption id as its Tremendous
+The link DM is sent once: sending is claimed in the database first, so two clicks (or a click
+and auto-approve) can't both send it. Nothing is ever bought twice: each order carries the redemption id as its Tremendous
 `external_id`, so a retry, a double click or a check gets the same order back. While an order is
 open at Tremendous (waiting or not confirmed) the request can't be declined or ordered again by
 hand until it's been checked. As before, an ordered request can't be declined; fix mistakes with
@@ -419,8 +421,8 @@ Nothing here has been applied or deployed. `vercel.json` turns off automatic Ver
 1. **Database first.** In the staging Supabase **SQL Editor**, run
    `supabase/migrations/20261111000200_giving_controls.sql` (after the Phase 2 and Tremendous
    migrations). It adds four settings columns, the `people_giving_settings` table (with row
-   level security), two small helper functions, and updates `create_kudos_with_points()` and
-   `points_config()`. It only touches Kudos tables, keeps every existing row, is safe to run
+   level security), a `redemptions.link_dm_at` column, four small service-role functions, and
+   updates `create_kudos_with_points()` and `points_config()`. It only touches Kudos tables, keeps every existing row, is safe to run
    twice, and its defaults are today's behavior (giving on for everyone, 100 points, monthly,
    gift cards approved by hand), so the current app keeps working on top of it.
 2. **Then the code:** merge this branch into the Phase 1 branch so staging redeploys with it.

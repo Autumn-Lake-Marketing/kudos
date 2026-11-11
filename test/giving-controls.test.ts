@@ -112,6 +112,18 @@ describe("Admin > Settings: company defaults and gift-card approval", () => {
     expect(page).toContain("Reset allowances now");
   });
 
+  it("switching the default to Manual starts everyone fresh at that moment (once, not on every save)", async () => {
+    await actions.savePointsSettingsAction(null, form({ ...base, allowancePeriod: "manual" }));
+    const resetAt = ctx.store.settings.allowanceResetAt;
+    expect(resetAt).toBeInstanceOf(Date);
+    await actions.savePointsSettingsAction(null, form({ ...base, allowancePeriod: "manual" }));
+    expect(ctx.store.settings.allowanceResetAt).toBe(resetAt);
+    // Other periods don't touch it.
+    ctx.store.settings.allowanceResetAt = null;
+    await actions.savePointsSettingsAction(null, form({ ...base, allowancePeriod: "weekly" }));
+    expect(ctx.store.settings.allowanceResetAt).toBeNull();
+  });
+
   it("“Reset allowances now” starts everyone's window now", async () => {
     expect(await actions.resetAllowancesAction(null, form({}))).toEqual({ ok: true, message: "Reset. Everyone's allowance starts fresh from now." });
     expect(ctx.store.settings.allowanceResetAt).toBeInstanceOf(Date);
@@ -139,6 +151,19 @@ describe("Admin > Points: per-person giving", () => {
     }
     expect(await actions.savePersonGivingAction(null, form({ personId: "nobody", canGive: "on" }))).toMatchObject({ ok: false });
     expect(await ctx.store.getPersonGiving(maya().id)).toBeNull();
+  });
+
+  it("switching one person to Manual starts them fresh (unless they were already manual)", async () => {
+    await actions.savePersonGivingAction(null, form({ personId: maya().id, canGive: "on", allowance: "", resetPeriod: "manual" }));
+    const first = (await ctx.store.getPersonGiving(maya().id))?.manualResetAt;
+    expect(first).toBeInstanceOf(Date);
+    await actions.savePersonGivingAction(null, form({ personId: maya().id, canGive: "on", allowance: "40", resetPeriod: "manual" }));
+    expect((await ctx.store.getPersonGiving(maya().id))?.manualResetAt).toBe(first);
+    // Already manual by the company default: picking Manual explicitly changes nothing.
+    ctx.store.settings.allowancePeriod = "manual";
+    const omer = ctx.store.people.find((p) => p.isActive && !p.isBot && p.id !== maya().id)!;
+    await actions.savePersonGivingAction(null, form({ personId: omer.id, canGive: "on", allowance: "", resetPeriod: "manual" }));
+    expect((await ctx.store.getPersonGiving(omer.id))?.manualResetAt).toBeNull();
   });
 
   it("resets one person's allowance", async () => {

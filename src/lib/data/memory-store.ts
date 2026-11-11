@@ -59,6 +59,9 @@ const DEFAULT_SETTINGS: Settings = {
   giftCardApproval: "manual",
 };
 
+/** A link-DM claim older than this is stale (claim_redemption_link_dm() uses two minutes too). */
+const LINK_DM_CLAIM_MS = 2 * 60_000;
+
 let idCounter = 0;
 function newId(): string {
   idCounter += 1;
@@ -553,6 +556,7 @@ export class MemoryStore implements KudosStore {
       providerStatus: null,
       providerMessage: null,
       providerUpdatedAt: null,
+      linkDmAt: null,
       requestedAt: this.now(),
       approvedAt: null,
       orderedAt: null,
@@ -607,6 +611,21 @@ export class MemoryStore implements KudosStore {
     r.providerMessage = input.message?.trim().slice(0, 500) || null;
     r.providerUpdatedAt = this.now();
     return clone(r);
+  }
+
+  /** Mirrors claim_redemption_link_dm(): no await between the check and the write. */
+  async claimLinkDm(redemptionId: string) {
+    const r = this.redemptions.find((x) => x.id === redemptionId);
+    const now = this.now();
+    if (!r || r.status !== "shipped" || r.provider !== "tremendous" || r.providerStatus !== "placed") return false;
+    if (r.linkDmAt && now.getTime() - r.linkDmAt.getTime() <= LINK_DM_CLAIM_MS) return false;
+    r.linkDmAt = now;
+    return true;
+  }
+
+  async releaseLinkDm(redemptionId: string) {
+    const r = this.redemptions.find((x) => x.id === redemptionId);
+    if (r?.status === "shipped") r.linkDmAt = null;
   }
 
   async getGiftCardCode(redemptionId: string) {

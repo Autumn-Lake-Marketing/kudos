@@ -126,8 +126,8 @@ export default async function SettingsPage() {
             </select>
           </label>
           <p className="muted small">
-            In {appTimezone()}. Unused points don&apos;t roll over. Set a different amount, reset period or on/off for one person in
-            Admin → Points.
+            In {appTimezone()}. Unused points don&apos;t roll over. Switching to Manual starts everyone&apos;s allowance fresh at that
+            moment. Set a different amount, reset period or on/off for one person in Admin → Points.
           </p>
           <label className="field">
             <span>Point options when giving kudos</span>

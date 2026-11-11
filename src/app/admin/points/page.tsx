@@ -172,8 +172,9 @@ export default async function PointsAdminPage() {
         <h2>Who can give points</h2>
         <p className="muted small">
           Company default: giving {settings.givingEnabledDefault ? "on" : "off"}, {settings.monthlyAllowance} points,{" "}
-          {PERIOD_NAMES[settings.allowancePeriod].toLowerCase()} (change it in Settings). Leave a field blank to use the default. People
-          with giving off can still send kudos and earn and spend points; they just can&apos;t add points to kudos.
+          {PERIOD_NAMES[settings.allowancePeriod].toLowerCase()} (change it in Settings). Leave a field blank to use the default; switching
+          someone to Manual starts their allowance fresh. People with giving off can still send kudos and earn and spend points; they
+          just can&apos;t add points to kudos.
         </p>
         <ul className="people-list">
           {byName.map((p) => (

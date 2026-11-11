@@ -1,5 +1,5 @@
--- Kudos: who can give points, how many, and how often the allowance resets; plus how gift-card
--- requests are approved. Repo file only: apply it by hand when Avi says so (see the README).
+-- Kudos: who can give points, how many, and how often the allowance resets; how gift-card
+-- requests are approved; and one sender at a time for a gift card's link. Repo file only: apply it by hand when Avi says so (see the README).
 --
 -- Safe to run more than once (every statement is "if not exists" / "or replace" / drop-then-
 -- create), and it keeps every existing row: the defaults below reproduce today's behavior
@@ -240,6 +240,47 @@ as $$
 $$;
 
 -- ---------------------------------------------------------------------------
+-- Sending a Tremendous gift card's link: one sender at a time
+-- ---------------------------------------------------------------------------
+
+-- A Tremendous gift card is delivered by DMing its saved link; once the DM goes out it's marked
+-- delivered. link_dm_at is when Kudos last started sending that DM: it's claimed before the DM
+-- and cleared if the DM fails, so two clicks (or a click and auto-approve) can't both send it. A
+-- claim older than two minutes is stale (the sender stopped) and can be taken again. Covered by
+-- the existing redemptions select policy (the requester and admins); written only by these
+-- service-role functions.
+alter table public.redemptions add column if not exists link_dm_at timestamptz;
+
+-- True for exactly one caller: the row lock makes a second, concurrent claim see the first one.
+create or replace function public.claim_redemption_link_dm(p_redemption_id uuid)
+returns boolean
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+begin
+  update public.redemptions x set link_dm_at = now(), updated_at = now()
+  where x.id = p_redemption_id
+    and x.status = 'shipped'
+    and x.provider = 'tremendous'
+    and x.provider_status = 'placed'
+    and (x.link_dm_at is null or x.link_dm_at < now() - interval '2 minutes');
+  return found;
+end;
+$$;
+
+-- The DM didn't go out: let the next "Send the link" try again straight away.
+create or replace function public.release_redemption_link_dm(p_redemption_id uuid)
+returns void
+language sql
+security invoker
+set search_path = ''
+as $$
+  update public.redemptions x set link_dm_at = null, updated_at = now()
+  where x.id = p_redemption_id and x.status = 'shipped'
+$$;
+
+-- ---------------------------------------------------------------------------
 -- Grants
 -- ---------------------------------------------------------------------------
 
@@ -253,3 +294,8 @@ grant execute on function public.points_period_phrase(text) to service_role;
 
 revoke execute on function public.create_kudos_with_points(uuid, uuid[], integer[], uuid, text, text, text, text) from public, anon, authenticated;
 grant execute on function public.create_kudos_with_points(uuid, uuid[], integer[], uuid, text, text, text, text) to service_role;
+
+revoke execute on function public.claim_redemption_link_dm(uuid) from public, anon, authenticated;
+revoke execute on function public.release_redemption_link_dm(uuid) from public, anon, authenticated;
+grant execute on function public.claim_redemption_link_dm(uuid) to service_role;
+grant execute on function public.release_redemption_link_dm(uuid) to service_role;

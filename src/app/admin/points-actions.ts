@@ -177,19 +177,13 @@ async function deliverOrDm(writer: KudosStore, before: RedemptionStatus | null, 
   return { redemption: done, dm: dmAfter(writer, before, done), delivery: null };
 }
 
-/** "the gift card link was sent to them in a Slack DM, so it's marked delivered", or why not. */
-function linkOutcome(delivery: DeliveryResult | null): string {
-  if (!delivery) return "the gift card link was saved";
-  if (delivery.sent && !delivery.problem) return "the gift card link was sent to them in a Slack DM, so it's marked delivered";
-  if (delivery.sent) return `the gift card link was sent to them in a Slack DM, but ${delivery.problem}`;
-  return `the gift card link was saved, but it couldn't be sent: ${delivery.problem}. Use “Send the link” to try again, or mark it delivered once they have it`;
-}
-
-/** "Send the link" on an ordered gift card: the link was fetched and saved; did it go out? */
-function linkSavedMessage(delivery: DeliveryResult | null): string {
-  if (!delivery) return "Link saved and shown on their redemption page";
-  if (delivery.sent) return `Link saved and sent to them in a Slack DM, ${delivery.problem ? `but ${delivery.problem}` : "so it's marked delivered"}`;
-  return `Link saved, but it couldn't be sent: ${delivery.problem}. Use “Send the link” to try again, or mark it delivered once they have it`;
+/** Where a just-saved gift card link stands: "sent to them in a Slack DM, so it's marked delivered", or why not. */
+function linkStatus(r: Redemption, delivery: DeliveryResult | null): string {
+  if (r.status === "delivered") return "sent to them in a Slack DM, so it's marked delivered";
+  if (!delivery) return "saved and shown on their redemption page";
+  if (delivery.busy) return `saved; ${delivery.problem}`;
+  if (delivery.sent) return `sent to them in a Slack DM, but ${delivery.problem}`;
+  return `saved, but it couldn't be sent: ${delivery.problem}. Use “Send the link” to try again, or mark it delivered once they have it`;
 }
 
 /** What a vendor order step did, for the admin (never the link itself). */
@@ -197,7 +191,7 @@ function vendorOutcome(r: Redemption, delivery: DeliveryResult | null): ActionRe
   const vendor = r.provider === "tremendous" ? "Tremendous" : r.provider;
   const ref = r.providerRef ? ` (order ${r.providerRef})` : "";
   if (r.status === "shipped" || r.status === "delivered") {
-    return { ok: true, message: `Ordered from ${vendor}${ref}. ${r.points} points are now spent and ${linkOutcome(delivery)}.` };
+    return { ok: true, message: `Ordered from ${vendor}${ref}. ${r.points} points are now spent and the gift card link was ${linkStatus(r, delivery)}.` };
   }
   if (r.status === "ordered") return { ok: true, message: `Ordered from ${vendor}${ref}. ${r.points} points are now spent. Use “Send the link” to send it.` };
   return { ok: true, message: `${r.providerMessage ?? `Waiting in ${vendor}.`} The points stay on hold.` };
@@ -235,7 +229,8 @@ export async function transitionRedemptionAction(_prev: ActionResult, formData: 
   revalidateShop();
   revalidatePath(`/redemptions/${redemption.id}`);
   if (redemption.provider !== "manual" && (to === "ordered" || (to === "shipped" && redemption.providerStatus === "placed"))) {
-    if (to === "shipped") return { ok: true, message: `${linkSavedMessage(delivery)}.` };
+    // "Link saved and sent to them…", "Link saved, but it couldn't be sent…".
+    if (to === "shipped") return { ok: true, message: `Link ${linkStatus(redemption, delivery).replace(/^saved; /, "saved, but ").replace(/^sent/, "saved and sent")}.` };
     return vendorOutcome(redemption, delivery);
   }
   const messages: Record<Exclude<RedemptionStatus, "requested">, string> = {
@@ -288,8 +283,9 @@ export async function sendGiftCardLinkAction(_prev: ActionResult, formData: Form
   }
   revalidateShop();
   revalidatePath(`/redemptions/${delivery.redemption.id}`);
+  if (delivery.busy) return { ok: false, message: "The link is already being sent (another click got there first); refresh in a moment." };
   if (!delivery.sent) return { ok: false, message: `Couldn't send the link: ${delivery.problem}.` };
-  return { ok: true, message: `${linkOutcome(delivery).replace(/^the gift card link was/, "The gift card link was")}.` };
+  return { ok: true, message: `The gift card link was ${linkStatus(delivery.redemption, delivery)}.` };
 }
 
 /**
@@ -368,6 +364,7 @@ export async function savePointsSettingsAction(_prev: ActionResult, formData: Fo
   if (approval && approval !== "manual" && approval !== "auto") return { ok: false, message: "Pick how gift card requests are approved." };
   try {
     const { store } = await getAdminDeps();
+    const before = await store.getSettings();
     await store.updateSettings({
       pointsEnabled: formData.get("pointsEnabled") === "on",
       monthlyAllowance: Number(allowanceText),
@@ -379,6 +376,9 @@ export async function savePointsSettingsAction(_prev: ActionResult, formData: Fo
       ...(period && isAllowancePeriod(period) ? { allowancePeriod: period } : {}),
       ...(approval === "manual" || approval === "auto" ? { giftCardApproval: approval } : {}),
     });
+    // Manual counts every give since the last reset, so switching to it starts a fresh window now
+    // (otherwise anyone who ever gave their allowance would be at zero straight away).
+    if (period === "manual" && before.allowancePeriod !== "manual") await store.resetAllowances(null);
   } catch (error) {
     return { ok: false, message: `Couldn't save: ${errorMessage(error)}` };
   }
@@ -412,7 +412,8 @@ export async function savePersonGivingAction(_prev: ActionResult, formData: Form
     const person = (await store.listPeople()).find((p) => p.id === personId);
     if (!person) return { ok: false, message: "That person isn't in the directory anymore." };
     name = person.realName ?? person.displayName;
-    const own = await store.getPersonGiving(personId);
+    const [own, defaults] = await Promise.all([store.getPersonGiving(personId), store.getSettings()]);
+    const wasManual = (own?.resetPeriod ?? defaults.allowancePeriod) === "manual";
     await store.savePersonGiving({
       personId,
       canGive,
@@ -420,6 +421,8 @@ export async function savePersonGivingAction(_prev: ActionResult, formData: Form
       allowance: canGive ? (amountText ? Number(amountText) : null) : (own?.allowance ?? null),
       resetPeriod: canGive ? (period && isAllowancePeriod(period) ? period : null) : (own?.resetPeriod ?? null),
     });
+    // Same as for the company default: switching someone to manual starts them fresh now.
+    if (canGive && period === "manual" && !wasManual) await store.resetAllowances(personId);
   } catch (error) {
     return { ok: false, message: `Couldn't save: ${errorMessage(error)}` };
   }

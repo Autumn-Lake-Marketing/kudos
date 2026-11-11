@@ -14,7 +14,7 @@
  */
 import { PointsRuleError, type KudosStore, type RedemptionTransitionInput } from "@/lib/data/store";
 import type { Redemption } from "@/lib/domain/types";
-import { planTransition } from "@/lib/points/redemptions";
+import { planTransition, PROGRESS_STEPS } from "@/lib/points/redemptions";
 import {
   ProviderConfigError,
   ProviderDisabledError,
@@ -101,8 +101,11 @@ async function settle(store: KudosStore, provider: VendorProvider, order: Fulfil
       message: `Waiting in ${vendorName(provider)}: ${placed.vendorStatus ?? "not complete yet"}. Nothing is spent until it's done.`,
     });
   }
-  const step = (to: "ordered" | "shipped", extra: Partial<RedemptionTransitionInput> = {}) =>
-    store.transitionRedemption({ redemptionId: id, to, actor, note: null, trackingUrl: null, giftCardCode: null, providerRef: placed.providerRef, ...extra });
+  let trying: "ordered" | "shipped" = "ordered";
+  const step = (to: "ordered" | "shipped", extra: Partial<RedemptionTransitionInput> = {}) => {
+    trying = to;
+    return store.transitionRedemption({ redemptionId: id, to, actor, note: null, trackingUrl: null, giftCardCode: null, providerRef: placed.providerRef, ...extra });
+  };
   try {
     // Done at the vendor. Saying so first means it can't be declined or bought again by hand.
     await store.recordProviderAttempt({ redemptionId: id, provider: provider.id, status: "placed", providerRef: placed.providerRef, message: placed.note ?? null });
@@ -112,6 +115,10 @@ async function settle(store: KudosStore, provider: VendorProvider, order: Fulfil
     if (r.status === "ordered" && placed.giftCardCode) r = await step("shipped", { giftCardCode: placed.giftCardCode });
     return r;
   } catch (error) {
+    // Refused because another request (a second click, or auto-approve) got there first: that's
+    // the same order finished, not a failure.
+    const now = await store.getRedemption(id).catch(() => null);
+    if (now && PROGRESS_STEPS.indexOf(now.status) >= PROGRESS_STEPS.indexOf(trying)) return now;
     const reason = error instanceof Error ? error.message.replace(/\.$/, "") : "unknown error";
     throw new PointsRuleError(
       `${vendorName(provider)} completed order ${placed.providerRef ?? ""}, but Kudos couldn't save it (${reason}). Nothing will be bought twice: use “Check ${vendorName(provider)}” to finish`,

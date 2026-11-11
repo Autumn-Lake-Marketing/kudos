@@ -245,6 +245,8 @@ export interface Redemption {
   /** Why the last vendor attempt failed, or the vendor's waiting state. Safe to show admins. */
   providerMessage: string | null;
   providerUpdatedAt: Date | null;
+  /** When Kudos last started DMing a Tremendous gift card's link (a claim, so it's sent once). Absent = never. */
+  linkDmAt?: Date | null;
   requestedAt: Date;
   approvedAt: Date | null;
   orderedAt: Date | null;

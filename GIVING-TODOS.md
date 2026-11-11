@@ -9,7 +9,34 @@ step. Each step is checked off only after its Check (from the giving brief) pass
 - [x] 4. UI. Admin > Settings → Points & prizes: "Giving points, for anyone without their own setting" (On/Off), default allowance, "Allowances reset" (5 periods), "Gift card requests" (Manual approval / Auto-approve gift cards, with a note when Tremendous is off), and a "Reset allowances now" card. Admin > Points → "Who can give points": one row per person with a Giving on checkbox, points per reset (placeholder = the default) and Resets (Default (Monthly) / …), Save per row, Reset now; amount and period hide while the box is unchecked (CSS `:has`, no JS); "x / y this week · resets Nov 15" only for people who are on; the balances table shows "Giving off" instead of used / allowance. Member home: no allowance card at all when giving is off (balance stays), label and reset text follow the period ("Left to give this week", "Resets on Nov 15", "Resets when an admin resets it"). Slack: `/kudos balance` drops the giving line when off; `/kudos @x +10` from someone off is sent without points with a polite ephemeral note; the form has no points picker for them; help leaves out `+25`; hints and replies name the real period. Check: `test/giving-controls.test.ts` (17: actions, admin-only, Settings and Points pages, home) and `test/slack/giving-flow.test.ts` (8); all 591 tests, lint and typecheck green
 - [x] 5. Redemptions. Buttons are "Approve" and "Decline (return points)"; approving now says "Their points are set aside until it's ordered." `src/lib/redemptions/deliver.ts`: once a Tremendous gift card's link is saved, Kudos DMs it straight away and marks it delivered when Slack takes the message (one DM, no "Mark delivered"); if it can't be sent (Slack not connected, not linked to Slack, Slack refused) it stays shipped and the queue says why, with "Send the link" (new `sendGiftCardLinkAction`) and "Mark delivered". Wired into ordering, "Send the link" and "Check Tremendous". Pasted codes and physical prizes keep the manual steps. `src/lib/redemptions/auto-approve.ts`: with "Auto-approve gift cards" and Tremendous on, a gift-card request is approved and ordered right after checkout (`after()`), via the same `fulfil()` path (external_id = redemption id, vendor guard, one spend), then delivered; the admins' notice says so. With Tremendous off it never orders: it waits for manual approval and the notice, queue and Settings say why. Check: `test/gift-card-delivery.test.ts` (13, mocked HTTP: both approval modes, refused/pending orders, DM failures and retries, manual codes, other prize types, links never logged); 5 action-level assertions in `test/tremendous-fulfil.test.ts` updated from "stops at shipped" to "delivered" (the brief's change; the lib-level `fulfil()` tests are unchanged); all 604 tests, lint and typecheck green
 - [x] 6. Bug fix. Cause: `ActionForm` took "Working…" and the result from `useActionState`, whose transition also carries the page refresh Next starts after an action that calls `revalidatePath()`; when that refresh didn't settle, the button stayed on "Working…" and no message showed, although the write had saved. Now the form keeps its own result and pending state (set when the action answers; the refresh carries on by itself), ignores a second click while running, turns a thrown action into a clear error and a redirect into nothing, and keeps `action={formAction}` so a submit before hydration still posts (never a GET). The adjustment form clears after a success (`resetOnSuccess`), and `adjustPointsAction` only revalidates the pages that show balances. Pattern: `[+-]?[0-9]+` → `[\+\-]?[0-9]+` (the only `pattern` in the app that's invalid with the `v` flag). Check: `test/action-form.test.ts` (jsdom, added as an exact dev dependency `jsdom@30.1.3`; a router stand-in whose refresh never finishes reproduces the stuck button on the old component, 5 of 6 fail there; with the fix the real `adjustPointsAction` saves once and the form returns to idle with "Added 50 points.") and `test/patterns.test.ts` (every `pattern` compiles with `v`); all 612 tests, lint and typecheck green
-- [ ] 7. lint, typecheck, test, build green; README / `.env.example`; push; one PR into `feat/kudos-phase1`; CI green
+- [x] 7. Finish. README (giving controls, auto-approve, auto-delivery, staging steps for the migration), `supabase/README.md`, `CLAUDE.md` (allowance convention); `.env.example` unchanged (no new env vars, every value empty); grep found no secrets and no other-product names. Pushed `feat/kudos-giving-controls`; PR https://github.com/AutumnAvi/kudos/pull/4 into `feat/kudos-phase1` (not `main`, not merged); GitHub CI (`checks`: lint, typecheck, test, build) green on `79f163f`. An independent review then found a few issues, fixed below (lint, typecheck, 626 tests and build green locally); CI re-run on the fix commit
+
+## Fixes from an independent review (after the PR opened)
+
+- **A link could be DMed twice** if two "Send the link" clicks (or a click and auto-approve) ran at
+  once. Sending is now claimed in the database first (`redemptions.link_dm_at`,
+  `claim_redemption_link_dm()` / `release_redemption_link_dm()`, service role only; MemoryStore
+  mirrors it): one sender wins, the other is told it's already being sent. A failed DM releases the
+  claim so it can be retried right away; a claim older than two minutes is stale. If the DM went
+  out but marking it delivered failed, the claim stays and the queue says it was sent.
+- **Older shipped Tremendous cards** (DMed by the earlier code) no longer read "hasn't reached
+  them yet": the queue says Kudos "hasn't confirmed it reached them" and offers Send again or Mark
+  delivered.
+- **Checkout can't fail after the request is saved:** the approval mode is read before saving (if
+  it can't be read, gift cards wait for an admin), so a retry can't make a second request.
+- **Switching to Manual starts a fresh window at that moment** (company default or one person),
+  instead of counting every give ever made. Saving Manual again doesn't move it.
+- **The result of a submit made before the page was interactive** now shows (the form falls back
+  to the server action's own result).
+- **The admins' notice for an auto-approved request is sent after the attempt** and says how it
+  went (delivered, waiting, failed with the reason, or "an admin picked it up first"). Two
+  overlapping finishes of the same Tremendous order (e.g. two "Check Tremendous" clicks) no
+  longer report "couldn't save it": if another request already moved it further, that's success.
+- **Before the migration runs**, the Supabase store falls back to today's behavior (giving on,
+  monthly, manual approval; no per-person table = nobody has their own setting) instead of
+  quietly turning giving off.
+- Known and left as is: resets are stamped with the app server's clock while ledger rows use the
+  database's `now()`, so a reset can be off by the clock difference (normally well under a second).
 
 ## Decisions
 
@@ -27,6 +54,8 @@ step. Each step is checked off only after its Check (from the giving brief) pass
   `KUDOS_TIMEZONE`), the person's last reset and the company "reset allowances now" time. So
   "Reset allowances now" gives everyone a fresh allowance whatever their period, and a manual
   period only resets that way. A manual allowance that was never reset counts every give.
+- **Switching to Manual resets the window** (see the review fixes): "manual" then means "from now
+  on, only an admin resets it".
 - **Weeks start on Sunday**, the repo's existing convention (`WEEK_STARTS_ON = 0`, the same
   `weekContaining()` the weekly recap uses). **Biweekly** periods are two-week blocks counted
   from Sunday 2026-01-04. **Quarterly** = calendar quarters (Jan, Apr, Jul, Oct 1st).

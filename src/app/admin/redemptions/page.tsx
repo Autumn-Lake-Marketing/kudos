@@ -44,7 +44,7 @@ function VendorState({ r, timeZone }: { r: Redemption; timeZone: string }) {
   );
 }
 
-function Actions({ r, prize, vendor, linkBlocker }: { r: Redemption; prize: Prize | undefined; vendor: Vendor; linkBlocker: string | null }) {
+function Actions({ r, prize, vendor, linkBlocker, timeZone }: { r: Redemption; prize: Prize | undefined; vendor: Vendor; linkBlocker: string | null; timeZone: string }) {
   const giftCard = prize?.type === "gift_card";
   const physical = prize?.type === "apparel";
   // A gift card is delivered by sending its code ("shipped"), so it can't skip that step.
@@ -76,9 +76,10 @@ function Actions({ r, prize, vendor, linkBlocker }: { r: Redemption; prize: Priz
     return (
       <div className="fulfil-actions">
         <p className="notice small">
-          The gift card link is saved but hasn&apos;t reached them yet
-          {linkBlocker ? `: ${linkBlocker}` : " (Slack didn't confirm the message)"}. Send it again, or mark it delivered once they have it
-          (it&apos;s also on their redemption page).
+          {r.linkDmAt
+            ? `Kudos sent (or started sending) the gift card link at ${formatDateTime(r.linkDmAt, timeZone)}, but it isn't marked delivered yet. Mark it delivered if they have it; otherwise send it again.`
+            : `The gift card link is saved, but Kudos hasn't confirmed it reached them in Slack${linkBlocker ? `: ${linkBlocker}` : ""}. Send it again, or mark it delivered if they already have it.`}{" "}
+          It&apos;s also on their redemption page.
         </p>
         <ActionForm action={sendGiftCardLinkAction} submitLabel="Send the link" className="inline-form">
           <input type="hidden" name="id" value={r.id} />
@@ -242,7 +243,7 @@ function Card({
         <VendorState r={r} timeZone={timeZone} />
         {r.adminNote ? <p className="small">Note: {r.adminNote}</p> : null}
       </div>
-      <Actions r={r} prize={prize} vendor={vendor} linkBlocker={linkDeliveryBlocker(slackConnected, person)} />
+      <Actions r={r} prize={prize} vendor={vendor} linkBlocker={linkDeliveryBlocker(slackConnected, person)} timeZone={timeZone} />
     </li>
   );
 }

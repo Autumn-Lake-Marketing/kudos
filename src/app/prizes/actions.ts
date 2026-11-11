@@ -10,7 +10,7 @@ import { PointsRuleError } from "@/lib/data/store";
 import type { ShippingAddress } from "@/lib/domain/types";
 import { findOption, parseShipping, requiresShipping, SHIPPING_FIELDS } from "@/lib/points/catalogue";
 import { balanceOf, checkRedeem } from "@/lib/points/math";
-import { autoApproval, autoApproveGiftCard } from "@/lib/redemptions/auto-approve";
+import { autoApproval, autoApprovalNote, autoApproveGiftCard } from "@/lib/redemptions/auto-approve";
 import { notifyAdminsOfRequest } from "@/lib/redemptions/notify";
 
 const text = (formData: FormData, name: string) => formData.get(name)?.toString() ?? "";
@@ -47,6 +47,12 @@ export async function requestRedemptionAction(_prev: CheckoutResult, formData: F
   if (!check.ok) return { ok: false, message: check.message };
 
   const writer = await getPointsWriter();
+  // Read before saving: once the request is saved, nothing here may fail the checkout (a retry
+  // would make a second request). If it can't be read, gift cards wait for an admin as usual.
+  const approval = await writer.getSettings().then(
+    (s) => s.giftCardApproval,
+    () => "manual" as const,
+  );
   let redemptionId: string;
   try {
     const redemption = await writer.requestRedemption({
@@ -59,21 +65,27 @@ export async function requestRedemptionAction(_prev: CheckoutResult, formData: F
     redemptionId = redemption.id;
     const slack = getNotificationSlack();
     // Auto-approve gift cards (Settings): ordered from Tremendous right after the response, or,
-    // with Tremendous off, left for an admin as before (and the notice says why).
-    const auto = autoApproval(await writer.getSettings(), prize);
-    const note = auto.on ? "Auto-approved: Kudos is ordering it from Tremendous and will send them the link." : auto.reason;
+    // with Tremendous off, left for an admin as before (and the notice says why). The admins'
+    // notice goes out afterwards and says how it went.
+    const auto = autoApproval({ giftCardApproval: approval }, prize);
     if (slack || auto.on) {
       after(async () => {
+        let note = auto.on ? null : auto.reason;
+        if (auto.on) {
+          try {
+            note = autoApprovalNote(await autoApproveGiftCard({ store: writer, slack }, redemption));
+          } catch (error) {
+            console.error("auto-approve failed", redemption.id, error instanceof Error ? error.name : typeof error);
+            const now = await writer.getRedemption(redemption.id).catch(() => null);
+            note =
+              now && now.status !== "requested"
+                ? "An admin picked this one up before auto-approve could; see the fulfillment queue."
+                : "Auto-approve couldn't approve it, so it waits for manual approval.";
+          }
+        }
         if (slack) {
           const result = await notifyAdminsOfRequest({ store: writer, slack }, redemption, note);
           if (result.errors.length > 0) console.error("new request notice errors", redemption.id, result.errors);
-        }
-        if (auto.on) {
-          try {
-            await autoApproveGiftCard({ store: writer, slack }, redemption);
-          } catch (error) {
-            console.error("auto-approve failed", redemption.id, error instanceof Error ? error.name : typeof error);
-          }
         }
       });
     }

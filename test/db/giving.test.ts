@@ -35,9 +35,11 @@ describe("giving controls migration (static)", () => {
     }
   });
 
-  it("never drops a table or a column, or deletes or rewrites rows", () => {
-    expect(sql).not.toMatch(/drop\s+(table|column)/i);
-    expect(sql).not.toMatch(/\bdelete\s+from\b|\btruncate\b|\bupdate\s+public\./i);
+  it("never drops a table or a column, or deletes or rewrites rows when it's applied", () => {
+    // Function bodies ($$ … $$) only run when they're called later.
+    const statements = sql.replace(/\$\$[\s\S]*?\$\$/g, "$$$$");
+    expect(statements).not.toMatch(/drop\s+(table|column)/i);
+    expect(statements).not.toMatch(/\bdelete\s+from\b|\btruncate\b|\bupdate\s+public\./i);
   });
 
   it("only touches Kudos tables", () => {
@@ -162,7 +164,7 @@ describe("giving controls in Postgres (PGlite)", () => {
     });
 
     it("the new helper functions are for the service role only", async () => {
-      for (const fn of ["points_period_start(timestamptz,text,text)", "points_period_phrase(text)"]) {
+      for (const fn of ["points_period_start(timestamptz,text,text)", "points_period_phrase(text)", "claim_redemption_link_dm(uuid)", "release_redemption_link_dm(uuid)"]) {
         expect(
           await one(
             `select has_function_privilege('service_role', $1, 'execute') as service,
@@ -291,6 +293,55 @@ describe("giving controls in Postgres (PGlite)", () => {
       const lastMonth = (await one<{ t: Date }>("select public.points_month_start(now(), $1) - interval '1 day' as t", [TZ])).t.toISOString();
       await gaveAt(OLD_RESET, BOB, 30, lastMonth);
       await expect(give(OLD_RESET, [BOB], [25])).resolves.toHaveProperty("id");
+    });
+  });
+
+  describe("sending a gift card's link: one sender at a time", () => {
+    async function shippedCard(provider: "tremendous" | "manual" = "tremendous") {
+      await actAsSuperuser(db);
+      const prize = await one<{ id: string }>(
+        "insert into public.prizes (type, category, name, brand, is_published) values ('gift_card', 'gift_cards', 'Test card', 'Example', true) returning id",
+      );
+      const denom = await one<{ id: string }>("insert into public.prize_denominations (prize_id, value_cents, point_cost) values ($1, 1000, 10) returning id", [prize.id]);
+      await db.query("select public.adjust_points($1, 10, 'test credit', $2)", [BOB, admin]);
+      await asService();
+      const r = await one<{ id: string }>("select id from public.request_redemption($1, $2, $3, null, null)", [BOB, prize.id, denom.id]);
+      await db.query("select public.transition_redemption($1, 'approved', $2, null, null, null, null)", [r.id, admin]);
+      if (provider === "tremendous") await db.query("select public.record_redemption_provider($1, 'tremendous', 'placed', 'ORD1', null)", [r.id]);
+      await db.query("select public.transition_redemption($1, 'ordered', $2, null, null, null, null)", [r.id, admin]);
+      await db.query("select public.transition_redemption($1, 'shipped', $2, null, null, 'https://example.com/link', null)", [r.id, admin]);
+      return r.id;
+    }
+    const claim = async (id: string) => {
+      await asService();
+      return (await one<{ ok: boolean }>("select public.claim_redemption_link_dm($1) as ok", [id])).ok;
+    };
+
+    it("only the first claim wins; a release (the DM failed) lets the next one through; a stale claim can be taken again", async () => {
+      const id = await shippedCard();
+      expect(await claim(id)).toBe(true);
+      expect(await claim(id)).toBe(false);
+      await db.query("select public.release_redemption_link_dm($1)", [id]);
+      expect(await claim(id)).toBe(true);
+      await actAsSuperuser(db);
+      await db.query("update public.redemptions set link_dm_at = now() - interval '3 minutes' where id = $1", [id]);
+      expect(await claim(id)).toBe(true);
+      expect(await claim(id)).toBe(false);
+    });
+
+    it("only shipped Tremendous cards can be claimed, and claiming never touches points or status", async () => {
+      const manual = await shippedCard("manual");
+      expect(await claim(manual)).toBe(false);
+      const id = await shippedCard();
+      await actAsSuperuser(db);
+      const ledger = await n("select count(*)::int as n from public.points_ledger where redemption_id = $1", [id]);
+      expect(await claim(id)).toBe(true);
+      await actAsSuperuser(db);
+      expect(await one("select status, link_dm_at is not null as claimed from public.redemptions where id = $1", [id])).toEqual({ status: "shipped", claimed: true });
+      expect(await n("select count(*)::int as n from public.points_ledger where redemption_id = $1", [id])).toBe(ledger);
+      await asService();
+      await db.query("select public.transition_redemption($1, 'delivered', $2, null, null, null, null)", [id, admin]);
+      expect(await claim(id)).toBe(false);
     });
   });
 

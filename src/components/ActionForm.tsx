@@ -38,9 +38,11 @@ export function ActionForm({
   resetOnSuccess?: boolean;
 }) {
   // Only for a submit before the page is interactive: the form still posts to the server action
-  // (never a GET that would put the fields, e.g. a gift card code, in the URL).
-  const [, formAction] = useActionState(action, null);
-  const [state, setState] = useState<ActionResult>(null);
+  // (never a GET that would put the fields, e.g. a gift card code, in the URL), and its result
+  // shows until the next submit.
+  const [serverState, formAction] = useActionState(action, null);
+  const [ownState, setState] = useState<ActionResult>(null);
+  const state = ownState ?? serverState;
   const [pending, setPending] = useState(false);
   const running = useRef(false);
 

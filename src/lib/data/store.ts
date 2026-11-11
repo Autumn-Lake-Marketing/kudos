@@ -266,6 +266,13 @@ export interface KudosStore {
   transitionRedemption(input: RedemptionTransitionInput): Promise<Redemption>;
   /** Saves a vendor attempt (pending / placed / failed) without touching points or status. */
   recordProviderAttempt(input: ProviderAttemptInput): Promise<Redemption>;
+  /**
+   * Claims sending a shipped Tremendous gift card's link: true for exactly one caller at a time
+   * (a claim older than two minutes can be taken again). Mirrors claim_redemption_link_dm().
+   */
+  claimLinkDm(redemptionId: string): Promise<boolean>;
+  /** The link DM didn't go out: drop the claim so it can be sent again. */
+  releaseLinkDm(redemptionId: string): Promise<void>;
   /** The requester and admins only (RLS). */
   getGiftCardCode(redemptionId: string): Promise<string | null>;
 }

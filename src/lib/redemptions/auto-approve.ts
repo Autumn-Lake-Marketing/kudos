@@ -32,6 +32,18 @@ export function autoApproval(settings: Pick<Settings, "giftCardApproval">, prize
   return { on: true };
 }
 
+/** What the admins' notice says about an auto-approved request, from where it ended up. */
+export function autoApprovalNote(r: Redemption): string {
+  if (r.status === "delivered") return "Auto-approved: ordered from Tremendous and the gift card link was sent to them.";
+  if (r.status === "shipped") return "Auto-approved and ordered from Tremendous, but the link couldn't be DMed yet: see the fulfillment queue.";
+  if (r.status === "ordered") return "Auto-approved and ordered from Tremendous; the link still needs sending (Send the link in the queue).";
+  if (r.status === "approved" && r.providerStatus === "pending") return "Auto-approved; the Tremendous order is waiting (use Check Tremendous in the queue).";
+  if (r.status === "approved") {
+    return `Auto-approved, but the Tremendous order didn't go through${r.providerMessage ? ` (${r.providerMessage.replace(/\.$/, "")})` : ""}. Retry or decline it in the queue.`;
+  }
+  return "Auto-approve couldn't approve it, so it waits for manual approval.";
+}
+
 /**
  * Approve and order a just-requested gift card. A Tremendous failure is recorded on the
  * redemption by fulfil() and leaves it approved (hold kept) for an admin to retry or decline.

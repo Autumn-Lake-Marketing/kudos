@@ -23,6 +23,7 @@ import type {
   RedemptionStatus,
   Settings,
 } from "@/lib/domain/types";
+import { isAllowancePeriod } from "@/lib/points/giving";
 import { denominationKey, stockToSave, syncChildren, variantKey } from "./prize-sync";
 import {
   PointsRuleError,
@@ -86,6 +87,10 @@ interface CelebrationRow {
   year: number | null;
 }
 
+/**
+ * The giving columns are optional here so the app keeps today's behavior if it ever runs before
+ * the giving_controls migration (giving on, monthly, manual gift-card approval).
+ */
 interface SettingsRow {
   kudos_channel_id: string | null;
   celebrations_channel_id: string | null;
@@ -94,16 +99,16 @@ interface SettingsRow {
   last_recap_week_start: string | null;
   last_celebrations_date: string | null;
   points_enabled: boolean;
-  giving_enabled_default: boolean;
+  giving_enabled_default?: boolean;
   monthly_allowance: number;
-  allowance_period: AllowancePeriod;
-  allowance_reset_at: string | null;
+  allowance_period?: string;
+  allowance_reset_at?: string | null;
   point_options: number[];
   leaderboard_enabled: boolean;
   /** numeric comes back from PostgREST as a number or a string. */
   dollars_per_point: number | string;
   fulfillment_channel_id: string | null;
-  gift_card_approval: GiftCardApproval;
+  gift_card_approval?: string;
 }
 
 interface PersonGivingRow {
@@ -120,10 +125,17 @@ interface PointsConfigRow {
   monthly_allowance: number;
   point_options: number[];
   leaderboard_enabled: boolean;
-  giving_enabled_default: boolean;
-  allowance_period: AllowancePeriod;
-  allowance_reset_at: string | null;
+  giving_enabled_default?: boolean;
+  allowance_period?: string;
+  allowance_reset_at?: string | null;
 }
+
+/** Unknown or missing (before the migration) = monthly, today's behavior. */
+const periodOf = (v: string | undefined): AllowancePeriod => (isAllowancePeriod(v) ? v : "monthly");
+const approvalOf = (v: string | undefined): GiftCardApproval => (v === "auto" ? "auto" : "manual");
+
+/** The people_giving_settings table doesn't exist yet (the migration hasn't been run). */
+const missingTable = (error: { code?: string } | null) => error?.code === "42P01" || error?.code === "PGRST205";
 
 interface LedgerRow {
   id: string;
@@ -212,6 +224,7 @@ interface RedemptionRow {
   provider_status: ProviderOrderStatus | null;
   provider_message: string | null;
   provider_updated_at: string | null;
+  link_dm_at?: string | null;
   requested_at: string;
   approved_at: string | null;
   ordered_at: string | null;
@@ -329,6 +342,7 @@ function toRedemption(r: RedemptionRow): Redemption {
     providerStatus: r.provider_status ?? null,
     providerMessage: r.provider_message ?? null,
     providerUpdatedAt: date(r.provider_updated_at ?? null),
+    linkDmAt: date(r.link_dm_at ?? null),
     requestedAt: new Date(r.requested_at),
     approvedAt: date(r.approved_at),
     orderedAt: date(r.ordered_at),
@@ -421,15 +435,15 @@ function toSettings(r: SettingsRow): Settings {
     lastRecapWeekStart: r.last_recap_week_start,
     lastCelebrationsDate: r.last_celebrations_date,
     pointsEnabled: r.points_enabled,
-    givingEnabledDefault: r.giving_enabled_default,
+    givingEnabledDefault: r.giving_enabled_default ?? true,
     monthlyAllowance: r.monthly_allowance,
-    allowancePeriod: r.allowance_period,
-    allowanceResetAt: date(r.allowance_reset_at),
+    allowancePeriod: periodOf(r.allowance_period),
+    allowanceResetAt: date(r.allowance_reset_at ?? null),
     pointOptions: [...r.point_options].sort((a, b) => a - b),
     leaderboardEnabled: r.leaderboard_enabled,
     dollarsPerPoint: Number(r.dollars_per_point),
     fulfillmentChannelId: r.fulfillment_channel_id,
-    giftCardApproval: r.gift_card_approval,
+    giftCardApproval: approvalOf(r.gift_card_approval),
   };
 }
 
@@ -619,20 +633,23 @@ export class SupabaseStore implements KudosStore {
       monthlyAllowance: row.monthly_allowance,
       pointOptions: [...row.point_options].sort((a, b) => a - b),
       leaderboardEnabled: row.leaderboard_enabled,
-      givingEnabledDefault: row.giving_enabled_default,
-      allowancePeriod: row.allowance_period,
-      allowanceResetAt: date(row.allowance_reset_at),
+      givingEnabledDefault: row.giving_enabled_default ?? true,
+      allowancePeriod: periodOf(row.allowance_period),
+      allowanceResetAt: date(row.allowance_reset_at ?? null),
     };
   }
 
   async getPersonGiving(personId: string) {
     const res = await this.db.from("people_giving_settings").select("*").eq("person_id", personId).maybeSingle();
+    if (missingTable(res.error)) return null;
     if (res.error) throw new Error(`get giving settings: ${res.error.message}`);
     return res.data ? toPersonGiving(res.data as PersonGivingRow) : null;
   }
 
   async listPersonGiving() {
-    return (check(await this.db.from("people_giving_settings").select("*"), "list giving settings") as PersonGivingRow[]).map(toPersonGiving);
+    const res = await this.db.from("people_giving_settings").select("*");
+    if (missingTable(res.error)) return [];
+    return (check(res, "list giving settings") as PersonGivingRow[]).map(toPersonGiving);
   }
 
   async savePersonGiving(input: PersonGivingInput) {
@@ -939,6 +956,15 @@ export class SupabaseStore implements KudosStore {
         "record fulfillment attempt",
       ),
     );
+  }
+
+  async claimLinkDm(redemptionId: string) {
+    return rpcResult<boolean>(await this.db.rpc("claim_redemption_link_dm", { p_redemption_id: redemptionId }), "claim the link DM") === true;
+  }
+
+  async releaseLinkDm(redemptionId: string) {
+    const res = await this.db.rpc("release_redemption_link_dm", { p_redemption_id: redemptionId });
+    if (res.error) throw new Error(`release the link DM: ${res.error.message}`);
   }
 
   async getGiftCardCode(redemptionId: string) {
