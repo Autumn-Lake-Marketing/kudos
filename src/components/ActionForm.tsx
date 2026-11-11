@@ -1,32 +1,75 @@
 "use client";
 
-import { startTransition, useActionState } from "react";
+import { useActionState, useRef, useState } from "react";
 import type { ActionResult } from "@/app/admin/actions";
 
+/** "Something went wrong" for an action that threw (its message may not be meant for people). */
+export const ACTION_FAILED_MESSAGE = "Something went wrong. Reload the page to check whether it saved, then try again.";
+
+/** Next signals redirect() from a server action with an error whose digest starts with NEXT_REDIRECT. */
+function isRedirect(error: unknown): boolean {
+  const digest = (error as { digest?: unknown } | null)?.digest;
+  return typeof digest === "string" && digest.startsWith("NEXT_REDIRECT");
+}
+
+/**
+ * An admin form for a server action, showing "Working…" while it runs and its result after.
+ *
+ * The result and the pending state live here, not in useActionState's transition: after an
+ * action that calls revalidatePath(), Next refreshes the page in that same transition, so a slow
+ * or stuck refresh used to leave the button on "Working…" with no message even though the write
+ * had saved. Now the button resets and the message shows as soon as the action answers; the page
+ * refresh carries on by itself.
+ */
 export function ActionForm({
   action,
   submitLabel,
   children,
   className,
   variant = "primary",
+  resetOnSuccess = false,
 }: {
   action: (prev: ActionResult, formData: FormData) => Promise<ActionResult>;
   submitLabel: string;
   children?: React.ReactNode;
   className?: string;
   variant?: "primary" | "secondary";
+  /** Clear the fields after a success (e.g. a points adjustment, so it isn't sent twice). */
+  resetOnSuccess?: boolean;
 }) {
-  const [state, formAction, pending] = useActionState(action, null);
+  // Only for a submit before the page is interactive: the form still posts to the server action
+  // (never a GET that would put the fields, e.g. a gift card code, in the URL).
+  const [, formAction] = useActionState(action, null);
+  const [state, setState] = useState<ActionResult>(null);
+  const [pending, setPending] = useState(false);
+  const running = useRef(false);
+
+  async function submit(form: HTMLFormElement) {
+    if (running.current) return;
+    running.current = true;
+    setPending(true);
+    try {
+      const result = await action(state, new FormData(form));
+      setState(result);
+      if (result?.ok && resetOnSuccess) form.reset();
+    } catch (error) {
+      // A redirect is Next opening another page (e.g. a new prize), not a failure.
+      if (!isRedirect(error)) setState({ ok: false, message: ACTION_FAILED_MESSAGE });
+    } finally {
+      running.current = false;
+      setPending(false);
+    }
+  }
+
   return (
     <form
       action={formAction}
       className={className}
       onSubmit={(event) => {
-        // Submit through a transition instead of the default form action so React doesn't
-        // reset the fields: admins keep seeing the date or values they just used.
+        // Our own submit instead of the form action, so React doesn't reset the fields (admins
+        // keep seeing the date or values they just used) and the result isn't tied to the refresh.
         event.preventDefault();
-        const formData = new FormData(event.currentTarget);
-        startTransition(() => formAction(formData));
+        void submit(event.currentTarget);
       }}
     >
       {children}

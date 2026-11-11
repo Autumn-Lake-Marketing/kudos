@@ -13,6 +13,7 @@ import { checkVendorOrder, fulfil } from "@/lib/fulfillment/fulfil";
 import { providerEnv } from "@/lib/fulfillment/registry";
 import { amountFits, TremendousGiftCardProvider } from "@/lib/fulfillment/tremendous/provider";
 import { formatDenomination, parseTrackingUrl } from "@/lib/points/catalogue";
+import { isAllowancePeriod } from "@/lib/points/giving";
 import { parsePointOptions } from "@/lib/points/math";
 import {
   checkImageFile,
@@ -24,6 +25,7 @@ import {
   parsePrizeForm,
 } from "@/lib/points/prize-form";
 import { REDEMPTION_STATUSES } from "@/lib/points/redemptions";
+import { awaitsLinkDelivery, deliverGiftCardLink, type DeliveryResult } from "@/lib/redemptions/deliver";
 import { notifyRequester } from "@/lib/redemptions/notify";
 import type { ActionResult } from "./actions";
 
@@ -163,12 +165,39 @@ function dmAfter(writer: KudosStore, before: RedemptionStatus | null, done: Rede
   return true;
 }
 
+/**
+ * A Tremendous gift card whose link was just saved goes out now (one DM) and is marked delivered
+ * once it's sent; anything else gets the usual status DM after the response.
+ */
+async function deliverOrDm(writer: KudosStore, before: RedemptionStatus | null, done: Redemption, actor: string): Promise<{ redemption: Redemption; dm: boolean; delivery: DeliveryResult | null }> {
+  if (before !== "shipped" && awaitsLinkDelivery(done)) {
+    const delivery = await deliverGiftCardLink({ store: writer, slack: getNotificationSlack() }, done, actor);
+    return { redemption: delivery.redemption, dm: delivery.sent, delivery };
+  }
+  return { redemption: done, dm: dmAfter(writer, before, done), delivery: null };
+}
+
+/** "the gift card link was sent to them in a Slack DM, so it's marked delivered", or why not. */
+function linkOutcome(delivery: DeliveryResult | null): string {
+  if (!delivery) return "the gift card link was saved";
+  if (delivery.sent && !delivery.problem) return "the gift card link was sent to them in a Slack DM, so it's marked delivered";
+  if (delivery.sent) return `the gift card link was sent to them in a Slack DM, but ${delivery.problem}`;
+  return `the gift card link was saved, but it couldn't be sent: ${delivery.problem}. Use “Send the link” to try again, or mark it delivered once they have it`;
+}
+
+/** "Send the link" on an ordered gift card: the link was fetched and saved; did it go out? */
+function linkSavedMessage(delivery: DeliveryResult | null): string {
+  if (!delivery) return "Link saved and shown on their redemption page";
+  if (delivery.sent) return `Link saved and sent to them in a Slack DM, ${delivery.problem ? `but ${delivery.problem}` : "so it's marked delivered"}`;
+  return `Link saved, but it couldn't be sent: ${delivery.problem}. Use “Send the link” to try again, or mark it delivered once they have it`;
+}
+
 /** What a vendor order step did, for the admin (never the link itself). */
-function vendorOutcome(r: Redemption, dm: boolean): ActionResult {
+function vendorOutcome(r: Redemption, delivery: DeliveryResult | null): ActionResult {
   const vendor = r.provider === "tremendous" ? "Tremendous" : r.provider;
   const ref = r.providerRef ? ` (order ${r.providerRef})` : "";
-  if (r.status === "shipped") {
-    return { ok: true, message: `Ordered from ${vendor}${ref}. ${r.points} points are now spent and the gift card link was saved${dm ? "; they'll get it in a Slack DM" : ""}.` };
+  if (r.status === "shipped" || r.status === "delivered") {
+    return { ok: true, message: `Ordered from ${vendor}${ref}. ${r.points} points are now spent and ${linkOutcome(delivery)}.` };
   }
   if (r.status === "ordered") return { ok: true, message: `Ordered from ${vendor}${ref}. ${r.points} points are now spent. Use “Send the link” to send it.` };
   return { ok: true, message: `${r.providerMessage ?? `Waiting in ${vendor}.`} The points stay on hold.` };
@@ -192,12 +221,13 @@ export async function transitionRedemptionAction(_prev: ActionResult, formData: 
 
   let redemption: Redemption;
   let dm = false;
+  let delivery: DeliveryResult | null = null;
   try {
     const writer = await getPointsWriter();
     const id = text(formData, "id");
     const before = (await writer.getRedemption(id))?.status ?? null;
-    redemption = await fulfil(writer, { redemptionId: id, to, actor: admin.email, note, trackingUrl: tracking.url, giftCardCode, providerRef });
-    dm = dmAfter(writer, before, redemption);
+    const done = await fulfil(writer, { redemptionId: id, to, actor: admin.email, note, trackingUrl: tracking.url, giftCardCode, providerRef });
+    ({ redemption, dm, delivery } = await deliverOrDm(writer, before, done, admin.email));
   } catch (error) {
     revalidateShop();
     return { ok: false, message: errorMessage(error) };
@@ -205,11 +235,11 @@ export async function transitionRedemptionAction(_prev: ActionResult, formData: 
   revalidateShop();
   revalidatePath(`/redemptions/${redemption.id}`);
   if (redemption.provider !== "manual" && (to === "ordered" || (to === "shipped" && redemption.providerStatus === "placed"))) {
-    if (to === "shipped") return { ok: true, message: `Link saved and ${dm ? "sent to them in a Slack DM" : "shown on their redemption page"}.` };
-    return vendorOutcome(redemption, dm);
+    if (to === "shipped") return { ok: true, message: `${linkSavedMessage(delivery)}.` };
+    return vendorOutcome(redemption, delivery);
   }
   const messages: Record<Exclude<RedemptionStatus, "requested">, string> = {
-    approved: "Approved. The points stay on hold.",
+    approved: "Approved. Their points are set aside until it's ordered.",
     declined: `Declined. ${redemption.points} points went back to their balance.`,
     ordered: `Marked ordered. ${redemption.points} points are now spent.`,
     shipped: giftCardCode ? "Code saved and sent to them." : "Marked shipped.",
@@ -225,18 +255,41 @@ export async function transitionRedemptionAction(_prev: ActionResult, formData: 
 export async function checkVendorOrderAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
   const admin = await assertAdmin();
   let redemption: Redemption;
-  let dm = false;
+  let delivery: DeliveryResult | null = null;
   try {
     const writer = await getPointsWriter();
-    redemption = await checkVendorOrder(writer, { redemptionId: text(formData, "id"), actor: admin.email });
-    dm = dmAfter(writer, "approved", redemption);
+    const done = await checkVendorOrder(writer, { redemptionId: text(formData, "id"), actor: admin.email });
+    ({ redemption, delivery } = await deliverOrDm(writer, "approved", done, admin.email));
   } catch (error) {
     revalidateShop();
     return { ok: false, message: errorMessage(error) };
   }
   revalidateShop();
   revalidatePath(`/redemptions/${redemption.id}`);
-  return vendorOutcome(redemption, dm);
+  return vendorOutcome(redemption, delivery);
+}
+
+/**
+ * "Send the link" for a Tremendous gift card whose link is saved but didn't reach them: DM it
+ * again, and mark it delivered once it's sent. Never buys anything.
+ */
+export async function sendGiftCardLinkAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  const admin = await assertAdmin();
+  let delivery: DeliveryResult;
+  try {
+    const writer = await getPointsWriter();
+    const r = await writer.getRedemption(text(formData, "id"));
+    if (!r) return { ok: false, message: "That redemption doesn't exist anymore." };
+    if (!awaitsLinkDelivery(r)) return { ok: false, message: "Only a Tremendous gift card whose link is saved but not yet sent can be sent from here." };
+    delivery = await deliverGiftCardLink({ store: writer, slack: getNotificationSlack() }, r, admin.email);
+  } catch (error) {
+    revalidateShop();
+    return { ok: false, message: errorMessage(error) };
+  }
+  revalidateShop();
+  revalidatePath(`/redemptions/${delivery.redemption.id}`);
+  if (!delivery.sent) return { ok: false, message: `Couldn't send the link: ${delivery.problem}.` };
+  return { ok: true, message: `${linkOutcome(delivery).replace(/^the gift card link was/, "The gift card link was")}.` };
 }
 
 /**
@@ -288,7 +341,8 @@ export async function adjustPointsAction(_prev: ActionResult, formData: FormData
   } catch (error) {
     return { ok: false, message: `Couldn't adjust: ${errorMessage(error)}` };
   }
-  revalidateShop();
+  // Only the pages that show balances (an adjustment changes nothing else).
+  for (const path of ["/admin/points", "/prizes", "/"]) revalidatePath(path);
   const n = Number(amountText);
   return { ok: true, message: `${n > 0 ? "Added" : "Removed"} ${Math.abs(n)} points.` };
 }
@@ -305,6 +359,13 @@ export async function savePointsSettingsAction(_prev: ActionResult, formData: Fo
   if (!/^\d{1,4}(\.\d{1,4})?$/.test(rateText)) return { ok: false, message: "The point value must be a dollar amount like 0.10." };
   const channel = text(formData, "fulfillmentChannelId");
   if (channel && !CHANNEL_ID.test(channel)) return { ok: false, message: `“${channel}” doesn't look like a Slack channel ID (e.g. C0123456789).` };
+  // The giving and gift-card choices are selects; one left out of the form keeps its saved value.
+  const givingDefault = text(formData, "givingEnabledDefault");
+  if (givingDefault && givingDefault !== "on" && givingDefault !== "off") return { ok: false, message: "Pick whether giving is on or off by default." };
+  const period = text(formData, "allowancePeriod");
+  if (period && !isAllowancePeriod(period)) return { ok: false, message: "Pick how often allowances reset." };
+  const approval = text(formData, "giftCardApproval");
+  if (approval && approval !== "manual" && approval !== "auto") return { ok: false, message: "Pick how gift card requests are approved." };
   try {
     const { store } = await getAdminDeps();
     await store.updateSettings({
@@ -314,6 +375,9 @@ export async function savePointsSettingsAction(_prev: ActionResult, formData: Fo
       leaderboardEnabled: formData.get("leaderboardEnabled") === "on",
       dollarsPerPoint: Number(rateText),
       fulfillmentChannelId: channel || null,
+      ...(givingDefault ? { givingEnabledDefault: givingDefault === "on" } : {}),
+      ...(period && isAllowancePeriod(period) ? { allowancePeriod: period } : {}),
+      ...(approval === "manual" || approval === "auto" ? { giftCardApproval: approval } : {}),
     });
   } catch (error) {
     return { ok: false, message: `Couldn't save: ${errorMessage(error)}` };
@@ -321,4 +385,62 @@ export async function savePointsSettingsAction(_prev: ActionResult, formData: Fo
   revalidatePath("/admin/settings");
   revalidatePath("/", "layout");
   return { ok: true, message: "Points settings saved." };
+}
+
+// ---------------------------------------------------------------------------
+// Giving allowances
+// ---------------------------------------------------------------------------
+
+/**
+ * One person's giving: on/off, and when on, their own amount and reset period (blank = the
+ * company default). Their last reset is kept.
+ */
+export async function savePersonGivingAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  await assertAdmin();
+  const personId = text(formData, "personId");
+  if (!personId) return { ok: false, message: "Missing person." };
+  const canGive = formData.get("canGive") === "on";
+  const amountText = text(formData, "allowance");
+  if (amountText && (!/^\d{1,6}$/.test(amountText) || Number(amountText) > 100_000)) {
+    return { ok: false, message: "The allowance must be a whole number from 0 to 100,000 (or blank for the company default)." };
+  }
+  const period = text(formData, "resetPeriod");
+  if (period && !isAllowancePeriod(period)) return { ok: false, message: "Pick how often their allowance resets." };
+  let name = "them";
+  try {
+    const { store } = await getAdminDeps();
+    const person = (await store.listPeople()).find((p) => p.id === personId);
+    if (!person) return { ok: false, message: "That person isn't in the directory anymore." };
+    name = person.realName ?? person.displayName;
+    const own = await store.getPersonGiving(personId);
+    await store.savePersonGiving({
+      personId,
+      canGive,
+      // Off: the amount and period fields are hidden, so keep whatever was saved before.
+      allowance: canGive ? (amountText ? Number(amountText) : null) : (own?.allowance ?? null),
+      resetPeriod: canGive ? (period && isAllowancePeriod(period) ? period : null) : (own?.resetPeriod ?? null),
+    });
+  } catch (error) {
+    return { ok: false, message: `Couldn't save: ${errorMessage(error)}` };
+  }
+  revalidatePath("/admin/points");
+  revalidatePath("/");
+  return { ok: true, message: canGive ? `Saved. ${name} can give points.` : `Saved. Giving points is off for ${name}; they can still send kudos.` };
+}
+
+/** Starts a fresh allowance now, for one person or everyone. Points already given stay given. */
+export async function resetAllowancesAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  await assertAdmin();
+  const personId = text(formData, "personId") || null;
+  try {
+    const { store } = await getAdminDeps();
+    if (personId && !(await store.listPeople()).some((p) => p.id === personId)) return { ok: false, message: "That person isn't in the directory anymore." };
+    await store.resetAllowances(personId);
+  } catch (error) {
+    return { ok: false, message: `Couldn't reset: ${errorMessage(error)}` };
+  }
+  revalidatePath("/admin/points");
+  revalidatePath("/admin/settings");
+  revalidatePath("/");
+  return { ok: true, message: personId ? "Reset. Their allowance starts fresh from now." : "Reset. Everyone's allowance starts fresh from now." };
 }

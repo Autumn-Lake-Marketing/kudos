@@ -2,6 +2,8 @@ import { appTimezone } from "@/lib/config";
 import { PointsRuleError, type KudosStore } from "@/lib/data/store";
 import type { CompanyValue, Kudos, KudosSource, Person } from "@/lib/domain/types";
 import { ensurePeople } from "@/lib/people/sync";
+import type { AllowancePeriod } from "@/lib/domain/types";
+import { effectiveGiving } from "@/lib/points/giving";
 import { checkGive } from "@/lib/points/math";
 import { givingAllowance } from "@/lib/points/service";
 import { kudosCard, kudosDm } from "@/lib/slack/cards";
@@ -38,6 +40,13 @@ export interface PreparedKudos {
   totalPoints: number;
   /** Giver's allowance left after this kudos; null when no points are attached. */
   remainingAfter: number | null;
+  /** The giver's reset period (for "left to give this week"). */
+  period: AllowancePeriod;
+  /**
+   * Giving is off for the giver, so the points they typed were left off and it goes as a plain
+   * kudos. The database would refuse them anyway.
+   */
+  pointsDropped: boolean;
 }
 
 export type PrepareResult = ({ ok: true } & PreparedKudos) | { ok: false; field: DraftField; error: string };
@@ -68,8 +77,8 @@ export async function prepareKudos(deps: KudosDeps, draft: KudosDraft): Promise<
     return fail("message", "Kudos isn't connected to a channel yet. Ask an admin to choose one in Kudos admin → Settings.");
   }
 
-  const requestedPoints = recipientSlackIds.map((id) => draft.pointsBySlackId?.[id] ?? 0);
-  const totalPoints = requestedPoints.reduce((n, a) => n + a, 0);
+  let requestedPoints = recipientSlackIds.map((id) => draft.pointsBySlackId?.[id] ?? 0);
+  let totalPoints = requestedPoints.reduce((n, a) => n + a, 0);
   if (totalPoints > 0 && !settings.pointsEnabled) {
     return fail("points", "Points are turned off right now, so kudos can't carry points. Send it without points.");
   }
@@ -89,13 +98,23 @@ export async function prepareKudos(deps: KudosDeps, draft: KudosDraft): Promise<
 
   // Plain kudos never touch points, so with points off (or 0 points) this is the Phase 1 path.
   let remainingAfter: number | null = null;
+  let pointsDropped = false;
+  const giving = effectiveGiving(settings, totalPoints > 0 ? await deps.store.getPersonGiving(giver.id) : null);
+  if (totalPoints > 0 && !giving.canGive) {
+    // Giving is off for them: send it as a plain kudos and say so, rather than refusing it.
+    requestedPoints = requestedPoints.map(() => 0);
+    totalPoints = 0;
+    pointsDropped = true;
+  }
   if (totalPoints > 0) {
-    const allowance = await givingAllowance(deps.store, giver.id, settings.monthlyAllowance, new Date(), appTimezone());
+    const allowance = await givingAllowance(deps.store, giver.id, giving, new Date(), appTimezone());
     const check = checkGive({
       giverId: giver.id,
       recipients: recipients.map((r, i) => ({ personId: r.id, amount: requestedPoints[i]! })),
       config: settings,
       remaining: allowance.remaining,
+      canGive: giving.canGive,
+      period: giving.period,
     });
     if (!check.ok) return fail(check.problem === "self" ? "recipients" : "points", check.message);
     remainingAfter = allowance.remaining - totalPoints;
@@ -111,6 +130,8 @@ export async function prepareKudos(deps: KudosDeps, draft: KudosDraft): Promise<
     points: requestedPoints,
     totalPoints,
     remainingAfter,
+    period: giving.period,
+    pointsDropped,
   };
 }
 
@@ -203,8 +224,10 @@ export async function giveKudos(
 
 /** A database refusal, phrased for the giver. */
 export function friendlyPointsError(error: PointsRuleError): string {
-  if (/Not enough points left this month/.test(error.message)) {
-    return "You don't have enough points left to give this month (someone may have just used them). Try a smaller amount.";
+  const left = /Not enough points left (this month|this week|this two-week period|this quarter|since the last reset)/.exec(error.message);
+  if (left) {
+    const when = left[1] === "since the last reset" ? "" : ` ${left[1]}`;
+    return `You don't have enough points left to give${when} (someone may have just used them). Try a smaller amount.`;
   }
   return `${error.message.replace(/\.$/, "")}.`;
 }

@@ -1,4 +1,5 @@
 import type {
+  AllowancePeriod,
   CelebrationDate,
   CelebrationKind,
   CompanyValue,
@@ -7,6 +8,7 @@ import type {
   LedgerEntry,
   LedgerKind,
   Person,
+  PersonGiving,
   PointsConfig,
   Prize,
   PrizeCategory,
@@ -83,8 +85,16 @@ export interface LedgerQuery {
 export interface NewKudosWithPoints extends NewKudos {
   /** Points for each recipient, aligned with recipientIds (0 = kudos only). */
   points: number[];
-  /** For the monthly allowance window. */
+  /** For the allowance window (reset periods are local to it). */
   timeZone: string;
+}
+
+/** An admin's giving settings for one person (null = the company default). Keeps their last reset. */
+export interface PersonGivingInput {
+  personId: string;
+  canGive: boolean | null;
+  allowance: number | null;
+  resetPeriod: AllowancePeriod | null;
 }
 
 export interface PointsAdjustmentInput {
@@ -223,6 +233,14 @@ export interface KudosStore {
   /** Saves the kudos, its recipients and the give entries atomically, within the allowance. */
   insertKudosWithPoints(input: NewKudosWithPoints): Promise<Kudos>;
   adjustPoints(input: PointsAdjustmentInput): Promise<LedgerEntry>;
+  /** A person's own giving settings (null = all defaults). With a member's session, RLS allows their own only. */
+  getPersonGiving(personId: string): Promise<PersonGiving | null>;
+  /** Everyone's own giving settings (admins). */
+  listPersonGiving(): Promise<PersonGiving[]>;
+  /** Saves a person's giving settings (admins); their last reset is kept. */
+  savePersonGiving(input: PersonGivingInput): Promise<PersonGiving>;
+  /** Starts a fresh allowance now for one person, or for everyone (null). Points already given stay given. */
+  resetAllowances(personId: string | null): Promise<void>;
 
   // Prize catalogue (admins write through RLS).
   /** Shop order (sort order, then name). Published, unarchived prizes unless includeHidden. */

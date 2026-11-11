@@ -3,14 +3,16 @@ import { ActionForm } from "@/components/ActionForm";
 import { StatusBadge } from "@/components/shop/Status";
 import { requireAdminPage } from "@/lib/auth/guards";
 import { appTimezone } from "@/lib/config";
-import { getUserStore } from "@/lib/data";
+import { getNotificationSlack, getUserStore } from "@/lib/data";
 import type { Person, Prize, Redemption, RedemptionStatus } from "@/lib/domain/types";
 import { formatDateTime } from "@/lib/format";
 import { providerFor, providerForRedemption } from "@/lib/fulfillment/registry";
 import { formatDenomination } from "@/lib/points/catalogue";
 import { dollarsFor, formatUsd } from "@/lib/points/math";
 import { isOpen, NEXT_STATUSES, REDEMPTION_STATUSES, STATUS_LABELS } from "@/lib/points/redemptions";
-import { checkVendorOrderAction, transitionRedemptionAction } from "../points-actions";
+import { autoApproval } from "@/lib/redemptions/auto-approve";
+import { awaitsLinkDelivery, linkDeliveryBlocker } from "@/lib/redemptions/deliver";
+import { checkVendorOrderAction, sendGiftCardLinkAction, transitionRedemptionAction } from "../points-actions";
 
 export const dynamic = "force-dynamic";
 
@@ -42,7 +44,7 @@ function VendorState({ r, timeZone }: { r: Redemption; timeZone: string }) {
   );
 }
 
-function Actions({ r, prize, vendor }: { r: Redemption; prize: Prize | undefined; vendor: Vendor }) {
+function Actions({ r, prize, vendor, linkBlocker }: { r: Redemption; prize: Prize | undefined; vendor: Vendor; linkBlocker: string | null }) {
   const giftCard = prize?.type === "gift_card";
   const physical = prize?.type === "apparel";
   // A gift card is delivered by sending its code ("shipped"), so it can't skip that step.
@@ -69,6 +71,24 @@ function Actions({ r, prize, vendor }: { r: Redemption; prize: Prize | undefined
       </div>
     );
   }
+  // A Tremendous gift card is delivered by DMing its link; this one's link is saved but hasn't gone out.
+  if (awaitsLinkDelivery(r)) {
+    return (
+      <div className="fulfil-actions">
+        <p className="notice small">
+          The gift card link is saved but hasn&apos;t reached them yet
+          {linkBlocker ? `: ${linkBlocker}` : " (Slack didn't confirm the message)"}. Send it again, or mark it delivered once they have it
+          (it&apos;s also on their redemption page).
+        </p>
+        <ActionForm action={sendGiftCardLinkAction} submitLabel="Send the link" className="inline-form">
+          <input type="hidden" name="id" value={r.id} />
+        </ActionForm>
+        <ActionForm action={transitionRedemptionAction} submitLabel="Mark delivered" variant="secondary" className="inline-form">
+          {hidden("delivered")}
+        </ActionForm>
+      </div>
+    );
+  }
   return (
     <div className="fulfil-actions">
       {vendor && r.status === "approved" && denom && !denom.tremendousProductId ? (
@@ -80,14 +100,14 @@ function Actions({ r, prize, vendor }: { r: Redemption; prize: Prize | undefined
       {steps.map((to) => {
         if (to === "approved") {
           return (
-            <ActionForm key={to} action={transitionRedemptionAction} submitLabel="Approve (keeps the hold)">
+            <ActionForm key={to} action={transitionRedemptionAction} submitLabel="Approve">
               {hidden(to)}
             </ActionForm>
           );
         }
         if (to === "declined") {
           return (
-            <ActionForm key={to} action={transitionRedemptionAction} submitLabel={`Decline (returns ${r.points} pts)`} variant="secondary" className="inline-form">
+            <ActionForm key={to} action={transitionRedemptionAction} submitLabel="Decline (return points)" variant="secondary" className="inline-form">
               {hidden(to)}
               <label className="field">
                 <span>Note to them (optional)</span>
@@ -164,7 +184,21 @@ function Actions({ r, prize, vendor }: { r: Redemption; prize: Prize | undefined
   );
 }
 
-function Card({ r, person, prize, rate, timeZone }: { r: Redemption; person: Person | undefined; prize: Prize | undefined; rate: number; timeZone: string }) {
+function Card({
+  r,
+  person,
+  prize,
+  rate,
+  timeZone,
+  slackConnected,
+}: {
+  r: Redemption;
+  person: Person | undefined;
+  prize: Prize | undefined;
+  rate: number;
+  timeZone: string;
+  slackConnected: boolean;
+}) {
   const s = r.shipping;
   const vendor = vendorFor(r, prize);
   return (
@@ -197,7 +231,9 @@ function Card({ r, person, prize, rate, timeZone }: { r: Redemption; person: Per
             </a>
           </p>
         ) : null}
-        {prize?.type === "gift_card" && r.shippedAt ? <p className="small">Gift card {r.provider === "tremendous" ? "link" : "code"} sent ✓</p> : null}
+        {prize?.type === "gift_card" && r.shippedAt && !awaitsLinkDelivery(r) ? (
+          <p className="small">Gift card {r.provider === "tremendous" ? "link" : "code"} sent ✓</p>
+        ) : null}
         {r.providerRef ? (
           <p className="small muted">
             {r.provider === "manual" ? "Order ref" : `${r.provider === "tremendous" ? "Tremendous" : r.provider} order`}: {r.providerRef}
@@ -206,7 +242,7 @@ function Card({ r, person, prize, rate, timeZone }: { r: Redemption; person: Per
         <VendorState r={r} timeZone={timeZone} />
         {r.adminNote ? <p className="small">Note: {r.adminNote}</p> : null}
       </div>
-      <Actions r={r} prize={prize} vendor={vendor} />
+      <Actions r={r} prize={prize} vendor={vendor} linkBlocker={linkDeliveryBlocker(slackConnected, person)} />
     </li>
   );
 }
@@ -231,6 +267,8 @@ export default async function FulfillmentPage({ searchParams }: { searchParams: 
   const count = (f: Filter) => (f === "all" ? all.length : f === "open" ? all.filter((r) => isOpen(r.status)).length : all.filter((r) => r.status === f).length);
   const timeZone = appTimezone();
   const tremendousOn = providerFor({ type: "gift_card" }).id === "tremendous";
+  const auto = autoApproval(settings, { type: "gift_card" });
+  const slackConnected = getNotificationSlack() !== null;
 
   return (
     <main>
@@ -246,9 +284,12 @@ export default async function FulfillmentPage({ searchParams }: { searchParams: 
         Fulfillment is manual: approve, place the order yourself, then mark it ordered, shipped (paste the tracking link or gift card
         code) and delivered. The requester gets a Slack DM at each step.
         {tremendousOn
-          ? " Gift cards are the exception while Tremendous ordering is on: approve, then “Order with Tremendous” buys the card and sends them its link."
+          ? auto.on
+            ? " Gift cards are the exception: auto-approve is on, so a gift card request is ordered from Tremendous right away and its link sent to them (it's marked delivered once the DM goes out). They still show here as a record."
+            : " Gift cards are the exception while Tremendous ordering is on: approve, then “Order with Tremendous” buys the card and sends them its link, and it's marked delivered once the DM goes out."
           : ""}
       </p>
+      {!auto.on && auto.reason ? <p className="notice small">{auto.reason}</p> : null}
       <nav className="category-tabs" aria-label="Filter by status">
         {FILTERS.map((f) => (
           <Link key={f} href={`/admin/redemptions?status=${f}`} className={f === filter ? "chip selected" : "chip"} aria-current={f === filter ? "page" : undefined}>
@@ -261,7 +302,15 @@ export default async function FulfillmentPage({ searchParams }: { searchParams: 
       ) : (
         <ul className="fulfil-list">
           {shown.map((r) => (
-            <Card key={r.id} r={r} person={peopleById.get(r.personId)} prize={prizesById.get(r.prizeId)} rate={settings.dollarsPerPoint} timeZone={timeZone} />
+            <Card
+              key={r.id}
+              r={r}
+              person={peopleById.get(r.personId)}
+              prize={prizesById.get(r.prizeId)}
+              rate={settings.dollarsPerPoint}
+              timeZone={timeZone}
+              slackConnected={slackConnected}
+            />
           ))}
         </ul>
       )}

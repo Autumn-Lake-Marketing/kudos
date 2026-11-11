@@ -41,8 +41,10 @@ lists, nothing from its "Out of scope".
   `admin_allowlist` table by migration; a test keeps them in sync).
 - Slack calls go through the `SlackClient` interface (`src/lib/slack/client.ts`); tests use the fake.
 - Business logic (recap, MVP, celebrations, parsing) is pure functions with unit tests.
-- Default timezone is `Asia/Hebron` (`src/lib/config.ts`). Monthly allowances reset on the 1st
-  in `KUDOS_TIMEZONE`.
+- Default timezone is `Asia/Hebron` (`src/lib/config.ts`). Giving allowances reset per period in
+  `KUDOS_TIMEZONE` (monthly on the 1st by default; weekly / biweekly / quarterly / manual too).
+  Effective setting = the person's `people_giving_settings` row ?? the company default
+  (`src/lib/points/giving.ts`; `points_period_start()` in Postgres mirrors its windows).
 - Points math (allowance, balances, holds, spend estimate, redemption status machine) is pure
   in `src/lib/points`; the Postgres functions in `supabase/migrations` enforce the same rules
   transactionally and `MemoryStore` mirrors them for tests and demo mode.

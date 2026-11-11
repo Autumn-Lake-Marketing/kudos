@@ -4,8 +4,9 @@ import type { CompanyValue, Kudos } from "@/lib/domain/types";
 import { announceKudos, friendlyPointsError, prepareKudos, saveKudos, type KudosDeps, type PreparedKudos } from "@/lib/kudos/give";
 import { parseKudosCommand, valueTag } from "@/lib/kudos/parse";
 import { ensurePeople, slackUserToPerson } from "@/lib/people/sync";
+import { periodPhrase } from "@/lib/points/giving";
 import { pointsPhrase } from "@/lib/points/math";
-import { givingAllowance } from "@/lib/points/service";
+import { givingAllowance, givingFor } from "@/lib/points/service";
 import type { SlackUser } from "./client";
 import { KUDOS_MODAL_CALLBACK_ID, MESSAGE_SHORTCUT_CALLBACK_ID, SLASH_COMMAND } from "./ids";
 import { escapeMrkdwn, joinNames, mention } from "./mrkdwn";
@@ -24,12 +25,13 @@ function valuesList(values: CompanyValue[]): string {
   return values.map((v) => `${v.emoji} \`${valueTag(v.name)}\``).join("  ");
 }
 
-export function helpText(values: CompanyValue[], pointsEnabled = false): string {
+/** `canGivePoints`: giving is on for this person (when off they can still check their balance). */
+export function helpText(values: CompanyValue[], pointsEnabled = false, canGivePoints = pointsEnabled): string {
   return [
     "*Give kudos* :tada:",
     `• \`${SLASH_COMMAND} @teammate #value your message\` (the value is optional)`,
     `• \`${SLASH_COMMAND} @teammate @another thanks for the launch!\` recognizes several people at once`,
-    pointsEnabled ? `• \`${SLASH_COMMAND} @teammate +25 thanks!\` adds points (\`@a +25 @b +10\` gives each their own amount)` : "",
+    pointsEnabled && canGivePoints ? `• \`${SLASH_COMMAND} @teammate +25 thanks!\` adds points (\`@a +25 @b +10\` gives each their own amount)` : "",
     `• \`${SLASH_COMMAND}\` on its own opens a form`,
     "• Or pick *Give kudos* from the ⋯ menu on any message",
     pointsEnabled ? `• \`${SLASH_COMMAND} balance\` shows your points; \`${SLASH_COMMAND} prizes\` shows what you can redeem` : "",
@@ -47,20 +49,40 @@ function pointsSummary(prepared: PreparedKudos): string {
   return ` with ${pointsPhrase(prepared.totalPoints)} in all`;
 }
 
+export const POINTS_LEFT_OFF_TEXT = "Points aren't turned on for you, so it went without points.";
+
 function sentText(prepared: PreparedKudos): string {
   const left =
-    prepared.remainingAfter === null ? "" : ` You have ${pointsPhrase(prepared.remainingAfter)} left to give this month.`;
-  return `:tada: Kudos sent to ${joinNames(prepared.recipients.map(mention))}${pointsSummary(prepared)}! It's posted in <#${prepared.channelId}>.${left}`;
+    prepared.remainingAfter === null ? "" : ` You have ${pointsPhrase(prepared.remainingAfter)} left to give ${periodPhrase(prepared.period)}.`;
+  const dropped = prepared.pointsDropped ? ` ${POINTS_LEFT_OFF_TEXT}` : "";
+  return `:tada: Kudos sent to ${joinNames(prepared.recipients.map(mention))}${pointsSummary(prepared)}! It's posted in <#${prepared.channelId}>.${left}${dropped}`;
 }
 
-/** The giver's allowance for the modal's points picker, or null when points are off. */
+/** The giver's allowance for the modal's points picker, or null when points are off (for everyone or for them). */
 async function modalPoints(deps: SlackHandlerDeps, giverSlackId: string): Promise<ModalPoints | null> {
   const settings = await deps.store.getSettings();
   if (!settings.pointsEnabled) return null;
   const giver = (await ensurePeople(deps, [giverSlackId])).get(giverSlackId);
   if (!giver) return null;
-  const allowance = await givingAllowance(deps.store, giver.id, settings.monthlyAllowance, new Date(), appTimezone());
-  return { options: settings.pointOptions, remaining: allowance.remaining, allowance: allowance.allowance, resetsOn: allowance.resetsOn };
+  const giving = await givingFor(deps.store, giver.id, settings);
+  if (!giving.canGive) return null;
+  const allowance = await givingAllowance(deps.store, giver.id, giving, new Date(), appTimezone());
+  return {
+    options: settings.pointOptions,
+    remaining: allowance.remaining,
+    allowance: allowance.allowance,
+    resetsOn: allowance.resetsOn,
+    period: allowance.period,
+  };
+}
+
+/** Whether the help should mention points: on for the company, and not turned off for this person. */
+async function givesPoints(deps: SlackHandlerDeps, slackUserId: string, pointsEnabled: boolean): Promise<boolean> {
+  if (!pointsEnabled) return false;
+  // Only people already in the directory; someone new gets the company default.
+  const [me] = await deps.store.getPeopleBySlackIds([slackUserId]);
+  const [config, own] = await Promise.all([deps.store.getPointsConfig(), me ? deps.store.getPersonGiving(me.id) : Promise.resolve(null)]);
+  return own?.canGive ?? config.givingEnabledDefault;
 }
 
 /** Save, turning a points refusal from the database into a message for the giver. */
@@ -94,7 +116,7 @@ export async function handleSlashCommand(deps: SlackHandlerDeps, params: URLSear
   const [values, settings] = await Promise.all([deps.store.listValues(), deps.store.getSettings()]);
   const parsed = parseKudosCommand(params.get("text") ?? "", values, settings.pointOptions);
 
-  if (parsed.kind === "help") return ephemeral(helpText(values, settings.pointsEnabled));
+  if (parsed.kind === "help") return ephemeral(helpText(values, settings.pointsEnabled, await givesPoints(deps, giverSlackId, settings.pointsEnabled)));
   if (parsed.kind === "balance" || parsed.kind === "prizes") return ephemeral(await pointsReply(deps, giverSlackId, parsed.kind));
 
   if (parsed.unknownValue) {

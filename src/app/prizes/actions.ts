@@ -10,6 +10,7 @@ import { PointsRuleError } from "@/lib/data/store";
 import type { ShippingAddress } from "@/lib/domain/types";
 import { findOption, parseShipping, requiresShipping, SHIPPING_FIELDS } from "@/lib/points/catalogue";
 import { balanceOf, checkRedeem } from "@/lib/points/math";
+import { autoApproval, autoApproveGiftCard } from "@/lib/redemptions/auto-approve";
 import { notifyAdminsOfRequest } from "@/lib/redemptions/notify";
 
 const text = (formData: FormData, name: string) => formData.get(name)?.toString() ?? "";
@@ -57,10 +58,23 @@ export async function requestRedemptionAction(_prev: CheckoutResult, formData: F
     });
     redemptionId = redemption.id;
     const slack = getNotificationSlack();
-    if (slack) {
+    // Auto-approve gift cards (Settings): ordered from Tremendous right after the response, or,
+    // with Tremendous off, left for an admin as before (and the notice says why).
+    const auto = autoApproval(await writer.getSettings(), prize);
+    const note = auto.on ? "Auto-approved: Kudos is ordering it from Tremendous and will send them the link." : auto.reason;
+    if (slack || auto.on) {
       after(async () => {
-        const result = await notifyAdminsOfRequest({ store: writer, slack }, redemption);
-        if (result.errors.length > 0) console.error("new request notice errors", redemption.id, result.errors);
+        if (slack) {
+          const result = await notifyAdminsOfRequest({ store: writer, slack }, redemption, note);
+          if (result.errors.length > 0) console.error("new request notice errors", redemption.id, result.errors);
+        }
+        if (auto.on) {
+          try {
+            await autoApproveGiftCard({ store: writer, slack }, redemption);
+          } catch (error) {
+            console.error("auto-approve failed", redemption.id, error instanceof Error ? error.name : typeof error);
+          }
+        }
       });
     }
   } catch (error) {

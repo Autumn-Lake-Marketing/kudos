@@ -154,15 +154,18 @@ describe("Tremendous on: success", () => {
     expect(entries(id)).toEqual(["hold", "spend"]);
   });
 
-  it("the admin action orders it and the requester gets the link in a Slack DM (never in the alert text)", async () => {
+  it("the admin action orders it, DMs the requester the link (never in the alert text) and marks it delivered", async () => {
     useEnv(TREMENDOUS_ON);
     const id = await approvedGiftCard();
     const result = await actions.transitionRedemptionAction(null, form({ id, to: "ordered" }));
     expect(result).toEqual({
       ok: true,
-      message: `Ordered from Tremendous (order ${fake.orders[0]!.id}). 250 points are now spent and the gift card link was saved; they'll get it in a Slack DM.`,
+      message: `Ordered from Tremendous (order ${fake.orders[0]!.id}). 250 points are now spent and the gift card link was sent to them in a Slack DM, so it's marked delivered.`,
     });
     expect(JSON.stringify(result)).not.toContain("FAKELINK");
+    // Delivered as soon as the DM went out: nothing for the admin to mark.
+    expect(get(id)).toMatchObject({ status: "delivered", providerStatus: "placed" });
+    expect(entries(id)).toEqual(["hold", "spend"]);
     await flush();
     const requester = ctx.store.people.find((p) => p.id === requesterId)!;
     expect(ctx.slack.posted).toHaveLength(1);
@@ -172,19 +175,18 @@ describe("Tremendous on: success", () => {
     expect(JSON.stringify(dm.blocks)).toMatch(/<https:\/\/testflight\.tremendous\.com\/rewards\/redeem\/FAKELINK-[^|]+\|Open your gift card>/);
     expect(JSON.stringify(dm.blocks)).toContain("Keep this link private");
 
-    // It's ordered now: no decline (fix mistakes with an adjustment), and exports never carry the link.
+    // It's delivered now: no decline (fix mistakes with an adjustment), and exports never carry the link.
     expect(await actions.transitionRedemptionAction(null, form({ id, to: "declined" }))).toMatchObject({
       ok: false,
-      message: "Cannot decline once the order is placed (it is shipped); use a manual points adjustment instead.",
+      message: "Cannot decline once the order is placed (it is delivered); use a manual points adjustment instead.",
     });
     for (const csv of [await (await exportRedemptions()).text(), await (await exportLedger()).text()]) {
       expect(csv).not.toMatch(/FAKELINK|rewards\/redeem/);
     }
-    // Marking it delivered later doesn't send the link a second time.
-    await actions.transitionRedemptionAction(null, form({ id, to: "delivered" }));
+    // No second "delivered" step, and the link was sent exactly once.
+    expect(await actions.transitionRedemptionAction(null, form({ id, to: "delivered" }))).toMatchObject({ ok: false });
     await flush();
-    expect(ctx.slack.posted).toHaveLength(2);
-    expect(JSON.stringify(ctx.slack.posted[1]!.blocks)).not.toContain("FAKELINK");
+    expect(ctx.slack.posted).toHaveLength(1);
   });
 
   it("the DM shows a link as a link and a pasted code as a code", () => {
@@ -214,7 +216,7 @@ describe("Tremendous on: success", () => {
 
     useEnv(TREMENDOUS_ON);
     expect(await actions.transitionRedemptionAction(null, form({ id, to: "shipped" }))).toMatchObject({ ok: true, message: expect.stringMatching(/^Link saved and sent/) });
-    expect(get(id).status).toBe("shipped");
+    expect(get(id).status).toBe("delivered");
     expect(await ctx.store.getGiftCardCode(id)).toMatch(/FAKELINK-/);
     expect(fake.purchases).toBe(1);
     expect(posts("POST", /^\/orders$/)).toBe(1);
@@ -236,7 +238,7 @@ describe("Tremendous on: failures stay approved, keep the hold, and retry safely
 
     const retried = await actions.transitionRedemptionAction(null, form({ id, to: "ordered" }));
     expect(retried).toMatchObject({ ok: true, message: expect.stringMatching(/^Ordered from Tremendous/) });
-    expect(get(id)).toMatchObject({ status: "shipped", providerStatus: "placed", providerMessage: null });
+    expect(get(id)).toMatchObject({ status: "delivered", providerStatus: "placed", providerMessage: null });
     expect(fake.purchases).toBe(1);
     expect(entries(id)).toEqual(["hold", "spend"]);
   });
@@ -278,7 +280,7 @@ describe("Tremendous on: failures stay approved, keep the hold, and retry safely
     });
     const checked = await actions.checkVendorOrderAction(null, form({ id }));
     expect(checked).toMatchObject({ ok: true, message: expect.stringMatching(/^Ordered from Tremendous/) });
-    expect(get(id).status).toBe("shipped");
+    expect(get(id).status).toBe("delivered");
     expect(fake.purchases).toBe(1);
     expect(posts("POST", /^\/orders$/)).toBe(1);
     expect(entries(id)).toEqual(["hold", "spend"]);
@@ -329,7 +331,7 @@ describe("Tremendous on: orders waiting for approval", () => {
 
     fake.setStatus(orderId, "EXECUTED");
     expect(await actions.checkVendorOrderAction(null, form({ id }))).toMatchObject({ ok: true, message: expect.stringMatching(/^Ordered from Tremendous \(order ORD/) });
-    expect(get(id)).toMatchObject({ status: "shipped", providerStatus: "placed" });
+    expect(get(id)).toMatchObject({ status: "delivered", providerStatus: "placed" });
     expect(await ctx.store.getGiftCardCode(id)).toMatch(/FAKELINK-/);
     expect(entries(id)).toEqual(["hold", "spend"]);
     expect(posts("POST", /^\/orders$/)).toBe(1);

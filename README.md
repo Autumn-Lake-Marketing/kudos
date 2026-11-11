@@ -24,10 +24,11 @@ dashboard.
 
 **What's in Phase 2 (points and prizes)**
 
-- **Points with kudos:** everyone gets a monthly giving allowance (100 points by default) that
-  resets on the 1st of the month (no rollover). Add points per person when you give kudos
-  (`/kudos @maya +25 thanks!`, or the points picker in the form). Points you receive never
-  expire. Nobody can give points to themselves.
+- **Points with kudos:** everyone gets a giving allowance (100 points a month by default, reset
+  on the 1st, no rollover). Admins can change the amount and how often it resets (weekly, every
+  two weeks, monthly, quarterly or only by hand), and turn giving on or off for each person.
+  Add points per person when you give kudos (`/kudos @maya +25 thanks!`, or the points picker
+  in the form). Points you receive never expire. Nobody can give points to themselves.
 - **Prize shop:** a balance card on the home page, a **Prizes** catalogue (Gift cards,
   Apparel, Experiences, Give back) with filters, prize pages with amounts or sizes and colors,
   a checkout (with a shipping address for physical items), **My redemptions** with order status,
@@ -198,17 +199,20 @@ redeploy.
 | `/kudos @maya @dan great launch` | Kudos for both (the value is optional) |
 | `/kudos` | Opens the form |
 | `/kudos help` | Shows how it works and the value tags |
-| `/kudos @maya +25 thanks!` | Kudos with 25 points for Maya (from your monthly allowance) |
+| `/kudos @maya +25 thanks!` | Kudos with 25 points for Maya (from your giving allowance) |
 | `/kudos @maya +25 @dan +10 great launch` | Different points for each person |
 | `/kudos @maya @dan +10 great launch` | 10 points each |
-| `/kudos balance` | Points left to give this month, your balance to spend, and a shop link |
+| `/kudos balance` | Points left to give (this month, or your reset period), your balance to spend, and a shop link |
 | `/kudos prizes` | The same, plus prizes you can redeem right now |
 | **⋯ → Give kudos** on a message | Opens the form with the message's author filled in and links that message |
 
 Point amounts are the options set in **Admin → Settings** (0 / 10 / 25 / 50 by default). The
 form has a "Points for each person" picker that shows how many points you have left. Points
 show up in each recipient's DM, not on the public card. If points are turned off, `+25` is
-refused with a short explanation and plain kudos work as before.
+refused with a short explanation and plain kudos work as before. If an admin turned giving off
+for you, the form has no points picker, `/kudos balance` has no "left to give" line, and
+`/kudos @maya +25 thanks!` is sent as a plain kudos with a short note saying it went without
+points.
 
 Value tags are the value name in lowercase with dashes, e.g. `#going-the-extra-mile`. Typing
 the full name (`Going the Extra Mile`) right after the people works too. If a tag isn't a
@@ -235,11 +239,12 @@ their own kudos and the team feed.
 ## Points and the prize shop
 
 **For everyone:** your home page shows **Your balance** (points you can spend, plus any on
-hold) and **Left to give this month**. Open **Prizes**, pick a prize (and an amount or a size
-and color), check out, and the points are **held** right away. An admin approves it, orders it
-and marks it shipped and delivered; you get a Slack DM at each step and can follow it under
-**My redemptions** (tracking link or gift-card code included). If a request is declined, the
-held points come straight back.
+hold) and **Left to give this month** (or this week, this quarter… with the date it resets).
+People with giving turned off don't see that card; they can still receive and spend points.
+Open **Prizes**, pick a prize (and an amount or a size and color), check out, and the points
+are **held** right away. An admin approves it, orders it and marks it shipped and delivered;
+you get a Slack DM at each step and can follow it under **My redemptions** (tracking link or
+gift-card code included). If a request is declined, the held points come straight back.
 
 **How points are counted:** an append-only ledger records every change (kudos points, holds,
 returned holds, final spends and admin adjustments with a reason). Balances are always worked
@@ -266,20 +271,45 @@ in **Admin → Points**.
   unpublish or archive (hides it from the shop but keeps its history). The seeded prizes are
   labeled **Example**: edit or archive them. Use your own photos or generic images, not other
   companies' logos.
-- **Admin → Redemptions:** the fulfillment queue (oldest first). Approve, decline (with an
-  optional note), mark ordered, shipped (paste the tracking link, or the gift-card code) and
-  delivered. With Tremendous on, gift cards are ordered there instead and the link is sent for
-  you (see [Gift cards through Tremendous](#gift-cards-through-tremendous-sandbox)). New
-  requests are announced in the channel you pick in Settings, or DM'd to each admin.
-- **Admin → Points:** manual adjustments (reason required), everyone's balances, recent
+- **Admin → Redemptions:** the fulfillment queue (oldest first). **Approve**, **Decline (return
+  points)** (with an optional note), mark ordered, shipped (paste the tracking link, or the
+  gift-card code) and delivered. With Tremendous on, gift cards are ordered there instead, and
+  the link is sent and the request marked delivered for you (see
+  [Gift cards through Tremendous](#gift-cards-through-tremendous-sandbox)). New requests are
+  announced in the channel you pick in Settings, or DM'd to each admin.
+- **Admin → Points:** **Who can give points** (one row per person: a **Giving on** switch and,
+  while it's on, their own amount and reset period; leave them blank for the company default;
+  **Save** per row, **Reset now** gives them a fresh allowance), manual adjustments (reason
+  required), everyone's balances (with "used / allowance" for people who can give), recent
   ledger entries, and CSV exports of the ledger and of redemptions (gift-card codes are never
   exported).
-- **Admin → Settings → Points & prizes:** turn points on or off, the monthly allowance, the
-  point options, the leaderboard, the value of a point for budgeting (default **1 point =
-  $0.10**) and where new requests are announced. The **monthly spend estimate** (points spent on
-  placed orders this month × that value) shows here, on the Points page and in Analytics, next to
-  points given and redeemed. It's a planning estimate, not a payment system.
+- **Admin → Settings → Points & prizes:** turn points on or off; the giving defaults for anyone
+  without their own setting (giving on or off, the allowance amount, and how often it resets:
+  weekly, every two weeks, monthly, quarterly, or manual); the point options, the leaderboard,
+  the value of a point for budgeting (default **1 point = $0.10**), where new requests are
+  announced, and **Gift card requests**: *Manual approval* (the default) or *Auto-approve gift
+  cards*. **Reset allowances now** gives everyone a fresh allowance from that moment. The
+  **monthly spend estimate** (points spent on placed orders this month × that value) shows here,
+  on the Points page and in Analytics, next to points given and redeemed. It's a planning
+  estimate, not a payment system.
 - The **weekly recap** adds the week's top point earners when points are on.
+
+**Giving allowances in detail:** a person's own amount, reset period and on/off switch win; a
+blank one means the company default. Allowances reset in `KUDOS_TIMEZONE`: **weekly** on Sunday
+(weeks run Sunday to Saturday, as in the recap), **every two weeks** on alternate Sundays counted
+from Sunday Jan 4 2026, **monthly** on the 1st, **quarterly** on Jan 1, Apr 1, Jul 1 and Oct 1,
+and **manual** only when an admin presses a reset. A reset (one person's **Reset now**, or
+**Reset allowances now** for everyone) starts a fresh allowance from that moment whatever the
+period. Unused points never roll over. With giving off, someone can still send plain kudos and
+earn and spend points; the database refuses any points they try to attach.
+
+**Auto-approve gift cards:** with this on and Tremendous ordering on, a gift-card request is
+approved and ordered from Tremendous right after checkout, and the person gets the link in a
+Slack DM (it's then marked delivered). It goes through exactly the same steps and checks as an
+admin's order (one spend, never bought twice) and still shows in **Admin → Redemptions**. If
+Tremendous refuses it or it's waiting there, it stays approved for an admin, as usual. With
+Tremendous off, auto-approve doesn't order anything: gift cards wait for manual approval, and
+Settings, the queue and the admins' notice say why. Other prize types always wait for an admin.
 
 Gift-card codes are only visible to the person who redeemed and to admins, and are never logged
 or exported.
@@ -322,7 +352,7 @@ sent).
 
 | What Tremendous says | What Kudos does | Points |
 | --- | --- | --- |
-| Done | Marks it **Ordered**, saves the gift card link and marks it **Shipped**; the person gets a Slack DM with an "Open your gift card" link (and sees it on their redemption page) | Spent once, at Ordered |
+| Done | Marks it **Ordered**, saves the gift card link, DMs it to the person ("Open your gift card"; also on their redemption page) and marks it **Delivered** as soon as the DM goes out. Nothing to mark by hand. If the DM can't go out (Slack not connected, they aren't linked to Slack, Slack refused it) it stays **Shipped** and the queue says why, with **Send the link** and **Mark delivered** | Spent once, at Ordered |
 | Done, but the link couldn't be fetched | Marks it **Ordered** with a note; press **Send the link** to fetch and send it | Spent once, at Ordered |
 | Waiting (e.g. the order needs approval in Tremendous) | Stays **Approved** with the Tremendous order id; press **Check Tremendous** later | Still on hold |
 | Not confirmed (timeout, network error, Tremendous server error) | Stays **Approved**, marked "not confirmed"; press **Check Tremendous** | Still on hold |
@@ -342,7 +372,8 @@ admin pages never include the API key or a link.
 
 **Turning it off:** clear `KUDOS_TREMENDOUS_ENABLED` (or set it to anything but `1`). Gift cards
 go back to being fulfilled by hand. Requests that Tremendous already completed can still be
-marked delivered by hand.
+marked delivered by hand. Pasted gift-card codes (Tremendous off) keep the manual steps:
+**Send the code**, then **Mark delivered**.
 
 ### Turning Tremendous on for staging (Avi)
 
@@ -379,6 +410,26 @@ deciding the budget guardrails (who approves, spending caps).
    the same `transition_redemption` database function, so points rules don't change.
 4. **Put the keys in Vercel's environment variables only**, never in the repo (they stay empty
    in `.env.example`).
+
+## Turning on the giving controls for staging (Avi)
+
+Nothing here has been applied or deployed. `vercel.json` turns off automatic Vercel builds for
+`feat/kudos-giving-controls`, because the code reads the new columns and table.
+
+1. **Database first.** In the staging Supabase **SQL Editor**, run
+   `supabase/migrations/20261111000200_giving_controls.sql` (after the Phase 2 and Tremendous
+   migrations). It adds four settings columns, the `people_giving_settings` table (with row
+   level security), two small helper functions, and updates `create_kudos_with_points()` and
+   `points_config()`. It only touches Kudos tables, keeps every existing row, is safe to run
+   twice, and its defaults are today's behavior (giving on for everyone, 100 points, monthly,
+   gift cards approved by hand), so the current app keeps working on top of it.
+2. **Then the code:** merge this branch into the Phase 1 branch so staging redeploys with it.
+3. **Try it** (with `KUDOS_OPEN_ACCESS=1` you're Avi, an admin): in **Admin → Points → Who can
+   give points**, turn giving off for one person and give another a weekly amount; check their
+   home page and `/kudos balance`. Try **Reset allowances now** in Settings. With Tremendous on,
+   order a gift card and check it ends up **Delivered**; then try **Auto-approve gift cards**.
+
+No new environment variables are needed.
 
 ## Trying Phase 2 on staging (later)
 
@@ -458,5 +509,5 @@ npm run build && npm run lint && npm run typecheck && npm test
 | Prize shop and redemptions | `src/app/{prizes,redemptions,leaderboard}`, `src/app/admin/{prizes,redemptions,points}` |
 | Fulfillment providers | `src/lib/fulfillment` (manual, Tremendous in `tremendous/`, Printful stub) |
 | Data access | `src/lib/data` (Supabase, or in-memory for tests and demo) |
-| Database | `supabase/migrations` (Phase 2: `20261110…`, Tremendous: `20261111…`, not applied yet), `supabase/seed.sql` |
+| Database | `supabase/migrations` (Phase 2: `20261110…`, Tremendous: `20261111000100…`, giving controls: `20261111000200…`, not applied yet), `supabase/seed.sql` |
 | Slack app | `slack/manifest.yml` |

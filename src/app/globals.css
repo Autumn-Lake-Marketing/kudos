@@ -769,6 +769,27 @@ th {
   width: 10rem;
 }
 
+/* Giving allowances (Admin > Points): the amount and period only apply while giving is on. */
+
+.giving-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+}
+
+.giving-fields {
+  display: contents;
+}
+
+.giving-row:has(input[name="canGive"]:not(:checked)) .giving-fields {
+  display: none;
+}
+
+.giving-fields .field input {
+  width: 8rem;
+}
+
 /* Points */
 
 .points-cards {

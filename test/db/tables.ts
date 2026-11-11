@@ -11,4 +11,7 @@ export const PHASE2_TABLES = [
   "redemptions",
 ];
 
-export const ALL_TABLES = [...PHASE1_TABLES, ...PHASE2_TABLES].sort();
+/** Giving controls: per-person allowance overrides. */
+export const GIVING_TABLES = ["people_giving_settings"];
+
+export const ALL_TABLES = [...PHASE1_TABLES, ...PHASE2_TABLES, ...GIVING_TABLES].sort();

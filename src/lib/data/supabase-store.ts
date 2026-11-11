@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { PRIZE_IMAGE_BUCKET } from "@/lib/config";
 import type {
+  AllowancePeriod,
   CelebrationDate,
   CelebrationKind,
   CompanyValue,
@@ -9,7 +10,9 @@ import type {
   KudosSource,
   LedgerEntry,
   LedgerKind,
+  GiftCardApproval,
   Person,
+  PersonGiving,
   PointsConfig,
   Prize,
   PrizeCategory,
@@ -29,6 +32,7 @@ import {
   type NewKudos,
   type NewKudosWithPoints,
   type NewRedemption,
+  type PersonGivingInput,
   type PointsAdjustmentInput,
   type PrizeImageInput,
   type PrizeInput,
@@ -90,12 +94,35 @@ interface SettingsRow {
   last_recap_week_start: string | null;
   last_celebrations_date: string | null;
   points_enabled: boolean;
+  giving_enabled_default: boolean;
   monthly_allowance: number;
+  allowance_period: AllowancePeriod;
+  allowance_reset_at: string | null;
   point_options: number[];
   leaderboard_enabled: boolean;
   /** numeric comes back from PostgREST as a number or a string. */
   dollars_per_point: number | string;
   fulfillment_channel_id: string | null;
+  gift_card_approval: GiftCardApproval;
+}
+
+interface PersonGivingRow {
+  person_id: string;
+  can_give: boolean | null;
+  allowance: number | null;
+  reset_period: AllowancePeriod | null;
+  manual_reset_at: string | null;
+}
+
+/** What points_config() returns (members may call it; settings itself is admins only). */
+interface PointsConfigRow {
+  points_enabled: boolean;
+  monthly_allowance: number;
+  point_options: number[];
+  leaderboard_enabled: boolean;
+  giving_enabled_default: boolean;
+  allowance_period: AllowancePeriod;
+  allowance_reset_at: string | null;
 }
 
 interface LedgerRow {
@@ -213,6 +240,16 @@ function toLedger(r: LedgerRow): LedgerEntry {
     reason: r.reason,
     createdBy: r.created_by,
     createdAt: new Date(r.created_at),
+  };
+}
+
+function toPersonGiving(r: PersonGivingRow): PersonGiving {
+  return {
+    personId: r.person_id,
+    canGive: r.can_give,
+    allowance: r.allowance,
+    resetPeriod: r.reset_period,
+    manualResetAt: date(r.manual_reset_at),
   };
 }
 
@@ -384,11 +421,15 @@ function toSettings(r: SettingsRow): Settings {
     lastRecapWeekStart: r.last_recap_week_start,
     lastCelebrationsDate: r.last_celebrations_date,
     pointsEnabled: r.points_enabled,
+    givingEnabledDefault: r.giving_enabled_default,
     monthlyAllowance: r.monthly_allowance,
+    allowancePeriod: r.allowance_period,
+    allowanceResetAt: date(r.allowance_reset_at),
     pointOptions: [...r.point_options].sort((a, b) => a - b),
     leaderboardEnabled: r.leaderboard_enabled,
     dollarsPerPoint: Number(r.dollars_per_point),
     fulfillmentChannelId: r.fulfillment_channel_id,
+    giftCardApproval: r.gift_card_approval,
   };
 }
 
@@ -401,7 +442,11 @@ function settingsColumns(s: Partial<Settings>): Partial<SettingsRow> {
   if (s.lastRecapWeekStart !== undefined) out.last_recap_week_start = s.lastRecapWeekStart;
   if (s.lastCelebrationsDate !== undefined) out.last_celebrations_date = s.lastCelebrationsDate;
   if (s.pointsEnabled !== undefined) out.points_enabled = s.pointsEnabled;
+  if (s.givingEnabledDefault !== undefined) out.giving_enabled_default = s.givingEnabledDefault;
   if (s.monthlyAllowance !== undefined) out.monthly_allowance = s.monthlyAllowance;
+  if (s.allowancePeriod !== undefined) out.allowance_period = s.allowancePeriod;
+  if (s.allowanceResetAt !== undefined) out.allowance_reset_at = s.allowanceResetAt?.toISOString() ?? null;
+  if (s.giftCardApproval !== undefined) out.gift_card_approval = s.giftCardApproval;
   if (s.pointOptions !== undefined) out.point_options = s.pointOptions;
   if (s.leaderboardEnabled !== undefined) out.leaderboard_enabled = s.leaderboardEnabled;
   if (s.dollarsPerPoint !== undefined) out.dollars_per_point = s.dollarsPerPoint;
@@ -568,18 +613,59 @@ export class SupabaseStore implements KudosStore {
   // ---------------------------------------------------------------------------
 
   async getPointsConfig(): Promise<PointsConfig> {
-    const row = check(await this.db.rpc("points_config").single(), "points config") as {
-      points_enabled: boolean;
-      monthly_allowance: number;
-      point_options: number[];
-      leaderboard_enabled: boolean;
-    };
+    const row = check(await this.db.rpc("points_config").single(), "points config") as PointsConfigRow;
     return {
       pointsEnabled: row.points_enabled,
       monthlyAllowance: row.monthly_allowance,
       pointOptions: [...row.point_options].sort((a, b) => a - b),
       leaderboardEnabled: row.leaderboard_enabled,
+      givingEnabledDefault: row.giving_enabled_default,
+      allowancePeriod: row.allowance_period,
+      allowanceResetAt: date(row.allowance_reset_at),
     };
+  }
+
+  async getPersonGiving(personId: string) {
+    const res = await this.db.from("people_giving_settings").select("*").eq("person_id", personId).maybeSingle();
+    if (res.error) throw new Error(`get giving settings: ${res.error.message}`);
+    return res.data ? toPersonGiving(res.data as PersonGivingRow) : null;
+  }
+
+  async listPersonGiving() {
+    return (check(await this.db.from("people_giving_settings").select("*"), "list giving settings") as PersonGivingRow[]).map(toPersonGiving);
+  }
+
+  async savePersonGiving(input: PersonGivingInput) {
+    // Only these columns are sent, so an existing row keeps its manual_reset_at.
+    const row = check(
+      await this.db
+        .from("people_giving_settings")
+        .upsert(
+          { person_id: input.personId, can_give: input.canGive, allowance: input.allowance, reset_period: input.resetPeriod },
+          { onConflict: "person_id" },
+        )
+        .select("*")
+        .single(),
+      "save giving settings",
+    ) as PersonGivingRow;
+    return toPersonGiving(row);
+  }
+
+  async resetAllowances(personId: string | null) {
+    const at = new Date().toISOString();
+    if (personId === null) {
+      check(await this.db.from("settings").update({ allowance_reset_at: at }).eq("id", true).select("id").single(), "reset allowances");
+      return;
+    }
+    // A new row leaves the other columns null (= the defaults); an existing one keeps them.
+    check(
+      await this.db
+        .from("people_giving_settings")
+        .upsert({ person_id: personId, manual_reset_at: at }, { onConflict: "person_id" })
+        .select("person_id")
+        .single(),
+      "reset allowance",
+    );
   }
 
   async listLedger(query: LedgerQuery = {}) {
