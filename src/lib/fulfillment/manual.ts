@@ -1,9 +1,10 @@
 import type { FulfillmentOrder, FulfillmentProvider } from "./provider";
 
-/** The default (and in Phase 2 the only live) provider: an admin does the ordering by hand. */
+/** The default provider: an admin does the ordering by hand. */
 export class ManualProvider implements FulfillmentProvider {
   readonly id = "manual" as const;
   readonly label = "Manual (an admin orders it)";
+  readonly automatic = false;
 
   isEnabled() {
     return true;

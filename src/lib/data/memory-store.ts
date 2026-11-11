@@ -30,6 +30,7 @@ import {
   type PrizeImageInput,
   type PrizeInput,
   type PrizeQuery,
+  type ProviderAttemptInput,
   type RedemptionQuery,
   type RedemptionTransitionInput,
   type SlackPersonInput,
@@ -336,12 +337,14 @@ export class MemoryStore implements KudosStore {
     const denomPlan = syncChildren(denominations, input.denominations, denominationKey, denominationKey);
     for (const id of denomPlan.deactivate) denominations.find((d) => d.id === id)!.isActive = false;
     for (const u of denomPlan.update) {
-      const { id: _id, ...fields } = u.input;
-      Object.assign(denominations.find((d) => d.id === u.id)!, fields, { sortOrder: u.sortOrder });
+      const { id: _id, tremendousProductId, ...fields } = u.input;
+      const row = denominations.find((d) => d.id === u.id)!;
+      // Left out = keep the saved product mapping.
+      Object.assign(row, fields, { sortOrder: u.sortOrder, tremendousProductId: tremendousProductId === undefined ? row.tremendousProductId : tremendousProductId });
     }
     for (const i of denomPlan.insert) {
-      const { id: _id, ...fields } = i.input;
-      denominations.push({ ...fields, id: newId(), prizeId, sortOrder: i.sortOrder });
+      const { id: _id, tremendousProductId, ...fields } = i.input;
+      denominations.push({ ...fields, id: newId(), prizeId, sortOrder: i.sortOrder, tremendousProductId: tremendousProductId ?? null });
     }
     const variants = (existing?.variants ?? []).map((v) => ({ ...v }));
     const variantPlan = syncChildren(variants, input.variants, variantKey, variantKey);
@@ -505,6 +508,9 @@ export class MemoryStore implements KudosStore {
       adminNote: null,
       provider: "manual",
       providerRef: null,
+      providerStatus: null,
+      providerMessage: null,
+      providerUpdatedAt: null,
       requestedAt: this.now(),
       approvedAt: null,
       orderedAt: null,
@@ -522,6 +528,8 @@ export class MemoryStore implements KudosStore {
     if (!r) throw new PointsRuleError("Redemption not found");
     const plan = planTransition(r.status, input.to);
     if (!plan.ok) throw new PointsRuleError(plan.message);
+    const vendorBlock = vendorGuard(r, input.to);
+    if (vendorBlock) throw new PointsRuleError(vendorBlock);
     const prize = this.prizes.find((p) => p.id === r.prizeId);
     const code = input.giftCardCode?.trim() || null;
     if (code && prize?.type !== "gift_card") throw new PointsRuleError("Only gift cards have a code");
@@ -541,7 +549,37 @@ export class MemoryStore implements KudosStore {
     return clone(r);
   }
 
+  /** Mirrors record_redemption_provider(). */
+  async recordProviderAttempt(input: ProviderAttemptInput) {
+    const r = this.redemptions.find((x) => x.id === input.redemptionId);
+    if (!r) throw new PointsRuleError("Redemption not found");
+    if (r.status !== "approved" && r.status !== "ordered") {
+      throw new PointsRuleError(`Only approved or ordered redemptions go to a fulfillment provider (this one is ${r.status})`);
+    }
+    if (r.providerStatus === "placed" && input.status !== "placed") {
+      throw new PointsRuleError(`That ${r.provider} order was already completed, so it can't go back to ${input.status}`);
+    }
+    r.provider = input.provider;
+    r.providerStatus = input.status;
+    r.providerRef = input.providerRef?.trim() || r.providerRef;
+    r.providerMessage = input.message?.trim().slice(0, 500) || null;
+    r.providerUpdatedAt = this.now();
+    return clone(r);
+  }
+
   async getGiftCardCode(redemptionId: string) {
     return this.giftCardCodes.get(redemptionId) ?? null;
   }
+}
+
+/** Mirrors the redemptions_vendor_guard trigger: no decline or hand-placed order while a vendor order is open. */
+function vendorGuard(r: Redemption, to: Redemption["status"]): string | null {
+  const vendor = r.provider.charAt(0).toUpperCase() + r.provider.slice(1);
+  if (r.status === "approved" && to === "declined" && (r.providerStatus === "pending" || r.providerStatus === "placed")) {
+    return `A ${vendor} order is open for this redemption, so it can't be declined yet. Check its status first`;
+  }
+  if (r.status === "approved" && to === "ordered" && r.providerStatus === "pending") {
+    return `A ${vendor} order is still pending for this redemption. Check its status instead of ordering it again`;
+  }
+  return null;
 }

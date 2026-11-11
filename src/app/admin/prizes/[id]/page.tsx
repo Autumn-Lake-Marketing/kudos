@@ -5,8 +5,16 @@ import { PrizeFields } from "@/components/admin/PrizeFields";
 import { PrizeImage } from "@/components/shop/PrizeImage";
 import { requireAdminPage } from "@/lib/auth/guards";
 import { getUserStore } from "@/lib/data";
-import { TYPE_LABELS } from "@/lib/points/catalogue";
-import { duplicatePrizeAction, removePrizeImageAction, savePrizeAction, setPrizeFlagsAction } from "../../points-actions";
+import type { Prize } from "@/lib/domain/types";
+import { providerFor } from "@/lib/fulfillment/registry";
+import { formatDenomination, TYPE_LABELS } from "@/lib/points/catalogue";
+import {
+  duplicatePrizeAction,
+  removePrizeImageAction,
+  savePrizeAction,
+  searchTremendousProductsAction,
+  setPrizeFlagsAction,
+} from "../../points-actions";
 
 export const dynamic = "force-dynamic";
 
@@ -75,6 +83,45 @@ export default async function EditPrizePage({
           <PrizeFields type={prize.type} prize={prize} dollarsPerPoint={settings.dollarsPerPoint} />
         </ActionForm>
       </section>
+
+      {prize.type === "gift_card" ? <TremendousProducts prize={prize} /> : null}
     </main>
+  );
+}
+
+/** Tremendous product lookup for mapping this gift card's amounts (searches only when Tremendous is on). */
+function TremendousProducts({ prize }: { prize: Prize }) {
+  const on = providerFor({ type: "gift_card" }).id === "tremendous";
+  const amounts = prize.denominations.filter((d) => d.isActive);
+  return (
+    <section className="card">
+      <h2>Tremendous products</h2>
+      <ul className="small">
+        {amounts.map((d) => (
+          <li key={d.id}>
+            {formatDenomination(d.valueCents)}:{" "}
+            {d.tremendousProductId ? (
+              <code>{d.tremendousProductId}</code>
+            ) : (
+              <span className="muted">{on ? "not linked yet, so it can't be ordered through Tremendous" : "not linked"}</span>
+            )}
+          </li>
+        ))}
+      </ul>
+      {on ? (
+        <ActionForm action={searchTremendousProductsAction} submitLabel="Search Tremendous" className="inline-form">
+          <input type="hidden" name="prizeId" value={prize.id} />
+          <label className="field">
+            <span>Product name or ID</span>
+            <input name="query" required minLength={2} maxLength={80} placeholder="e.g. coffee" autoComplete="off" />
+          </label>
+        </ActionForm>
+      ) : (
+        <p className="muted small">
+          Tremendous ordering is off (<code>KUDOS_TREMENDOUS_ENABLED</code> isn&apos;t <code>1</code>), so gift cards are bought by hand and
+          these IDs aren&apos;t used. You can still save IDs ahead of time.
+        </p>
+      )}
+    </section>
   );
 }

@@ -5,8 +5,9 @@ import { MemoryStore } from "@/lib/data/memory-store";
 import { fulfil, type FulfilInput } from "@/lib/fulfillment/fulfil";
 import { ManualProvider } from "@/lib/fulfillment/manual";
 import { ProviderDisabledError, ProviderNotImplementedError, type FulfillmentOrder } from "@/lib/fulfillment/provider";
-import { providerEnv, providerFor, providerStatuses } from "@/lib/fulfillment/registry";
-import { PrintfulProvider, TremendousGiftCardProvider } from "@/lib/fulfillment/stubs";
+import { providerEnv, providerFor, providerForRedemption, providerStatuses } from "@/lib/fulfillment/registry";
+import { PrintfulProvider } from "@/lib/fulfillment/stubs";
+import { TremendousGiftCardProvider } from "@/lib/fulfillment/tremendous/provider";
 import { buildFakeData } from "@/lib/seed/fake-data";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -14,6 +15,7 @@ const PROVIDER_ENV = [
   "KUDOS_TREMENDOUS_ENABLED",
   "KUDOS_TREMENDOUS_API_KEY",
   "KUDOS_TREMENDOUS_FUNDING_SOURCE_ID",
+  "KUDOS_TREMENDOUS_BASE_URL",
   "KUDOS_PRINTFUL_ENABLED",
   "KUDOS_PRINTFUL_API_KEY",
   "KUDOS_PRINTFUL_STORE_ID",
@@ -107,27 +109,53 @@ describe("with every provider flag off (the default)", () => {
   });
 });
 
-describe("with a flag turned on (still dark)", () => {
-  it("routes that prize type to the stub, which refuses with 'stub only' and records nothing", async () => {
+describe("with a flag turned on", () => {
+  it("routes only that prize type to its adapter; everything else stays manual", () => {
     const env = { KUDOS_TREMENDOUS_ENABLED: "1" };
     expect(providerFor({ type: "gift_card" }, env)).toBeInstanceOf(TremendousGiftCardProvider);
-    expect(providerFor({ type: "apparel" }, env)).toBeInstanceOf(ManualProvider);
+    for (const type of ["custom", "apparel", "donation"] as const) expect(providerFor({ type }, env)).toBeInstanceOf(ManualProvider);
     expect(providerFor({ type: "apparel" }, { KUDOS_PRINTFUL_ENABLED: "1" })).toBeInstanceOf(PrintfulProvider);
+    expect(providerFor({ type: "gift_card" }, { KUDOS_PRINTFUL_ENABLED: "1" })).toBeInstanceOf(ManualProvider);
+  });
 
+  it("a gift card ordered by hand stays manual after Tremendous is turned on (no HTTP)", async () => {
+    const env = { KUDOS_TREMENDOUS_ENABLED: "1" };
     const gift = byStatus("ordered");
-    const ledger = store.ledger.length;
-    await expect(fulfil(store, step(gift.id, "shipped", { giftCardCode: "TEST-CODE-4444" }), env)).rejects.toBeInstanceOf(ProviderNotImplementedError);
-    expect(store.ledger).toHaveLength(ledger);
-    expect(store.redemptions.find((r) => r.id === gift.id)!.status).toBe("ordered");
-    expect(await store.getGiftCardCode(gift.id)).toBeNull();
+    expect(providerForRedemption({ type: "gift_card" }, gift, env)).toBeInstanceOf(ManualProvider);
+    await fulfil(store, step(gift.id, "shipped", { giftCardCode: "TEST-CODE-4444" }), env);
+    expect(await store.getGiftCardCode(gift.id)).toBe("TEST-CODE-4444");
+    expect(store.redemptions.find((r) => r.id === gift.id)).toMatchObject({ status: "shipped", provider: "manual", providerStatus: null });
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it("refuses to place an order, so no points are spent", async () => {
+  it("Tremendous turned on without its settings refuses clearly, records why, and spends nothing (no HTTP)", async () => {
+    const env = { KUDOS_TREMENDOUS_ENABLED: "1" };
+    const approved = store.redemptions.find((r) => r.denominationId && (r.status === "requested" || r.status === "approved"))!;
+    if (approved.status === "requested") await fulfil(store, step(approved.id, "approved"));
+    const ledger = store.ledger.length;
+    await expect(fulfil(store, step(approved.id, "ordered"), env)).rejects.toThrow(/Tremendous is turned on but not set up: KUDOS_TREMENDOUS_API_KEY is empty/);
+    expect(store.ledger).toHaveLength(ledger);
+    expect(store.redemptions.find((r) => r.id === approved.id)).toMatchObject({ status: "approved", provider: "tremendous", providerStatus: "failed" });
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("the Printful stub refuses every later step too, as before", async () => {
+    const shirt = store.redemptions.find((r) => r.variantId && r.status === "ordered") ?? store.redemptions.find((r) => r.variantId && r.status === "shipped")!;
+    const env = { KUDOS_PRINTFUL_ENABLED: "1" };
+    expect(providerForRedemption({ type: "apparel" }, shirt, env)).toBeInstanceOf(PrintfulProvider);
+    const to = shirt.status === "ordered" ? "shipped" : "delivered";
+    await expect(fulfil(store, step(shirt.id, to, { trackingUrl: "https://tracking.example.com/Q" }), env)).rejects.toBeInstanceOf(ProviderNotImplementedError);
+    expect(store.redemptions.find((r) => r.id === shirt.id)!.status).toBe(shirt.status);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("the Printful stub refuses to place an order, so no points are spent", async () => {
     const shirt = store.redemptions.find((r) => r.status === "requested" && r.variantId)!;
     await fulfil(store, step(shirt.id, "approved"), { KUDOS_PRINTFUL_ENABLED: "1" });
     const spends = store.ledger.filter((e) => e.kind === "spend").length;
+    await expect(fulfil(store, step(shirt.id, "ordered"), { KUDOS_PRINTFUL_ENABLED: "1" })).rejects.toBeInstanceOf(ProviderNotImplementedError);
     await expect(fulfil(store, step(shirt.id, "ordered"), { KUDOS_PRINTFUL_ENABLED: "1" })).rejects.toThrow(/stub in this phase: no order was placed/);
+    expect(store.redemptions.find((r) => r.id === shirt.id)).toMatchObject({ status: "approved", provider: "manual", providerStatus: null });
     expect(store.ledger.filter((e) => e.kind === "spend")).toHaveLength(spends);
     expect(fetchSpy).not.toHaveBeenCalled();
   });

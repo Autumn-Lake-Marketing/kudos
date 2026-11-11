@@ -2,7 +2,8 @@ import { ActionForm } from "@/components/ActionForm";
 import { requireAdminPage } from "@/lib/auth/guards";
 import { appTimezone } from "@/lib/config";
 import { getAdminDeps } from "@/lib/data";
-import { providerStatuses } from "@/lib/fulfillment/registry";
+import { providerEnv, providerStatuses } from "@/lib/fulfillment/registry";
+import { TremendousGiftCardProvider } from "@/lib/fulfillment/tremendous/provider";
 import { formatUsd, monthWindow, spendEstimate } from "@/lib/points/math";
 import type { SlackChannel } from "@/lib/slack/client";
 import { saveSettingsAction } from "../actions";
@@ -42,6 +43,18 @@ export default async function SettingsPage() {
   const settings = await store.getSettings();
   const month = monthWindow(new Date(), appTimezone());
   const estimate = spendEstimate(await store.listLedger({ kinds: ["spend"], from: month.start, to: month.end }), month, settings.dollarsPerPoint);
+  // One cheap GET when Tremendous is on; nothing at all when it's off.
+  const tremendous = new TremendousGiftCardProvider(providerEnv());
+  let balance: string | null = null;
+  if (tremendous.isEnabled()) {
+    try {
+      const b = await tremendous.balance();
+      const amount = b.amount === null ? "unknown" : b.currency === "USD" ? formatUsd(b.amount) : `${b.amount.toLocaleString("en-US")} ${b.currency}`;
+      balance = `${amount} available (funding source ${b.fundingSourceId}, ${b.method.replace(/_/g, " ")}).`;
+    } catch (error) {
+      balance = `Couldn't read the balance: ${error instanceof Error ? error.message : "unknown error"}`;
+    }
+  }
   let channels: SlackChannel[] | null = null;
   let channelError: string | null = null;
   try {
@@ -118,8 +131,10 @@ export default async function SettingsPage() {
       <section className="card">
         <h2>Fulfillment providers</h2>
         <p className="muted small">
-          Fulfillment is manual in this phase. The gift-card and print-on-demand adapters are stubs: off unless their env flag is{" "}
-          <code>1</code>, and even then they place no orders. See the README before changing anything here.
+          Fulfillment is manual by default. With <code>KUDOS_TREMENDOUS_ENABLED=1</code>, gift cards are bought through Tremendous (its
+          sandbox, with test money, unless <code>KUDOS_TREMENDOUS_BASE_URL</code> points elsewhere) and the gift card link is sent to the
+          person. The print-on-demand adapter is a stub that places no orders. These are env settings in Vercel; see the README before
+          changing anything here.
         </p>
         <table>
           <thead>
@@ -133,18 +148,23 @@ export default async function SettingsPage() {
             {providerStatuses().map((p) => (
               <tr key={p.id}>
                 <td>{p.label}</td>
-                <td>{p.id === "manual" ? "On (default)" : p.enabled ? "Flag on, stub only" : "Off"}</td>
+                <td>{p.id === "manual" ? "On (default)" : !p.enabled ? "Off" : p.id === "tremendous" ? "On: gift cards are ordered here" : "Flag on, stub only"}</td>
                 <td className="small">
                   {Object.keys(p.configured).length === 0
                     ? "Nothing needed"
                     : Object.entries(p.configured)
-                        .map(([name, present]) => `${name}: ${present ? "set" : "empty"}`)
+                        .map(([name, present]) => `${name}: ${present ? "set" : name === "KUDOS_TREMENDOUS_BASE_URL" ? "empty (sandbox)" : "empty"}`)
                         .join(" · ")}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
+        {balance ? (
+          <p className="small">
+            <strong>{tremendous.label}:</strong> {balance}
+          </p>
+        ) : null}
       </section>
       <section className="card">
         <h2>Schedule</h2>

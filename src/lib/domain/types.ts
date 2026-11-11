@@ -116,6 +116,8 @@ export interface PrizeDenomination {
   pointCost: number;
   isActive: boolean;
   sortOrder: number;
+  /** The Tremendous product this amount is bought as (null = not mapped: by hand with Tremendous off, refused with it on). */
+  tremendousProductId: string | null;
 }
 
 export interface PrizeVariant {
@@ -171,6 +173,14 @@ export type RedemptionStatus = "requested" | "approved" | "ordered" | "shipped" 
 
 export type FulfillmentProviderId = "manual" | "tremendous" | "printful";
 
+/**
+ * The latest vendor attempt (null = none; fulfilled by hand).
+ * pending: sent to the vendor or waiting for its approval, not spent yet
+ * placed: the vendor completed the order
+ * failed: the last attempt failed (providerMessage says why)
+ */
+export type ProviderOrderStatus = "pending" | "placed" | "failed";
+
 export interface ShippingAddress {
   name: string;
   line1: string;
@@ -201,6 +211,10 @@ export interface Redemption {
   adminNote: string | null;
   provider: FulfillmentProviderId;
   providerRef: string | null;
+  providerStatus: ProviderOrderStatus | null;
+  /** Why the last vendor attempt failed, or the vendor's waiting state. Safe to show admins. */
+  providerMessage: string | null;
+  providerUpdatedAt: Date | null;
   requestedAt: Date;
   approvedAt: Date | null;
   orderedAt: Date | null;

@@ -4,6 +4,7 @@ import { Header } from "@/components/Header";
 import { StatusBadge, StatusTracker } from "@/components/shop/Status";
 import { appTimezone } from "@/lib/config";
 import { pointsPhrase } from "@/lib/points/math";
+import { isGiftCardLink } from "@/lib/redemptions/notify";
 import { getShopContext } from "@/lib/shop/context";
 
 export const dynamic = "force-dynamic";
@@ -61,7 +62,17 @@ export default async function RedemptionPage({
           </p>
         </section>
 
-        {code ? (
+        {code && isGiftCardLink(code) ? (
+          <section className="card code-card">
+            <h2>Your gift card</h2>
+            <p className="gift-code">
+              <a href={code} target="_blank" rel="noopener noreferrer nofollow" referrerPolicy="no-referrer">
+                Open your gift card ↗
+              </a>
+            </p>
+            <p className="muted small">Keep this link private; it works like cash.</p>
+          </section>
+        ) : code ? (
           <section className="card code-card">
             <h2>Your gift card code</h2>
             <p className="gift-code">

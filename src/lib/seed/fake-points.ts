@@ -140,9 +140,9 @@ export function examplePrizes(): FakePrize[] {
       pointCost: null,
       sortOrder: 5,
       denominations: [
-        { id: optionId(101), prizeId: prizeId(5), valueCents: 1000, pointCost: 100, isActive: true, sortOrder: 0 },
-        { id: optionId(102), prizeId: prizeId(5), valueCents: 2500, pointCost: 250, isActive: true, sortOrder: 1 },
-        { id: optionId(103), prizeId: prizeId(5), valueCents: 5000, pointCost: 500, isActive: true, sortOrder: 2 },
+        { id: optionId(101), prizeId: prizeId(5), valueCents: 1000, pointCost: 100, isActive: true, sortOrder: 0, tremendousProductId: null },
+        { id: optionId(102), prizeId: prizeId(5), valueCents: 2500, pointCost: 250, isActive: true, sortOrder: 1, tremendousProductId: null },
+        { id: optionId(103), prizeId: prizeId(5), valueCents: 5000, pointCost: 500, isActive: true, sortOrder: 2, tremendousProductId: null },
       ],
       images: [image(6, 5, "coffee-card.svg", "Gift card with a coffee cup")],
     },
@@ -298,6 +298,9 @@ export function buildFakePoints(people: Person[], kudos: FakeKudos[], seedWeeks:
       adminNote: plan.note ?? null,
       provider: "manual",
       providerRef: null,
+      providerStatus: null,
+      providerMessage: null,
+      providerUpdatedAt: null,
       minutesAgo,
     };
   });

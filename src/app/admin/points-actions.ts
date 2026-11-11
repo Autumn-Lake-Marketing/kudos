@@ -7,9 +7,12 @@ import { after } from "next/server";
 import { assertAdmin } from "@/lib/auth/guards";
 import { getAdminDeps, getNotificationSlack, getPointsWriter } from "@/lib/data";
 import { PointsRuleError } from "@/lib/data/store";
-import type { RedemptionStatus } from "@/lib/domain/types";
-import { fulfil } from "@/lib/fulfillment/fulfil";
-import { parseTrackingUrl } from "@/lib/points/catalogue";
+import type { KudosStore } from "@/lib/data/store";
+import type { Redemption, RedemptionStatus } from "@/lib/domain/types";
+import { checkVendorOrder, fulfil } from "@/lib/fulfillment/fulfil";
+import { providerEnv } from "@/lib/fulfillment/registry";
+import { amountFits, TremendousGiftCardProvider } from "@/lib/fulfillment/tremendous/provider";
+import { formatDenomination, parseTrackingUrl } from "@/lib/points/catalogue";
 import { parsePointOptions } from "@/lib/points/math";
 import {
   checkImageFile,
@@ -149,10 +152,33 @@ export async function duplicatePrizeAction(_prev: ActionResult, formData: FormDa
 // Fulfillment queue
 // ---------------------------------------------------------------------------
 
+/** DM the requester after the response is sent, if Slack is set up and the status actually moved. */
+function dmAfter(writer: KudosStore, before: RedemptionStatus | null, done: Redemption): boolean {
+  const slack = getNotificationSlack();
+  if (!slack || before === done.status) return false;
+  after(async () => {
+    const result = await notifyRequester({ store: writer, slack }, done);
+    if (result.errors.length > 0) console.error("redemption DM errors", done.id, result.errors);
+  });
+  return true;
+}
+
+/** What a vendor order step did, for the admin (never the link itself). */
+function vendorOutcome(r: Redemption, dm: boolean): ActionResult {
+  const vendor = r.provider === "tremendous" ? "Tremendous" : r.provider;
+  const ref = r.providerRef ? ` (order ${r.providerRef})` : "";
+  if (r.status === "shipped") {
+    return { ok: true, message: `Ordered from ${vendor}${ref}. ${r.points} points are now spent and the gift card link was saved${dm ? "; they'll get it in a Slack DM" : ""}.` };
+  }
+  if (r.status === "ordered") return { ok: true, message: `Ordered from ${vendor}${ref}. ${r.points} points are now spent. Use “Send the link” to send it.` };
+  return { ok: true, message: `${r.providerMessage ?? `Waiting in ${vendor}.`} The points stay on hold.` };
+}
+
 /**
- * Moves a redemption along through its fulfillment provider (manual unless a stub's flag is on)
- * and DMs the requester. Declines return the held points; "ordered" makes the spend final;
- * declining after that is refused by the database.
+ * Moves a redemption along through its fulfillment provider (manual unless a vendor adapter's
+ * flag is on) and DMs the requester. Declines return the held points; "ordered" makes the spend
+ * final; declining after that is refused by the database. With Tremendous on, "ordered" on a
+ * gift card buys it there and, once Tremendous completes it, saves and sends the link.
  */
 export async function transitionRedemptionAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
   const admin = await assertAdmin();
@@ -164,31 +190,24 @@ export async function transitionRedemptionAction(_prev: ActionResult, formData: 
   const giftCardCode = text(formData, "giftCardCode").slice(0, 500) || null;
   const providerRef = text(formData, "providerRef").slice(0, 200) || null;
 
-  let redemption;
+  let redemption: Redemption;
+  let dm = false;
   try {
     const writer = await getPointsWriter();
-    redemption = await fulfil(writer, {
-      redemptionId: text(formData, "id"),
-      to,
-      actor: admin.email,
-      note,
-      trackingUrl: tracking.url,
-      giftCardCode,
-      providerRef,
-    });
-    const slack = getNotificationSlack();
-    if (slack) {
-      const done = redemption;
-      after(async () => {
-        const result = await notifyRequester({ store: writer, slack }, done);
-        if (result.errors.length > 0) console.error("redemption DM errors", done.id, result.errors);
-      });
-    }
+    const id = text(formData, "id");
+    const before = (await writer.getRedemption(id))?.status ?? null;
+    redemption = await fulfil(writer, { redemptionId: id, to, actor: admin.email, note, trackingUrl: tracking.url, giftCardCode, providerRef });
+    dm = dmAfter(writer, before, redemption);
   } catch (error) {
+    revalidateShop();
     return { ok: false, message: errorMessage(error) };
   }
   revalidateShop();
   revalidatePath(`/redemptions/${redemption.id}`);
+  if (redemption.provider !== "manual" && (to === "ordered" || (to === "shipped" && redemption.providerStatus === "placed"))) {
+    if (to === "shipped") return { ok: true, message: `Link saved and ${dm ? "sent to them in a Slack DM" : "shown on their redemption page"}.` };
+    return vendorOutcome(redemption, dm);
+  }
   const messages: Record<Exclude<RedemptionStatus, "requested">, string> = {
     approved: "Approved. The points stay on hold.",
     declined: `Declined. ${redemption.points} points went back to their balance.`,
@@ -196,7 +215,57 @@ export async function transitionRedemptionAction(_prev: ActionResult, formData: 
     shipped: giftCardCode ? "Code saved and sent to them." : "Marked shipped.",
     delivered: "Marked delivered.",
   };
-  return { ok: true, message: `${messages[to]}${getNotificationSlack() ? " They'll get a Slack DM." : ""}` };
+  return { ok: true, message: `${messages[to]}${dm ? " They'll get a Slack DM." : ""}` };
+}
+
+/**
+ * Re-reads a vendor order that's waiting (approval, payment) or was interrupted, and finishes it
+ * if it's done: marks it ordered (one spend), saves the link and DMs it. Never buys anything.
+ */
+export async function checkVendorOrderAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  const admin = await assertAdmin();
+  let redemption: Redemption;
+  let dm = false;
+  try {
+    const writer = await getPointsWriter();
+    redemption = await checkVendorOrder(writer, { redemptionId: text(formData, "id"), actor: admin.email });
+    dm = dmAfter(writer, "approved", redemption);
+  } catch (error) {
+    revalidateShop();
+    return { ok: false, message: errorMessage(error) };
+  }
+  revalidateShop();
+  revalidatePath(`/redemptions/${redemption.id}`);
+  return vendorOutcome(redemption, dm);
+}
+
+/**
+ * Tremendous product search for mapping a gift card's amounts: by exact product id or by name.
+ * Only runs with Tremendous turned on (otherwise no HTTP call is made).
+ */
+export async function searchTremendousProductsAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  await assertAdmin();
+  const query = text(formData, "query").slice(0, 80);
+  if (query.length < 2) return { ok: false, message: "Type at least 2 characters of a product name, or a product ID." };
+  const tremendous = new TremendousGiftCardProvider(providerEnv());
+  if (!tremendous.isEnabled()) return { ok: false, message: "Tremendous ordering is off (KUDOS_TREMENDOUS_ENABLED isn't 1), so there's no catalogue to search." };
+  let amounts: number[] = [];
+  try {
+    const { store } = await getAdminDeps();
+    const prize = await store.getPrize(text(formData, "prizeId"));
+    amounts = (prize?.denominations ?? []).filter((d) => d.isActive).map((d) => d.valueCents);
+    const matches = await tremendous.searchProducts(query);
+    if (matches.length === 0) return { ok: true, message: `No USD products in Tremendous match “${query}”.` };
+    const details = matches.map((m) => {
+      const range = m.min !== null || m.max !== null ? ` · USD ${m.min ?? "?"}–${m.max ?? "?"}` : "";
+      const misfits = amounts.filter((cents) => !amountFits(m, cents)).map(formatDenomination);
+      const fit = amounts.length === 0 ? "" : misfits.length === 0 ? " · fits every amount" : ` · doesn't sell ${misfits.join(", ")}`;
+      return `${m.id} · ${m.name}${m.category ? ` (${m.category.replace(/_/g, " ")})` : ""}${range}${fit}`;
+    });
+    return { ok: true, message: `${matches.length} match${matches.length === 1 ? "" : "es"}. Copy a product ID into the amount's Tremendous product ID field, then save.`, details };
+  } catch (error) {
+    return { ok: false, message: errorMessage(error) };
+  }
 }
 
 // ---------------------------------------------------------------------------

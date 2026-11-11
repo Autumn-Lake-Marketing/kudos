@@ -1,14 +1,16 @@
-import type { Prize } from "@/lib/domain/types";
+import type { Prize, Redemption } from "@/lib/domain/types";
 import { ManualProvider } from "./manual";
 import type { Env, FulfillmentProvider } from "./provider";
-import { PrintfulProvider, TremendousGiftCardProvider } from "./stubs";
+import { PrintfulProvider } from "./stubs";
+import { TremendousGiftCardProvider } from "./tremendous/provider";
 
-/** The env flags and settings the provider stubs look at (so they're documented in one place). */
+/** The env flags and settings the vendor adapters look at (so they're documented in one place). */
 export function providerEnv(): Env {
   return {
     KUDOS_TREMENDOUS_ENABLED: process.env.KUDOS_TREMENDOUS_ENABLED,
     KUDOS_TREMENDOUS_API_KEY: process.env.KUDOS_TREMENDOUS_API_KEY,
     KUDOS_TREMENDOUS_FUNDING_SOURCE_ID: process.env.KUDOS_TREMENDOUS_FUNDING_SOURCE_ID,
+    KUDOS_TREMENDOUS_BASE_URL: process.env.KUDOS_TREMENDOUS_BASE_URL,
     KUDOS_PRINTFUL_ENABLED: process.env.KUDOS_PRINTFUL_ENABLED,
     KUDOS_PRINTFUL_API_KEY: process.env.KUDOS_PRINTFUL_API_KEY,
     KUDOS_PRINTFUL_STORE_ID: process.env.KUDOS_PRINTFUL_STORE_ID,
@@ -16,9 +18,9 @@ export function providerEnv(): Env {
 }
 
 /**
- * Who fulfills a prize: manual, unless a vendor adapter's flag is on for that prize type.
- * With every flag off (the default, and the only supported setting in Phase 2) the stubs are
- * never reached.
+ * Who fulfills a prize: manual, unless a vendor adapter's flag is on for that prize type
+ * (Tremendous for gift cards; the Printful stub for apparel). With every flag off (the default)
+ * the vendor adapters are never reached.
  */
 export function providerFor(prize: Pick<Prize, "type">, env: Env = providerEnv()): FulfillmentProvider {
   if (prize.type === "gift_card") {
@@ -28,6 +30,25 @@ export function providerFor(prize: Pick<Prize, "type">, env: Env = providerEnv()
   if (prize.type === "apparel") {
     const printful = new PrintfulProvider(env);
     if (printful.isEnabled()) return printful;
+  }
+  return new ManualProvider();
+}
+
+/**
+ * Who handles the next step of this redemption. The prize type and flags decide (providerFor),
+ * except for a gift card that's already ordered: it stays with whoever placed the order,
+ * Tremendous only if Tremendous actually completed it and is still turned on; one ordered by
+ * hand (or with Tremendous switched off since) carries on by hand.
+ */
+export function providerForRedemption(
+  prize: Pick<Prize, "type">,
+  redemption: Pick<Redemption, "status" | "provider" | "providerStatus">,
+  env: Env = providerEnv(),
+): FulfillmentProvider {
+  if (prize.type !== "gift_card" || redemption.status === "requested" || redemption.status === "approved") return providerFor(prize, env);
+  if (redemption.provider === "tremendous" && redemption.providerStatus === "placed") {
+    const tremendous = new TremendousGiftCardProvider(env);
+    if (tremendous.isEnabled()) return tremendous;
   }
   return new ManualProvider();
 }
