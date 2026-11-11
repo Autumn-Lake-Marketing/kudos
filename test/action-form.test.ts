@@ -1,0 +1,184 @@
+// @vitest-environment jsdom
+import { act, createElement, startTransition, use, useLayoutEffect, useState, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ActionResult } from "@/app/admin/actions";
+import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
+import type { SessionUser } from "@/lib/auth/authorize";
+import { MemoryStore } from "@/lib/data/memory-store";
+import { balanceOf } from "@/lib/points/math";
+import { buildFakeData } from "@/lib/seed/fake-data";
+import { FakeSlackClient } from "@/lib/slack/fake-client";
+
+const ctx = vi.hoisted(() => ({
+  user: null as SessionUser | null,
+  store: null as unknown as MemoryStore,
+  /** What revalidatePath() does: in the browser, Next then refreshes the page. */
+  onRevalidate: () => {},
+}));
+
+vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user }));
+vi.mock("@/lib/data", () => ({
+  getAdminDeps: async () => ({ store: ctx.store, slack: new FakeSlackClient() }),
+  getUserStore: async () => ctx.store,
+  getPointsWriter: async () => ctx.store,
+  getNotificationSlack: () => null,
+}));
+vi.mock("next/cache", () => ({ revalidatePath: () => ctx.onRevalidate() }));
+vi.mock("next/server", () => ({ after: () => {} }));
+
+const { ActionForm } = await import("@/components/ActionForm");
+const { adjustPointsAction } = await import("@/app/admin/points-actions");
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+/**
+ * A stand-in for Next's app router. After a server action that calls revalidatePath(), Next
+ * resolves the action's result and then refreshes the page inside a transition. On Admin > Points
+ * that refresh never settled, and because the form's pending state and result were tied to the
+ * same transition, the button stayed on "Working…" (and no message showed) although the write
+ * had saved. `refreshForever()` reproduces that: a transition that suspends and never finishes.
+ */
+const router = { refresh: (_p: Promise<void>) => {} };
+function Router({ children }: { children: ReactNode }) {
+  const [pending, setPending] = useState<Promise<void> | null>(null);
+  useLayoutEffect(() => {
+    router.refresh = setPending;
+  }, []);
+  if (pending) use(pending);
+  return children;
+}
+const refreshForever = () => startTransition(() => router.refresh(new Promise<void>(() => {})));
+
+let container: HTMLDivElement;
+let root: Root;
+
+function render(
+  action: (prev: ActionResult, formData: FormData) => Promise<ActionResult>,
+  extra: { resetOnSuccess?: boolean } = {},
+  fields: ReactNode[] = [createElement("input", { key: "a", name: "amount", defaultValue: "50" }), createElement("input", { key: "r", name: "reason", defaultValue: "Prize never arrived" })],
+) {
+  act(() => {
+    root.render(createElement(Router, null, createElement(ActionForm, { action, submitLabel: "Record adjustment", ...extra }, ...fields)));
+  });
+}
+
+const button = () => container.querySelector("button")!;
+const status = () => container.querySelector('[role="status"]')?.textContent ?? null;
+const field = (name: string) => container.querySelector<HTMLInputElement>(`input[name="${name}"]`)!;
+const submit = async () => {
+  await act(async () => {
+    button().click();
+  });
+};
+
+beforeEach(() => {
+  ctx.onRevalidate = () => {};
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+});
+
+describe("ActionForm", () => {
+  it("returns to idle with the success message even if the page refresh after the action never finishes", async () => {
+    const calls: string[] = [];
+    render(async (_prev, formData) => {
+      calls.push(String(formData.get("amount")));
+      refreshForever();
+      return { ok: true, message: "Added 50 points." };
+    });
+    expect(button().textContent).toBe("Record adjustment");
+    await submit();
+    expect(calls).toEqual(["50"]);
+    expect(button().textContent).toBe("Record adjustment");
+    expect(button().disabled).toBe(false);
+    expect(status()).toBe("Added 50 points.");
+    expect(container.querySelector(".result.ok")).not.toBeNull();
+  });
+
+  it("shows “Working…” only while the action runs, and ignores a second click meanwhile", async () => {
+    let finish: (r: ActionResult) => void = () => {};
+    let calls = 0;
+    render(
+      () =>
+        new Promise<ActionResult>((resolve) => {
+          calls += 1;
+          finish = resolve;
+        }),
+    );
+    await submit();
+    expect(button().textContent).toBe("Working…");
+    expect(button().disabled).toBe(true);
+    await submit();
+    expect(calls).toBe(1);
+    await act(async () => finish({ ok: false, message: "Couldn't adjust: That would take the balance below zero (0 available)." }));
+    expect(button().textContent).toBe("Record adjustment");
+    expect(status()).toBe("Couldn't adjust: That would take the balance below zero (0 available).");
+    expect(container.querySelector(".result.error")).not.toBeNull();
+  });
+
+  it("an action that throws comes back to idle with an error instead of hanging", async () => {
+    render(async () => {
+      throw new Error("network down");
+    });
+    await submit();
+    expect(button().textContent).toBe("Record adjustment");
+    expect(status()).toMatch(/^Something went wrong/);
+  });
+
+  it("a redirect (Next opening another page, e.g. a new prize) isn't shown as an error", async () => {
+    render(async () => {
+      throw Object.assign(new Error("NEXT_REDIRECT"), { digest: "NEXT_REDIRECT;push;/admin/prizes/p1?saved=1;307;" });
+    });
+    await submit();
+    expect(status()).toBeNull();
+    expect(button().disabled).toBe(false);
+  });
+
+  it("keeps what was typed (admins reuse values), unless the form asks to clear on success", async () => {
+    render(async () => ({ ok: true, message: "Saved." }));
+    field("amount").value = "75";
+    await submit();
+    expect(field("amount").value).toBe("75");
+
+    act(() => root.unmount());
+    root = createRoot(container);
+    render(async () => ({ ok: true, message: "Added 75 points." }), { resetOnSuccess: true });
+    field("amount").value = "75";
+    await submit();
+    expect(status()).toBe("Added 75 points.");
+    expect(field("amount").value).toBe("50");
+    // A failure keeps the fields so it can be fixed and sent again.
+    render(async () => ({ ok: false, message: "Add a reason." }), { resetOnSuccess: true });
+    field("amount").value = "80";
+    await submit();
+    expect(field("amount").value).toBe("80");
+  });
+});
+
+describe("Admin > Points: adding points", () => {
+  it("the real adjustment action saves, the button resets and the success message shows, even while the page refresh hangs", async () => {
+    ctx.store = MemoryStore.fromFakeData(buildFakeData(), new Date(), { kudosChannelId: "C0KUDOS" });
+    ctx.user = { id: "u-admin", email: ADMIN_EMAILS[0]!, emailVerified: true };
+    ctx.onRevalidate = refreshForever;
+    const person = ctx.store.people.find((p) => p.isActive && !p.isBot)!;
+    const before = balanceOf(ctx.store.ledger, person.id).available;
+    render(adjustPointsAction, { resetOnSuccess: true }, [
+      createElement("input", { key: "p", name: "personId", defaultValue: person.id }),
+      createElement("input", { key: "a", name: "amount", defaultValue: "50" }),
+      createElement("input", { key: "r", name: "reason", defaultValue: "Prize never arrived" }),
+    ]);
+    await submit();
+    expect(balanceOf(ctx.store.ledger, person.id).available).toBe(before + 50);
+    expect(button().textContent).toBe("Record adjustment");
+    expect(button().disabled).toBe(false);
+    expect(status()).toBe("Added 50 points.");
+    // Exactly one entry: the form doesn't submit twice.
+    expect(ctx.store.ledger.filter((e) => e.kind === "adjust" && e.personId === person.id && e.reason === "Prize never arrived")).toHaveLength(1);
+  });
+});

@@ -341,7 +341,8 @@ export async function adjustPointsAction(_prev: ActionResult, formData: FormData
   } catch (error) {
     return { ok: false, message: `Couldn't adjust: ${errorMessage(error)}` };
   }
-  revalidateShop();
+  // Only the pages that show balances (an adjustment changes nothing else).
+  for (const path of ["/admin/points", "/prizes", "/"]) revalidatePath(path);
   const n = Number(amountText);
   return { ok: true, message: `${n > 0 ? "Added" : "Removed"} ${Math.abs(n)} points.` };
 }

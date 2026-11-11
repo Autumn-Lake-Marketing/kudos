@@ -143,7 +143,7 @@ export default async function PointsAdminPage() {
           Adds an <em>adjust</em> entry to the ledger (it&apos;s never edited or deleted). Use a negative number to take points away; a
           balance can&apos;t go below zero. A reason is required and kept with the entry.
         </p>
-        <ActionForm action={adjustPointsAction} submitLabel="Record adjustment" className="inline-form">
+        <ActionForm action={adjustPointsAction} submitLabel="Record adjustment" className="inline-form" resetOnSuccess>
           <label className="field">
             <span>Person</span>
             <select name="personId" required defaultValue="">
@@ -159,7 +159,7 @@ export default async function PointsAdminPage() {
           </label>
           <label className="field">
             <span>Points (+ or −)</span>
-            <input name="amount" required inputMode="numeric" pattern="[+-]?[0-9]+" placeholder="e.g. 50 or -20" />
+            <input name="amount" required inputMode="numeric" pattern="[\+\-]?[0-9]+" placeholder="e.g. 50 or -20" />
           </label>
           <label className="field grow">
             <span>Reason</span>
