@@ -3,8 +3,9 @@
  * from it. The Postgres functions (supabase/migrations/*_points_functions.sql) enforce the
  * same rules transactionally, and MemoryStore uses these helpers to mirror them.
  */
-import type { LedgerEntry, PointsConfig } from "@/lib/domain/types";
+import type { AllowancePeriod, LedgerEntry, PointsConfig } from "@/lib/domain/types";
 import { addDays, startOfZonedDay, zonedDate, type CalendarDate } from "@/lib/time/zoned";
+import { allowanceWindow, monthlyGiving, periodPhrase, type EffectiveGiving } from "./giving";
 
 export interface MonthWindow {
   /** The 1st of the month, local to `timeZone`. */
@@ -41,8 +42,9 @@ export function previousMonth(window: MonthWindow): MonthWindow {
   return monthWindow(new Date(window.start.getTime() - 1), window.timeZone);
 }
 
-export function inWindow(date: Date, window: { start: Date; end: Date }): boolean {
-  return date >= window.start && date < window.end;
+/** A null bound is open (a manual allowance that was never reset starts at the beginning). */
+export function inWindow(date: Date, window: { start: Date | null; end: Date | null }): boolean {
+  return (window.start === null || date >= window.start) && (window.end === null || date < window.end);
 }
 
 // ---------------------------------------------------------------------------
@@ -50,7 +52,7 @@ export function inWindow(date: Date, window: { start: Date; end: Date }): boolea
 // ---------------------------------------------------------------------------
 
 /** Points `giverId` gave during `window`. */
-export function allowanceUsed(ledger: LedgerEntry[], giverId: string, window: { start: Date; end: Date }): number {
+export function allowanceUsed(ledger: LedgerEntry[], giverId: string, window: { start: Date | null; end: Date | null }): number {
   let used = 0;
   for (const e of ledger) if (e.kind === "give" && e.giverId === giverId && inWindow(e.createdAt, window)) used += e.amount;
   return used;
@@ -59,22 +61,28 @@ export function allowanceUsed(ledger: LedgerEntry[], giverId: string, window: { 
 export interface AllowanceSummary {
   allowance: number;
   used: number;
-  /** Never negative, even if the allowance was lowered mid-month. No rollover. */
+  /** Never negative, even if the allowance was lowered mid-period. No rollover. */
   remaining: number;
-  /** Local date the allowance resets (the 1st of next month). */
-  resetsOn: CalendarDate;
+  period: AllowancePeriod;
+  /** Local date the allowance resets on its own (e.g. the 1st of next month); null = manual. */
+  resetsOn: CalendarDate | null;
 }
 
+/**
+ * What `giverId` can still give in the window containing `now`. `giving` is their effective
+ * setting (giving.ts), or a plain number for a monthly allowance with no resets.
+ */
 export function allowanceSummary(
   ledger: LedgerEntry[],
   giverId: string,
-  monthlyAllowance: number,
+  giving: number | EffectiveGiving,
   now: Date,
   timeZone: string,
 ): AllowanceSummary {
-  const window = monthWindow(now, timeZone);
+  const g = typeof giving === "number" ? monthlyGiving(giving) : giving;
+  const window = allowanceWindow(now, timeZone, g.period, g.resetAt);
   const used = allowanceUsed(ledger, giverId, window);
-  return { allowance: monthlyAllowance, used, remaining: Math.max(0, monthlyAllowance - used), resetsOn: window.nextStartDate };
+  return { allowance: g.allowance, used, remaining: Math.max(0, g.allowance - used), period: g.period, resetsOn: window.resetsOn };
 }
 
 // ---------------------------------------------------------------------------
@@ -112,7 +120,7 @@ export function balanceOf(ledger: LedgerEntry[], personId: string): Balance {
 // Rules for giving and redeeming
 // ---------------------------------------------------------------------------
 
-export type GiveProblem = "self" | "points_off" | "not_an_option" | "over_allowance";
+export type GiveProblem = "self" | "points_off" | "giving_off" | "not_an_option" | "over_allowance";
 
 export interface RecipientPoints {
   personId: string;
@@ -131,15 +139,21 @@ export function optionsPhrase(options: readonly number[]): string {
   return list.length <= 1 ? (list[0] ?? "0") : `${list.slice(0, -1).join(", ")} or ${list[list.length - 1]}`;
 }
 
+export const GIVING_OFF_MESSAGE = "Giving points isn't turned on for you, so kudos can't carry points. Send it without points.";
+
 /**
  * Can `giverId` attach these per-recipient points? Plain kudos (all zero) always pass, even
- * with points turned off. `remaining` is the giver's allowance left this month.
+ * with points turned off or giving off for them. `remaining` is the giver's allowance left in
+ * the current window (`period`, monthly if left out); `canGive` is their giving switch (on if
+ * left out).
  */
 export function checkGive(input: {
   giverId: string;
   recipients: RecipientPoints[];
   config: Pick<PointsConfig, "pointsEnabled" | "pointOptions">;
   remaining: number;
+  canGive?: boolean;
+  period?: AllowancePeriod;
 }): GiveCheck {
   if (input.recipients.some((r) => r.personId === input.giverId)) {
     return { ok: false, problem: "self", message: "You can't give kudos or points to yourself. Pick a teammate instead." };
@@ -149,6 +163,7 @@ export function checkGive(input: {
   if (!input.config.pointsEnabled) {
     return { ok: false, problem: "points_off", message: "Points are turned off right now, so kudos can't carry points. Send it without points." };
   }
+  if (input.canGive === false) return { ok: false, problem: "giving_off", message: GIVING_OFF_MESSAGE };
   if (input.recipients.some((r) => !Number.isInteger(r.amount) || r.amount < 0 || (r.amount > 0 && !input.config.pointOptions.includes(r.amount)))) {
     return {
       ok: false,
@@ -160,7 +175,7 @@ export function checkGive(input: {
     return {
       ok: false,
       problem: "over_allowance",
-      message: `That's ${pointsPhrase(total)}, but you have ${pointsPhrase(input.remaining)} left to give this month.`,
+      message: `That's ${pointsPhrase(total)}, but you have ${pointsPhrase(input.remaining)} left to give ${periodPhrase(input.period ?? "monthly")}.`,
     };
   }
   return { ok: true, total };

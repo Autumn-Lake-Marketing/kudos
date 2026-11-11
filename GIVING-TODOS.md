@@ -4,7 +4,7 @@ TodoWrite isn't available in this session, so progress is tracked here and updat
 step. Each step is checked off only after its Check (from the giving brief) passes.
 
 - [x] 1. Setup: worktree `/workspace/kudos-app-feat-kudos-giving-controls-wt` on `feat/kudos-giving-controls`, based on `83add6b` (`origin/feat/kudos-phase1`, Tremendous merged); read the fulfilment code, points math, settings, both stores, PointsCards, the Slack give flow (slash command + modal, there's no web composer), and the admin points / settings / redemptions pages; baseline `npm test` green (517); `vercel.json` `git.deploymentEnabled["feat/kudos-giving-controls"] = false` (and `test/docs.test.ts` checks it); checklist added
-- [ ] 2. Repo-only migration (never applied live): giving defaults in `settings`, per-person `people_giving_settings` (RLS), gift-card approval mode, DB-side allowance check uses the effective per-person amount + period and refuses points from someone with giving OFF
+- [x] 2. Repo-only migration `20261111000200_giving_controls.sql` (not applied anywhere): `settings.giving_enabled_default` (true), `allowance_period` ('monthly'), `allowance_reset_at`, `gift_card_approval` ('manual'); the existing `monthly_allowance` (100) is the default amount; new `people_giving_settings` table (person_id PK/FK, can_give / allowance / reset_period null = default, manual_reset_at, timestamps) with RLS (admins manage, members read their own row only); `points_period_start()` / `points_period_phrase()` (service role); `create_kudos_with_points()` uses the effective amount + period + resets and refuses points from someone with giving off; `points_config()` also returns the giving defaults. Types, both stores and `src/lib/points/giving.ts` (window math) added. Check: `test/db/giving.test.ts` (runs twice with every row kept, static idempotency checks, defaults, RLS, every period, overrides, off, resets, and SQL = TypeScript window starts for ~400 instants × 4 time zones × 4 periods); all 541 tests green
 - [ ] 3. Allowance logic: weekly / biweekly / monthly / quarterly / manual windows, overrides, giving OFF refuses points, manual reset; MemoryStore mirrors the database
 - [ ] 4. UI: Admin > Settings defaults + approval mode, per-person controls on Admin > Points, member home / Slack hide the allowance and points picker for people with giving OFF, reset text uses the real period
 - [ ] 5. Redemptions: "Approve" / "Decline (return points)"; Tremendous gift cards go to delivered once the link is DMed; optional auto-approve for gift cards
@@ -14,6 +14,25 @@ step. Each step is checked off only after its Check (from the giving brief) pass
 ## Decisions
 
 (Ambiguities resolved with the simplest choice; copied into the PR description.)
+
+- **The default amount stays in `settings.monthly_allowance`** (and `Settings.monthlyAllowance` in
+  TypeScript). It now means "points per person per reset period". Keeping the column means the
+  current value is the default with nothing to copy, the migration stays additive, and the running
+  app keeps working until the new code ships. Renaming it would also have meant editing existing
+  tests.
+- **`can_give` is nullable**, like the other override columns: null = the company default. A row
+  can exist just to hold a person's last reset without pinning their on/off switch. Saving a
+  person's row from Admin > Points sets the switch explicitly.
+- **One window rule for every period:** a window starts at the latest of the period start (in
+  `KUDOS_TIMEZONE`), the person's last reset and the company "reset allowances now" time. So
+  "Reset allowances now" gives everyone a fresh allowance whatever their period, and a manual
+  period only resets that way. A manual allowance that was never reset counts every give.
+- **Weeks start on Sunday**, the repo's existing convention (`WEEK_STARTS_ON = 0`, the same
+  `weekContaining()` the weekly recap uses). **Biweekly** periods are two-week blocks counted
+  from Sunday 2026-01-04. **Quarterly** = calendar quarters (Jan, Apr, Jul, Oct 1st).
+- **`points_config()` is dropped and recreated** in the migration, because its return columns grow
+  (Postgres can't change a function's return type in place). The Phase 2 columns come first, in
+  the same order, so the running app keeps working.
 
 - **No auto-deploy for this branch** (`vercel.json` `git.deploymentEnabled`), like the Phase 2 and
   Tremendous branches: the code needs its migration applied first. Preview deploys aren't part of

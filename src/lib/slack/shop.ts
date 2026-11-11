@@ -33,7 +33,7 @@ export async function pointsReply(
   const { allowance, balance } = await pointsSnapshot(deps.store, me.id, now, appTimezone());
   const lines = [
     "*Your points* :gem:",
-    `• *${allowance.remaining} of ${allowance.allowance}* points left to give this month (resets on ${formatCalendarDate(allowance.resetsOn)})`,
+    `• *${allowance.remaining} of ${allowance.allowance}* points left to give this month (${allowance.resetsOn ? `resets on ${formatCalendarDate(allowance.resetsOn)}` : "an admin resets it"})`,
     `• *${pointsPhrase(balance.available)}* to spend${balance.held > 0 ? ` (plus ${balance.held} on hold for requests in progress)` : ""}`,
   ];
 

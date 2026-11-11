@@ -7,6 +7,7 @@ import type {
   Kudos,
   LedgerEntry,
   Person,
+  PersonGiving,
   PointsConfig,
   Prize,
   PrizeImage,
@@ -14,7 +15,8 @@ import type {
   Settings,
 } from "@/lib/domain/types";
 import { formatDenomination, variantLabel } from "@/lib/points/catalogue";
-import { allowanceUsed, balanceOf, leaderboard, monthWindow } from "@/lib/points/math";
+import { allowanceWindow, effectiveGiving, periodPhrase } from "@/lib/points/giving";
+import { allowanceUsed, balanceOf, leaderboard } from "@/lib/points/math";
 import { planTransition, STATUS_TIMESTAMP } from "@/lib/points/redemptions";
 import type { FakeData } from "@/lib/seed/fake-data";
 import { denominationKey, stockToSave, syncChildren, variantKey } from "./prize-sync";
@@ -26,6 +28,7 @@ import {
   type NewKudos,
   type NewKudosWithPoints,
   type NewRedemption,
+  type PersonGivingInput,
   type PointsAdjustmentInput,
   type PrizeImageInput,
   type PrizeInput,
@@ -45,11 +48,15 @@ const DEFAULT_SETTINGS: Settings = {
   lastRecapWeekStart: null,
   lastCelebrationsDate: null,
   pointsEnabled: true,
+  givingEnabledDefault: true,
   monthlyAllowance: DEFAULT_MONTHLY_ALLOWANCE,
+  allowancePeriod: "monthly",
+  allowanceResetAt: null,
   pointOptions: [...DEFAULT_POINT_OPTIONS],
   leaderboardEnabled: true,
   dollarsPerPoint: DEFAULT_DOLLARS_PER_POINT,
   fulfillmentChannelId: null,
+  giftCardApproval: "manual",
 };
 
 let idCounter = 0;
@@ -73,6 +80,8 @@ export class MemoryStore implements KudosStore {
   celebrations: CelebrationDate[] = [];
   settings: Settings = { ...DEFAULT_SETTINGS, pointOptions: [...DEFAULT_SETTINGS.pointOptions] };
   ledger: LedgerEntry[] = [];
+  /** Per-person giving settings, like the people_giving_settings table (no entry = defaults). */
+  giving = new Map<string, PersonGiving>();
   prizes: Prize[] = [];
   redemptions: Redemption[] = [];
   /** Gift-card codes, kept apart from redemptions like the redemption_codes table. */
@@ -233,8 +242,39 @@ export class MemoryStore implements KudosStore {
   // ---------------------------------------------------------------------------
 
   async getPointsConfig(): Promise<PointsConfig> {
-    const { pointsEnabled, monthlyAllowance, pointOptions, leaderboardEnabled } = this.settings;
-    return { pointsEnabled, monthlyAllowance, pointOptions: [...pointOptions], leaderboardEnabled };
+    const { pointsEnabled, monthlyAllowance, pointOptions, leaderboardEnabled, givingEnabledDefault, allowancePeriod, allowanceResetAt } = this.settings;
+    return { pointsEnabled, monthlyAllowance, pointOptions: [...pointOptions], leaderboardEnabled, givingEnabledDefault, allowancePeriod, allowanceResetAt };
+  }
+
+  async getPersonGiving(personId: string) {
+    const row = this.giving.get(personId);
+    return row ? { ...row } : null;
+  }
+
+  async listPersonGiving() {
+    return [...this.giving.values()].map((g) => ({ ...g }));
+  }
+
+  /** Mirrors the table's checks (amount 0-100,000; known periods); keeps the last reset. */
+  async savePersonGiving(input: PersonGivingInput) {
+    if (!this.people.some((p) => p.id === input.personId)) throw new Error("Person not found");
+    if (input.allowance !== null && (!Number.isInteger(input.allowance) || input.allowance < 0 || input.allowance > 100_000)) {
+      throw new Error("The allowance must be a whole number from 0 to 100,000");
+    }
+    const row: PersonGiving = { ...input, manualResetAt: this.giving.get(input.personId)?.manualResetAt ?? null };
+    this.giving.set(input.personId, row);
+    return { ...row };
+  }
+
+  async resetAllowances(personId: string | null) {
+    const now = this.now();
+    if (personId === null) {
+      this.settings = { ...this.settings, allowanceResetAt: now };
+      return;
+    }
+    if (!this.people.some((p) => p.id === personId)) throw new Error("Person not found");
+    const row = this.giving.get(personId) ?? { personId, canGive: null, allowance: null, resetPeriod: null, manualResetAt: null };
+    this.giving.set(personId, { ...row, manualResetAt: now });
   }
 
   async listLedger(query: LedgerQuery = {}) {
@@ -288,10 +328,12 @@ export class MemoryStore implements KudosStore {
         throw new PointsRuleError(`Points must be one of the allowed amounts (${this.settings.pointOptions.join(", ")})`);
       }
       if (!this.people.some((p) => p.id === input.giverId)) throw new PointsRuleError("Unknown giver");
-      const used = allowanceUsed(this.ledger, input.giverId, monthWindow(this.now(), input.timeZone));
-      if (used + total > this.settings.monthlyAllowance) {
+      const giving = effectiveGiving(this.settings, this.giving.get(input.giverId));
+      if (!giving.canGive) throw new PointsRuleError("Giving points is turned off for you, so kudos cannot carry points. Send it without points");
+      const used = allowanceUsed(this.ledger, input.giverId, allowanceWindow(this.now(), input.timeZone, giving.period, giving.resetAt));
+      if (used + total > giving.allowance) {
         throw new PointsRuleError(
-          `Not enough points left this month: ${used} of ${this.settings.monthlyAllowance} used, ${total} more requested`,
+          `Not enough points left ${periodPhrase(giving.period)}: ${used} of ${giving.allowance} used, ${total} more requested`,
         );
       }
     }

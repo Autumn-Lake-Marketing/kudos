@@ -27,7 +27,8 @@ export interface ModalPoints {
   options: number[];
   remaining: number;
   allowance: number;
-  resetsOn: CalendarDate;
+  /** Null: the allowance only resets when an admin resets it. */
+  resetsOn: CalendarDate | null;
 }
 
 function pointsOption(n: number) {
@@ -38,7 +39,7 @@ function pointsOption(n: number) {
 function pointsBlock(points: ModalPoints, initial: number | undefined): Block {
   const affordable = points.options.filter((n) => n === 0 || n <= points.remaining);
   const options = (affordable.includes(0) ? affordable : [0, ...affordable]).map(pointsOption);
-  const reset = formatCalendarDate(points.resetsOn);
+  const reset = points.resetsOn ? formatCalendarDate(points.resetsOn) : null;
   const select: Record<string, unknown> = {
     type: "static_select",
     action_id: "value",
@@ -53,8 +54,8 @@ function pointsBlock(points: ModalPoints, initial: number | undefined): Block {
     label: plain("Points for each person"),
     hint: plain(
       points.remaining > 0
-        ? `You have ${points.remaining} of ${points.allowance} points left to give this month. Your allowance resets on ${reset}.`
-        : `You've given all ${points.allowance} of your points this month. They reset on ${reset}; kudos without points still work.`,
+        ? `You have ${points.remaining} of ${points.allowance} points left to give this month. ${reset ? `Your allowance resets on ${reset}.` : "An admin resets your allowance."}`
+        : `You've given all ${points.allowance} of your points this month. ${reset ? `They reset on ${reset}` : "An admin resets them"}; kudos without points still work.`,
     ),
     element: select,
   };

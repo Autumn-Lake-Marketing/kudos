@@ -42,8 +42,9 @@ export function PointsCards({ balance, allowance, showShopLink = true }: { balan
           <div className="meter-fill" style={{ width: `${Math.round(usedShare * 100)}%` }} />
         </div>
         <p className="points-card-note">
-          Add points when you give kudos (<code>/kudos @teammate +25 thanks!</code>). Resets on{" "}
-          {formatCalendarDate(allowance.resetsOn)}; unused points don&apos;t roll over.
+          Add points when you give kudos (<code>/kudos @teammate +25 thanks!</code>).{" "}
+          {allowance.resetsOn ? `Resets on ${formatCalendarDate(allowance.resetsOn)}` : "Resets when an admin resets it"}; unused points don&apos;t
+          roll over.
         </p>
       </section>
     </div>

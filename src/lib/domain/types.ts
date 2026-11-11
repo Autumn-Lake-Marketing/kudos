@@ -56,8 +56,17 @@ export interface Settings {
   lastCelebrationsDate: string | null;
   /** Master switch for points and the prize shop. Off = Phase 1 behavior. */
   pointsEnabled: boolean;
-  /** Points each person can give per calendar month (resets on the 1st, no rollover). */
+  /** Giving points on or off for anyone without their own setting. */
+  givingEnabledDefault: boolean;
+  /**
+   * Default points each person can give per reset period (allowancePeriod; no rollover). The name
+   * is kept from Phase 2, when the period was always a calendar month.
+   */
   monthlyAllowance: number;
+  /** Default reset period, in KUDOS_TIMEZONE. */
+  allowancePeriod: AllowancePeriod;
+  /** "Reset allowances now" for everyone: windows start here if that's later. */
+  allowanceResetAt: Date | null;
   /** Amounts offered when giving kudos, ascending (0 = no points). */
   pointOptions: number[];
   leaderboardEnabled: boolean;
@@ -65,17 +74,38 @@ export interface Settings {
   dollarsPerPoint: number;
   /** Where new redemption requests are announced; null = DM each admin. */
   fulfillmentChannelId: string | null;
+  /** manual: an admin approves every request. auto: gift cards are approved and ordered from Tremendous right away (while it's on). */
+  giftCardApproval: GiftCardApproval;
 }
 
+/** How often a giving allowance resets: calendar periods in KUDOS_TIMEZONE, or only by an admin. */
+export type AllowancePeriod = "weekly" | "biweekly" | "monthly" | "quarterly" | "manual";
+
+export type GiftCardApproval = "manual" | "auto";
+
 /** The points settings every signed-in teammate may read (the rest of Settings is admin-only). */
-export type PointsConfig = Pick<Settings, "pointsEnabled" | "monthlyAllowance" | "pointOptions" | "leaderboardEnabled">;
+export type PointsConfig = Pick<
+  Settings,
+  "pointsEnabled" | "monthlyAllowance" | "pointOptions" | "leaderboardEnabled" | "givingEnabledDefault" | "allowancePeriod" | "allowanceResetAt"
+>;
+
+/** An admin's giving settings for one person (null = the company default). */
+export interface PersonGiving {
+  personId: string;
+  /** Off: no allowance or points picker, and attaching points is refused (plain kudos still work). */
+  canGive: boolean | null;
+  allowance: number | null;
+  resetPeriod: AllowancePeriod | null;
+  /** Their last "reset now". */
+  manualResetAt: Date | null;
+}
 
 // ---------------------------------------------------------------------------
 // Points ledger (append-only; balances are always derived from it)
 // ---------------------------------------------------------------------------
 
 /**
- * give: kudos points (uses the giver's monthly allowance, credits the recipient)
+ * give: kudos points (uses the giver's allowance, credits the recipient)
  * hold: points reserved by a redemption request
  * release: a declined request returns its hold
  * spend: the hold becomes final when the order is placed
