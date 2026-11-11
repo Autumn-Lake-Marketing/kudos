@@ -2,12 +2,14 @@ import { ActionForm } from "@/components/ActionForm";
 import { requireAdminPage } from "@/lib/auth/guards";
 import { appTimezone } from "@/lib/config";
 import { getAdminDeps } from "@/lib/data";
+import { formatDateTime } from "@/lib/format";
 import { providerEnv, providerStatuses } from "@/lib/fulfillment/registry";
 import { TremendousGiftCardProvider } from "@/lib/fulfillment/tremendous/provider";
+import { ALLOWANCE_PERIODS, PERIOD_LABELS } from "@/lib/points/giving";
 import { formatUsd, monthWindow, spendEstimate } from "@/lib/points/math";
 import type { SlackChannel } from "@/lib/slack/client";
 import { saveSettingsAction } from "../actions";
-import { savePointsSettingsAction } from "../points-actions";
+import { resetAllowancesAction, savePointsSettingsAction } from "../points-actions";
 
 export const dynamic = "force-dynamic";
 
@@ -103,10 +105,30 @@ export default async function SettingsPage() {
           </label>
           <p className="muted small">Off: kudos work exactly as before; the shop, balances and point pickers are hidden and attaching points is refused.</p>
           <label className="field">
-            <span>Monthly giving allowance (points per person)</span>
+            <span>Giving points, for anyone without their own setting</span>
+            <select name="givingEnabledDefault" defaultValue={settings.givingEnabledDefault ? "on" : "off"}>
+              <option value="on">On: everyone can add points to kudos</option>
+              <option value="off">Off: only people you turn on in Points</option>
+            </select>
+          </label>
+          <label className="field">
+            <span>Default giving allowance (points per person, per reset)</span>
             <input name="monthlyAllowance" inputMode="numeric" pattern="[0-9]*" required defaultValue={settings.monthlyAllowance} />
           </label>
-          <p className="muted small">Resets on the 1st of each month ({appTimezone()}). Unused points don&apos;t roll over.</p>
+          <label className="field">
+            <span>Allowances reset</span>
+            <select name="allowancePeriod" defaultValue={settings.allowancePeriod}>
+              {ALLOWANCE_PERIODS.map((p) => (
+                <option key={p} value={p}>
+                  {PERIOD_LABELS[p]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="muted small">
+            In {appTimezone()}. Unused points don&apos;t roll over. Set a different amount, reset period or on/off for one person in
+            Admin → Points.
+          </p>
           <label className="field">
             <span>Point options when giving kudos</span>
             <input name="pointOptions" required defaultValue={settings.pointOptions.join(", ")} />
@@ -126,7 +148,30 @@ export default async function SettingsPage() {
             channels={channels}
             optionalLabel="Nowhere: DM each admin instead"
           />
+          <label className="field">
+            <span>Gift card requests</span>
+            <select name="giftCardApproval" defaultValue={settings.giftCardApproval}>
+              <option value="manual">Manual approval: an admin approves each one</option>
+              <option value="auto">Auto-approve gift cards: order them right away</option>
+            </select>
+          </label>
+          <p className="muted small">
+            {tremendous.isEnabled()
+              ? "Auto-approve orders a requested gift card from Tremendous straight away and sends them its link; it still shows in Redemptions. Other prizes always wait for an admin."
+              : settings.giftCardApproval === "auto"
+                ? "Tremendous ordering is off, so auto-approve can't order anything: gift card requests wait for manual approval until it's on."
+                : "Auto-approve needs Tremendous ordering on (see Fulfillment providers below); until then gift cards wait for manual approval."}
+          </p>
         </ActionForm>
+      </section>
+      <section className="card">
+        <h2>Reset allowances</h2>
+        <p className="muted small">
+          Gives everyone a fresh giving allowance starting now (points already given stay given). With the{" "}
+          <em>Manual</em> reset period, this is the only way allowances reset.
+          {settings.allowanceResetAt ? ` Last reset: ${formatDateTime(settings.allowanceResetAt, appTimezone())}.` : ""}
+        </p>
+        <ActionForm action={resetAllowancesAction} submitLabel="Reset allowances now" variant="secondary" />
       </section>
       <section className="card">
         <h2>Fulfillment providers</h2>

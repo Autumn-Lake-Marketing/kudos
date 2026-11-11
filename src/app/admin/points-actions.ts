@@ -13,6 +13,7 @@ import { checkVendorOrder, fulfil } from "@/lib/fulfillment/fulfil";
 import { providerEnv } from "@/lib/fulfillment/registry";
 import { amountFits, TremendousGiftCardProvider } from "@/lib/fulfillment/tremendous/provider";
 import { formatDenomination, parseTrackingUrl } from "@/lib/points/catalogue";
+import { isAllowancePeriod } from "@/lib/points/giving";
 import { parsePointOptions } from "@/lib/points/math";
 import {
   checkImageFile,
@@ -305,6 +306,13 @@ export async function savePointsSettingsAction(_prev: ActionResult, formData: Fo
   if (!/^\d{1,4}(\.\d{1,4})?$/.test(rateText)) return { ok: false, message: "The point value must be a dollar amount like 0.10." };
   const channel = text(formData, "fulfillmentChannelId");
   if (channel && !CHANNEL_ID.test(channel)) return { ok: false, message: `“${channel}” doesn't look like a Slack channel ID (e.g. C0123456789).` };
+  // The giving and gift-card choices are selects; one left out of the form keeps its saved value.
+  const givingDefault = text(formData, "givingEnabledDefault");
+  if (givingDefault && givingDefault !== "on" && givingDefault !== "off") return { ok: false, message: "Pick whether giving is on or off by default." };
+  const period = text(formData, "allowancePeriod");
+  if (period && !isAllowancePeriod(period)) return { ok: false, message: "Pick how often allowances reset." };
+  const approval = text(formData, "giftCardApproval");
+  if (approval && approval !== "manual" && approval !== "auto") return { ok: false, message: "Pick how gift card requests are approved." };
   try {
     const { store } = await getAdminDeps();
     await store.updateSettings({
@@ -314,6 +322,9 @@ export async function savePointsSettingsAction(_prev: ActionResult, formData: Fo
       leaderboardEnabled: formData.get("leaderboardEnabled") === "on",
       dollarsPerPoint: Number(rateText),
       fulfillmentChannelId: channel || null,
+      ...(givingDefault ? { givingEnabledDefault: givingDefault === "on" } : {}),
+      ...(period && isAllowancePeriod(period) ? { allowancePeriod: period } : {}),
+      ...(approval === "manual" || approval === "auto" ? { giftCardApproval: approval } : {}),
     });
   } catch (error) {
     return { ok: false, message: `Couldn't save: ${errorMessage(error)}` };
@@ -321,4 +332,62 @@ export async function savePointsSettingsAction(_prev: ActionResult, formData: Fo
   revalidatePath("/admin/settings");
   revalidatePath("/", "layout");
   return { ok: true, message: "Points settings saved." };
+}
+
+// ---------------------------------------------------------------------------
+// Giving allowances
+// ---------------------------------------------------------------------------
+
+/**
+ * One person's giving: on/off, and when on, their own amount and reset period (blank = the
+ * company default). Their last reset is kept.
+ */
+export async function savePersonGivingAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  await assertAdmin();
+  const personId = text(formData, "personId");
+  if (!personId) return { ok: false, message: "Missing person." };
+  const canGive = formData.get("canGive") === "on";
+  const amountText = text(formData, "allowance");
+  if (amountText && (!/^\d{1,6}$/.test(amountText) || Number(amountText) > 100_000)) {
+    return { ok: false, message: "The allowance must be a whole number from 0 to 100,000 (or blank for the company default)." };
+  }
+  const period = text(formData, "resetPeriod");
+  if (period && !isAllowancePeriod(period)) return { ok: false, message: "Pick how often their allowance resets." };
+  let name = "them";
+  try {
+    const { store } = await getAdminDeps();
+    const person = (await store.listPeople()).find((p) => p.id === personId);
+    if (!person) return { ok: false, message: "That person isn't in the directory anymore." };
+    name = person.realName ?? person.displayName;
+    const own = await store.getPersonGiving(personId);
+    await store.savePersonGiving({
+      personId,
+      canGive,
+      // Off: the amount and period fields are hidden, so keep whatever was saved before.
+      allowance: canGive ? (amountText ? Number(amountText) : null) : (own?.allowance ?? null),
+      resetPeriod: canGive ? (period && isAllowancePeriod(period) ? period : null) : (own?.resetPeriod ?? null),
+    });
+  } catch (error) {
+    return { ok: false, message: `Couldn't save: ${errorMessage(error)}` };
+  }
+  revalidatePath("/admin/points");
+  revalidatePath("/");
+  return { ok: true, message: canGive ? `Saved. ${name} can give points.` : `Saved. Giving points is off for ${name}; they can still send kudos.` };
+}
+
+/** Starts a fresh allowance now, for one person or everyone. Points already given stay given. */
+export async function resetAllowancesAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  await assertAdmin();
+  const personId = text(formData, "personId") || null;
+  try {
+    const { store } = await getAdminDeps();
+    if (personId && !(await store.listPeople()).some((p) => p.id === personId)) return { ok: false, message: "That person isn't in the directory anymore." };
+    await store.resetAllowances(personId);
+  } catch (error) {
+    return { ok: false, message: `Couldn't reset: ${errorMessage(error)}` };
+  }
+  revalidatePath("/admin/points");
+  revalidatePath("/admin/settings");
+  revalidatePath("/");
+  return { ok: true, message: personId ? "Reset. Their allowance starts fresh from now." : "Reset. Everyone's allowance starts fresh from now." };
 }
