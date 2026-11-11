@@ -1,4 +1,5 @@
-import type { CompanyValue, KudosSource } from "@/lib/domain/types";
+import type { AllowancePeriod, CompanyValue, KudosSource } from "@/lib/domain/types";
+import { periodPhrase } from "@/lib/points/giving";
 import { formatCalendarDate, type CalendarDate } from "@/lib/time/zoned";
 import type { Block } from "./client";
 import { KUDOS_MODAL_CALLBACK_ID } from "./ids";
@@ -29,6 +30,8 @@ export interface ModalPoints {
   allowance: number;
   /** Null: the allowance only resets when an admin resets it. */
   resetsOn: CalendarDate | null;
+  /** Monthly if left out. */
+  period?: AllowancePeriod;
 }
 
 function pointsOption(n: number) {
@@ -40,6 +43,7 @@ function pointsBlock(points: ModalPoints, initial: number | undefined): Block {
   const affordable = points.options.filter((n) => n === 0 || n <= points.remaining);
   const options = (affordable.includes(0) ? affordable : [0, ...affordable]).map(pointsOption);
   const reset = points.resetsOn ? formatCalendarDate(points.resetsOn) : null;
+  const when = periodPhrase(points.period ?? "monthly");
   const select: Record<string, unknown> = {
     type: "static_select",
     action_id: "value",
@@ -54,8 +58,8 @@ function pointsBlock(points: ModalPoints, initial: number | undefined): Block {
     label: plain("Points for each person"),
     hint: plain(
       points.remaining > 0
-        ? `You have ${points.remaining} of ${points.allowance} points left to give this month. ${reset ? `Your allowance resets on ${reset}.` : "An admin resets your allowance."}`
-        : `You've given all ${points.allowance} of your points this month. ${reset ? `They reset on ${reset}` : "An admin resets them"}; kudos without points still work.`,
+        ? `You have ${points.remaining} of ${points.allowance} points left to give ${when}. ${reset ? `Your allowance resets on ${reset}.` : "An admin resets your allowance."}`
+        : `You've given all ${points.allowance} of your points ${when}. ${reset ? `They reset on ${reset}` : "An admin resets them"}; kudos without points still work.`,
     ),
     element: select,
   };

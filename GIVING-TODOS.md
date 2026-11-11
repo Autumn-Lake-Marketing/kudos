@@ -5,7 +5,7 @@ step. Each step is checked off only after its Check (from the giving brief) pass
 
 - [x] 1. Setup: worktree `/workspace/kudos-app-feat-kudos-giving-controls-wt` on `feat/kudos-giving-controls`, based on `83add6b` (`origin/feat/kudos-phase1`, Tremendous merged); read the fulfilment code, points math, settings, both stores, PointsCards, the Slack give flow (slash command + modal, there's no web composer), and the admin points / settings / redemptions pages; baseline `npm test` green (517); `vercel.json` `git.deploymentEnabled["feat/kudos-giving-controls"] = false` (and `test/docs.test.ts` checks it); checklist added
 - [x] 2. Repo-only migration `20261111000200_giving_controls.sql` (not applied anywhere): `settings.giving_enabled_default` (true), `allowance_period` ('monthly'), `allowance_reset_at`, `gift_card_approval` ('manual'); the existing `monthly_allowance` (100) is the default amount; new `people_giving_settings` table (person_id PK/FK, can_give / allowance / reset_period null = default, manual_reset_at, timestamps) with RLS (admins manage, members read their own row only); `points_period_start()` / `points_period_phrase()` (service role); `create_kudos_with_points()` uses the effective amount + period + resets and refuses points from someone with giving off; `points_config()` also returns the giving defaults. Types, both stores and `src/lib/points/giving.ts` (window math) added. Check: `test/db/giving.test.ts` (runs twice with every row kept, static idempotency checks, defaults, RLS, every period, overrides, off, resets, and SQL = TypeScript window starts for ~400 instants × 4 time zones × 4 periods); all 541 tests green
-- [ ] 3. Allowance logic: weekly / biweekly / monthly / quarterly / manual windows, overrides, giving OFF refuses points, manual reset; MemoryStore mirrors the database
+- [x] 3. Allowance logic: `effectiveGiving()` (own value ?? default) and `allowanceWindow()` for weekly / biweekly / monthly / quarterly / manual in `src/lib/points/giving.ts`; `allowanceSummary()` takes the effective setting (a plain number still means monthly); `checkGive()` refuses points with giving off (`giving_off`) and names the period; `givingFor()` / `givingAllowance()` / `pointsSnapshot()` (no allowance when off) in `service.ts`; `prepareKudos()` sends someone with giving off a plain kudos instead of refusing it; `friendlyPointsError()` knows every period. `MemoryStore` mirrors `create_kudos_with_points()` (off, own amount and period, resets) and the table (`savePersonGiving`, `resetAllowances`). Check: `src/lib/points/giving.test.ts` (25: every period incl. time-zone edges and the biweekly epoch, overrides, off, person and company resets, no rollover, store mirror); all 566 tests and lint green
 - [ ] 4. UI: Admin > Settings defaults + approval mode, per-person controls on Admin > Points, member home / Slack hide the allowance and points picker for people with giving OFF, reset text uses the real period
 - [ ] 5. Redemptions: "Approve" / "Decline (return points)"; Tremendous gift cards go to delivered once the link is DMed; optional auto-approve for gift cards
 - [ ] 6. Bug fix: "Working…" stuck on Admin > Points; invalid `pattern` for the `v` regex flag
@@ -33,7 +33,10 @@ step. Each step is checked off only after its Check (from the giving brief) pass
 - **`points_config()` is dropped and recreated** in the migration, because its return columns grow
   (Postgres can't change a function's return type in place). The Phase 2 columns come first, in
   the same order, so the running app keeps working.
-
+- **Giving off + `/kudos @x +10`: the kudos is sent without points**, with "Points aren't turned on
+  for you, so it went without points." in the (ephemeral) reply. That's friendlier than refusing
+  the whole kudos, and the database still refuses points from them if anything tried to attach
+  them. The modal simply has no points picker for them.
 - **No auto-deploy for this branch** (`vercel.json` `git.deploymentEnabled`), like the Phase 2 and
   Tremendous branches: the code needs its migration applied first. Preview deploys aren't part of
   this work.

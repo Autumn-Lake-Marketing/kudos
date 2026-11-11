@@ -3,6 +3,7 @@ import { appLink, appTimezone } from "@/lib/config";
 import type { KudosStore } from "@/lib/data/store";
 import { ensurePeople } from "@/lib/people/sync";
 import { isInStock, minCost } from "@/lib/points/catalogue";
+import { periodPhrase } from "@/lib/points/giving";
 import { pointsPhrase } from "@/lib/points/math";
 import { pointsSnapshot } from "@/lib/points/service";
 import { formatCalendarDate } from "@/lib/time/zoned";
@@ -31,11 +32,13 @@ export async function pointsReply(
   if (!me) return "We couldn't find your Slack profile. Please try again.";
 
   const { allowance, balance } = await pointsSnapshot(deps.store, me.id, now, appTimezone());
-  const lines = [
-    "*Your points* :gem:",
-    `• *${allowance.remaining} of ${allowance.allowance}* points left to give this month (${allowance.resetsOn ? `resets on ${formatCalendarDate(allowance.resetsOn)}` : "an admin resets it"})`,
-    `• *${pointsPhrase(balance.available)}* to spend${balance.held > 0 ? ` (plus ${balance.held} on hold for requests in progress)` : ""}`,
-  ];
+  const lines = ["*Your points* :gem:"];
+  // Giving off for them: no giving line at all (they can still earn and spend).
+  if (allowance) {
+    const reset = allowance.resetsOn ? `resets on ${formatCalendarDate(allowance.resetsOn)}` : "an admin resets it";
+    lines.push(`• *${allowance.remaining} of ${allowance.allowance}* points left to give ${periodPhrase(allowance.period)} (${reset})`);
+  }
+  lines.push(`• *${pointsPhrase(balance.available)}* to spend${balance.held > 0 ? ` (plus ${balance.held} on hold for requests in progress)` : ""}`);
 
   if (kind === "prizes") {
     const prizes = (await deps.store.listPrizes()).filter(isInStock);

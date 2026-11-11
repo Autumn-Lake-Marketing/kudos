@@ -1,34 +1,41 @@
 /** Reads a person's points from the store (the ledger) and summarizes them with the pure math. */
 import type { KudosStore } from "@/lib/data/store";
 import type { PointsConfig } from "@/lib/domain/types";
-import { allowanceSummary, balanceOf, monthWindow, type AllowanceSummary, type Balance } from "./math";
+import { allowanceWindow, effectiveGiving, type EffectiveGiving, type GivingDefaults } from "./giving";
+import { allowanceSummary, balanceOf, type AllowanceSummary, type Balance } from "./math";
 
 export interface PointsSnapshot {
   config: PointsConfig;
-  /** What they can still give this month. */
-  allowance: AllowanceSummary;
+  /** Their effective giving setting (their own values, or the company defaults). */
+  giving: EffectiveGiving;
+  /** What they can still give in the current window; null when giving is off for them. */
+  allowance: AllowanceSummary | null;
   /** What they've earned and can spend. */
   balance: Balance;
 }
 
-/** Allowance left to give this month (only reads this month's gives by the person). */
+/** A person's effective giving setting: their own values over the company defaults. */
+export async function givingFor(store: KudosStore, personId: string, defaults?: GivingDefaults): Promise<EffectiveGiving> {
+  const [config, own] = await Promise.all([defaults ? Promise.resolve(defaults) : store.getPointsConfig(), store.getPersonGiving(personId)]);
+  return effectiveGiving(config, own);
+}
+
+/** Allowance left to give in the current window (only reads that window's gives by the person). */
 export async function givingAllowance(
   store: KudosStore,
   personId: string,
-  monthlyAllowance: number,
+  giving: EffectiveGiving,
   now: Date,
   timeZone: string,
 ): Promise<AllowanceSummary> {
-  const month = monthWindow(now, timeZone);
-  const given = await store.listLedger({ giverId: personId, from: month.start, to: month.end });
-  return allowanceSummary(given, personId, monthlyAllowance, now, timeZone);
+  const window = allowanceWindow(now, timeZone, giving.period, giving.resetAt);
+  const given = await store.listLedger({ giverId: personId, from: window.start ?? undefined, to: window.end ?? undefined });
+  return allowanceSummary(given, personId, giving, now, timeZone);
 }
 
 export async function pointsSnapshot(store: KudosStore, personId: string, now: Date, timeZone: string): Promise<PointsSnapshot> {
   const config = await store.getPointsConfig();
-  const [allowance, own] = await Promise.all([
-    givingAllowance(store, personId, config.monthlyAllowance, now, timeZone),
-    store.listLedger({ personId }),
-  ]);
-  return { config, allowance, balance: balanceOf(own, personId) };
+  const [giving, own] = await Promise.all([givingFor(store, personId, config), store.listLedger({ personId })]);
+  const allowance = giving.canGive ? await givingAllowance(store, personId, giving, now, timeZone) : null;
+  return { config, giving, allowance, balance: balanceOf(own, personId) };
 }
