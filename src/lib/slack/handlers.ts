@@ -4,7 +4,7 @@ import type { CompanyValue, Kudos } from "@/lib/domain/types";
 import { announceKudos, friendlyPointsError, prepareKudos, saveKudos, type KudosDeps, type PreparedKudos } from "@/lib/kudos/give";
 import { parseKudosCommand, valueTag } from "@/lib/kudos/parse";
 import { ensurePeople, slackUserToPerson } from "@/lib/people/sync";
-import { periodPhrase } from "@/lib/points/giving";
+import { effectiveGiving, periodPhrase } from "@/lib/points/giving";
 import { pointsPhrase } from "@/lib/points/math";
 import { givingAllowance, givingFor } from "@/lib/points/service";
 import type { SlackUser } from "./client";
@@ -81,8 +81,9 @@ async function givesPoints(deps: SlackHandlerDeps, slackUserId: string, pointsEn
   if (!pointsEnabled) return false;
   // Only people already in the directory; someone new gets the company default.
   const [me] = await deps.store.getPeopleBySlackIds([slackUserId]);
-  const [config, own] = await Promise.all([deps.store.getPointsConfig(), me ? deps.store.getPersonGiving(me.id) : Promise.resolve(null)]);
-  return own?.canGive ?? config.givingEnabledDefault;
+  const settings = await deps.store.getSettings();
+  // Same rule as the balance and the form (effectiveGiving): their own switch ?? the default.
+  return me ? (await givingFor(deps.store, me.id, settings)).canGive : effectiveGiving(settings, null).canGive;
 }
 
 /** Save, turning a points refusal from the database into a message for the giver. */

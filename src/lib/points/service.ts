@@ -33,9 +33,21 @@ export async function givingAllowance(
   return allowanceSummary(given, personId, giving, now, timeZone);
 }
 
-export async function pointsSnapshot(store: KudosStore, personId: string, now: Date, timeZone: string): Promise<PointsSnapshot> {
+/**
+ * The one path for "what can they give and spend": the home cards, `/kudos balance` and (via
+ * givingFor) the Slack form's picker and help. `defaults`: the company giving defaults when
+ * the caller already has them (Slack reads the settings row with the service role); otherwise
+ * they come from points_config(), which members may call.
+ */
+export async function pointsSnapshot(
+  store: KudosStore,
+  personId: string,
+  now: Date,
+  timeZone: string,
+  defaults?: GivingDefaults,
+): Promise<PointsSnapshot> {
   const config = await store.getPointsConfig();
-  const [giving, own] = await Promise.all([givingFor(store, personId, config), store.listLedger({ personId })]);
+  const [giving, own] = await Promise.all([givingFor(store, personId, defaults ?? config), store.listLedger({ personId })]);
   const allowance = giving.canGive ? await givingAllowance(store, personId, giving, now, timeZone) : null;
   return { config, giving, allowance, balance: balanceOf(own, personId) };
 }

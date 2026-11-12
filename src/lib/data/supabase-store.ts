@@ -23,6 +23,7 @@ import type {
   RedemptionStatus,
   Settings,
 } from "@/lib/domain/types";
+import { isAllowancePeriod } from "@/lib/points/giving";
 import { denominationKey, stockToSave, syncChildren, variantKey } from "./prize-sync";
 import {
   PointsRuleError,
@@ -613,15 +614,19 @@ export class SupabaseStore implements KudosStore {
   // ---------------------------------------------------------------------------
 
   async getPointsConfig(): Promise<PointsConfig> {
-    const row = check(await this.db.rpc("points_config").single(), "points config") as PointsConfigRow;
+    const row = check(await this.db.rpc("points_config").single(), "points config") as Partial<PointsConfigRow> &
+      Pick<PointsConfigRow, "points_enabled" | "monthly_allowance" | "point_options" | "leaderboard_enabled">;
+    // The giving columns arrived with the giving-controls migration. If they're missing (a
+    // points_config() from before it), giving keeps the defaults that reproduce the old
+    // behavior (on, monthly) instead of reading as "off" for everyone.
     return {
       pointsEnabled: row.points_enabled,
       monthlyAllowance: row.monthly_allowance,
       pointOptions: [...row.point_options].sort((a, b) => a - b),
       leaderboardEnabled: row.leaderboard_enabled,
-      givingEnabledDefault: row.giving_enabled_default,
-      allowancePeriod: row.allowance_period,
-      allowanceResetAt: date(row.allowance_reset_at),
+      givingEnabledDefault: row.giving_enabled_default ?? true,
+      allowancePeriod: isAllowancePeriod(row.allowance_period) ? row.allowance_period : "monthly",
+      allowanceResetAt: date(row.allowance_reset_at ?? null),
     };
   }
 
