@@ -34,6 +34,7 @@ vi.mock("@/lib/data/supabase-store", () => ({
 }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ host: "localhost:3000" }) }));
 vi.mock("next/navigation", () => ({
+  usePathname: () => null,
   redirect: (url: string) => {
     throw new Error(`REDIRECT:${url}`);
   },

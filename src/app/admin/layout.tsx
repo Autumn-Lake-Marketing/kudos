@@ -1,12 +1,12 @@
-import Link from "next/link";
 import { Header } from "@/components/Header";
+import { NavLink } from "@/components/NavLink";
 import { requireAdminPage } from "@/lib/auth/guards";
 import { getUserStore } from "@/lib/data";
 
 export const dynamic = "force-dynamic";
 
-const TABS = [
-  { href: "/admin", label: "Analytics" },
+const TABS: { href: string; label: string; exact?: boolean }[] = [
+  { href: "/admin", label: "Analytics", exact: true },
   { href: "/admin/values", label: "Values" },
   { href: "/admin/people", label: "People" },
   { href: "/admin/prizes", label: "Prizes" },
@@ -25,9 +25,9 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       <div className="page">
         <nav className="tabs" aria-label="Admin">
           {TABS.map((t) => (
-            <Link key={t.href} href={t.href} className="tab">
+            <NavLink key={t.href} href={t.href} exact={t.exact} className="tab">
               {t.label}
-            </Link>
+            </NavLink>
           ))}
         </nav>
         {children}

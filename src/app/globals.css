@@ -132,10 +132,13 @@ code {
 
 .site-nav {
   display: flex;
-  gap: 1rem;
+  flex-wrap: wrap;
+  gap: 0.25rem;
 }
 
 .site-nav a {
+  padding: 0.35rem 0.75rem;
+  border-radius: 999px;
   color: var(--ink-2);
   text-decoration: none;
   font-weight: 500;
@@ -143,6 +146,14 @@ code {
 
 .site-nav a:hover {
   color: var(--ink);
+  background: var(--brand-wash);
+}
+
+/* The current page: filled, so it's obvious where you are. */
+.site-nav a[aria-current="page"] {
+  background: var(--brand);
+  color: var(--brand-ink);
+  font-weight: 600;
 }
 
 .site-user {
@@ -258,6 +269,15 @@ code {
 .tab:hover {
   color: var(--ink);
   border-bottom-color: var(--axis);
+}
+
+/* The current admin page (also every page under it, e.g. one redemption). */
+.tab[aria-current="page"] {
+  color: var(--brand);
+  background: var(--brand-wash);
+  border-bottom-color: var(--brand);
+  border-radius: 8px 8px 0 0;
+  font-weight: 650;
 }
 
 .segmented {
