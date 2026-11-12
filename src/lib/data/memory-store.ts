@@ -21,6 +21,8 @@ import { planTransition, STATUS_TIMESTAMP } from "@/lib/points/redemptions";
 import type { FakeData } from "@/lib/seed/fake-data";
 import { denominationKey, stockToSave, syncChildren, variantKey } from "./prize-sync";
 import {
+  DUPLICATE_REQUEST_MESSAGE,
+  DUPLICATE_REQUEST_WINDOW_MS,
   PointsRuleError,
   type KudosQuery,
   type KudosStore,
@@ -84,6 +86,8 @@ export class MemoryStore implements KudosStore {
   giving = new Map<string, PersonGiving>();
   prizes: Prize[] = [];
   redemptions: Redemption[] = [];
+  /** Checkout keys: "personId:key" → redemption id (redemptions.request_key). */
+  requestKeys = new Map<string, string>();
   /** Gift-card codes, kept apart from redemptions like the redemption_codes table. */
   giftCardCodes = new Map<string, string>();
   /** Uploaded prize images (demo mode), by Storage path. */
@@ -477,10 +481,20 @@ export class MemoryStore implements KudosStore {
     return r ? clone(r) : null;
   }
 
+  async placeRedemption(input: NewRedemption & { requestKey: string }) {
+    const seen = this.requestKeys.get(`${input.personId}:${input.requestKey}`);
+    const existing = seen ? this.redemptions.find((r) => r.id === seen) : undefined;
+    if (existing) return { redemption: clone(existing), created: false };
+    return { redemption: await this.requestRedemption(input), created: true };
+  }
+
   async requestRedemption(input: NewRedemption) {
     if (!this.settings.pointsEnabled) throw new PointsRuleError("Points are turned off, so the prize shop is closed");
     const person = this.people.find((p) => p.id === input.personId && p.isActive && !p.isBot);
     if (!person) throw new PointsRuleError("Only active teammates can redeem prizes");
+    const key = input.requestKey ? `${person.id}:${input.requestKey}` : null;
+    const replay = key ? this.redemptions.find((r) => r.id === this.requestKeys.get(key)) : undefined;
+    if (replay) return clone(replay);
     const prize = this.prizes.find((p) => p.id === input.prizeId);
     if (!prize || !prize.isPublished || prize.isArchived) throw new PointsRuleError("That prize is not available");
 
@@ -532,6 +546,17 @@ export class MemoryStore implements KudosStore {
 
     const available = this.available(person.id);
     if (available < cost) throw new PointsRuleError(`Not enough points: ${available} available, ${cost} needed`);
+    const since = this.now().getTime() - DUPLICATE_REQUEST_WINDOW_MS;
+    const duplicate = this.redemptions.some(
+      (r) =>
+        r.personId === person.id &&
+        r.prizeId === prize.id &&
+        r.denominationId === (input.denominationId ?? null) &&
+        r.variantId === (input.variantId ?? null) &&
+        r.status !== "declined" &&
+        r.requestedAt.getTime() > since,
+    );
+    if (duplicate) throw new PointsRuleError(DUPLICATE_REQUEST_MESSAGE);
 
     reserve?.();
     const redemption: Redemption = {
@@ -559,8 +584,10 @@ export class MemoryStore implements KudosStore {
       shippedAt: null,
       deliveredAt: null,
       declinedAt: null,
+      requestKey: input.requestKey ?? null,
     };
     this.redemptions.push(redemption);
+    if (key) this.requestKeys.set(key, redemption.id);
     this.addLedger({ kind: "hold", personId: person.id, amount: cost, redemptionId: redemption.id });
     return clone(redemption);
   }

@@ -219,6 +219,7 @@ interface RedemptionRow {
   shipped_at: string | null;
   delivered_at: string | null;
   declined_at: string | null;
+  request_key?: string | null;
 }
 
 const PAGE_SIZE = 1000;
@@ -336,6 +337,7 @@ function toRedemption(r: RedemptionRow): Redemption {
     shippedAt: date(r.shipped_at),
     deliveredAt: date(r.delivered_at),
     declinedAt: date(r.declined_at),
+    requestKey: r.request_key ?? null,
   };
 }
 
@@ -361,6 +363,21 @@ function rpcResult<T>(result: { data: unknown; error: { message: string; code?: 
   }
   if (result.data === null || result.data === undefined) throw new Error(`${what}: no data`);
   return result.data as T;
+}
+
+function redemptionArgs(input: NewRedemption) {
+  const s = input.shipping;
+  const shipping = s
+    ? { name: s.name, line1: s.line1, line2: s.line2, city: s.city, region: s.region, postal_code: s.postalCode, country: s.country, phone: s.phone }
+    : null;
+  return {
+    p_person_id: input.personId,
+    p_prize_id: input.prizeId,
+    p_denomination_id: input.denominationId,
+    p_variant_id: input.variantId,
+    p_shipping: shipping,
+    p_request_key: input.requestKey ?? null,
+  };
 }
 
 function toPerson(r: PersonRow): Person {
@@ -890,24 +907,17 @@ export class SupabaseStore implements KudosStore {
   }
 
   async requestRedemption(input: NewRedemption) {
-    const s = input.shipping;
-    const shipping = s
-      ? { name: s.name, line1: s.line1, line2: s.line2, city: s.city, region: s.region, postal_code: s.postalCode, country: s.country, phone: s.phone }
-      : null;
     return toRedemption(
-      rpcResult<RedemptionRow>(
-        await this.db
-          .rpc("request_redemption", {
-            p_person_id: input.personId,
-            p_prize_id: input.prizeId,
-            p_denomination_id: input.denominationId,
-            p_variant_id: input.variantId,
-            p_shipping: shipping,
-          })
-          .single(),
-        "request redemption",
-      ),
+      rpcResult<RedemptionRow>(await this.db.rpc("request_redemption", redemptionArgs(input)).single(), "request redemption"),
     );
+  }
+
+  async placeRedemption(input: NewRedemption & { requestKey: string }) {
+    const placed = rpcResult<{ created: boolean; redemption: RedemptionRow }>(
+      await this.db.rpc("request_redemption_once", redemptionArgs(input)),
+      "request redemption",
+    );
+    return { redemption: toRedemption(placed.redemption), created: placed.created };
   }
 
   async transitionRedemption(input: RedemptionTransitionInput) {

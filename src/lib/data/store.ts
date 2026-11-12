@@ -170,7 +170,20 @@ export interface NewRedemption {
   denominationId: string | null;
   variantId: string | null;
   shipping: ShippingAddress | null;
+  /** The checkout page's one-time key: sending it again returns the first redemption. */
+  requestKey?: string | null;
 }
+
+/** What a checkout made: the redemption, and whether this call created it (false = a repeat). */
+export interface PlacedRedemption {
+  redemption: Redemption;
+  created: boolean;
+}
+
+/** Same prize and option again within this long (another tab) is refused. */
+export const DUPLICATE_REQUEST_WINDOW_MS = 60_000;
+
+export const DUPLICATE_REQUEST_MESSAGE = "You asked for this same prize less than a minute ago, so we didn't place it twice. Check My redemptions";
 
 export interface RedemptionTransitionInput {
   redemptionId: string;
@@ -262,6 +275,11 @@ export interface KudosStore {
   getRedemption(id: string): Promise<Redemption | null>;
   /** Checks the option, reserves stock and holds the points, or throws PointsRuleError. */
   requestRedemption(input: NewRedemption): Promise<Redemption>;
+  /**
+   * The checkout: like requestRedemption, once per key (request_redemption_once()). A repeat of
+   * the key returns the first redemption with created = false, so nothing runs twice.
+   */
+  placeRedemption(input: NewRedemption & { requestKey: string }): Promise<PlacedRedemption>;
   /** Approve / decline (releases) / ordered (spends) / shipped / delivered, or throws PointsRuleError. */
   transitionRedemption(input: RedemptionTransitionInput): Promise<Redemption>;
   /** Saves a vendor attempt (pending / placed / failed) without touching points or status. */

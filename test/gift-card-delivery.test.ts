@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
@@ -73,7 +74,7 @@ function useEnv(env: Record<string, string>) {
 async function checkout(prizeId = coffee.id, optionId: string | null = coffee.denominations.find((d) => d.valueCents === 2500)!.id): Promise<string> {
   ctx.user = MAYA;
   try {
-    await requestRedemptionAction(null, form({ prizeId, ...(optionId ? { optionId } : {}) }));
+    await requestRedemptionAction(null, form({ requestKey: randomUUID(), prizeId, ...(optionId ? { optionId } : {}) }));
   } catch (error) {
     const m = /^REDIRECT:\/redemptions\/([^?]+)\?placed=1$/.exec((error as Error).message);
     if (!m) throw error;

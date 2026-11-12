@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
@@ -66,7 +67,7 @@ function form(fields: Record<string, string>) {
 
 async function redeem(fields: Record<string, string>) {
   try {
-    return { result: await requestRedemptionAction(null, form(fields)), redirect: null };
+    return { result: await requestRedemptionAction(null, form({ requestKey: randomUUID(), ...fields })), redirect: null };
   } catch (error) {
     const m = /^REDIRECT:(.*)$/.exec((error as Error).message);
     if (!m) throw error;

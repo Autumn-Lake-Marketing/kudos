@@ -6,7 +6,7 @@ step. Brief: `/workspace/kudos/polish-brief.md`. Branch `feat/kudos-admin-polish
 
 - [x] 1. Setup: worktree `/workspace/kudos-app-feat-kudos-admin-polish-wt` on `feat/kudos-admin-polish` at `a9b3970`; baseline `npm test` green (612); `vercel.json` `git.deploymentEnabled["feat/kudos-admin-polish"] = false` (checked in `test/docs.test.ts`); checklist added
 - [x] 2. Bug: `/kudos balance` missing the "left to give" line. Fix: `effectiveGiving()` treats a missing company default as on / monthly (off only when someone turned it off); `SupabaseStore.getPointsConfig()` maps a `points_config()` answer without the giving columns to the defaults; `/kudos balance`, the form's picker and help all go through `givingFor()` / `pointsSnapshot()` with the settings row Slack already read (the home card uses the same functions with `points_config()`). Check: `test/slack/balance-giving-line.test.ts` (7; 5 fail on the old code); all 619 tests and lint green
-- [ ] 3. Double-checkout: idempotency key + 60s duplicate guard in the DB function, button disabled on submit, auto-approve runs once
+- [x] 3. Double-checkout. Repo-only migration `20261112000100_checkout_once.sql` (not applied anywhere): `redemptions.request_key` (unique per person); `request_redemption()` gets an optional key (a repeat returns the first redemption) and refuses the same prize + option from the same person within 60 s (not declined), both under the existing person lock; new `request_redemption_once()` (service role) also returns `created`. The checkout page renders a one-time key (`randomUUID()`), the action looks it up first and calls `placeRedemption()`; only a new redemption notifies admins and starts auto-approve. `autoApproveGiftCard()` only approves a request still `requested` and stands down if another run got there first. `CheckoutForm` disables the button from the first click and ignores a second submit until a result comes back (no effect; still posts before hydration). `MemoryStore` mirrors it. Check: `test/db/checkout-once.test.ts` (12, incl. running the migration twice and concurrent calls), `test/double-checkout.test.ts` (7, one order with auto-approve on), `test/checkout-form.test.ts` (3, jsdom; the double-submit test fails on the old form); older DB tests age earlier requests past the minute, the concurrent no-overspend test uses five different prizes; all 641 tests, lint and typecheck green
 - [ ] 4. Lifetime points received in `/kudos balance` and the home points card
 - [ ] 5. Active page highlighted in the site and admin nav
 - [ ] 6. Simpler Redemptions list with filter tabs + `/admin/redemptions/[id]` detail page with every action
@@ -34,3 +34,15 @@ step. Brief: `/workspace/kudos/polish-brief.md`. Branch `feat/kudos-admin-polish
   `givingFor()`. I couldn't query staging (read-only SQL isn't available here), so this is from the
   code; if the line is still missing after this ships, check `select * from points_config()` *through
   the API* (PostgREST) and reload its schema cache (`notify pgrst, 'reload schema'`).
+- **The one-minute duplicate check runs after the balance check**, so someone who can't afford a
+  second one still hears "Not enough points" (the existing message), and only a request that would
+  otherwise go through is refused as a duplicate. Declined requests don't count.
+- **A repeat of the same checkout key always shows the first request**, even after the minute, and
+  even if its own hold now leaves too few points (the action looks the key up before its friendly
+  checks). The key is per checkout page render, so a fresh page is a fresh request.
+- **Two functions instead of changing the old one's return type:** `request_redemption()` keeps
+  returning the row (the running app calls it with five named arguments, which still works), and
+  `request_redemption_once()` returns `{created, redemption}` for the new checkout.
+- **Older DB tests that ask for the same prize again within seconds** now move earlier requests back
+  61 seconds first ("a minute later"); they test other rules. The concurrent "never spends more
+  than the balance" test uses five different prizes so it still tests overspending.

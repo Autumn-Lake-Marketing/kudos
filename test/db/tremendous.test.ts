@@ -42,6 +42,9 @@ describe("Tremendous columns, function and guard (PGlite)", () => {
   const one = async <T>(text: string, params: unknown[] = []) => (await db.query<T>(text, params)).rows[0] as T;
 
   async function request(person: string) {
+    // As if a minute had passed (the same prize again within 60 seconds is refused).
+    await actAsSuperuser(db);
+    await db.query("update public.redemptions set requested_at = requested_at - interval '61 seconds' where person_id = $1", [person]);
     await asService();
     return one<{ id: string }>("select id from public.request_redemption($1, $2, $3, null, null)", [person, PRIZE, DENOM]);
   }

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Header } from "@/components/Header";
@@ -54,6 +55,8 @@ export default async function CheckoutPage({
           <section className="card checkout-main">
             <CheckoutForm action={requestRedemptionAction} submitLabel={`Request it for ${option.pointCost.toLocaleString("en-US")} points`} disabled={blocked}>
               <input type="hidden" name="prizeId" value={prize.id} />
+              {/* One key per checkout page: sending this form twice makes one redemption. */}
+              <input type="hidden" name="requestKey" value={randomUUID()} />
               {option.id ? <input type="hidden" name="optionId" value={option.id} /> : null}
               {physical ? (
                 <fieldset className="address-fields">
