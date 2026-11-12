@@ -44,7 +44,7 @@ export default async function HomePage() {
           </p>
         </section>
 
-        {points ? <PointsCards balance={points.balance} allowance={points.allowance} /> : null}
+        {points ? <PointsCards balance={points.balance} allowance={points.allowance} received={points.received} /> : null}
 
         {!me ? (
           <div className="notice">

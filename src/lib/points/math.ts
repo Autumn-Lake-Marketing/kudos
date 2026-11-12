@@ -116,6 +116,19 @@ export function balanceOf(ledger: LedgerEntry[], personId: string): Balance {
   return { earned, held, spent, available: earned - held - spent };
 }
 
+/**
+ * Points received all time: every point from kudos plus every admin addition. Spending, holds
+ * and admin deductions don't lower it (it's what they've collected, not what's left).
+ */
+export function lifetimeReceived(ledger: LedgerEntry[], personId: string): number {
+  let total = 0;
+  for (const e of ledger) {
+    if (e.personId !== personId) continue;
+    if (e.kind === "give" || (e.kind === "adjust" && e.amount > 0)) total += e.amount;
+  }
+  return total;
+}
+
 // ---------------------------------------------------------------------------
 // Rules for giving and redeeming
 // ---------------------------------------------------------------------------

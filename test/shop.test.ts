@@ -167,6 +167,7 @@ describe("shop pages", () => {
     const page = await html(HomePage());
     expect(page).toContain("Your balance");
     expect(page).toContain("Left to give this month");
+    expect(page).toMatch(/<strong>[\d,]+<\/strong> points received all time/);
     expect(page).toContain('href="/prizes"');
   });
 
