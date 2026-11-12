@@ -97,6 +97,18 @@ export interface PersonGivingInput {
   resetPeriod: AllowancePeriod | null;
 }
 
+/** The same adjustment for many people at once (adjust_points_bulk()): all of them, or none. */
+export interface BulkAdjustmentInput {
+  personIds: string[];
+  /** Either sign, never zero; the same for everyone. */
+  amount: number;
+  reason: string;
+  /** Admin email. */
+  actor: string;
+}
+
+export const BULK_ADJUST_MAX = 1000;
+
 export interface PointsAdjustmentInput {
   personId: string;
   /** Either sign, never zero. */
@@ -170,7 +182,20 @@ export interface NewRedemption {
   denominationId: string | null;
   variantId: string | null;
   shipping: ShippingAddress | null;
+  /** The checkout page's one-time key: sending it again returns the first redemption. */
+  requestKey?: string | null;
 }
+
+/** What a checkout made: the redemption, and whether this call created it (false = a repeat). */
+export interface PlacedRedemption {
+  redemption: Redemption;
+  created: boolean;
+}
+
+/** Same prize and option again within this long (another tab) is refused. */
+export const DUPLICATE_REQUEST_WINDOW_MS = 60_000;
+
+export const DUPLICATE_REQUEST_MESSAGE = "You asked for this same prize less than a minute ago, so we didn't place it twice. Check My redemptions";
 
 export interface RedemptionTransitionInput {
   redemptionId: string;
@@ -233,6 +258,8 @@ export interface KudosStore {
   /** Saves the kudos, its recipients and the give entries atomically, within the allowance. */
   insertKudosWithPoints(input: NewKudosWithPoints): Promise<Kudos>;
   adjustPoints(input: PointsAdjustmentInput): Promise<LedgerEntry>;
+  /** One adjust entry per person, in one transaction; throws PointsRuleError and writes nothing if anyone fails. */
+  adjustPointsBulk(input: BulkAdjustmentInput): Promise<LedgerEntry[]>;
   /** A person's own giving settings (null = all defaults). With a member's session, RLS allows their own only. */
   getPersonGiving(personId: string): Promise<PersonGiving | null>;
   /** Everyone's own giving settings (admins). */
@@ -262,6 +289,11 @@ export interface KudosStore {
   getRedemption(id: string): Promise<Redemption | null>;
   /** Checks the option, reserves stock and holds the points, or throws PointsRuleError. */
   requestRedemption(input: NewRedemption): Promise<Redemption>;
+  /**
+   * The checkout: like requestRedemption, once per key (request_redemption_once()). A repeat of
+   * the key returns the first redemption with created = false, so nothing runs twice.
+   */
+  placeRedemption(input: NewRedemption & { requestKey: string }): Promise<PlacedRedemption>;
   /** Approve / decline (releases) / ordered (spends) / shipped / delivered, or throws PointsRuleError. */
   transitionRedemption(input: RedemptionTransitionInput): Promise<Redemption>;
   /** Saves a vendor attempt (pending / placed / failed) without touching points or status. */

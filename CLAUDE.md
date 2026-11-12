@@ -50,6 +50,15 @@ lists, nothing from its "Out of scope".
   transactionally and `MemoryStore` mirrors them for tests and demo mode.
 - Ledger, redemption and stock writes go through `service_role`-only Postgres functions, called
   server-side only after the caller is checked (Slack signature, signed-in member, or admin).
+  Checkout calls `request_redemption_once()` with the page's one-time key (one checkout, one
+  redemption; the same prize again within 60s is refused); only a newly created redemption
+  notifies admins or starts auto-approve. Bulk points use `adjust_points_bulk()` (all or nothing).
+- Effective giving: a missing company default means on / monthly, never off (only an explicit
+  switch turns giving off). Slack surfaces pass the settings row to `pointsSnapshot()` /
+  `givingFor()`, so `/kudos balance`, the form's picker and help agree.
+- Admin > Redemptions: the list's tab and one next step come from `src/lib/redemptions/queue.ts`;
+  every action lives on `/admin/redemptions/[id]` (`src/components/admin/RedemptionActions.tsx`).
+- Nav links use `NavLink` (`aria-current="page"`, `isActivePath()` in `src/lib/nav/active.ts`).
 - Fulfillment goes through the `FulfillmentProvider` interface (`src/lib/fulfillment`);
   `manual` is the default. Tremendous (gift cards, `src/lib/fulfillment/tremendous`) moves a
   redemption only through the same `transition_redemption()` steps (spend once on `ordered`);

@@ -132,10 +132,13 @@ code {
 
 .site-nav {
   display: flex;
-  gap: 1rem;
+  flex-wrap: wrap;
+  gap: 0.25rem;
 }
 
 .site-nav a {
+  padding: 0.35rem 0.75rem;
+  border-radius: 999px;
   color: var(--ink-2);
   text-decoration: none;
   font-weight: 500;
@@ -143,6 +146,14 @@ code {
 
 .site-nav a:hover {
   color: var(--ink);
+  background: var(--brand-wash);
+}
+
+/* The current page: filled, so it's obvious where you are. */
+.site-nav a[aria-current="page"] {
+  background: var(--brand);
+  color: var(--brand-ink);
+  font-weight: 600;
 }
 
 .site-user {
@@ -258,6 +269,15 @@ code {
 .tab:hover {
   color: var(--ink);
   border-bottom-color: var(--axis);
+}
+
+/* The current admin page (also every page under it, e.g. one redemption). */
+.tab[aria-current="page"] {
+  color: var(--brand);
+  background: var(--brand-wash);
+  border-bottom-color: var(--brand);
+  border-radius: 8px 8px 0 0;
+  font-weight: 650;
 }
 
 .segmented {
@@ -846,6 +866,17 @@ th {
 .points-card.balance .points-card-label,
 .points-card.balance .points-card-note {
   color: rgba(255, 255, 255, 0.86);
+}
+
+.points-card-lifetime {
+  margin: 0;
+  padding: 0.35rem 0.6rem;
+  justify-self: start;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .points-card.balance .button {
@@ -1869,4 +1900,137 @@ th {
   .toolbar-end {
     margin-left: 0;
   }
+}
+
+/* Admin > Redemptions: one row per request, with its next step. */
+.table-card {
+  padding: 0;
+  overflow-x: auto;
+}
+
+.redemption-table td {
+  vertical-align: middle;
+}
+
+.redemption-table tbody tr:hover {
+  background: var(--brand-wash);
+}
+
+.row-link {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.row-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.row-action,
+.row-action .form-actions {
+  margin: 0;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.row-action .button {
+  padding: 0.3rem 0.75rem;
+  font-size: 0.85rem;
+}
+
+.attention {
+  color: var(--critical);
+  font-weight: 600;
+}
+
+/* One redemption's page. */
+.redemption-detail {
+  display: grid;
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.redemption-detail h2 {
+  margin-top: 0;
+  font-size: 1.05rem;
+}
+
+.history {
+  margin: 0;
+  padding-left: 1.1rem;
+  display: grid;
+  gap: 0.35rem;
+}
+
+@media (min-width: 900px) {
+  .redemption-detail {
+    grid-template-columns: 3fr 2fr;
+  }
+
+  .redemption-detail > section:first-child {
+    grid-row: span 2;
+  }
+}
+
+/* Admin > Points: one section at a time. */
+.tab-panel {
+  display: grid;
+  gap: 1rem;
+}
+
+.tab-panel[hidden] {
+  display: none;
+}
+
+/* Give points to many people at once. */
+.bulk-form {
+  display: grid;
+  gap: 1rem;
+}
+
+.bulk-form fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.bulk-form legend {
+  font-weight: 600;
+  margin-bottom: 0.35rem;
+}
+
+.bulk-tools,
+.bulk-what {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.75rem;
+}
+
+.bulk-list {
+  list-style: none;
+  margin: 0;
+  padding: 0.5rem;
+  max-height: 18rem;
+  overflow-y: auto;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: 0.25rem 1rem;
+}
+
+.bulk-list li[hidden] {
+  display: none;
+}
+
+.bulk-preview {
+  margin: 0;
+  font-weight: 600;
 }

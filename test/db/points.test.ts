@@ -17,7 +17,8 @@ const CARA = P(4);
 
 const WRITE_FUNCTIONS = [
   "create_kudos_with_points(uuid,uuid[],integer[],uuid,text,text,text,text)",
-  "request_redemption(uuid,uuid,uuid,uuid,jsonb)",
+  "request_redemption(uuid,uuid,uuid,uuid,jsonb,text)",
+  "request_redemption_once(uuid,uuid,uuid,uuid,jsonb,text)",
   "transition_redemption(uuid,text,text,text,text,text,text)",
   "adjust_points(uuid,integer,text,text)",
 ];
@@ -85,7 +86,17 @@ describe("points and prizes in Postgres (PGlite)", () => {
     );
   }
 
+  /**
+   * As if a minute had passed since this person's earlier requests: these tests are about other
+   * rules, and asking for the same prize again within 60 seconds is refused (checkout_once tests).
+   */
+  async function aMinuteLater(person: string) {
+    await actAsSuperuser(db);
+    await db.query("update public.redemptions set requested_at = requested_at - interval '61 seconds' where person_id = $1", [person]);
+  }
+
   async function request(person: string, prize: string, options: { denom?: string; variant?: string; ship?: object } = {}) {
+    await aMinuteLater(person);
     await asService();
     return one<{ id: string; status: string; points: number; option_label: string | null }>(
       "select * from public.request_redemption($1, $2, $3, $4, $5)",
@@ -460,11 +471,17 @@ describe("points and prizes in Postgres (PGlite)", () => {
       const eve = P(6);
       await db.query("insert into public.people (id, email, display_name) values ($1, 'eve.evans@example.com', 'Eve')", [eve]);
       await credit(eve, 250);
+      // Five different 100-point prizes (the same one twice within a minute is refused anyway).
+      const prizes = [8, 9, 10, 11, 12].map(PRIZE);
+      for (const [i, id] of prizes.entries()) {
+        await db.query(
+          "insert into public.prizes (id, type, category, name, point_cost, is_published) values ($1, 'custom', 'experiences', $2, 100, true)",
+          [id, `Test prize ${i + 1}`],
+        );
+      }
       await asService();
       const attempts = await Promise.allSettled(
-        Array.from({ length: 5 }, () =>
-          db.query("select public.request_redemption($1, $2, null, null, null)", [eve, PRIZE(6)]),
-        ),
+        prizes.map((id) => db.query("select public.request_redemption($1, $2, null, null, null)", [eve, id])),
       );
       expect(attempts.filter((a) => a.status === "fulfilled")).toHaveLength(2);
       expect(await available(eve)).toBe(50);

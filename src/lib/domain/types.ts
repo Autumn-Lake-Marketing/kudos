@@ -251,4 +251,6 @@ export interface Redemption {
   shippedAt: Date | null;
   deliveredAt: Date | null;
   declinedAt: Date | null;
+  /** The checkout page's one-time key (null for older requests and seeds). */
+  requestKey?: string | null;
 }

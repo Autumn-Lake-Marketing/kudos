@@ -74,11 +74,17 @@ const later = (a: Date | null | undefined, b: Date | null | undefined): Date | n
   return a > b ? a : b;
 };
 
+/**
+ * A missing company default means the documented default (giving on, monthly), never "off":
+ * giving is only off when someone turned it off (the person's row or the company switch).
+ * Before this, an undefined default (a points config read from a points_config() that didn't
+ * return the giving columns) turned giving off for everyone without a row.
+ */
 export function effectiveGiving(defaults: GivingDefaults, override: PersonGiving | null | undefined): EffectiveGiving {
   return {
-    canGive: override?.canGive ?? defaults.givingEnabledDefault,
+    canGive: override?.canGive ?? defaults.givingEnabledDefault !== false,
     allowance: override?.allowance ?? defaults.monthlyAllowance,
-    period: override?.resetPeriod ?? defaults.allowancePeriod,
+    period: override?.resetPeriod ?? (isAllowancePeriod(defaults.allowancePeriod) ? defaults.allowancePeriod : "monthly"),
     resetAt: later(override?.manualResetAt, defaults.allowanceResetAt),
     own: {
       canGive: override?.canGive !== null && override?.canGive !== undefined,

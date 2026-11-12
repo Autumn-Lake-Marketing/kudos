@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
@@ -23,6 +24,7 @@ vi.mock("@/lib/data", () => ({
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/server", () => ({ after: (task: () => Promise<void>) => void ctx.deferred.push(task) }));
 vi.mock("next/navigation", () => ({
+  usePathname: () => null,
   redirect: (url: string) => {
     throw new Error(`REDIRECT:${url}`);
   },
@@ -66,7 +68,7 @@ function form(fields: Record<string, string>) {
 
 async function redeem(fields: Record<string, string>) {
   try {
-    return { result: await requestRedemptionAction(null, form(fields)), redirect: null };
+    return { result: await requestRedemptionAction(null, form({ requestKey: randomUUID(), ...fields })), redirect: null };
   } catch (error) {
     const m = /^REDIRECT:(.*)$/.exec((error as Error).message);
     if (!m) throw error;
@@ -166,6 +168,7 @@ describe("shop pages", () => {
     const page = await html(HomePage());
     expect(page).toContain("Your balance");
     expect(page).toContain("Left to give this month");
+    expect(page).toMatch(/<strong>[\d,]+<\/strong> points received all time/);
     expect(page).toContain('href="/prizes"');
   });
 

@@ -23,9 +23,11 @@ import type {
   RedemptionStatus,
   Settings,
 } from "@/lib/domain/types";
+import { isAllowancePeriod } from "@/lib/points/giving";
 import { denominationKey, stockToSave, syncChildren, variantKey } from "./prize-sync";
 import {
   PointsRuleError,
+  type BulkAdjustmentInput,
   type KudosQuery,
   type KudosStore,
   type LedgerQuery,
@@ -218,6 +220,7 @@ interface RedemptionRow {
   shipped_at: string | null;
   delivered_at: string | null;
   declined_at: string | null;
+  request_key?: string | null;
 }
 
 const PAGE_SIZE = 1000;
@@ -335,6 +338,7 @@ function toRedemption(r: RedemptionRow): Redemption {
     shippedAt: date(r.shipped_at),
     deliveredAt: date(r.delivered_at),
     declinedAt: date(r.declined_at),
+    requestKey: r.request_key ?? null,
   };
 }
 
@@ -360,6 +364,21 @@ function rpcResult<T>(result: { data: unknown; error: { message: string; code?: 
   }
   if (result.data === null || result.data === undefined) throw new Error(`${what}: no data`);
   return result.data as T;
+}
+
+function redemptionArgs(input: NewRedemption) {
+  const s = input.shipping;
+  const shipping = s
+    ? { name: s.name, line1: s.line1, line2: s.line2, city: s.city, region: s.region, postal_code: s.postalCode, country: s.country, phone: s.phone }
+    : null;
+  return {
+    p_person_id: input.personId,
+    p_prize_id: input.prizeId,
+    p_denomination_id: input.denominationId,
+    p_variant_id: input.variantId,
+    p_shipping: shipping,
+    p_request_key: input.requestKey ?? null,
+  };
 }
 
 function toPerson(r: PersonRow): Person {
@@ -613,15 +632,19 @@ export class SupabaseStore implements KudosStore {
   // ---------------------------------------------------------------------------
 
   async getPointsConfig(): Promise<PointsConfig> {
-    const row = check(await this.db.rpc("points_config").single(), "points config") as PointsConfigRow;
+    const row = check(await this.db.rpc("points_config").single(), "points config") as Partial<PointsConfigRow> &
+      Pick<PointsConfigRow, "points_enabled" | "monthly_allowance" | "point_options" | "leaderboard_enabled">;
+    // The giving columns arrived with the giving-controls migration. If they're missing (a
+    // points_config() from before it), giving keeps the defaults that reproduce the old
+    // behavior (on, monthly) instead of reading as "off" for everyone.
     return {
       pointsEnabled: row.points_enabled,
       monthlyAllowance: row.monthly_allowance,
       pointOptions: [...row.point_options].sort((a, b) => a - b),
       leaderboardEnabled: row.leaderboard_enabled,
-      givingEnabledDefault: row.giving_enabled_default,
-      allowancePeriod: row.allowance_period,
-      allowanceResetAt: date(row.allowance_reset_at),
+      givingEnabledDefault: row.giving_enabled_default ?? true,
+      allowancePeriod: isAllowancePeriod(row.allowance_period) ? row.allowance_period : "monthly",
+      allowanceResetAt: date(row.allowance_reset_at ?? null),
     };
   }
 
@@ -724,6 +747,14 @@ export class SupabaseStore implements KudosStore {
         "adjust points",
       ),
     );
+  }
+
+  async adjustPointsBulk(input: BulkAdjustmentInput) {
+    const rows = rpcResult<LedgerRow[]>(
+      await this.db.rpc("adjust_points_bulk", { p_person_ids: input.personIds, p_amount: input.amount, p_reason: input.reason, p_actor: input.actor }),
+      "adjust points",
+    );
+    return rows.map(toLedger);
   }
 
   // ---------------------------------------------------------------------------
@@ -885,24 +916,17 @@ export class SupabaseStore implements KudosStore {
   }
 
   async requestRedemption(input: NewRedemption) {
-    const s = input.shipping;
-    const shipping = s
-      ? { name: s.name, line1: s.line1, line2: s.line2, city: s.city, region: s.region, postal_code: s.postalCode, country: s.country, phone: s.phone }
-      : null;
     return toRedemption(
-      rpcResult<RedemptionRow>(
-        await this.db
-          .rpc("request_redemption", {
-            p_person_id: input.personId,
-            p_prize_id: input.prizeId,
-            p_denomination_id: input.denominationId,
-            p_variant_id: input.variantId,
-            p_shipping: shipping,
-          })
-          .single(),
-        "request redemption",
-      ),
+      rpcResult<RedemptionRow>(await this.db.rpc("request_redemption", redemptionArgs(input)).single(), "request redemption"),
     );
+  }
+
+  async placeRedemption(input: NewRedemption & { requestKey: string }) {
+    const placed = rpcResult<{ created: boolean; redemption: RedemptionRow }>(
+      await this.db.rpc("request_redemption_once", redemptionArgs(input)),
+      "request redemption",
+    );
+    return { redemption: toRedemption(placed.redemption), created: placed.created };
   }
 
   async transitionRedemption(input: RedemptionTransitionInput) {

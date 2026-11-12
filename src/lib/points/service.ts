@@ -2,7 +2,7 @@
 import type { KudosStore } from "@/lib/data/store";
 import type { PointsConfig } from "@/lib/domain/types";
 import { allowanceWindow, effectiveGiving, type EffectiveGiving, type GivingDefaults } from "./giving";
-import { allowanceSummary, balanceOf, type AllowanceSummary, type Balance } from "./math";
+import { allowanceSummary, balanceOf, lifetimeReceived, type AllowanceSummary, type Balance } from "./math";
 
 export interface PointsSnapshot {
   config: PointsConfig;
@@ -12,6 +12,8 @@ export interface PointsSnapshot {
   allowance: AllowanceSummary | null;
   /** What they've earned and can spend. */
   balance: Balance;
+  /** Points received all time (kudos + admin additions; spending doesn't lower it). */
+  received: number;
 }
 
 /** A person's effective giving setting: their own values over the company defaults. */
@@ -33,9 +35,21 @@ export async function givingAllowance(
   return allowanceSummary(given, personId, giving, now, timeZone);
 }
 
-export async function pointsSnapshot(store: KudosStore, personId: string, now: Date, timeZone: string): Promise<PointsSnapshot> {
+/**
+ * The one path for "what can they give and spend": the home cards, `/kudos balance` and (via
+ * givingFor) the Slack form's picker and help. `defaults`: the company giving defaults when
+ * the caller already has them (Slack reads the settings row with the service role); otherwise
+ * they come from points_config(), which members may call.
+ */
+export async function pointsSnapshot(
+  store: KudosStore,
+  personId: string,
+  now: Date,
+  timeZone: string,
+  defaults?: GivingDefaults,
+): Promise<PointsSnapshot> {
   const config = await store.getPointsConfig();
-  const [giving, own] = await Promise.all([givingFor(store, personId, config), store.listLedger({ personId })]);
+  const [giving, own] = await Promise.all([givingFor(store, personId, defaults ?? config), store.listLedger({ personId })]);
   const allowance = giving.canGive ? await givingAllowance(store, personId, giving, now, timeZone) : null;
-  return { config, giving, allowance, balance: balanceOf(own, personId) };
+  return { config, giving, allowance, balance: balanceOf(own, personId), received: lifetimeReceived(own, personId) };
 }

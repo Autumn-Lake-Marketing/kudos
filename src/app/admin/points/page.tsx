@@ -1,4 +1,6 @@
+import Link from "next/link";
 import { ActionForm } from "@/components/ActionForm";
+import { BulkPointsForm } from "@/components/admin/BulkPointsForm";
 import { StatTile } from "@/components/StatTile";
 import { requireAdminPage } from "@/lib/auth/guards";
 import { appTimezone } from "@/lib/config";
@@ -8,11 +10,18 @@ import { formatDateTime } from "@/lib/format";
 import { ALLOWANCE_PERIODS, effectiveGiving, PERIOD_NAMES, periodPhrase, type EffectiveGiving } from "@/lib/points/giving";
 import { allowanceSummary, balanceOf, formatUsd, monthWindow, spendEstimate, totalOf, type AllowanceSummary } from "@/lib/points/math";
 import { formatCalendarDate } from "@/lib/time/zoned";
-import { adjustPointsAction, resetAllowancesAction, savePersonGivingAction } from "../points-actions";
+import { adjustPointsAction, bulkAdjustPointsAction, resetAllowancesAction, savePersonGivingAction } from "../points-actions";
 
 export const dynamic = "force-dynamic";
 
 const RECENT = 40;
+
+const TABS = [
+  { id: "balances", label: "Balances", help: "What everyone has, and the latest points activity." },
+  { id: "give", label: "Give points", help: "Add or take away points for one person or many at once." },
+  { id: "who", label: "Who can give", help: "Turn giving on or off per person, and set their own allowance." },
+] as const;
+type Tab = (typeof TABS)[number]["id"];
 const KIND_LABELS: Record<LedgerEntry["kind"], string> = { give: "Kudos points", hold: "Hold", release: "Returned", spend: "Spent", adjust: "Adjustment" };
 
 function detail(e: LedgerEntry, people: Map<string, Person>, redemptions: Map<string, Redemption>): string {
@@ -81,8 +90,10 @@ function GivingRow({ person, giving, allowance, defaults }: { person: Person; gi
   );
 }
 
-export default async function PointsAdminPage() {
+export default async function PointsAdminPage({ searchParams }: { searchParams?: Promise<{ tab?: string }> } = {}) {
   await requireAdminPage("/admin/points");
+  const requested = (await searchParams)?.tab;
+  const tab: Tab = TABS.some((t) => t.id === requested) ? (requested as Tab) : "balances";
   const store = await getUserStore();
   const [ledger, people, redemptions, settings, overrides] = await Promise.all([
     store.listLedger(),
@@ -109,6 +120,7 @@ export default async function PointsAdminPage() {
   const balances = active
     .map((p) => ({ person: p, ...balanceOf(ledger, p.id), allowance: allowanceById.get(p.id) ?? null }))
     .sort((a, b) => b.available - a.available || a.person.displayName.localeCompare(b.person.displayName));
+  const availableById = new Map(balances.map((b) => [b.person.id, b.available]));
   const byName = [...active].sort((a, b) => (a.realName ?? a.displayName).localeCompare(b.realName ?? b.displayName));
   const defaults = { amount: settings.monthlyAllowance, period: PERIOD_NAMES[settings.allowancePeriod] };
   const estimate = spendEstimate(ledger, month, settings.dollarsPerPoint);
@@ -130,114 +142,138 @@ export default async function PointsAdminPage() {
       </div>
       {!settings.pointsEnabled ? <p className="notice">Points are turned off in Settings, so teammates don&apos;t see any of this right now.</p> : null}
 
-      <div className="stat-row">
-        <StatTile label="Given this month" value={totalOf(ledger, "give", month).toLocaleString("en-US")} note="points, with kudos" />
-        <StatTile label="Redeemed this month" value={estimate.points.toLocaleString("en-US")} note="points spent on placed orders" />
-        <StatTile label="Spend estimate this month" value={formatUsd(estimate.dollars)} note={`at ${formatUsd(settings.dollarsPerPoint)} a point`} />
-        <StatTile label="Unspent balances" value={outstanding.toLocaleString("en-US")} note={`≈ ${formatUsd(outstanding * settings.dollarsPerPoint)} if all redeemed`} />
+      <nav className="category-tabs" aria-label="Points sections">
+        {TABS.map((t) => (
+          <Link key={t.id} href={`/admin/points?tab=${t.id}`} className={t.id === tab ? "chip selected" : "chip"} aria-current={t.id === tab ? "page" : undefined}>
+            {t.label}
+          </Link>
+        ))}
+      </nav>
+      <p className="muted small">{TABS.find((t) => t.id === tab)!.help}</p>
+
+      {/* Every section is in the page; only the chosen one shows (links work without JavaScript). */}
+      <div id="balances" className="tab-panel" hidden={tab !== "balances"}>
+        <div className="stat-row">
+          <StatTile label="Given this month" value={totalOf(ledger, "give", month).toLocaleString("en-US")} note="points, with kudos" />
+          <StatTile label="Redeemed this month" value={estimate.points.toLocaleString("en-US")} note="points spent on placed orders" />
+          <StatTile label="Spend estimate this month" value={formatUsd(estimate.dollars)} note={`at ${formatUsd(settings.dollarsPerPoint)} a point`} />
+          <StatTile label="Unspent balances" value={outstanding.toLocaleString("en-US")} note={`≈ ${formatUsd(outstanding * settings.dollarsPerPoint)} if all redeemed`} />
+        </div>
+
+        <section className="card">
+          <h2>Balances</h2>
+          <table>
+            <thead>
+              <tr>
+                <th>Person</th>
+                <th className="num">Earned</th>
+                <th className="num">On hold</th>
+                <th className="num">Spent</th>
+                <th className="num">Available</th>
+                <th className="num">Given (this period)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {balances.map((b) => (
+                <tr key={b.person.id}>
+                  <td>{b.person.realName ?? b.person.displayName}</td>
+                  <td className="num">{b.earned}</td>
+                  <td className="num">{b.held}</td>
+                  <td className="num">{b.spent}</td>
+                  <td className="num">
+                    <strong>{b.available}</strong>
+                  </td>
+                  <td className="num">{b.allowance ? `${b.allowance.used} / ${b.allowance.allowance}` : <span className="muted">Giving off</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+
+        <section className="card">
+          <h2>Recent ledger entries</h2>
+          <table>
+            <thead>
+              <tr>
+                <th>When</th>
+                <th>Kind</th>
+                <th>Person</th>
+                <th className="num">Points</th>
+                <th>Detail</th>
+              </tr>
+            </thead>
+            <tbody>
+              {recent.map((e) => (
+                <tr key={e.id}>
+                  <td>{formatDateTime(e.createdAt, timeZone)}</td>
+                  <td>{KIND_LABELS[e.kind]}</td>
+                  <td>{peopleById.get(e.personId)?.displayName ?? "Unknown"}</td>
+                  <td className="num">{e.kind === "hold" ? `−${e.amount}` : e.kind === "spend" ? `${e.amount} final` : e.amount > 0 ? `+${e.amount}` : e.amount}</td>
+                  <td className="muted small">{detail(e, peopleById, redemptionsById)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="muted small">A spend turns an earlier hold into a final charge, so it doesn&apos;t lower the balance again.</p>
+        </section>
       </div>
 
-      <section className="card">
-        <h2>Manual adjustment</h2>
-        <p className="muted small">
-          Adds an <em>adjust</em> entry to the ledger (it&apos;s never edited or deleted). Use a negative number to take points away; a
-          balance can&apos;t go below zero. A reason is required and kept with the entry.
-        </p>
-        <ActionForm action={adjustPointsAction} submitLabel="Record adjustment" className="inline-form" resetOnSuccess>
-          <label className="field">
-            <span>Person</span>
-            <select name="personId" required defaultValue="">
-              <option value="" disabled>
-                Pick someone
-              </option>
-              {active.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.realName ?? p.displayName}
+      <div id="give" className="tab-panel" hidden={tab !== "give"}>
+        <section className="card">
+          <h2>Many people at once</h2>
+          <p className="muted small">Same amount and reason for everyone you pick. One ledger entry each; all of them or none.</p>
+          <BulkPointsForm
+            action={bulkAdjustPointsAction}
+            people={byName.map((p) => ({ id: p.id, name: p.realName ?? p.displayName, email: p.email, available: availableById.get(p.id) ?? 0 }))}
+          />
+        </section>
+
+        <section className="card">
+          <h2>One person</h2>
+          <p className="muted small">Quick fix for one balance. A negative number takes points away (never below zero); the reason is kept.</p>
+          <ActionForm action={adjustPointsAction} submitLabel="Record adjustment" className="inline-form" resetOnSuccess>
+            <label className="field">
+              <span>Person</span>
+              <select name="personId" required defaultValue="">
+                <option value="" disabled>
+                  Pick someone
                 </option>
-              ))}
-            </select>
-          </label>
-          <label className="field">
-            <span>Points (+ or −)</span>
-            <input name="amount" required inputMode="numeric" pattern="[\+\-]?[0-9]+" placeholder="e.g. 50 or -20" />
-          </label>
-          <label className="field grow">
-            <span>Reason</span>
-            <input name="reason" required minLength={3} maxLength={500} placeholder="e.g. Prize never arrived, points back" />
-          </label>
-        </ActionForm>
-      </section>
+                {active.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.realName ?? p.displayName}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              <span>Points (+ or −)</span>
+              <input name="amount" required inputMode="numeric" pattern="[\+\-]?[0-9]+" placeholder="e.g. 50 or -20" />
+            </label>
+            <label className="field grow">
+              <span>Reason</span>
+              <input name="reason" required minLength={3} maxLength={500} placeholder="e.g. Prize never arrived, points back" />
+            </label>
+          </ActionForm>
+        </section>
 
-      <section className="card">
-        <h2>Who can give points</h2>
-        <p className="muted small">
-          Company default: giving {settings.givingEnabledDefault ? "on" : "off"}, {settings.monthlyAllowance} points,{" "}
-          {PERIOD_NAMES[settings.allowancePeriod].toLowerCase()} (change it in Settings). Leave a field blank to use the default. People
-          with giving off can still send kudos and earn and spend points; they just can&apos;t add points to kudos.
-        </p>
-        <ul className="people-list">
-          {byName.map((p) => (
-            <GivingRow key={p.id} person={p} giving={givingById.get(p.id)!} allowance={allowanceById.get(p.id) ?? null} defaults={defaults} />
-          ))}
-        </ul>
-      </section>
+      </div>
 
-      <section className="card">
-        <h2>Balances</h2>
-        <table>
-          <thead>
-            <tr>
-              <th>Person</th>
-              <th className="num">Earned</th>
-              <th className="num">On hold</th>
-              <th className="num">Spent</th>
-              <th className="num">Available</th>
-              <th className="num">Given (this period)</th>
-            </tr>
-          </thead>
-          <tbody>
-            {balances.map((b) => (
-              <tr key={b.person.id}>
-                <td>{b.person.realName ?? b.person.displayName}</td>
-                <td className="num">{b.earned}</td>
-                <td className="num">{b.held}</td>
-                <td className="num">{b.spent}</td>
-                <td className="num">
-                  <strong>{b.available}</strong>
-                </td>
-                <td className="num">{b.allowance ? `${b.allowance.used} / ${b.allowance.allowance}` : <span className="muted">Giving off</span>}</td>
-              </tr>
+      <div id="who" className="tab-panel" hidden={tab !== "who"}>
+        <section className="card">
+          <h2>Who can give points</h2>
+          <p className="muted small">
+            Company default: giving {settings.givingEnabledDefault ? "on" : "off"}, {settings.monthlyAllowance} points,{" "}
+            {PERIOD_NAMES[settings.allowancePeriod].toLowerCase()} (change it in <Link href="/admin/settings">Settings</Link>). Blank = the
+            default. With giving off they still send kudos and earn and spend points.
+          </p>
+          <ul className="people-list">
+            {byName.map((p) => (
+              <GivingRow key={p.id} person={p} giving={givingById.get(p.id)!} allowance={allowanceById.get(p.id) ?? null} defaults={defaults} />
             ))}
-          </tbody>
-        </table>
-      </section>
+          </ul>
+        </section>
 
-      <section className="card">
-        <h2>Recent ledger entries</h2>
-        <table>
-          <thead>
-            <tr>
-              <th>When</th>
-              <th>Kind</th>
-              <th>Person</th>
-              <th className="num">Points</th>
-              <th>Detail</th>
-            </tr>
-          </thead>
-          <tbody>
-            {recent.map((e) => (
-              <tr key={e.id}>
-                <td>{formatDateTime(e.createdAt, timeZone)}</td>
-                <td>{KIND_LABELS[e.kind]}</td>
-                <td>{peopleById.get(e.personId)?.displayName ?? "Unknown"}</td>
-                <td className="num">{e.kind === "hold" ? `−${e.amount}` : e.kind === "spend" ? `${e.amount} final` : e.amount > 0 ? `+${e.amount}` : e.amount}</td>
-                <td className="muted small">{detail(e, peopleById, redemptionsById)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <p className="muted small">A spend turns an earlier hold into a final charge, so it doesn&apos;t lower the balance again.</p>
-      </section>
+      </div>
     </main>
   );
 }

@@ -7,7 +7,18 @@ import { formatCalendarDate } from "@/lib/time/zoned";
  * Home and shop: what you can spend, and what you can still give in this allowance window.
  * `allowance` is null when giving is off for them: then there's no giving card at all.
  */
-export function PointsCards({ balance, allowance, showShopLink = true }: { balance: Balance; allowance: AllowanceSummary | null; showShopLink?: boolean }) {
+export function PointsCards({
+  balance,
+  allowance,
+  received,
+  showShopLink = true,
+}: {
+  balance: Balance;
+  allowance: AllowanceSummary | null;
+  /** Points received all time; leave out where it isn't shown. */
+  received?: number;
+  showShopLink?: boolean;
+}) {
   return (
     <div className="points-cards">
       <section className="points-card balance" aria-labelledby="balance-title">
@@ -19,8 +30,13 @@ export function PointsCards({ balance, allowance, showShopLink = true }: { balan
         </p>
         <p className="points-card-note">
           {balance.held > 0 ? `${balance.held.toLocaleString("en-US")} more on hold for requests in progress · ` : ""}
-          {balance.earned.toLocaleString("en-US")} earned all time. Points never expire.
+          Points never expire.
         </p>
+        {received !== undefined ? (
+          <p className="points-card-lifetime">
+            <strong>{received.toLocaleString("en-US")}</strong> points received all time
+          </p>
+        ) : null}
         {showShopLink ? (
           <Link href="/prizes" className="button primary small">
             Browse prizes →

@@ -1,0 +1,113 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { RedemptionActions, RedemptionFacts, vendorFor } from "@/components/admin/RedemptionActions";
+import { StatusBadge, StatusTracker } from "@/components/shop/Status";
+import { requireAdminPage } from "@/lib/auth/guards";
+import { appTimezone } from "@/lib/config";
+import { getNotificationSlack, getUserStore } from "@/lib/data";
+import type { LedgerEntry, Redemption, RedemptionStatus } from "@/lib/domain/types";
+import { formatDateTime } from "@/lib/format";
+import { dollarsFor, formatUsd } from "@/lib/points/math";
+import { STATUS_LABELS, STATUS_TIMESTAMP } from "@/lib/points/redemptions";
+import { linkDeliveryBlocker } from "@/lib/redemptions/deliver";
+import { QUEUE_FILTER_LABELS, queueStage } from "@/lib/redemptions/queue";
+
+export const dynamic = "force-dynamic";
+
+const LEDGER_WORDS: Partial<Record<LedgerEntry["kind"], string>> = {
+  hold: "Points held",
+  release: "Points returned",
+  spend: "Points spent",
+};
+
+type HistoryItem = { at: Date; text: string };
+
+/** Status steps (from the redemption's timestamps) and the points entries, oldest first. */
+function history(r: Redemption, ledger: LedgerEntry[]): HistoryItem[] {
+  const steps: HistoryItem[] = (Object.keys(STATUS_TIMESTAMP) as RedemptionStatus[]).flatMap((s) => {
+    const at = r[STATUS_TIMESTAMP[s]];
+    return at ? [{ at, text: STATUS_LABELS[s] }] : [];
+  });
+  const points: HistoryItem[] = ledger
+    .filter((e) => e.redemptionId === r.id && LEDGER_WORDS[e.kind])
+    .map((e) => ({ at: e.createdAt, text: `${LEDGER_WORDS[e.kind]}: ${e.amount.toLocaleString("en-US")}${e.createdBy ? ` (by ${e.createdBy})` : ""}` }));
+  return [...steps, ...points].sort((a, b) => a.at.getTime() - b.at.getTime());
+}
+
+export default async function AdminRedemptionPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  await requireAdminPage(`/admin/redemptions/${id}`);
+  // Not a redemption id at all (Postgres would refuse it as a uuid): not found, not an error.
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) && !id.startsWith("mem-")) notFound();
+  const store = await getUserStore();
+  const r = await store.getRedemption(id);
+  if (!r) notFound();
+  const [people, prize, settings, ledger] = await Promise.all([
+    store.listPeople(),
+    store.getPrize(r.prizeId),
+    store.getSettings(),
+    store.listLedger({ personId: r.personId }),
+  ]);
+  const person = people.find((p) => p.id === r.personId);
+  const timeZone = appTimezone();
+  const vendor = vendorFor(r, prize ?? undefined);
+  const stage = queueStage(r);
+  const items = history(r, ledger);
+
+  return (
+    <main>
+      <nav className="breadcrumb" aria-label="Breadcrumb">
+        <Link href="/admin/redemptions">Redemptions</Link> <span aria-hidden="true">/</span>{" "}
+        <Link href={`/admin/redemptions?status=${stage}`}>{QUEUE_FILTER_LABELS[stage]}</Link> <span aria-hidden="true">/</span> {r.prizeName}
+      </nav>
+      <div className="toolbar">
+        <h1>
+          {r.prizeName}
+          {r.optionLabel ? <span className="muted"> · {r.optionLabel}</span> : null}
+        </h1>
+        <StatusBadge status={r.status} />
+      </div>
+      <p className="muted">
+        {person?.realName ?? person?.displayName ?? "Unknown"}
+        {person?.email ? ` (${person.email})` : ""} · requested {formatDateTime(r.requestedAt, timeZone)} · {r.points.toLocaleString("en-US")} pts ≈{" "}
+        {formatUsd(dollarsFor(r.points, settings.dollarsPerPoint))}
+      </p>
+
+      <StatusTracker redemption={r} timeZone={timeZone} />
+
+      <div className="redemption-detail">
+        <section className="card" aria-labelledby="next-title">
+          <h2 id="next-title">Next step</h2>
+          {stage === "done" ? <p className="muted">Nothing left to do{r.status === "declined" ? ": it was declined and the points went back." : "."}</p> : null}
+          <RedemptionActions r={r} prize={prize ?? undefined} vendor={vendor} linkBlocker={linkDeliveryBlocker(getNotificationSlack() !== null, person ?? undefined)} />
+        </section>
+
+        <section className="card" aria-labelledby="details-title">
+          <h2 id="details-title">Details</h2>
+          <RedemptionFacts r={r} prize={prize ?? undefined} timeZone={timeZone} />
+          <p className="small muted">
+            Fulfilled by {r.provider === "tremendous" ? "Tremendous" : r.provider === "manual" ? "hand (manual)" : r.provider}
+            {r.providerStatus ? "" : "; no vendor order yet"}.
+            {prize ? (
+              <>
+                {" "}
+                <Link href={`/admin/prizes/${prize.id}`}>Edit the prize</Link>
+              </>
+            ) : null}
+          </p>
+        </section>
+
+        <section className="card" aria-labelledby="history-title">
+          <h2 id="history-title">History</h2>
+          <ol className="history">
+            {items.map((item, i) => (
+              <li key={i}>
+                <span className="muted small">{formatDateTime(item.at, timeZone)}</span> {item.text}
+              </li>
+            ))}
+          </ol>
+        </section>
+      </div>
+    </main>
+  );
+}

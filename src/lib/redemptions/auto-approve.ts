@@ -9,7 +9,7 @@
  * With Tremendous ordering off it never tries to order: the request waits for manual approval,
  * as before, and admins are told why. Other prize types always wait for an admin.
  */
-import type { KudosStore } from "@/lib/data/store";
+import { PointsRuleError, type KudosStore } from "@/lib/data/store";
 import type { Prize, Redemption, Settings } from "@/lib/domain/types";
 import { fulfil } from "@/lib/fulfillment/fulfil";
 import type { Env } from "@/lib/fulfillment/provider";
@@ -37,7 +37,18 @@ export function autoApproval(settings: Pick<Settings, "giftCardApproval">, prize
  * redemption by fulfil() and leaves it approved (hold kept) for an admin to retry or decline.
  */
 export async function autoApproveGiftCard(deps: { store: KudosStore; slack: SlackClient | null }, requested: Redemption, env: Env = providerEnv()): Promise<Redemption> {
-  let r = await deps.store.transitionRedemption({ redemptionId: requested.id, to: "approved", actor: AUTO_APPROVER });
+  // Runs once per redemption: only a request still waiting is approved (a second run, or one an
+  // admin already handled, changes nothing). The status machine refuses approving twice anyway.
+  const current = await deps.store.getRedemption(requested.id);
+  if (!current || current.status !== "requested") return current ?? requested;
+  let r: Redemption;
+  try {
+    r = await deps.store.transitionRedemption({ redemptionId: requested.id, to: "approved", actor: AUTO_APPROVER });
+  } catch (error) {
+    // Another run (or an admin) moved it first: that one carries on, this one stops.
+    if (error instanceof PointsRuleError) return (await deps.store.getRedemption(requested.id)) ?? requested;
+    throw error;
+  }
   try {
     r = await fulfil(deps.store, { redemptionId: r.id, to: "ordered", actor: AUTO_APPROVER, note: null, trackingUrl: null, giftCardCode: null, providerRef: null }, env);
   } catch (error) {

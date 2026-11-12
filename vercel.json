@@ -8,7 +8,8 @@
     "deploymentEnabled": {
       "feat/kudos-phase2": false,
       "feat/kudos-tremendous": false,
-      "feat/kudos-giving-controls": false
+      "feat/kudos-giving-controls": false,
+      "feat/kudos-admin-polish": false
     }
   }
 }

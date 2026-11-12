@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { isDemoMode } from "@/lib/demo";
+import { NavLink } from "./NavLink";
 import type { PointsConfig } from "@/lib/domain/types";
 
 export function Header({
@@ -19,15 +20,17 @@ export function Header({
           <span aria-hidden="true">🎉</span> Kudos
         </Link>
         <nav className="site-nav" aria-label="Main">
-          <Link href="/">Home</Link>
+          <NavLink href="/" exact>
+            Home
+          </NavLink>
           {points?.pointsEnabled ? (
             <>
-              <Link href="/prizes">Prizes</Link>
-              <Link href="/redemptions">My redemptions</Link>
-              {points.leaderboardEnabled ? <Link href="/leaderboard">Leaderboard</Link> : null}
+              <NavLink href="/prizes">Prizes</NavLink>
+              <NavLink href="/redemptions">My redemptions</NavLink>
+              {points.leaderboardEnabled ? <NavLink href="/leaderboard">Leaderboard</NavLink> : null}
             </>
           ) : null}
-          {isAdmin ? <Link href="/admin">Admin</Link> : null}
+          {isAdmin ? <NavLink href="/admin">Admin</NavLink> : null}
         </nav>
         <div className="site-user">
           {isDemoMode() ? <span className="pill warn">Demo data</span> : null}

@@ -31,7 +31,7 @@ export async function pointsReply(
   const me = (await ensurePeople(deps, [slackUserId])).get(slackUserId);
   if (!me) return "We couldn't find your Slack profile. Please try again.";
 
-  const { allowance, balance } = await pointsSnapshot(deps.store, me.id, now, appTimezone());
+  const { allowance, balance, received } = await pointsSnapshot(deps.store, me.id, now, appTimezone(), settings);
   const lines = ["*Your points* :gem:"];
   // Giving off for them: no giving line at all (they can still earn and spend).
   if (allowance) {
@@ -39,6 +39,7 @@ export async function pointsReply(
     lines.push(`• *${allowance.remaining} of ${allowance.allowance}* points left to give ${periodPhrase(allowance.period)} (${reset})`);
   }
   lines.push(`• *${pointsPhrase(balance.available)}* to spend${balance.held > 0 ? ` (plus ${balance.held} on hold for requests in progress)` : ""}`);
+  lines.push(`• *${pointsPhrase(received)}* received all time${received > 0 ? " :tada:" : ""}`);
 
   if (kind === "prizes") {
     const prizes = (await deps.store.listPrizes()).filter(isInStock);
