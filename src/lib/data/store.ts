@@ -97,6 +97,18 @@ export interface PersonGivingInput {
   resetPeriod: AllowancePeriod | null;
 }
 
+/** The same adjustment for many people at once (adjust_points_bulk()): all of them, or none. */
+export interface BulkAdjustmentInput {
+  personIds: string[];
+  /** Either sign, never zero; the same for everyone. */
+  amount: number;
+  reason: string;
+  /** Admin email. */
+  actor: string;
+}
+
+export const BULK_ADJUST_MAX = 1000;
+
 export interface PointsAdjustmentInput {
   personId: string;
   /** Either sign, never zero. */
@@ -246,6 +258,8 @@ export interface KudosStore {
   /** Saves the kudos, its recipients and the give entries atomically, within the allowance. */
   insertKudosWithPoints(input: NewKudosWithPoints): Promise<Kudos>;
   adjustPoints(input: PointsAdjustmentInput): Promise<LedgerEntry>;
+  /** One adjust entry per person, in one transaction; throws PointsRuleError and writes nothing if anyone fails. */
+  adjustPointsBulk(input: BulkAdjustmentInput): Promise<LedgerEntry[]>;
   /** A person's own giving settings (null = all defaults). With a member's session, RLS allows their own only. */
   getPersonGiving(personId: string): Promise<PersonGiving | null>;
   /** Everyone's own giving settings (admins). */

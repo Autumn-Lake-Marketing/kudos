@@ -21,9 +21,11 @@ import { planTransition, STATUS_TIMESTAMP } from "@/lib/points/redemptions";
 import type { FakeData } from "@/lib/seed/fake-data";
 import { denominationKey, stockToSave, syncChildren, variantKey } from "./prize-sync";
 import {
+  BULK_ADJUST_MAX,
   DUPLICATE_REQUEST_MESSAGE,
   DUPLICATE_REQUEST_WINDOW_MS,
   PointsRuleError,
+  type BulkAdjustmentInput,
   type KudosQuery,
   type KudosStore,
   type LedgerQuery,
@@ -357,6 +359,26 @@ export class MemoryStore implements KudosStore {
     const available = this.available(input.personId);
     if (available + input.amount < 0) throw new PointsRuleError(`That would take the balance below zero (${available} available)`);
     return { ...this.addLedger({ kind: "adjust", personId: input.personId, amount: input.amount, reason: input.reason.trim(), createdBy: input.actor }) };
+  }
+
+  /** Mirrors adjust_points_bulk(): every check for everyone first, then all the rows. */
+  async adjustPointsBulk(input: BulkAdjustmentInput) {
+    if (!Number.isInteger(input.amount) || input.amount === 0) throw new PointsRuleError("Enter a points amount other than zero");
+    if (input.reason.trim().length < 3) throw new PointsRuleError("A reason is required for every adjustment");
+    const ids = [...new Set(input.personIds.filter(Boolean))].sort();
+    if (ids.length === 0) throw new PointsRuleError("Pick at least one person");
+    if (ids.length > BULK_ADJUST_MAX) throw new PointsRuleError(`Pick at most ${BULK_ADJUST_MAX} people at once`);
+    const people = ids.map((id) => this.people.find((p) => p.id === id));
+    if (people.some((p) => !p)) throw new PointsRuleError("Unknown person");
+    if (input.amount < 0) {
+      const short = people
+        .map((p) => ({ name: p!.displayName, available: this.available(p!.id) }))
+        .filter((x) => x.available + input.amount < 0)
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map((x) => `${x.name} (${x.available} available)`);
+      if (short.length > 0) throw new PointsRuleError(`That would take these balances below zero, so nothing was changed: ${short.join(", ")}`);
+    }
+    return ids.map((personId) => ({ ...this.addLedger({ kind: "adjust", personId, amount: input.amount, reason: input.reason.trim(), createdBy: input.actor }) }));
   }
 
   // ---------------------------------------------------------------------------

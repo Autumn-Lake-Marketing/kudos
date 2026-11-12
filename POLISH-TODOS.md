@@ -10,7 +10,7 @@ step. Brief: `/workspace/kudos/polish-brief.md`. Branch `feat/kudos-admin-polish
 - [x] 4. Lifetime points: pure `lifetimeReceived()` in `math.ts`, on `pointsSnapshot().received`; `/kudos balance` adds "• *N points* received all time" (with :tada: once there are some), the home balance card shows "N points received all time" (it replaces the old "earned all time", which went down with deductions). Check: `test/lifetime-points.test.ts` (3) and the home page test; all 644 tests, lint and typecheck green
 - [x] 5. Active nav: pure `isActivePath()` (`src/lib/nav/active.ts`, whole-segment prefix match; Home and Analytics exact) and a client `NavLink` (`usePathname()`, `aria-current="page"` + `active` class) in the main nav and the admin tabs. Main nav: the current page is a filled brand pill; admin tabs: brand-colored, tinted and underlined. Works on nested routes (`/admin/redemptions/[id]` → Redemptions, `/prizes/[id]/checkout` → Prizes). Test mocks of `next/navigation` gained `usePathname: () => null`. Check: `test/active-nav.test.ts` (26); all tests and lint green
 - [ ] 6. Simpler Redemptions list with filter tabs + `/admin/redemptions/[id]` detail page with every action
-- [ ] 7. Simpler Points page + atomic bulk points
+- [x] 7. Points page: tabs from `?tab=` (Balances default: stat tiles, balances, recent ledger; Give points: "Many people at once" + "One person"; Who can give: the per-person rows), each with one line of help; the other panels are `hidden`, so links work without JavaScript. Bulk points: client `BulkPointsForm` (checkbox list with search, "Select everyone" / "Select all N shown" / "Clear shown", picks survive a search, one amount + one reason, live preview "Add 25 points to each of 6 people: 150 points in all.", a below-zero warning naming who, Review → Confirm with a guard so one double click can't do both), `bulkAdjustPointsAction` (admin only, dedupes, ≤ 1000 people) → `adjustPointsBulk()` → new repo-only migration `20261112000200_bulk_points.sql` with `adjust_points_bulk()` (service role; locks everyone in id order, the same checks as `adjust_points()` for all, names everyone who'd go below zero, then one `adjust` row each, or nothing). `MemoryStore` mirrors it. "Added 25 points to 6 people." Check: `test/db/bulk-points.test.ts` (6), `test/bulk-points.test.ts` (9), `test/bulk-points-form.test.ts` (4, jsdom); all 700 tests, lint and typecheck green
 - [ ] 8. lint, typecheck, test, build green; README / CLAUDE.md; push; one PR into `feat/kudos-phase1`; CI green
 
 ## Decisions
@@ -52,3 +52,10 @@ step. Brief: `/workspace/kudos/polish-brief.md`. Branch `feat/kudos-admin-polish
 - **Active nav is a small client component** (`usePathname()`), because the admin layout stays
   mounted across admin pages and couldn't know the current tab on the server. "Admin" in the main
   nav stays lit on every admin page; "My redemptions" is not lit on Admin > Redemptions.
+- **Bulk points refuse the whole batch if anyone would go below zero** (and name them), rather
+  than skipping those people: all or nothing is what the brief asks for, and a partial batch is
+  easy to miss. The form warns before sending, using the balances it was rendered with; the
+  database checks again under the lock.
+- **Points tabs are server-rendered panels** (`?tab=balances|give|who`) with the inactive ones
+  `hidden`, so every existing form still works the same and old links to /admin/points open on
+  Balances. The single-person adjustment stays ("One person") next to the bulk form.

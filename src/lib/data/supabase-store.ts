@@ -27,6 +27,7 @@ import { isAllowancePeriod } from "@/lib/points/giving";
 import { denominationKey, stockToSave, syncChildren, variantKey } from "./prize-sync";
 import {
   PointsRuleError,
+  type BulkAdjustmentInput,
   type KudosQuery,
   type KudosStore,
   type LedgerQuery,
@@ -746,6 +747,14 @@ export class SupabaseStore implements KudosStore {
         "adjust points",
       ),
     );
+  }
+
+  async adjustPointsBulk(input: BulkAdjustmentInput) {
+    const rows = rpcResult<LedgerRow[]>(
+      await this.db.rpc("adjust_points_bulk", { p_person_ids: input.personIds, p_amount: input.amount, p_reason: input.reason, p_actor: input.actor }),
+      "adjust points",
+    );
+    return rows.map(toLedger);
   }
 
   // ---------------------------------------------------------------------------

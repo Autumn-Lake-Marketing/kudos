@@ -6,12 +6,13 @@ import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { assertAdmin } from "@/lib/auth/guards";
 import { getAdminDeps, getNotificationSlack, getPointsWriter } from "@/lib/data";
-import { PointsRuleError } from "@/lib/data/store";
+import { BULK_ADJUST_MAX, PointsRuleError } from "@/lib/data/store";
 import type { KudosStore } from "@/lib/data/store";
 import type { Redemption, RedemptionStatus } from "@/lib/domain/types";
 import { checkVendorOrder, fulfil } from "@/lib/fulfillment/fulfil";
 import { providerEnv } from "@/lib/fulfillment/registry";
 import { amountFits, TremendousGiftCardProvider } from "@/lib/fulfillment/tremendous/provider";
+import { bulkResultMessage, parseBulkAmount } from "@/lib/points/bulk";
 import { formatDenomination, parseTrackingUrl } from "@/lib/points/catalogue";
 import { isAllowancePeriod } from "@/lib/points/giving";
 import { parsePointOptions } from "@/lib/points/math";
@@ -348,6 +349,31 @@ export async function adjustPointsAction(_prev: ActionResult, formData: FormData
   for (const path of ["/admin/points", "/prizes", "/"]) revalidatePath(path);
   const n = Number(amountText);
   return { ok: true, message: `${n > 0 ? "Added" : "Removed"} ${Math.abs(n)} points.` };
+}
+
+/**
+ * Admin > Points > Give points: the same amount and reason for everyone picked, as one ledger
+ * entry each, all or nothing (adjust_points_bulk()). Person ids come from the form, but only an
+ * admin can call this and the database checks every one.
+ */
+export async function bulkAdjustPointsAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  const admin = await assertAdmin();
+  const personIds = [...new Set(formData.getAll("personId").map(String).filter(Boolean))];
+  if (personIds.length === 0) return { ok: false, message: "Pick at least one person." };
+  if (personIds.length > BULK_ADJUST_MAX) return { ok: false, message: `Pick at most ${BULK_ADJUST_MAX} people at once.` };
+  const amount = parseBulkAmount(text(formData, "amount"));
+  if (amount === null) return { ok: false, message: "Enter a whole number of points, like 25 or -10 (not 0)." };
+  const reason = text(formData, "reason");
+  if (reason.length < 3 || reason.length > 500) return { ok: false, message: "Add a reason (3 to 500 characters); it's kept with every entry." };
+  let written: number;
+  try {
+    const writer = await getPointsWriter();
+    written = (await writer.adjustPointsBulk({ personIds, amount, reason, actor: admin.email })).length;
+  } catch (error) {
+    return { ok: false, message: `Nothing was changed: ${errorMessage(error).replace(/, so nothing was changed/, "")}` };
+  }
+  for (const path of ["/admin/points", "/prizes", "/"]) revalidatePath(path);
+  return { ok: true, message: bulkResultMessage(amount, written) };
 }
 
 export async function savePointsSettingsAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
