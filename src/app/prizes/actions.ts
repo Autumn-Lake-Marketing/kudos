@@ -37,14 +37,21 @@ export async function requestRedemptionAction(_prev: CheckoutResult, formData: F
   if (!config.pointsEnabled) return { ok: false, message: "Points are turned off, so the prize shop is closed." };
   // Sent again after it went through (e.g. a resubmit before the page was interactive): show it,
   // before the checks below would say its own hold left too few points.
-  const previous = (await store.listRedemptions({ personId: me.id, limit: 20 })).find((r) => r.requestKey === requestKey);
+  const placedAlready = async () => (await store.listRedemptions({ personId: me.id, limit: 20 })).find((r) => r.requestKey === requestKey);
+  const previous = await placedAlready();
   if (previous) redirect(`/redemptions/${previous.id}?placed=1`);
+  /** A refusal from the checks below, unless the same checkout went through meanwhile (two submits at once). */
+  const refuse = async (message: string): Promise<CheckoutResult> => {
+    const placed = await placedAlready();
+    if (placed) redirect(`/redemptions/${placed.id}?placed=1`);
+    return { ok: false, message };
+  };
 
   const prize = await store.getPrize(text(formData, "prizeId"));
   if (!prize || !prize.isPublished || prize.isArchived) return { ok: false, message: "That prize isn't available anymore." };
   const option = findOption(prize, text(formData, "optionId") || null);
   if (!option) return { ok: false, message: prize.type === "gift_card" ? "Pick an amount first." : "Pick a size and color first." };
-  if (option.stock !== null && option.stock <= 0) return { ok: false, message: "Sorry, that one just ran out of stock." };
+  if (option.stock !== null && option.stock <= 0) return refuse("Sorry, that one just ran out of stock.");
 
   let shipping: ShippingAddress | null = null;
   if (requiresShipping(prize)) {
@@ -55,7 +62,7 @@ export async function requestRedemptionAction(_prev: CheckoutResult, formData: F
 
   const balance = balanceOf(await store.listLedger({ personId: me.id }), me.id);
   const check = checkRedeem({ pointsEnabled: config.pointsEnabled, available: balance.available, cost: option.pointCost });
-  if (!check.ok) return { ok: false, message: check.message };
+  if (!check.ok) return refuse(check.message);
 
   const writer = await getPointsWriter();
   let redemptionId: string;

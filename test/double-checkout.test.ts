@@ -5,6 +5,7 @@ import type { SessionUser } from "@/lib/auth/authorize";
 import { MemoryStore } from "@/lib/data/memory-store";
 import type { Prize } from "@/lib/domain/types";
 import { AUTO_APPROVER, autoApproveGiftCard } from "@/lib/redemptions/auto-approve";
+import { balanceOf } from "@/lib/points/math";
 import { buildFakeData } from "@/lib/seed/fake-data";
 import { FakeSlackClient } from "@/lib/slack/fake-client";
 import { FakeTremendous, TREMENDOUS_ON } from "./fake-tremendous";
@@ -120,6 +121,21 @@ describe("one checkout, one redemption", () => {
     // Sent again after it went through: still the same request, nothing new.
     expect((await submit(fields)).redirect).toBe(first.redirect);
     expect(ctx.deferred).toHaveLength(0);
+    expect(mine()).toHaveLength(1);
+  });
+
+  it("a repeat that loses the race to its own first submit shows that request, not a refusal", async () => {
+    const fields = { requestKey: randomUUID(), prizeId: coffee.id, optionId: twentyFive() };
+    // Leave Maya just enough for one card, so the repeat's own pre-check would say "not enough points".
+    const cost = coffee.denominations.find((d) => d.id === twentyFive())!.pointCost;
+    const spare = balanceOf(ctx.store.ledger, maya().id).available - cost;
+    await ctx.store.adjustPoints({ personId: maya().id, amount: -spare, reason: "test: exactly one card", actor: ADMIN_EMAIL });
+    const first = await submit(fields);
+    // The repeat started before the first one saved: its first look for the key finds nothing.
+    const real = ctx.store.listRedemptions.bind(ctx.store);
+    let calls = 0;
+    ctx.store.listRedemptions = async (q) => (calls++ === 0 ? [] : real(q));
+    expect(await submit(fields)).toEqual({ redirect: first.redirect, message: null });
     expect(mine()).toHaveLength(1);
   });
 

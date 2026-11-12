@@ -86,6 +86,10 @@ describe("queue stages and the one next step (pure)", () => {
     const failed = R({ status: "approved", provider: "tremendous", providerStatus: "failed", providerRef: "ORDER-1" });
     expect(primaryAction(failed, tremendous())).toBeNull();
     expect(needsAttention(failed, tremendous())).toBe("Tremendous order didn't go through");
+    const SHIRT = { type: "apparel", denominations: [] } as unknown as Prize;
+    const shirt = { vendor: null, prize: SHIRT, denominationId: null };
+    expect(primaryAction(R({ status: "ordered" }), shirt)).toBeNull();
+    expect(needsAttention(R({ status: "ordered" }), shirt)).toBe("Add the tracking link");
     expect(primaryAction(R({ status: "approved", denominationId: "d2" }), tremendous("d2"))).toBeNull();
     expect(needsAttention(R({ status: "approved", denominationId: "d2" }), tremendous("d2"))).toBe("Needs a product ID before ordering");
   });
@@ -184,6 +188,7 @@ describe("one redemption's page", () => {
       if (r) expect(await detail(r.id)).toContain(`status-${status}`);
     }
     await expect(detail("missing")).rejects.toThrow("NOT_FOUND");
+    await expect(detail("00000000-0000-4000-8000-000000000000")).rejects.toThrow("NOT_FOUND");
     ctx.user = MEMBER;
     await expect(detail(byStatus("requested").id)).rejects.toThrow();
   });

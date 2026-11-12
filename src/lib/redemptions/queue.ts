@@ -86,8 +86,8 @@ export function primaryAction(r: Redemption, ctx: QueueContext): PrimaryAction |
     }
     case "ordered":
       if (ctx.vendor) return { kind: "transition", to: "shipped", label: "Send the link" };
-      // A pasted gift card code needs typing in: on the redemption's page.
-      return giftCard ? null : { kind: "transition", to: "shipped", label: "Mark shipped" };
+      // A pasted gift card code, or a parcel's tracking link, is typed in on the redemption's page.
+      return giftCard || ctx.prize?.type === "apparel" ? null : { kind: "transition", to: "shipped", label: "Mark shipped" };
     case "shipped":
       return awaitsLinkDelivery(r) ? { kind: "send-link", label: "Send the link" } : { kind: "transition", to: "delivered", label: "Mark delivered" };
     default:
@@ -100,6 +100,6 @@ export function needsAttention(r: Redemption, ctx: QueueContext): string | null 
   if (primaryAction(r, ctx) !== null || queueStage(r) === "done") return null;
   if (r.status === "approved" && r.providerStatus === "failed") return `${ctx.vendor ?? "The vendor"} order didn't go through`;
   if (r.status === "approved") return "Needs a product ID before ordering";
-  if (r.status === "ordered") return "Add the gift card code";
+  if (r.status === "ordered") return ctx.prize?.type === "apparel" ? "Add the tracking link" : "Add the gift card code";
   return null;
 }

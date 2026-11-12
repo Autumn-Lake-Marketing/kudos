@@ -37,6 +37,8 @@ function history(r: Redemption, ledger: LedgerEntry[]): HistoryItem[] {
 export default async function AdminRedemptionPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   await requireAdminPage(`/admin/redemptions/${id}`);
+  // Not a redemption id at all (Postgres would refuse it as a uuid): not found, not an error.
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) && !id.startsWith("mem-")) notFound();
   const store = await getUserStore();
   const r = await store.getRedemption(id);
   if (!r) notFound();

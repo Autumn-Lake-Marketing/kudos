@@ -59,3 +59,9 @@ step. Brief: `/workspace/kudos/polish-brief.md`. Branch `feat/kudos-admin-polish
 - **Points tabs are server-rendered panels** (`?tab=balances|give|who`) with the inactive ones
   `hidden`, so every existing form still works the same and old links to /admin/points open on
   Balances. The single-person adjustment stays ("One person") next to the bulk form.
+- **Independent review** (a separate agent, read-only) found nothing serious. Fixed from it: a
+  repeat submit that loses the race to its own first one now shows that request instead of "not
+  enough points" / "out of stock"; apparel at "ordered" has no one-click "Mark shipped" in the
+  list (the row says "Add the tracking link" and the page has the field, as before); a malformed
+  id on `/admin/redemptions/[id]` is a 404. Noted for the PR: apply both migrations before the
+  code ships (checkout and bulk points call the new functions).
