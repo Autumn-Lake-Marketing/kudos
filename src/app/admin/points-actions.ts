@@ -234,6 +234,7 @@ export async function transitionRedemptionAction(_prev: ActionResult, formData: 
   }
   revalidateShop();
   revalidatePath(`/redemptions/${redemption.id}`);
+  revalidatePath(`/admin/redemptions/${redemption.id}`);
   if (redemption.provider !== "manual" && (to === "ordered" || (to === "shipped" && redemption.providerStatus === "placed"))) {
     if (to === "shipped") return { ok: true, message: `${linkSavedMessage(delivery)}.` };
     return vendorOutcome(redemption, delivery);
@@ -266,6 +267,7 @@ export async function checkVendorOrderAction(_prev: ActionResult, formData: Form
   }
   revalidateShop();
   revalidatePath(`/redemptions/${redemption.id}`);
+  revalidatePath(`/admin/redemptions/${redemption.id}`);
   return vendorOutcome(redemption, delivery);
 }
 
@@ -288,6 +290,7 @@ export async function sendGiftCardLinkAction(_prev: ActionResult, formData: Form
   }
   revalidateShop();
   revalidatePath(`/redemptions/${delivery.redemption.id}`);
+  revalidatePath(`/admin/redemptions/${delivery.redemption.id}`);
   if (!delivery.sent) return { ok: false, message: `Couldn't send the link: ${delivery.problem}.` };
   return { ok: true, message: `${linkOutcome(delivery).replace(/^the gift card link was/, "The gift card link was")}.` };
 }

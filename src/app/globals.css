@@ -1901,3 +1901,77 @@ th {
     margin-left: 0;
   }
 }
+
+/* Admin > Redemptions: one row per request, with its next step. */
+.table-card {
+  padding: 0;
+  overflow-x: auto;
+}
+
+.redemption-table td {
+  vertical-align: middle;
+}
+
+.redemption-table tbody tr:hover {
+  background: var(--brand-wash);
+}
+
+.row-link {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.row-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.row-action,
+.row-action .form-actions {
+  margin: 0;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.row-action .button {
+  padding: 0.3rem 0.75rem;
+  font-size: 0.85rem;
+}
+
+.attention {
+  color: var(--critical);
+  font-weight: 600;
+}
+
+/* One redemption's page. */
+.redemption-detail {
+  display: grid;
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.redemption-detail h2 {
+  margin-top: 0;
+  font-size: 1.05rem;
+}
+
+.history {
+  margin: 0;
+  padding-left: 1.1rem;
+  display: grid;
+  gap: 0.35rem;
+}
+
+@media (min-width: 900px) {
+  .redemption-detail {
+    grid-template-columns: 3fr 2fr;
+  }
+
+  .redemption-detail > section:first-child {
+    grid-row: span 2;
+  }
+}

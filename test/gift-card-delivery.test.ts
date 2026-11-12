@@ -41,6 +41,7 @@ vi.mock("next/navigation", () => ({
 const actions = await import("@/app/admin/points-actions");
 const { requestRedemptionAction } = await import("@/app/prizes/actions");
 const { default: FulfillmentPage } = await import("@/app/admin/redemptions/page");
+const { default: AdminRedemptionPage } = await import("@/app/admin/redemptions/[id]/page");
 
 const ADMIN_EMAIL = ADMIN_EMAILS[0]!;
 const ADMIN: SessionUser = { id: "u-admin", email: ADMIN_EMAIL, emailVerified: true };
@@ -63,6 +64,8 @@ const flush = async () => {
   while (ctx.deferred.length) await ctx.deferred.shift()!();
 };
 const queue = async (status = "all") => renderToStaticMarkup(await FulfillmentPage({ searchParams: Promise.resolve({ status }) }));
+/** One redemption's admin page (its details and every action). */
+const detail = async (id: string) => renderToStaticMarkup(await AdminRedemptionPage({ params: Promise.resolve({ id }) }));
 const dmsToMaya = () => ctx.slack.postsTo(maya().slackUserId!);
 
 function useEnv(env: Record<string, string>) {
@@ -127,10 +130,14 @@ afterEach(() => {
 
 describe("redemption buttons", () => {
   it("say just “Approve” and “Decline (return points)”", async () => {
-    const page = await queue("open");
+    // The list offers the next step (Approve); the request's page has both.
+    const list = await queue("open");
+    expect(list).toContain(">Approve</button>");
+    const r = ctx.store.redemptions.find((x) => x.status === "requested")!;
+    const page = await detail(r.id);
     expect(page).toContain(">Approve</button>");
     expect(page).toContain(">Decline (return points)</button>");
-    expect(page).not.toMatch(/keeps the hold|Decline \(returns/);
+    expect(list + page).not.toMatch(/keeps the hold|Decline \(returns/);
   });
 
   it("approving says what happens to the points in plain words", async () => {
@@ -154,8 +161,9 @@ describe("Tremendous gift cards deliver themselves once the link is DMed", () =>
     expect(get(id)).toMatchObject({ status: "shipped", providerStatus: "placed" });
     expect(entries(id)).toEqual(["hold", "spend"]);
 
-    // The queue keeps it visible with the reason and the actions.
-    const page = await queue("shipped");
+    // The queue keeps it under "Needs action" with “Send the link”; its page has the reason and the actions.
+    expect(await queue("needs-action")).toContain(">Send the link</button>");
+    const page = await detail(id);
     expect(page).toContain("The gift card link is saved but hasn&#x27;t reached them yet: they aren&#x27;t linked to Slack");
     expect(page).toContain(">Send the link</button>");
     expect(page).toContain(">Mark delivered</button>");
@@ -181,7 +189,7 @@ describe("Tremendous gift cards deliver themselves once the link is DMed", () =>
     const result = await actions.transitionRedemptionAction(null, form({ id, to: "ordered" }));
     expect(result).toMatchObject({ ok: true, message: expect.stringContaining("it couldn't be sent: Slack didn't take the message.") });
     expect(get(id).status).toBe("shipped");
-    expect(await queue("shipped")).toContain("(Slack didn&#x27;t confirm the message)");
+    expect(await detail(id)).toContain("(Slack didn&#x27;t confirm the message)");
     ctx.slack.failPostsTo.clear();
     await actions.sendGiftCardLinkAction(null, form({ id }));
     expect(get(id).status).toBe("delivered");
@@ -194,7 +202,7 @@ describe("Tremendous gift cards deliver themselves once the link is DMed", () =>
     ctx.slackOn = false;
     const id = await approvedGiftCard();
     expect(await actions.transitionRedemptionAction(null, form({ id, to: "ordered" }))).toMatchObject({ message: expect.stringContaining("Slack isn't connected (SLACK_BOT_TOKEN isn't set)") });
-    expect(await queue("shipped")).toContain("Slack isn&#x27;t connected");
+    expect(await detail(id)).toContain("Slack isn&#x27;t connected");
     expect(await actions.transitionRedemptionAction(null, form({ id, to: "delivered" }))).toMatchObject({ ok: true, message: "Marked delivered." });
     expect(get(id).status).toBe("delivered");
   });
@@ -213,7 +221,7 @@ describe("pasted gift card codes (Tremendous off) keep the manual steps", () => 
     await actions.transitionRedemptionAction(null, form({ id, to: "ordered", providerRef: "RECEIPT-1" }));
     expect(await actions.transitionRedemptionAction(null, form({ id, to: "shipped", giftCardCode: "TEST-CODE-4242" }))).toMatchObject({ ok: true, message: expect.stringMatching(/^Code saved/) });
     expect(get(id).status).toBe("shipped");
-    const page = await queue("shipped");
+    const page = await detail(id);
     expect(page).toContain("Gift card code sent ✓");
     expect(page).not.toContain(">Send the link</button>");
     await actions.transitionRedemptionAction(null, form({ id, to: "delivered" }));
@@ -251,9 +259,8 @@ describe("auto-approve gift cards", () => {
     expect(JSON.stringify(notice[0]!.blocks)).toContain("Auto-approved: Kudos is ordering it from Tremendous");
     expect(JSON.stringify(notice[0]!.blocks)).not.toContain("FAKELINK");
     // A record in the queue, with nothing left to do.
-    const page = await queue("delivered");
-    expect(page).toContain("Gift card link sent ✓");
-    expect(page).toContain("auto-approve is on");
+    expect(await detail(id)).toContain("Gift card link sent ✓");
+    expect(await queue("done")).toContain("auto-approve is on");
   });
 
   it("on, but Tremendous is off: never tries to order; it waits for manual approval and admins are told why", async () => {

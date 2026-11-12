@@ -1,0 +1,105 @@
+/**
+ * Admin > Redemptions: which tab a redemption sits under, and the one next step the list offers
+ * for it. Pure (the page and its tests share it). Every other action stays on the redemption's
+ * own page (/admin/redemptions/[id]).
+ *
+ *   Needs action: an admin has to do something (approve or decline, order it, retry or check a
+ *                 vendor order, add a code, send a link that didn't go out)
+ *   In progress:  waiting on someone else (a vendor order being placed, an order on its way)
+ *   Done:         delivered or declined
+ */
+import type { Prize, Redemption, RedemptionStatus } from "@/lib/domain/types";
+import { REDEMPTION_STATUSES } from "@/lib/points/redemptions";
+import { awaitsLinkDelivery } from "./deliver";
+
+export const QUEUE_FILTERS = ["needs-action", "in-progress", "done", "all"] as const;
+export type QueueFilter = (typeof QUEUE_FILTERS)[number];
+export type QueueStage = Exclude<QueueFilter, "all">;
+
+export const QUEUE_FILTER_LABELS: Readonly<Record<QueueFilter, string>> = {
+  "needs-action": "Needs action",
+  "in-progress": "In progress",
+  done: "Done",
+  all: "All",
+};
+
+/** A link's ?status=: one of the tabs, or (older links) a single status; anything else is the default. */
+export function parseQueueFilter(value: string | undefined): QueueFilter | RedemptionStatus {
+  if (value === "open") return "needs-action";
+  if ((QUEUE_FILTERS as readonly string[]).includes(value ?? "")) return value as QueueFilter;
+  if ((REDEMPTION_STATUSES as readonly string[]).includes(value ?? "")) return value as RedemptionStatus;
+  return "needs-action";
+}
+
+type QueueRedemption = Pick<Redemption, "status" | "provider" | "providerStatus" | "providerRef">;
+
+/** A vendor order is open (sent, not finished): someone has to check it, but nothing to decide. */
+function vendorOrderOpen(r: QueueRedemption): boolean {
+  return r.status === "approved" && r.provider !== "manual" && (r.providerStatus === "pending" || r.providerStatus === "placed");
+}
+
+export function queueStage(r: QueueRedemption): QueueStage {
+  if (r.status === "delivered" || r.status === "declined") return "done";
+  if (r.status === "requested") return "needs-action";
+  if (r.status === "approved") return vendorOrderOpen(r) && r.providerStatus === "pending" ? "in-progress" : "needs-action";
+  if (awaitsLinkDelivery(r)) return "needs-action";
+  return "in-progress";
+}
+
+export function inFilter(r: QueueRedemption, filter: QueueFilter | RedemptionStatus): boolean {
+  if (filter === "all") return true;
+  if ((QUEUE_FILTERS as readonly string[]).includes(filter)) return queueStage(r) === filter;
+  return r.status === filter;
+}
+
+/**
+ * The single next step the list shows (a one-click button), or null when the next step needs a
+ * decision or more input (a gift card code, a missing product id, a failed vendor order): then
+ * the row says so and links to the redemption's page.
+ */
+export type PrimaryAction =
+  | { kind: "transition"; to: RedemptionStatus; label: string }
+  | { kind: "check-vendor"; label: string }
+  | { kind: "send-link"; label: string };
+
+export interface QueueContext {
+  /** The vendor that handles this one's next step ("Tremendous"), or null for manual. */
+  vendor: string | null;
+  prize: Pick<Prize, "type" | "denominations"> | undefined;
+  denominationId: string | null;
+}
+
+export function primaryAction(r: Redemption, ctx: QueueContext): PrimaryAction | null {
+  const giftCard = ctx.prize?.type === "gift_card";
+  switch (r.status) {
+    case "requested":
+      return { kind: "transition", to: "approved", label: "Approve" };
+    case "approved": {
+      if (ctx.vendor && vendorOrderOpen(r)) return { kind: "check-vendor", label: `Check ${ctx.vendor}` };
+      if (ctx.vendor) {
+        if (r.providerStatus === "failed" && r.providerRef) return null;
+        const denom = ctx.prize?.denominations.find((d) => d.id === ctx.denominationId);
+        if (denom && !denom.tremendousProductId) return null;
+        return { kind: "transition", to: "ordered", label: r.providerStatus === "failed" ? `Retry with ${ctx.vendor}` : `Order with ${ctx.vendor}` };
+      }
+      return { kind: "transition", to: "ordered", label: "Mark ordered" };
+    }
+    case "ordered":
+      if (ctx.vendor) return { kind: "transition", to: "shipped", label: "Send the link" };
+      // A pasted gift card code needs typing in: on the redemption's page.
+      return giftCard ? null : { kind: "transition", to: "shipped", label: "Mark shipped" };
+    case "shipped":
+      return awaitsLinkDelivery(r) ? { kind: "send-link", label: "Send the link" } : { kind: "transition", to: "delivered", label: "Mark delivered" };
+    default:
+      return null;
+  }
+}
+
+/** Why the list has no button for this one (shown in the row, with a link to its page). */
+export function needsAttention(r: Redemption, ctx: QueueContext): string | null {
+  if (primaryAction(r, ctx) !== null || queueStage(r) === "done") return null;
+  if (r.status === "approved" && r.providerStatus === "failed") return `${ctx.vendor ?? "The vendor"} order didn't go through`;
+  if (r.status === "approved") return "Needs a product ID before ordering";
+  if (r.status === "ordered") return "Add the gift card code";
+  return null;
+}
