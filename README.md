@@ -239,10 +239,12 @@ their own kudos and the team feed.
 ## Points and the prize shop
 
 **For everyone:** your home page shows **Your balance** (points you can spend, plus any on
-hold) and **Left to give this month** (or this week, this quarter… with the date it resets).
+hold, and the points you've received all time) and **Left to give this month** (or this week, this quarter… with the date it resets).
 People with giving turned off don't see that card; they can still receive and spend points.
 Open **Prizes**, pick a prize (and an amount or a size and color), check out, and the points
-are **held** right away. An admin approves it, orders it and marks it shipped and delivered;
+are **held** right away. One checkout makes one request: a double click, a resubmit or the same
+prize asked for again from another tab within a minute doesn't place a second one. An admin
+approves it, orders it and marks it shipped and delivered;
 you get a Slack DM at each step and can follow it under **My redemptions** (tracking link or
 gift-card code included). If a request is declined, the held points come straight back.
 
@@ -271,18 +273,28 @@ in **Admin → Points**.
   unpublish or archive (hides it from the shop but keeps its history). The seeded prizes are
   labeled **Example**: edit or archive them. Use your own photos or generic images, not other
   companies' logos.
-- **Admin → Redemptions:** the fulfillment queue (oldest first). **Approve**, **Decline (return
-  points)** (with an optional note), mark ordered, shipped (paste the tracking link, or the
-  gift-card code) and delivered. With Tremendous on, gift cards are ordered there instead, and
+- **Admin → Redemptions:** a short list, one row per request (person, prize, points, status,
+  date) with its one next step as a button (**Approve**, **Mark ordered**, **Order with
+  Tremendous**, **Send the link**, **Mark delivered**…), under the tabs **Needs action** (the
+  default, oldest first), **In progress**, **Done** and **All**. Click a request for its own page:
+  details, a history of its steps and points, and every action: **Approve**, **Decline (return
+  points)** (with an optional note), mark ordered (with an order reference), shipped (paste the
+  tracking link, or the gift-card code) and delivered, and check or retry a Tremendous order. With Tremendous on, gift cards are ordered there instead, and
   the link is sent and the request marked delivered for you (see
   [Gift cards through Tremendous](#gift-cards-through-tremendous-sandbox)). New requests are
   announced in the channel you pick in Settings, or DM'd to each admin.
-- **Admin → Points:** **Who can give points** (one row per person: a **Giving on** switch and,
-  while it's on, their own amount and reset period; leave them blank for the company default;
-  **Save** per row, **Reset now** gives them a fresh allowance), manual adjustments (reason
-  required), everyone's balances (with "used / allowance" for people who can give), recent
-  ledger entries, and CSV exports of the ledger and of redemptions (gift-card codes are never
-  exported).
+- **Admin → Points**, in three tabs:
+  - **Balances:** this month's totals, everyone's balances (with "used / allowance" for people
+    who can give), recent ledger entries, and CSV exports of the ledger and of redemptions
+    (gift-card codes are never exported).
+  - **Give points:** **Many people at once**: tick people (search, **Select everyone** or select
+    everyone a search shows), one amount (+ or −) and one reason, **Review** the total, then
+    **Confirm**. Everyone gets their own ledger entry, all in one go: if anyone's balance would
+    go below zero, nothing is changed and you're told who ("Added 25 points to 6 people.").
+    **One person** is the quick single adjustment (reason required).
+  - **Who can give:** one row per person: a **Giving on** switch and, while it's on, their own
+    amount and reset period; leave them blank for the company default; **Save** per row, **Reset
+    now** gives them a fresh allowance.
 - **Admin → Settings → Points & prizes:** turn points on or off; the giving defaults for anyone
   without their own setting (giving on or off, the allowance amount, and how often it resets:
   weekly, every two weeks, monthly, quarterly, or manual); the point options, the leaderboard,
@@ -428,6 +440,31 @@ Nothing here has been applied or deployed. `vercel.json` turns off automatic Ver
    give points**, turn giving off for one person and give another a weekly amount; check their
    home page and `/kudos balance`. Try **Reset allowances now** in Settings. With Tremendous on,
    order a gift card and check it ends up **Delivered**; then try **Auto-approve gift cards**.
+
+No new environment variables are needed.
+
+## Turning on the admin polish for staging (Avi)
+
+Nothing here has been applied or deployed. `vercel.json` turns off automatic Vercel builds for
+`feat/kudos-admin-polish`, because the code calls two new database functions.
+
+1. **Database first.** In the staging Supabase **SQL Editor**, run, in order (after the giving
+   controls migration):
+   - `supabase/migrations/20261112000100_checkout_once.sql`: a one-time checkout key on
+     redemptions (unique per person), `request_redemption()` returning the first request for a
+     repeated key and refusing the same prize and option again within a minute, and the new
+     `request_redemption_once()` the checkout uses.
+   - `supabase/migrations/20261112000200_bulk_points.sql`: `adjust_points_bulk()` for
+     **Give points → Many people at once** (all or nothing).
+
+   Both only touch Kudos tables, keep every row and are safe to run twice; the current app keeps
+   working on top of them.
+2. **Then the code:** merge this branch into the Phase 1 branch so staging redeploys with it.
+3. **Try it** (with `KUDOS_OPEN_ACCESS=1` you're Avi, an admin): `/kudos balance` in Slack shows
+   "N of N points left to give this month" and "points received all time"; click around the site
+   and Admin and check the current page is highlighted; **Admin → Redemptions** (open one
+   request); **Admin → Points → Give points** (give a few people 5 points); double-click a prize's
+   checkout button and check only one request appears.
 
 No new environment variables are needed.
 
