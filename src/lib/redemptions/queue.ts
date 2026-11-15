@@ -54,7 +54,7 @@ export function inFilter(r: QueueRedemption, filter: QueueFilter | RedemptionSta
 
 /**
  * The single next step the list shows (a one-click button), or null when the next step needs a
- * decision or more input (a gift card code, a missing product id, a failed vendor order): then
+ * decision or more input (a gift card code, a gift card not picked yet, a failed vendor order): then
  * the row says so and links to the redemption's page.
  */
 export type PrimaryAction =
@@ -99,7 +99,7 @@ export function primaryAction(r: Redemption, ctx: QueueContext): PrimaryAction |
 export function needsAttention(r: Redemption, ctx: QueueContext): string | null {
   if (primaryAction(r, ctx) !== null || queueStage(r) === "done") return null;
   if (r.status === "approved" && r.providerStatus === "failed") return `${ctx.vendor ?? "The vendor"} order didn't go through`;
-  if (r.status === "approved") return "Needs a product ID before ordering";
+  if (r.status === "approved") return "Needs its gift card picked before ordering";
   if (r.status === "ordered") return ctx.prize?.type === "apparel" ? "Add the tracking link" : "Add the gift card code";
   return null;
 }

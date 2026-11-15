@@ -29,6 +29,19 @@ interface StoredOrder {
 
 type Failure = number | "timeout" | "network" | "garbage" | { status: number; body: unknown };
 
+export interface FakeProduct {
+  id: string;
+  name: string;
+  description: string;
+  category: string;
+  subcategory?: string;
+  disclosure: string;
+  currency_codes: string[];
+  countries: { abbr: string }[];
+  skus: { min: number; max: number; currency_code: string }[];
+  images: { src: string; type: "card" | "logo"; content_type: string | null }[];
+}
+
 export class FakeTremendous {
   readonly calls: FakeCall[] = [];
   readonly orders: StoredOrder[] = [];
@@ -36,10 +49,46 @@ export class FakeTremendous {
   newOrderStatus = "EXECUTED";
   /** Failures to answer with, in order, before behaving normally again. */
   readonly failures: { match: RegExp; failure: Failure; afterHandling?: boolean }[] = [];
-  products = [
-    { id: "FAKECOFFEE1", name: "Example Coffee eGift", category: "merchant_card", currency_codes: ["USD"], skus: [{ min: 5, max: 100, currency_code: "USD" }] },
-    { id: "FAKEBOOKS01", name: "Example Books Card", category: "merchant_card", currency_codes: ["USD"], skus: [{ min: 10, max: 50, currency_code: "USD" }] },
-    { id: "FAKEVISA001", name: "Example Prepaid Card", category: "visa_card", currency_codes: ["USD"], skus: [{ min: 1, max: 2000, currency_code: "USD" }] },
+  /** Shaped like GET /products (fake names, generic placeholder image URLs that are never fetched). */
+  products: FakeProduct[] = [
+    {
+      id: "FAKECOFFEE1",
+      name: "Example Coffee eGift",
+      description: "<p>Good for <strong>coffee &amp; pastries</strong> at any example café.</p>",
+      category: "merchant_card",
+      subcategory: "food_and_drink",
+      disclosure: "<p>Example terms.</p>",
+      currency_codes: ["USD"],
+      countries: [{ abbr: "US" }],
+      skus: [{ min: 5, max: 100, currency_code: "USD" }],
+      images: [
+        { src: "https://images.example.com/fake/coffee-card.png", type: "card", content_type: "image/png" },
+        { src: "https://images.example.com/fake/coffee-logo.png", type: "logo", content_type: "image/png" },
+      ],
+    },
+    {
+      id: "FAKEBOOKS01",
+      name: "Example Books Card",
+      description: "Books from an example shop.",
+      category: "merchant_card",
+      subcategory: "entertainment",
+      disclosure: "",
+      currency_codes: ["USD"],
+      countries: [{ abbr: "US" }],
+      skus: [{ min: 10, max: 50, currency_code: "USD" }],
+      images: [{ src: "https://images.example.com/fake/books-card.png", type: "card", content_type: "image/png" }],
+    },
+    {
+      id: "FAKEVISA001",
+      name: "Example Prepaid Card",
+      description: "A prepaid card that works anywhere (an example).",
+      category: "visa_card",
+      disclosure: "",
+      currency_codes: ["USD"],
+      countries: [{ abbr: "US" }],
+      skus: [{ min: 1, max: 2000, currency_code: "USD" }],
+      images: [],
+    },
   ];
   fundingSources: { id: string; method: string; meta: Record<string, unknown> }[] = [
     { id: FAKE_FUNDING_SOURCE, method: "balance", meta: { available_amount: 99_975, available_cents: 9_997_500, currency_code: "USD" } },

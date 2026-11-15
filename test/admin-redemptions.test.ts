@@ -91,7 +91,7 @@ describe("queue stages and the one next step (pure)", () => {
     expect(primaryAction(R({ status: "ordered" }), shirt)).toBeNull();
     expect(needsAttention(R({ status: "ordered" }), shirt)).toBe("Add the tracking link");
     expect(primaryAction(R({ status: "approved", denominationId: "d2" }), tremendous("d2"))).toBeNull();
-    expect(needsAttention(R({ status: "approved", denominationId: "d2" }), tremendous("d2"))).toBe("Needs a product ID before ordering");
+    expect(needsAttention(R({ status: "approved", denominationId: "d2" }), tremendous("d2"))).toBe("Needs its gift card picked before ordering");
   });
 
   it("reads the tab from the link (older ?status=open and single statuses still work)", () => {

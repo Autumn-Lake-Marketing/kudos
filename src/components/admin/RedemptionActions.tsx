@@ -89,7 +89,7 @@ export function RedemptionActions({ r, prize, vendor, linkBlocker }: { r: Redemp
       {vendor && r.status === "approved" && denom && !denom.tremendousProductId ? (
         <p className="notice small">
           The {formatDenomination(denom.valueCents)} amount isn&apos;t linked to a {vendor.name} product yet.{" "}
-          {prize ? <Link href={`/admin/prizes/${prize.id}`}>Add its product ID</Link> : null} before ordering.
+          {prize ? <Link href={`/admin/prizes/${prize.id}`}>Pick its gift card from the catalog</Link> : null} before ordering.
         </p>
       ) : null}
       {steps.map((to) => {

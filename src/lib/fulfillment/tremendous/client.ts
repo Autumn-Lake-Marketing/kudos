@@ -31,12 +31,21 @@ export interface TremendousOrder {
   rewards?: TremendousReward[];
 }
 
+/** One catalogue product, as GET /products describes it (fields we don't use are left out). */
 export interface TremendousProduct {
   id: string;
   name: string;
+  /** Detailed description; may contain HTML. */
+  description?: string;
+  /** merchant_card, visa_card, charity, paypal, venmo, ach, … */
   category?: string;
+  /** For merchant cards: food_and_drink, fashion, electronics, … */
+  subcategory?: string;
   currency_codes?: string[];
+  /** Allowed denominations: each band runs from min to max, in currency_code. */
   skus?: { min?: number; max?: number; currency_code?: string }[];
+  countries?: { abbr?: string }[];
+  images?: { src?: string; type?: string; content_type?: string | null }[];
 }
 
 export interface TremendousFundingSource {
@@ -210,9 +219,13 @@ export class TremendousClient {
     });
   }
 
-  async listProducts(query: { currency?: string } = {}): Promise<TremendousProduct[]> {
+  /** The catalogue, optionally narrowed by Tremendous (each filter takes a comma-separated list). */
+  async listProducts(query: { currency?: string; country?: string; subcategory?: string; ids?: string[] } = {}): Promise<TremendousProduct[]> {
     const params = new URLSearchParams();
+    if (query.ids?.length) params.set("id", query.ids.join(","));
+    if (query.country) params.set("country", query.country);
     if (query.currency) params.set("currency", query.currency);
+    if (query.subcategory) params.set("subcategory", query.subcategory);
     const qs = params.size > 0 ? `?${params}` : "";
     return this.read("GET", `/products${qs}`, "list products", (json) => {
       const products = (json as { products?: unknown } | null)?.products;

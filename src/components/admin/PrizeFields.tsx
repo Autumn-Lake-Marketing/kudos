@@ -1,4 +1,6 @@
+import { ProductLogo } from "@/components/admin/ProductLogo";
 import type { Prize, PrizeType } from "@/lib/domain/types";
+import { amountAllowed, type CatalogProduct } from "@/lib/fulfillment/tremendous/catalog-items";
 import { CATEGORIES, CATEGORY_LABELS, formatDenomination, TYPE_LABELS } from "@/lib/points/catalogue";
 import { formatUsd } from "@/lib/points/math";
 import { ALLOWED_IMAGE_TYPES, DENOMINATION_ROWS, MAX_IMAGES_PER_SAVE, suggestedPoints, variantRowCount } from "@/lib/points/prize-form";
@@ -18,8 +20,21 @@ export function WizardSteps({ current }: { current: number }) {
   );
 }
 
-/** Every field of the add / edit prize form, by section. Rows left empty are ignored. */
-export function PrizeFields({ type, prize, dollarsPerPoint }: { type: PrizeType; prize?: Prize; dollarsPerPoint: number }) {
+/**
+ * Every field of the add / edit prize form, by section. Rows left empty are ignored. `products`:
+ * the Tremendous catalogue, when it loaded, so a gift card's amounts show their product by name.
+ */
+export function PrizeFields({
+  type,
+  prize,
+  dollarsPerPoint,
+  products,
+}: {
+  type: PrizeType;
+  prize?: Prize;
+  dollarsPerPoint: number;
+  products?: readonly CatalogProduct[];
+}) {
   const denominations = (prize?.denominations ?? []).filter((d) => d.isActive);
   const variants = (prize?.variants ?? []).filter((v) => v.isActive);
   const example = suggestedPoints(2500, dollarsPerPoint);
@@ -71,8 +86,10 @@ export function PrizeFields({ type, prize, dollarsPerPoint }: { type: PrizeType;
           <span className="step-number">3</span> Photos
         </legend>
         <p className="muted small">
-          Uploads go to Supabase Storage (PNG, JPEG, WebP or GIF, up to 2 MB each, {MAX_IMAGES_PER_SAVE} at a time). Use your own
-          photos or generic images, not other companies&apos; logos.
+          Uploads go to Supabase Storage (PNG, JPEG, WebP or GIF, up to 2 MB each, {MAX_IMAGES_PER_SAVE} at a time).{" "}
+          {type === "gift_card"
+            ? "Picking a gift card from the catalog fills in its card image from Tremendous as the image link."
+            : "Use your own photos or generic images, not other companies' logos."}
         </p>
         <div className="form-grid">
           <label className="field full">
@@ -105,7 +122,7 @@ export function PrizeFields({ type, prize, dollarsPerPoint }: { type: PrizeType;
                 <tr>
                   <th>Amount (USD)</th>
                   <th>Point cost</th>
-                  <th>Tremendous product ID (optional)</th>
+                  {prize ? <th>Gift card</th> : null}
                 </tr>
               </thead>
               <tbody>
@@ -120,27 +137,43 @@ export function PrizeFields({ type, prize, dollarsPerPoint }: { type: PrizeType;
                       <td>
                         <input name={`denom.${i}.points`} inputMode="numeric" defaultValue={d?.pointCost ?? ""} placeholder={i === 0 ? String(suggestedPoints(1000, dollarsPerPoint) ?? "") : ""} aria-label={`Point cost ${i + 1}`} />
                       </td>
-                      <td>
-                        <input
-                          name={`denom.${i}.product`}
-                          maxLength={20}
-                          pattern="[A-Za-z0-9]{4,20}"
-                          autoComplete="off"
-                          spellCheck={false}
-                          defaultValue={d?.tremendousProductId ?? ""}
-                          aria-label={`Tremendous product ID ${i + 1}`}
-                        />
-                      </td>
+                      {prize ? <td>{d ? <LinkedProduct id={d.tremendousProductId} valueCents={d.valueCents} products={products} /> : null}</td> : null}
                     </tr>
                   );
                 })}
               </tbody>
             </table>
             <p className="muted small">
-              Each amount needs a Tremendous product ID when Tremendous ordering is on (see Settings → Fulfillment providers); look
-              one up with the product search on the prize&apos;s edit page. With Tremendous off, this column is ignored and admins buy
-              gift cards by hand.
+              With Tremendous on, every amount needs a gift card from the catalog (Choose from catalog, above); approving a request
+              then buys it and sends the link. With Tremendous off, gift cards are bought by hand and this isn&apos;t used.
             </p>
+            <details className="advanced">
+              <summary>Advanced: type a Tremendous product ID</summary>
+              <p className="muted small">
+                Only if a gift card isn&apos;t in the catalog. A product ID typed here wins over the catalog pick for that amount;
+                clear it to use the pick.
+              </p>
+              <div className="advanced-ids">
+                {Array.from({ length: DENOMINATION_ROWS }, (_, i) => {
+                  const d = denominations[i];
+                  return (
+                    <label className="field" key={i}>
+                      <span>{d ? `${formatDenomination(d.valueCents)} amount` : `Amount ${i + 1}`}</span>
+                      <input
+                        name={`denom.${i}.product`}
+                        maxLength={20}
+                        pattern="[A-Za-z0-9]{4,20}"
+                        autoComplete="off"
+                        spellCheck={false}
+                        defaultValue={d?.tremendousProductId ?? ""}
+                        placeholder="e.g. ABCD1234"
+                        aria-label={`Tremendous product ID for amount ${i + 1}`}
+                      />
+                    </label>
+                  );
+                })}
+              </div>
+            </details>
           </>
         ) : (
           <div className="form-grid">
@@ -241,3 +274,23 @@ const NAME_PLACEHOLDER: Record<PrizeType, string> = {
   apparel: "e.g. Team hoodie",
   donation: "e.g. Donate to a local food bank",
 };
+
+/** An amount's Tremendous product: logo and name from the catalogue, or the raw ID if it isn't loaded. */
+function LinkedProduct({ id, valueCents, products }: { id: string | null; valueCents: number; products?: readonly CatalogProduct[] }) {
+  if (!id) return <span className="muted small">Not linked</span>;
+  const product = products?.find((p) => p.id === id);
+  if (!product) {
+    return (
+      <span className="small">
+        <code>{id}</code>
+        {products ? <span className="muted"> (not in the catalog)</span> : null}
+      </span>
+    );
+  }
+  return (
+    <span className="linked-product small">
+      <ProductLogo product={product} /> {product.name}
+      {amountAllowed(product, valueCents) ? null : <span className="result error"> Not sold at this amount</span>}
+    </span>
+  );
+}

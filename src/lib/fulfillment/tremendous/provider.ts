@@ -107,7 +107,7 @@ export class TremendousGiftCardProvider implements FulfillmentProvider {
     if (!denom.tremendousProductId || !TREMENDOUS_ID.test(denom.tremendousProductId)) {
       throw new ProviderConfigError(
         this.id,
-        `The ${formatDenomination(denom.valueCents)} amount of “${order.prize.name}” isn't linked to a Tremendous product yet. Add its product ID on the prize's edit page, then retry. Nothing was ordered.`,
+        `The ${formatDenomination(denom.valueCents)} amount of “${order.prize.name}” isn't linked to a Tremendous product yet. Pick its gift card from the catalog on the prize's edit page, then retry. Nothing was ordered.`,
       );
     }
     return denom as PrizeDenomination & { tremendousProductId: string };

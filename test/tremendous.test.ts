@@ -158,7 +158,7 @@ describe("turned off or not set up", () => {
 
   it("refuses an amount with no Tremendous product mapped, before any HTTP call", async () => {
     await expect(adapter().placeOrder(order({}, null), { providerRef: null })).rejects.toThrow(
-      "The $25 amount of “Coffee gift card” isn't linked to a Tremendous product yet. Add its product ID on the prize's edit page, then retry. Nothing was ordered.",
+      "The $25 amount of “Coffee gift card” isn't linked to a Tremendous product yet. Pick its gift card from the catalog on the prize's edit page, then retry. Nothing was ordered.",
     );
     await expect(adapter().placeOrder(order({ denominationId: "gone" }), { providerRef: null })).rejects.toThrow(/has no gift card amount/);
     expect(fake.calls).toHaveLength(0);
