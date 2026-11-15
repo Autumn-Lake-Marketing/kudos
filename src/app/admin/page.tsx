@@ -15,7 +15,7 @@ import { formatCalendarDate } from "@/lib/time/zoned";
 
 export const dynamic = "force-dynamic";
 
-export default async function AnalyticsPage({ searchParams }: { searchParams: Promise<{ range?: string; weeks?: string }> }) {
+export default async function AnalyticsPage({ searchParams }: { searchParams: Promise<{ range?: string | string[]; weeks?: string | string[] }> }) {
   await requireAdminPage("/admin");
   // `?range=6m`; old `?weeks=N` links still work (see parseRange()).
   const selected = rangeById(parseRange(await searchParams) ?? DEFAULT_RANGE);
