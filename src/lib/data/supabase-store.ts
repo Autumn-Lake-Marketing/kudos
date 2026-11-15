@@ -948,6 +948,14 @@ export class SupabaseStore implements KudosStore {
     );
   }
 
+  async redeemRedemption(input: { redemptionId: string; actor: string; providerRef?: string | null }) {
+    const done = rpcResult<{ redeemed: boolean; redemption: RedemptionRow }>(
+      await this.db.rpc("redeem_redemption", { p_redemption_id: input.redemptionId, p_actor: input.actor, p_provider_ref: input.providerRef ?? null }),
+      "mark redeemed",
+    );
+    return { redeemed: done.redeemed, redemption: toRedemption(done.redemption) };
+  }
+
   async recordProviderAttempt(input: ProviderAttemptInput) {
     return toRedemption(
       rpcResult<RedemptionRow>(

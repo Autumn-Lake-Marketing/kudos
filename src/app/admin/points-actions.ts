@@ -11,7 +11,9 @@ import type { KudosStore } from "@/lib/data/store";
 import type { Redemption, RedemptionStatus } from "@/lib/domain/types";
 import { checkVendorOrder, fulfil } from "@/lib/fulfillment/fulfil";
 import { providerEnv } from "@/lib/fulfillment/registry";
-import { amountFits, TremendousGiftCardProvider } from "@/lib/fulfillment/tremendous/provider";
+import { catalogProduct, loadCatalog } from "@/lib/fulfillment/tremendous/catalog";
+import { amountProblem, denominationProblem, isGiftCardProduct } from "@/lib/fulfillment/tremendous/catalog-items";
+import { normalizeProductId, TREMENDOUS_ID } from "@/lib/fulfillment/tremendous/config";
 import { bulkResultMessage, parseBulkAmount } from "@/lib/points/bulk";
 import { formatDenomination, parseTrackingUrl } from "@/lib/points/catalogue";
 import { isAllowancePeriod } from "@/lib/points/giving";
@@ -24,8 +26,9 @@ import {
   MAX_IMAGES_PER_SAVE,
   parseImageUrl,
   parsePrizeForm,
+  prizeInputOf,
 } from "@/lib/points/prize-form";
-import { REDEMPTION_STATUSES } from "@/lib/points/redemptions";
+import { isOneStepRedemption, REDEMPTION_STATUSES } from "@/lib/points/redemptions";
 import { awaitsLinkDelivery, deliverGiftCardLink, type DeliveryResult } from "@/lib/redemptions/deliver";
 import { notifyRequester } from "@/lib/redemptions/notify";
 import type { ActionResult } from "./actions";
@@ -68,6 +71,13 @@ export async function savePrizeAction(_prev: ActionResult, formData: FormData): 
   const imageUrl = parseImageUrl(text(formData, "imageUrl"));
   if (!imageUrl.ok) return imageUrl;
   const alt = text(formData, "imageAlt").slice(0, 200) || parsed.input.name;
+  // Gift card products must exist in Tremendous and sell these amounts (checked when the
+  // catalogue is available; cached, so usually no call at all).
+  if (parsed.input.denominations.some((d) => d.tremendousProductId)) {
+    const catalog = await loadCatalog(providerEnv());
+    const problem = catalog.state === "ok" ? denominationProblem(parsed.input.denominations, catalog.products) : null;
+    if (problem) return { ok: false, message: problem };
+  }
 
   const id = text(formData, "id") || null;
   let prizeId: string;
@@ -241,7 +251,7 @@ export async function transitionRedemptionAction(_prev: ActionResult, formData: 
     return vendorOutcome(redemption, delivery);
   }
   const messages: Record<Exclude<RedemptionStatus, "requested">, string> = {
-    approved: "Approved. Their points are set aside until it's ordered.",
+    approved: `Approved. Their points are set aside until it's ${isOneStepRedemption(redemption) ? "redeemed" : "ordered"}.`,
     declined: `Declined. ${redemption.points} points went back to their balance.`,
     ordered: `Marked ordered. ${redemption.points} points are now spent.`,
     shipped: giftCardCode ? "Code saved and sent to them." : "Marked shipped.",
@@ -297,32 +307,96 @@ export async function sendGiftCardLinkAction(_prev: ActionResult, formData: Form
 }
 
 /**
- * Tremendous product search for mapping a gift card's amounts: by exact product id or by name.
- * Only runs with Tremendous turned on (otherwise no HTTP call is made).
+ * "Mark redeemed" on a custom prize or donation (a team lunch, extra PTO): ordered then delivered
+ * in one database transaction, so the points are spent once and it ends "Redeemed". A repeat
+ * (double click, second tab) finds it already redeemed and changes nothing.
  */
-export async function searchTremendousProductsAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
-  await assertAdmin();
-  const query = text(formData, "query").slice(0, 80);
-  if (query.length < 2) return { ok: false, message: "Type at least 2 characters of a product name, or a product ID." };
-  const tremendous = new TremendousGiftCardProvider(providerEnv());
-  if (!tremendous.isEnabled()) return { ok: false, message: "Tremendous ordering is off (KUDOS_TREMENDOUS_ENABLED isn't 1), so there's no catalogue to search." };
-  let amounts: number[] = [];
+export async function redeemRedemptionAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  const admin = await assertAdmin();
+  const id = text(formData, "id");
+  const providerRef = text(formData, "providerRef").slice(0, 200) || null;
+  let redemption: Redemption;
+  let spent = false;
+  let dm = false;
   try {
-    const { store } = await getAdminDeps();
-    const prize = await store.getPrize(text(formData, "prizeId"));
-    amounts = (prize?.denominations ?? []).filter((d) => d.isActive).map((d) => d.valueCents);
-    const matches = await tremendous.searchProducts(query);
-    if (matches.length === 0) return { ok: true, message: `No USD products in Tremendous match “${query}”.` };
-    const details = matches.map((m) => {
-      const range = m.min !== null || m.max !== null ? ` · USD ${m.min ?? "?"}–${m.max ?? "?"}` : "";
-      const misfits = amounts.filter((cents) => !amountFits(m, cents)).map(formatDenomination);
-      const fit = amounts.length === 0 ? "" : misfits.length === 0 ? " · fits every amount" : ` · doesn't sell ${misfits.join(", ")}`;
-      return `${m.id} · ${m.name}${m.category ? ` (${m.category.replace(/_/g, " ")})` : ""}${range}${fit}`;
-    });
-    return { ok: true, message: `${matches.length} match${matches.length === 1 ? "" : "es"}. Copy a product ID into the amount's Tremendous product ID field, then save.`, details };
+    const writer = await getPointsWriter();
+    const before = await writer.getRedemption(id);
+    if (!before) return { ok: false, message: "That redemption doesn't exist anymore." };
+    if (before.status === "delivered") return { ok: true, message: "Already redeemed. Nothing changed." };
+    const done = await writer.redeemRedemption({ redemptionId: id, actor: admin.email, providerRef });
+    // Another click got there first (it was approved when we looked): nothing more to say or send.
+    if (!done.redeemed) return { ok: true, message: "Already redeemed. Nothing changed." };
+    redemption = done.redemption;
+    spent = before.status === "approved";
+    dm = dmAfter(writer, before.status, redemption);
   } catch (error) {
+    revalidateShop();
     return { ok: false, message: errorMessage(error) };
   }
+  revalidateShop();
+  revalidatePath(`/redemptions/${redemption.id}`);
+  revalidatePath(`/admin/redemptions/${redemption.id}`);
+  return {
+    ok: true,
+    message: `Marked redeemed.${spent ? ` ${redemption.points} points are now spent.` : ""}${dm ? " They'll get a Slack DM." : ""}`,
+  };
+}
+
+/**
+ * Gift card prize page: link a product picked from the Tremendous catalogue to every amount
+ * (`scope=all`) or to one amount (`scope=<amount id>`), after checking Tremendous sells them.
+ */
+export async function setPrizeProductAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  await assertAdmin();
+  const productId = normalizeProductId(text(formData, "productId"));
+  if (!productId || !TREMENDOUS_ID.test(productId)) return { ok: false, message: "Pick a gift card from the catalog first." };
+  const prizeId = text(formData, "prizeId");
+  const scope = text(formData, "scope") || "all";
+  let message: string;
+  try {
+    const { store } = await getAdminDeps();
+    const prize = await store.getPrize(prizeId);
+    if (!prize || prize.type !== "gift_card") return { ok: false, message: "That gift card doesn't exist anymore." };
+    const amounts = prize.denominations.filter((d) => d.isActive);
+    const targets = scope === "all" ? amounts : amounts.filter((d) => d.id === scope);
+    if (amounts.length === 0) return { ok: false, message: "Add an amount first (under Cost & options), then pick its gift card." };
+    if (targets.length === 0) return { ok: false, message: "That amount isn't on this gift card anymore. Reload the page." };
+    const catalog = await loadCatalog(providerEnv());
+    if (catalog.state !== "ok") return { ok: false, message: catalog.message };
+    const product = catalogProduct(catalog, productId);
+    if (!product) return { ok: false, message: "That product isn't in the Tremendous catalog anymore. Refresh the catalog and pick again." };
+    const problem = amountProblem(product, targets.map((d) => d.valueCents));
+    if (problem) return { ok: false, message: scope === "all" && amounts.length > 1 ? `${problem} Change that amount, or link the others one at a time.` : problem };
+    const chosen = new Set(targets.map((d) => d.id));
+    await store.savePrize(prize.id, {
+      ...prizeInputOf(prize),
+      denominations: amounts.map((d) => ({
+        id: d.id,
+        valueCents: d.valueCents,
+        pointCost: d.pointCost,
+        isActive: true,
+        tremendousProductId: chosen.has(d.id) ? product.id : d.tremendousProductId,
+      })),
+    });
+    message =
+      scope === "all" ? `Every amount now uses ${product.name}.` : `The ${formatDenomination(targets[0]!.valueCents)} amount now uses ${product.name}.`;
+  } catch (error) {
+    return { ok: false, message: `Couldn't save: ${errorMessage(error)}` };
+  }
+  revalidateShop();
+  revalidatePath(`/admin/prizes/${prizeId}`);
+  return { ok: true, message };
+}
+
+/** "Refresh catalog": reload the Tremendous catalogue now instead of waiting out the hour. */
+export async function refreshTremendousCatalogAction(_prev: ActionResult, _formData: FormData): Promise<ActionResult> {
+  await assertAdmin();
+  const catalog = await loadCatalog(providerEnv(), { refresh: true });
+  revalidatePath("/admin/prizes", "layout");
+  if (catalog.state !== "ok") return { ok: false, message: catalog.message };
+  if (catalog.warning) return { ok: false, message: catalog.warning };
+  const n = catalog.products.filter(isGiftCardProduct).length;
+  return { ok: true, message: `Catalog refreshed: ${n.toLocaleString("en-US")} gift card${n === 1 ? "" : "s"}.` };
 }
 
 // ---------------------------------------------------------------------------

@@ -1,8 +1,9 @@
 /**
  * The admin "Add prize" / edit form, parsed and validated without touching the database. Field
  * names: name, description, brand, category, pointCost, stock, isPublished, sortOrder;
- * denom.N.{id,amount,points,product}; variant.N.{id,size,color,stock}; quickSizes / quickColors /
- * quickStock to fill a size × color grid in one go.
+ * denom.N.{id,amount,points,product}; catalogProduct (a gift card picked from the Tremendous
+ * catalogue: used for every amount without its own product ID); variant.N.{id,size,color,stock};
+ * quickSizes / quickColors / quickStock to fill a size × color grid in one go.
  */
 import type { Prize, PrizeCategory, PrizeType } from "@/lib/domain/types";
 import type { DenominationInput, PrizeInput, VariantInput } from "@/lib/data/store";
@@ -104,6 +105,8 @@ export function parsePrizeForm(type: PrizeType, read: FormReader): PrizeFormResu
 
   const denominations: DenominationInput[] = [];
   if (type === "gift_card") {
+    const picked = normalizeProductId(read("catalogProduct"));
+    if (picked && !TREMENDOUS_ID.test(picked)) return { ok: false, message: "Pick the gift card from the catalog again (that product ID isn't valid)." };
     for (let i = 0; i < DENOMINATION_ROWS; i++) {
       const amount = read(`denom.${i}.amount`).trim();
       const points = read(`denom.${i}.points`).trim();
@@ -118,7 +121,7 @@ export function parsePrizeForm(type: PrizeType, read: FormReader): PrizeFormResu
         return { ok: false, message: `Amount ${i + 1}: a Tremendous product ID is 4 to 20 letters and digits (e.g. ABCD1234), or leave it empty.` };
       }
       const id = read(`denom.${i}.id`).trim();
-      denominations.push({ ...(id ? { id } : {}), valueCents, pointCost: pointCostN, isActive: true, tremendousProductId: product });
+      denominations.push({ ...(id ? { id } : {}), valueCents, pointCost: pointCostN, isActive: true, tremendousProductId: product ?? picked });
     }
     if (denominations.length === 0) return { ok: false, message: "Add at least one gift card amount with its point cost." };
   }
@@ -182,6 +185,28 @@ export function parsePrizeForm(type: PrizeType, read: FormReader): PrizeFormResu
       denominations,
       variants,
     },
+  };
+}
+
+/** The prize as it is now, as a save input (same rows by id, stock unchanged): change one thing and save. */
+export function prizeInputOf(prize: Prize): PrizeInput {
+  return {
+    type: prize.type,
+    category: prize.category,
+    name: prize.name,
+    description: prize.description,
+    brand: prize.brand,
+    pointCost: prize.pointCost,
+    stock: prize.stock,
+    ...(prize.type === "custom" ? { stockWas: prize.stock } : {}),
+    isPublished: prize.isPublished,
+    sortOrder: prize.sortOrder,
+    denominations: prize.denominations
+      .filter((d) => d.isActive)
+      .map((d) => ({ id: d.id, valueCents: d.valueCents, pointCost: d.pointCost, isActive: true, tremendousProductId: d.tremendousProductId })),
+    variants: prize.variants
+      .filter((v) => v.isActive)
+      .map((v) => ({ id: v.id, size: v.size, color: v.color, stock: v.stock, stockWas: v.stock, isActive: true })),
   };
 }
 

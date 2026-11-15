@@ -57,12 +57,13 @@ describe("vercel.json crons", () => {
     ]);
   });
 
-  it("the Phase 2, Tremendous, giving-controls and admin-polish branches never deploy on their own (they need their migrations applied first)", () => {
+  it("the Phase 2, Tremendous, giving-controls, admin-polish and round-3 polish branches never deploy on their own (they need their migrations applied first)", () => {
     const config = JSON.parse(read("vercel.json")) as { git?: { deploymentEnabled?: Record<string, boolean> } };
     expect(config.git?.deploymentEnabled?.["feat/kudos-phase2"]).toBe(false);
     expect(config.git?.deploymentEnabled?.["feat/kudos-tremendous"]).toBe(false);
     expect(config.git?.deploymentEnabled?.["feat/kudos-giving-controls"]).toBe(false);
     expect(config.git?.deploymentEnabled?.["feat/kudos-admin-polish"]).toBe(false);
+    expect(config.git?.deploymentEnabled?.["feat/kudos-round3-polish"]).toBe(false);
   });
 
   it("every cron path is a route guarded by the cron secret", () => {

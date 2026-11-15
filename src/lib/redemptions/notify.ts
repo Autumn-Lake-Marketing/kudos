@@ -10,6 +10,7 @@ import { appLink } from "@/lib/config";
 import type { KudosStore } from "@/lib/data/store";
 import type { Person, Redemption, RedemptionStatus } from "@/lib/domain/types";
 import { pointsPhrase } from "@/lib/points/math";
+import { isOneStepRedemption } from "@/lib/points/redemptions";
 import type { Block, SlackClient } from "@/lib/slack/client";
 import { escapeMrkdwn, mention } from "@/lib/slack/mrkdwn";
 
@@ -42,14 +43,16 @@ export function isGiftCardLink(code: string): boolean {
 /** The DM a requester gets when their redemption moves to `r.status`. */
 export function statusDm(r: Redemption, giftCardCode: string | null): { text: string; blocks: Block[] } {
   const item = itemName(r);
+  // A custom prize or donation is marked redeemed in one step (no "ordered" message on the way).
+  const oneStep = isOneStepRedemption(r);
   const lines: Record<Exclude<RedemptionStatus, "requested">, string> = {
-    approved: `:white_check_mark: Your request for ${item} was approved. Your ${pointsPhrase(r.points)} stay on hold until it's ordered.`,
+    approved: `:white_check_mark: Your request for ${item} was approved. Your ${pointsPhrase(r.points)} stay on hold until it's ${oneStep ? "redeemed" : "ordered"}.`,
     declined: `:leftwards_arrow_with_hook: Your request for ${item} was declined. Your ${pointsPhrase(r.points)} are back in your balance.`,
     ordered: `:package: ${item} has been ordered. ${pointsPhrase(r.points)} are now spent.`,
     shipped: giftCardCode
       ? `:gift: Your ${item} is ready!`
       : `:truck: ${item} is on its way!`,
-    delivered: `:tada: ${item} was delivered. Enjoy!`,
+    delivered: oneStep ? `:tada: ${item} is redeemed. ${pointsPhrase(r.points)} spent. Enjoy!` : `:tada: ${item} was delivered. Enjoy!`,
   };
   const headline = r.status === "requested" ? `:inbox_tray: We got your request for ${item}.` : lines[r.status];
   const blocks: Block[] = [{ type: "section", text: { type: "mrkdwn", text: headline } }];

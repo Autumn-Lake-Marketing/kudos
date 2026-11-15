@@ -3,7 +3,9 @@ import { BarList } from "@/components/charts/BarList";
 import { ColumnChart } from "@/components/charts/ColumnChart";
 import { Meter } from "@/components/charts/Meter";
 import { StatTile } from "@/components/StatTile";
-import { kudosByPerson, kudosByValue, kudosPerWeek, lastWeeks, participation } from "@/lib/analytics/analytics";
+import { kudosByPerson, kudosByValue, kudosPerWeek, participation } from "@/lib/analytics/analytics";
+import { weekAxis } from "@/lib/analytics/axis";
+import { DEFAULT_RANGE, parseRange, rangeById, RANGES, rangeWeeks } from "@/lib/analytics/ranges";
 import { requireAdminPage } from "@/lib/auth/guards";
 import { appTimezone } from "@/lib/config";
 import { getUserStore } from "@/lib/data";
@@ -13,14 +15,13 @@ import { formatCalendarDate } from "@/lib/time/zoned";
 
 export const dynamic = "force-dynamic";
 
-const RANGES = [4, 8, 12, 26] as const;
-
-export default async function AnalyticsPage({ searchParams }: { searchParams: Promise<{ weeks?: string }> }) {
+export default async function AnalyticsPage({ searchParams }: { searchParams: Promise<{ range?: string; weeks?: string }> }) {
   await requireAdminPage("/admin");
-  const requested = Number((await searchParams).weeks);
-  const weeksCount = (RANGES as readonly number[]).includes(requested) ? requested : 8;
+  // `?range=6m`; old `?weeks=N` links still work (see parseRange()).
+  const selected = rangeById(parseRange(await searchParams) ?? DEFAULT_RANGE);
+  const period = selected.label.toLowerCase();
   const timeZone = appTimezone();
-  const weeks = lastWeeks(new Date(), timeZone, weeksCount);
+  const weeks = rangeWeeks(selected.id, new Date(), timeZone);
 
   const store = await getUserStore();
   const range = { start: weeks[0]!.start, end: weeks[weeks.length - 1]!.end };
@@ -41,21 +42,29 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   const byPerson = kudosByPerson(kudos, people);
   const part = participation(kudos, people);
   const recognized = byPerson.filter((p) => p.received > 0).length;
+  const axis = weekAxis(perWeek.map((w) => w.week.key));
+  const longDate = { month: "short", day: "numeric", year: "numeric" } as const;
 
   return (
     <main>
       <div className="toolbar">
         <h1>Analytics</h1>
-        <div className="segmented" role="group" aria-label="Time range">
-          {RANGES.map((n) => (
-            <Link key={n} href={`/admin?weeks=${n}`} className={n === weeksCount ? "segment selected" : "segment"} aria-current={n === weeksCount ? "true" : undefined}>
-              {n === weeksCount ? "✓ " : ""}Last {n} weeks
+        <div className="segmented ranges" role="group" aria-label="Time range">
+          {RANGES.map((r) => (
+            <Link
+              key={r.id}
+              href={`/admin?range=${r.id}`}
+              className={r.id === selected.id ? "segment selected" : "segment"}
+              aria-current={r.id === selected.id ? "true" : undefined}
+            >
+              {r.id === selected.id ? "✓ " : ""}
+              {r.label}
             </Link>
           ))}
         </div>
         <div className="toolbar-end">
-          <a className="button secondary" href={`/admin/export?weeks=${weeksCount}`}>
-            Export CSV (last {weeksCount} weeks)
+          <a className="button secondary" href={`/admin/export?range=${selected.id}`}>
+            Export CSV ({period})
           </a>
           <a className="button ghost" href="/admin/export">
             Export all
@@ -64,16 +73,16 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
       </div>
 
       <div className="stat-row">
-        <StatTile label="Kudos shared" value={String(kudos.length)} note={`Last ${weeksCount} weeks`} />
+        <StatTile label="Kudos shared" value={String(kudos.length)} note={selected.label} />
         <StatTile label="Teammates recognized" value={String(recognized)} note={`of ${part.activePeople} active`} />
         <StatTile label="Giving participation" value={percent(part.givingRate)} note={`${part.givers} of ${part.activePeople} gave kudos`} />
-        <StatTile label="Average per week" value={(kudos.length / weeksCount).toFixed(1)} />
+        <StatTile label="Average per week" value={(kudos.length / weeks.length).toFixed(1)} />
       </div>
 
       {ledger ? (
         <div className="stat-row">
-          <StatTile label="Points given" value={totalOf(ledger, "give", range).toLocaleString("en-US")} note={`With kudos, last ${weeksCount} weeks`} />
-          <StatTile label="Points redeemed" value={totalOf(ledger, "spend", range).toLocaleString("en-US")} note={`Spent on placed orders, last ${weeksCount} weeks`} />
+          <StatTile label="Points given" value={totalOf(ledger, "give", range).toLocaleString("en-US")} note={`With kudos, ${period}`} />
+          <StatTile label="Points redeemed" value={totalOf(ledger, "spend", range).toLocaleString("en-US")} note={`Spent on placed orders, ${period}`} />
           <StatTile
             label="Spend estimate this month"
             value={formatUsd(spendEstimate(ledger, month, settings.dollarsPerPoint).dollars)}
@@ -84,13 +93,17 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
 
       <section className="card">
         <h2>Kudos over time</h2>
-        <p className="muted small">Kudos shared per week ({timeZone}, weeks start Sunday)</p>
+        <p className="muted small">
+          Kudos shared per week, {formatCalendarDate(weeks[0]!.startDate, longDate)} to {formatCalendarDate(weeks[weeks.length - 1]!.lastDate, longDate)} (
+          {timeZone}, weeks start Sunday)
+        </p>
         <ColumnChart
           valueLabel="kudos"
-          columns={perWeek.map((w) => ({
+          columns={perWeek.map((w, i) => ({
             key: w.week.key,
-            label: formatCalendarDate(w.week.startDate),
-            title: `Week of ${formatCalendarDate(w.week.startDate, { month: "short", day: "numeric", year: "numeric" })}`,
+            label: axis[i]!.label,
+            group: axis[i]!.group,
+            title: `Week of ${formatCalendarDate(w.week.startDate, longDate)}`,
             value: w.count,
           }))}
         />
@@ -140,29 +153,31 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
         {byPerson.length === 0 ? (
           <p className="muted empty">No kudos in this period.</p>
         ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>Person</th>
-                <th className="num">Received</th>
-                <th className="num">From different people</th>
-                <th className="num">Given</th>
-              </tr>
-            </thead>
-            <tbody>
-              {byPerson.map((s) => (
-                <tr key={s.person.id}>
-                  <td>
-                    {s.person.realName ?? s.person.displayName}
-                    {s.person.title ? <span className="muted small"> · {s.person.title}</span> : null}
-                  </td>
-                  <td className="num">{s.received}</td>
-                  <td className="num">{s.distinctGivers}</td>
-                  <td className="num">{s.given}</td>
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Person</th>
+                  <th className="num">Received</th>
+                  <th className="num">From different people</th>
+                  <th className="num">Given</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {byPerson.map((s) => (
+                  <tr key={s.person.id}>
+                    <td>
+                      {s.person.realName ?? s.person.displayName}
+                      {s.person.title ? <span className="muted small"> · {s.person.title}</span> : null}
+                    </td>
+                    <td className="num">{s.received}</td>
+                    <td className="num">{s.distinctGivers}</td>
+                    <td className="num">{s.given}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
     </main>

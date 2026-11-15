@@ -17,7 +17,7 @@ import type {
 import { formatDenomination, variantLabel } from "@/lib/points/catalogue";
 import { allowanceWindow, effectiveGiving, periodPhrase } from "@/lib/points/giving";
 import { allowanceUsed, balanceOf, leaderboard } from "@/lib/points/math";
-import { planTransition, STATUS_TIMESTAMP } from "@/lib/points/redemptions";
+import { planTransition, redeemsInOneStep, STATUS_TIMESTAMP } from "@/lib/points/redemptions";
 import type { FakeData } from "@/lib/seed/fake-data";
 import { denominationKey, stockToSave, syncChildren, variantKey } from "./prize-sync";
 import {
@@ -615,6 +615,23 @@ export class MemoryStore implements KudosStore {
   }
 
   async transitionRedemption(input: RedemptionTransitionInput) {
+    return this.transition(input);
+  }
+
+  /** Mirrors redeem_redemption(): both steps run with no await in between, so nothing interleaves. */
+  async redeemRedemption(input: { redemptionId: string; actor: string; providerRef?: string | null }) {
+    const r = this.redemptions.find((x) => x.id === input.redemptionId);
+    if (!r) throw new PointsRuleError("Redemption not found");
+    const prize = this.prizes.find((p) => p.id === r.prizeId);
+    if (!redeemsInOneStep(prize?.type)) throw new PointsRuleError("Only custom prizes and donations are marked redeemed in one step");
+    if (r.status === "delivered") return { redeemed: false, redemption: clone(r) };
+    const step = { redemptionId: r.id, actor: input.actor, note: null, trackingUrl: null, giftCardCode: null, providerRef: input.providerRef ?? null };
+    if (r.status === "approved") this.transition({ ...step, to: "ordered" });
+    if (r.status === "ordered" || r.status === "shipped") return { redeemed: true, redemption: this.transition({ ...step, to: "delivered" }) };
+    throw new PointsRuleError(`Only approved requests can be marked redeemed (this one is ${r.status})`);
+  }
+
+  private transition(input: RedemptionTransitionInput): Redemption {
     const r = this.redemptions.find((x) => x.id === input.redemptionId);
     if (!r) throw new PointsRuleError("Redemption not found");
     const plan = planTransition(r.status, input.to);

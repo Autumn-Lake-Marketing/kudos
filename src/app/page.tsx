@@ -1,25 +1,35 @@
+import Link from "next/link";
 import { Header } from "@/components/Header";
 import { buildKudosContext, KudosList } from "@/components/KudosItem";
 import { PointsCards } from "@/components/shop/PointsCards";
 import { StatTile } from "@/components/StatTile";
+import { StickySide } from "@/components/StickySide";
 import { isAdminEmail } from "@/lib/auth/allowlist";
 import { requireUserPage } from "@/lib/auth/guards";
 import { appTimezone } from "@/lib/config";
 import { getUserStore } from "@/lib/data";
+import { FEED_WINDOW, listWindow, MINE_WINDOW, shownCount, showMoreHref } from "@/lib/home/feed";
 import { pointsSnapshot } from "@/lib/points/service";
 
 export const dynamic = "force-dynamic";
 
-const FEED_LIMIT = 30;
+type HomeParams = { feed?: string; received?: string; given?: string };
 
-export default async function HomePage() {
+export default async function HomePage({ searchParams }: { searchParams?: Promise<HomeParams> } = {}) {
   const user = await requireUserPage("/");
   const store = await getUserStore();
-  const [me, people, values, feed, config] = await Promise.all([
+  const params = (await searchParams) ?? {};
+  const shown = {
+    feed: shownCount(params.feed, FEED_WINDOW),
+    received: shownCount(params.received, MINE_WINDOW),
+    given: shownCount(params.given, MINE_WINDOW),
+  };
+  const [me, people, values, latest, config] = await Promise.all([
     user.email ? store.getPersonByEmail(user.email) : Promise.resolve(null),
     store.listPeople(),
     store.listValues({ includeInactive: true }),
-    store.listKudos({ limit: FEED_LIMIT }),
+    // One extra tells us whether there's more to show.
+    store.listKudos({ limit: shown.feed + 1 }),
     store.getPointsConfig(),
   ]);
   const [mine, points] = await Promise.all([
@@ -29,8 +39,20 @@ export default async function HomePage() {
   ]);
   const received = mine.filter((k) => me && k.recipientIds.includes(me.id));
   const given = mine.filter((k) => me && k.giverId === me.id);
+  const feed = listWindow(latest, shown.feed, FEED_WINDOW);
+  const receivedList = listWindow(received, shown.received, MINE_WINDOW);
+  const givenList = listWindow(given, shown.given, MINE_WINDOW);
   const ctx = buildKudosContext(people, values, appTimezone());
   const isAdmin = isAdminEmail(user.email);
+  const more = (key: keyof HomeParams, next: number | null, what: string) =>
+    next === null ? null : (
+      <p className="show-more">
+        {/* No JavaScript: the browser jumps to the first new item. With it: the page stays put. */}
+        <Link href={showMoreHref(params, key, next, `${key}-${shown[key] + 1}`)} scroll={false} className="button small">
+          Show more <span className="visually-hidden">{what}</span>
+        </Link>
+      </p>
+    );
 
   return (
     <>
@@ -53,29 +75,34 @@ export default async function HomePage() {
               : "We couldn't match your sign-in email to a teammate in Slack, so your personal kudos aren't shown."}
           </div>
         ) : (
-          <div className="stat-row">
+          <div className="stat-row home-stats">
             <StatTile label="Kudos received" value={String(received.length)} note="All time" />
             <StatTile label="Kudos given" value={String(given.length)} note="All time" />
             <StatTile label="People who thanked you" value={String(new Set(received.map((k) => k.giverId)).size)} />
           </div>
         )}
 
-        <div className="columns">
+        {/* Your kudos beside the team feed (on a phone: yours first). Every list starts short and grows
+            with "Show more", so neither side runs far past the other. */}
+        <div className={me ? "home-columns" : undefined}>
           {me ? (
-            <div className="column">
+            <StickySide className="home-side" aria-label="Your kudos">
               <section className="card">
                 <h2>Kudos you received</h2>
-                <KudosList kudos={received.slice(0, 20)} ctx={ctx} empty="No kudos yet. They'll show up here." />
+                <KudosList kudos={receivedList.items} ctx={ctx} idPrefix="received" empty="No kudos yet. They'll show up here." />
+                {more("received", receivedList.next, "kudos you received")}
               </section>
               <section className="card">
                 <h2>Kudos you gave</h2>
-                <KudosList kudos={given.slice(0, 20)} ctx={ctx} empty="You haven't given kudos yet. Try /kudos in Slack!" />
+                <KudosList kudos={givenList.items} ctx={ctx} idPrefix="given" empty="You haven't given kudos yet. Try /kudos in Slack!" />
+                {more("given", givenList.next, "kudos you gave")}
               </section>
-            </div>
+            </StickySide>
           ) : null}
-          <section className="card column">
-            <h2>Team feed</h2>
-            <KudosList kudos={feed} ctx={ctx} empty="No kudos yet. Be the first with /kudos in Slack." />
+          <section className="card home-feed" aria-labelledby="team-feed-title">
+            <h2 id="team-feed-title">Team feed</h2>
+            <KudosList kudos={feed.items} ctx={ctx} idPrefix="feed" empty="No kudos yet. Be the first with /kudos in Slack." />
+            {more("feed", feed.next, "from the team feed")}
           </section>
         </div>
       </main>

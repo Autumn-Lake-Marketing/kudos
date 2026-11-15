@@ -8,7 +8,7 @@
  * Points: held on request; approved keeps the hold; declined returns it; ordered turns it into
  * a final spend; shipped and delivered never charge again. No decline after ordered.
  */
-import type { LedgerKind, RedemptionStatus } from "@/lib/domain/types";
+import type { LedgerKind, PrizeType, Redemption, RedemptionStatus } from "@/lib/domain/types";
 
 export const REDEMPTION_STATUSES: readonly RedemptionStatus[] = ["requested", "approved", "ordered", "shipped", "delivered", "declined"];
 
@@ -42,6 +42,41 @@ export const ACTION_LABELS: Readonly<Record<RedemptionStatus, string>> = {
   delivered: "Mark delivered",
   declined: "Decline",
 };
+
+/**
+ * Prizes an admin hands over themselves (a team lunch, extra PTO, a donation): no order to
+ * place or parcel to ship, so the admin marks them redeemed in one step (ordered then delivered
+ * in one transaction, spending the points once) and people see "Redeemed". Gift cards and
+ * apparel keep their own steps.
+ */
+export const ONE_STEP_PRIZE_TYPES: readonly PrizeType[] = ["custom", "donation"];
+
+export const REDEEM_LABEL = "Mark redeemed";
+export const REDEEMED_LABEL = "Redeemed";
+/** Shown under "Mark redeemed" (and "Mark ordered" on a gift card bought by hand). */
+export const MANUAL_NOTE = "This needs to be done manually.";
+
+export function redeemsInOneStep(type: PrizeType | null | undefined): boolean {
+  return type !== null && type !== undefined && ONE_STEP_PRIZE_TYPES.includes(type);
+}
+
+/**
+ * The same, from the redemption alone (for pages that don't load the prize): only custom prizes
+ * and donations are redeemed without a gift card amount or a size and color.
+ */
+export function isOneStepRedemption(r: Pick<Redemption, "denominationId" | "variantId">): boolean {
+  return r.denominationId === null && r.variantId === null;
+}
+
+/** What people see for a status: "Redeemed" for a one-step prize that's done, else the usual label. */
+export function statusLabel(r: Pick<Redemption, "denominationId" | "variantId">, status: RedemptionStatus): string {
+  return status === "delivered" && isOneStepRedemption(r) ? REDEEMED_LABEL : STATUS_LABELS[status];
+}
+
+/** The tracker's steps: requested → approved → redeemed for one-step prizes, the full path otherwise. */
+export function progressSteps(r: Pick<Redemption, "denominationId" | "variantId">): readonly RedemptionStatus[] {
+  return isOneStepRedemption(r) ? ["requested", "approved", "delivered"] : PROGRESS_STEPS;
+}
 
 export function isOpen(status: RedemptionStatus): boolean {
   return status !== "delivered" && status !== "declined";

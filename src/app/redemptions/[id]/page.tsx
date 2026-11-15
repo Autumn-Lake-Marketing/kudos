@@ -52,7 +52,7 @@ export default async function RedemptionPage({
             <h1>{redemption.prizeName}</h1>
             {redemption.optionLabel ? <p className="muted">{redemption.optionLabel}</p> : null}
           </div>
-          <StatusBadge status={redemption.status} />
+          <StatusBadge redemption={redemption} />
         </div>
 
         <section className="card">

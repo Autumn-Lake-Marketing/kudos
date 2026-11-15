@@ -58,6 +58,21 @@ lists, nothing from its "Out of scope".
   `givingFor()`, so `/kudos balance`, the form's picker and help agree.
 - Admin > Redemptions: the list's tab and one next step come from `src/lib/redemptions/queue.ts`;
   every action lives on `/admin/redemptions/[id]` (`src/components/admin/RedemptionActions.tsx`).
+- Custom prizes and donations are redeemed in one step: "Mark redeemed" calls
+  `redeem_redemption()` (approved → ordered → delivered in one transaction, spend once; a repeat
+  returns `redeemed: false`). People see "Redeemed": status words go through `statusLabel()` /
+  `progressSteps()` in `src/lib/points/redemptions.ts`, never `STATUS_LABELS` directly in UI.
+  The "This needs to be done manually." note comes with the queue's primary action.
+- Gift card products come from the Tremendous catalog: `loadCatalog()`
+  (`src/lib/fulfillment/tremendous/catalog.ts`, server-only, cached an hour, "Refresh catalog"
+  reloads; off or unconfigured = no HTTP) and the pure helpers in `catalog-items.ts` (USD,
+  gift-card categories, amount checks). Only `prize_denominations.tremendous_product_id` is
+  stored; hand-typed IDs live under "Advanced" in the prize form.
+- Admin analytics ranges are `4w` / `3m` / `6m` / `12m` (`src/lib/analytics/ranges.ts`,
+  `?range=`; old `?weeks=N` maps to the smallest covering range). Say "Last 6 months", never a
+  week count. Chart axis labels come from `axisLabels()` (`src/lib/analytics/axis.ts`).
+- Home page lists start short and grow with "Show more" (`?feed=` / `?received=` / `?given=`,
+  `src/lib/home/feed.ts`).
 - Nav links use `NavLink` (`aria-current="page"`, `isActivePath()` in `src/lib/nav/active.ts`).
 - Fulfillment goes through the `FulfillmentProvider` interface (`src/lib/fulfillment`);
   `manual` is the default. Tremendous (gift cards, `src/lib/fulfillment/tremendous`) moves a

@@ -35,6 +35,7 @@ const actions = await import("@/app/admin/points-actions");
 const { GET: exportRedemptions } = await import("@/app/admin/export/redemptions/route");
 const { GET: exportLedger } = await import("@/app/admin/export/ledger/route");
 const { statusDm } = await import("@/lib/redemptions/notify");
+const { clearCatalogCache } = await import("@/lib/fulfillment/tremendous/catalog");
 
 const ADMIN_EMAIL = ADMIN_EMAILS[0]!;
 const ADMIN: SessionUser = { id: "u-admin", email: ADMIN_EMAIL, emailVerified: true };
@@ -101,6 +102,7 @@ beforeEach(async () => {
 
   fake = new FakeTremendous();
   vi.stubGlobal("fetch", fake.fetch);
+  clearCatalogCache();
   useEnv(OFF);
   logged.length = 0;
   for (const level of ["log", "info", "warn", "error", "debug"] as const) {
@@ -126,10 +128,11 @@ describe("Tremendous off (the default)", () => {
     expect(fake.calls).toHaveLength(0);
   });
 
-  it("the queue actions behave as before (no product search either)", async () => {
+  it("the queue actions behave as before (no catalog either)", async () => {
     const id = await approvedGiftCard();
     expect(await actions.transitionRedemptionAction(null, form({ id, to: "ordered" }))).toMatchObject({ ok: true, message: expect.stringMatching(/^Marked ordered/) });
-    expect(await actions.searchTremendousProductsAction(null, form({ query: "coffee", prizeId: coffee.id }))).toMatchObject({ ok: false, message: expect.stringMatching(/ordering is off/) });
+    expect(await actions.setPrizeProductAction(null, form({ productId: "FAKEBOOKS01", prizeId: coffee.id }))).toMatchObject({ ok: false, message: expect.stringMatching(/Turn on Tremendous/) });
+    expect(await actions.refreshTremendousCatalogAction(null, form({}))).toMatchObject({ ok: false, message: expect.stringMatching(/Turn on Tremendous/) });
     await expect(actions.checkVendorOrderAction(null, form({ id }))).resolves.toMatchObject({ ok: false });
     expect(fake.calls).toHaveLength(0);
   });
@@ -408,28 +411,74 @@ describe("Tremendous on: orders waiting for approval", () => {
   });
 });
 
-describe("product search (admin)", () => {
-  it("finds products by name or id and says which of the prize's amounts they sell", async () => {
+describe("gift card catalog (admin)", () => {
+  const productsOf = () => ctx.store.prizes.find((p) => p.id === coffee.id)!.denominations.filter((d) => d.isActive).map((d) => d.tremendousProductId);
+
+  it("links a product picked from the catalog to every amount, or to one", async () => {
     useEnv(TREMENDOUS_ON);
-    const result = await actions.searchTremendousProductsAction(null, form({ query: "example", prizeId: coffee.id }));
-    expect(result).toMatchObject({ ok: true, message: expect.stringMatching(/^3 matches\. Copy a product ID/) });
-    expect(result!.details).toEqual([
-      "FAKECOFFEE1 · Example Coffee eGift (merchant card) · USD 5–100 · fits every amount",
-      "FAKEBOOKS01 · Example Books Card (merchant card) · USD 10–50 · fits every amount",
-      "FAKEVISA001 · Example Prepaid Card (visa card) · USD 1–2000 · fits every amount",
-    ]);
+    expect(await actions.setPrizeProductAction(null, form({ productId: "FAKEVISA001", prizeId: coffee.id, scope: "all" }))).toEqual({
+      ok: true,
+      message: "Every amount now uses Example Prepaid Card.",
+    });
+    expect(productsOf()).toEqual(["FAKEVISA001", "FAKEVISA001", "FAKEVISA001"]);
+    const ten = coffee.denominations.find((d) => d.valueCents === 1000)!;
+    expect(await actions.setPrizeProductAction(null, form({ productId: "FAKEBOOKS01", prizeId: coffee.id, scope: ten.id }))).toEqual({
+      ok: true,
+      message: "The $10 amount now uses Example Books Card.",
+    });
+    expect(productsOf()).toEqual(["FAKEBOOKS01", "FAKEVISA001", "FAKEVISA001"]);
+    // One catalogue load for all of that (cached).
+    expect(posts("GET", /^\/products/)).toBe(1);
+  });
+
+  it("refuses amounts the product doesn't sell, and products that aren't in the catalog", async () => {
+    useEnv(TREMENDOUS_ON);
     fake.products[1]!.skus = [{ min: 20, max: 30, currency_code: "USD" }];
-    expect((await actions.searchTremendousProductsAction(null, form({ query: "FAKEBOOKS01", prizeId: coffee.id })))!.details).toEqual([
-      "FAKEBOOKS01 · Example Books Card (merchant card) · USD 20–30 · doesn't sell $10, $50",
-    ]);
-    expect(await actions.searchTremendousProductsAction(null, form({ query: "zzz", prizeId: coffee.id }))).toMatchObject({ ok: true, message: expect.stringMatching(/No USD products/) });
-    expect(await actions.searchTremendousProductsAction(null, form({ query: "x", prizeId: coffee.id }))).toMatchObject({ ok: false });
+    expect(await actions.setPrizeProductAction(null, form({ productId: "FAKEBOOKS01", prizeId: coffee.id }))).toEqual({
+      ok: false,
+      message: "Example Books Card allows $20–$30; $10 and $50 aren't available. Change that amount, or link the others one at a time.",
+    });
+    expect(await actions.setPrizeProductAction(null, form({ productId: "NOSUCHPROD1", prizeId: coffee.id }))).toMatchObject({ ok: false, message: expect.stringMatching(/isn't in the Tremendous catalog/) });
+    expect(await actions.setPrizeProductAction(null, form({ productId: "", prizeId: coffee.id }))).toMatchObject({ ok: false, message: expect.stringMatching(/Pick a gift card/) });
+    expect(productsOf()).toEqual(["FAKECOFFEE1", "FAKECOFFEE1", "FAKECOFFEE1"]);
+  });
+
+  it("saving the prize form checks its amounts against the catalog too", async () => {
+    useEnv(TREMENDOUS_ON);
+    const fields = {
+      id: coffee.id,
+      type: "gift_card",
+      name: coffee.name,
+      brand: coffee.brand ?? "Example",
+      description: "",
+      sortOrder: "1",
+      "denom.0.amount": "25",
+      "denom.0.points": "250",
+      "denom.1.amount": "500",
+      "denom.1.points": "5000",
+      catalogProduct: "FAKECOFFEE1",
+    };
+    expect(await actions.savePrizeAction(null, form(fields))).toEqual({ ok: false, message: "Example Coffee eGift allows $5–$100; $500 isn't available." });
+    expect(await actions.savePrizeAction(null, form({ ...fields, "denom.1.amount": "50" }))).toMatchObject({ ok: true });
+    expect(productsOf()).toEqual(["FAKECOFFEE1", "FAKECOFFEE1"]);
+    expect(await actions.savePrizeAction(null, form({ ...fields, "denom.1.amount": "50", "denom.1.product": "NOSUCHPROD1" }))).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/^Product NOSUCHPROD1 isn't a US-dollar product/),
+    });
+  });
+
+  it("Refresh catalog reloads it now", async () => {
+    useEnv(TREMENDOUS_ON);
+    expect(await actions.refreshTremendousCatalogAction(null, form({}))).toEqual({ ok: true, message: "Catalog refreshed: 3 gift cards." });
+    expect(await actions.refreshTremendousCatalogAction(null, form({}))).toMatchObject({ ok: true });
+    expect(posts("GET", /^\/products/)).toBe(2);
   });
 
   it("is admin-only", async () => {
     useEnv(TREMENDOUS_ON);
     ctx.user = { id: "u-maya", email: "maya.cohen@example.com", emailVerified: true };
-    await expect(actions.searchTremendousProductsAction(null, form({ query: "coffee", prizeId: coffee.id }))).rejects.toThrow();
+    await expect(actions.setPrizeProductAction(null, form({ productId: "FAKECOFFEE1", prizeId: coffee.id }))).rejects.toThrow();
+    await expect(actions.refreshTremendousCatalogAction(null, form({}))).rejects.toThrow();
     await expect(actions.checkVendorOrderAction(null, form({ id: "x" }))).rejects.toThrow();
     expect(fake.calls).toHaveLength(0);
   });

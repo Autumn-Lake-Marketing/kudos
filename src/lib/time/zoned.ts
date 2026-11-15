@@ -89,6 +89,15 @@ export function addDays(d: CalendarDate, days: number): CalendarDate {
   return { year: t.getUTCFullYear(), month: t.getUTCMonth() + 1, day: t.getUTCDate() };
 }
 
+/** The same day `months` months later (or earlier), clamped to the month's last day (Aug 31 − 6 months = Feb 28). */
+export function addMonths(d: CalendarDate, months: number): CalendarDate {
+  const index = d.year * 12 + (d.month - 1) + months;
+  const year = Math.floor(index / 12);
+  const month = index - year * 12 + 1;
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return { year, month, day: Math.min(d.day, lastDay) };
+}
+
 /** 0 = Sunday … 6 = Saturday */
 export function weekdayOf(d: CalendarDate): number {
   return new Date(Date.UTC(d.year, d.month - 1, d.day)).getUTCDay();

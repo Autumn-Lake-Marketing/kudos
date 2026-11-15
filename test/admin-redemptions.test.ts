@@ -70,12 +70,15 @@ describe("queue stages and the one next step (pure)", () => {
 
   it("offers one button per row, or says why not", () => {
     expect(primaryAction(R({ status: "requested" }), manual)).toEqual({ kind: "transition", to: "approved", label: "Approve" });
-    expect(primaryAction(R({ status: "approved" }), manual)).toMatchObject({ to: "ordered", label: "Mark ordered" });
+    // A custom prize or donation: one "Mark redeemed" step, with the manual note.
+    expect(primaryAction(R({ status: "approved" }), manual)).toEqual({ kind: "redeem", label: "Mark redeemed", note: "This needs to be done manually." });
     expect(primaryAction(R({ status: "approved", denominationId: "d1" }), tremendous())).toMatchObject({ to: "ordered", label: "Order with Tremendous" });
     expect(primaryAction(R({ status: "approved", provider: "tremendous", providerStatus: "failed" }), tremendous())).toMatchObject({ label: "Retry with Tremendous" });
     expect(primaryAction(R({ status: "approved", provider: "tremendous", providerStatus: "pending" }), tremendous())).toEqual({ kind: "check-vendor", label: "Check Tremendous" });
-    expect(primaryAction(R({ status: "ordered" }), manual)).toMatchObject({ to: "shipped", label: "Mark shipped" });
-    expect(primaryAction(R({ status: "shipped" }), manual)).toMatchObject({ to: "delivered", label: "Mark delivered" });
+    // Older custom requests already marked ordered (or shipped) finish with the same step.
+    expect(primaryAction(R({ status: "ordered" }), manual)).toMatchObject({ kind: "redeem", label: "Mark redeemed" });
+    expect(primaryAction(R({ status: "shipped" }), manual)).toMatchObject({ kind: "redeem", label: "Mark redeemed" });
+    expect(primaryAction(R({ status: "ordered" }), { vendor: null, prize: undefined, denominationId: null })).toMatchObject({ to: "shipped", label: "Mark shipped" });
     expect(primaryAction(R({ status: "shipped", provider: "tremendous", providerStatus: "placed" }), tremendous())).toEqual({ kind: "send-link", label: "Send the link" });
     for (const status of ["delivered", "declined"] as const) expect(primaryAction(R({ status }), manual)).toBeNull();
 
@@ -90,8 +93,18 @@ describe("queue stages and the one next step (pure)", () => {
     const shirt = { vendor: null, prize: SHIRT, denominationId: null };
     expect(primaryAction(R({ status: "ordered" }), shirt)).toBeNull();
     expect(needsAttention(R({ status: "ordered" }), shirt)).toBe("Add the tracking link");
+    // Apparel is unchanged: Mark ordered (no manual note), then shipped with tracking, then delivered.
+    expect(primaryAction(R({ status: "approved" }), shirt)).toEqual({ kind: "transition", to: "ordered", label: "Mark ordered" });
+    expect(primaryAction(R({ status: "shipped" }), shirt)).toEqual({ kind: "transition", to: "delivered", label: "Mark delivered" });
+    // A gift card bought by hand (Tremendous off) keeps Mark ordered, with the manual note.
+    expect(primaryAction(R({ status: "approved", denominationId: "d1" }), cardManual)).toEqual({
+      kind: "transition",
+      to: "ordered",
+      label: "Mark ordered",
+      note: "This needs to be done manually.",
+    });
     expect(primaryAction(R({ status: "approved", denominationId: "d2" }), tremendous("d2"))).toBeNull();
-    expect(needsAttention(R({ status: "approved", denominationId: "d2" }), tremendous("d2"))).toBe("Needs a product ID before ordering");
+    expect(needsAttention(R({ status: "approved", denominationId: "d2" }), tremendous("d2"))).toBe("Needs its gift card picked before ordering");
   });
 
   it("reads the tab from the link (older ?status=open and single statuses still work)", () => {
@@ -154,8 +167,10 @@ describe("one redemption's page", () => {
     expect(requested).toContain("Points held:");
     expect(requested).toContain('href="/admin/redemptions"');
 
+    // The seed's approved request is a team lunch (a custom prize): Mark redeemed, done by hand.
     const approved = await detail(byStatus("approved").id);
-    expect(approved).toMatch(/Mark ordered \(spends \d+ pts\)|Order with/);
+    expect(approved).toMatch(/>Mark redeemed \(spends \d+ pts\)<\/button><\/div><\/form><p class="manual-note">This needs to be done manually\.<\/p>/);
+    expect(approved).not.toContain("Mark ordered");
     expect(approved).toContain(">Decline (return points)</button>");
 
     const shipped = await detail(byStatus("shipped").id);

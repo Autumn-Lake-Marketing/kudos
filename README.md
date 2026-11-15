@@ -16,10 +16,12 @@ dashboard.
   shout-outs and the **Kudos MVP** (most kudos received; ties go to whoever was thanked by more
   different people).
 - **Celebrations:** birthdays and work anniversaries, posted each morning.
-- **Web app:** anyone on the team signs in with Google to see kudos they received and gave,
-  plus the team feed.
+- **Web app:** anyone on the team signs in with Google to see kudos they received and gave
+  beside the team feed. Each list starts short (the latest 8 in the feed, 3 of yours) and
+  grows with **Show more**; on a phone it's one column, your cards first.
 - **Admin dashboard:** values, people (Slack sync, birthdays, start dates, CSV import),
-  channel settings, analytics, CSV export and **test mode** buttons to run the recap,
+  channel settings, analytics (**Last 4 weeks**, **3**, **6** or **12 months**, with a
+  "Kudos over time" chart), CSV export and **test mode** buttons to run the recap,
   celebrations and Slack sync on demand.
 
 **What's in Phase 2 (points and prizes)**
@@ -244,7 +246,8 @@ People with giving turned off don't see that card; they can still receive and sp
 Open **Prizes**, pick a prize (and an amount or a size and color), check out, and the points
 are **held** right away. One checkout makes one request: a double click, a resubmit or the same
 prize asked for again from another tab within a minute doesn't place a second one. An admin
-approves it, orders it and marks it shipped and delivered;
+approves it, orders it and marks it shipped and delivered (a custom prize such as a team lunch,
+or a donation, is simply marked **Redeemed** once it's done);
 you get a Slack DM at each step and can follow it under **My redemptions** (tracking link or
 gift-card code included). If a request is declined, the held points come straight back.
 
@@ -260,6 +263,7 @@ below zero.
 | Approved | Still held |
 | Ordered | The hold becomes a final spend |
 | Shipped / Delivered | Nothing more is charged |
+| Redeemed (custom prizes and donations: ordered and delivered in one step) | The hold becomes a final spend, once |
 | Declined (only before it's ordered) | The hold is returned |
 
 After a prize is ordered it can't be declined; an admin fixes mistakes with a manual adjustment
@@ -272,14 +276,23 @@ in **Admin → Points**.
   cost, a cost per gift-card amount, or stock per size and color) and publish. Duplicate,
   unpublish or archive (hides it from the shop but keeps its history). The seeded prizes are
   labeled **Example**: edit or archive them. Use your own photos or generic images, not other
-  companies' logos.
+  companies' logos. For a **gift card**, start with **Choose from catalog** (with Tremendous on):
+  search Tremendous's gift cards, filter by category, see each one's logo and the amounts it
+  sells, and pick one. It fills in the name, brand, description and card image, and links it to
+  every amount (see [Gift cards through Tremendous](#gift-cards-through-tremendous-sandbox)).
 - **Admin → Redemptions:** a short list, one row per request (person, prize, points, status,
-  date) with its one next step as a button (**Approve**, **Mark ordered**, **Order with
-  Tremendous**, **Send the link**, **Mark delivered**…), under the tabs **Needs action** (the
-  default, oldest first), **In progress**, **Done** and **All**. Click a request for its own page:
-  details, a history of its steps and points, and every action: **Approve**, **Decline (return
-  points)** (with an optional note), mark ordered (with an order reference), shipped (paste the
-  tracking link, or the gift-card code) and delivered, and check or retry a Tremendous order. With Tremendous on, gift cards are ordered there instead, and
+  date) with its one next step as a button (**Approve**, **Mark redeemed**, **Mark ordered**,
+  **Order with Tremendous**, **Send the link**, **Mark delivered**…), under the tabs **Needs
+  action** (the default, oldest first), **In progress**, **Done** and **All**. Click a request for
+  its own page: details, a history of its steps and points, and every action: **Approve**,
+  **Decline (return points)** (with an optional note), mark ordered (with an order reference),
+  shipped (paste the tracking link, or the gift-card code) and delivered, and check or retry a
+  Tremendous order. **Custom prizes and donations** (a team lunch, extra PTO, a donation) have
+  one step after approval: **Mark redeemed** (it spends the points once and the request shows
+  **Redeemed** everywhere, including their DM), with the reminder "This needs to be done
+  manually." underneath, because Kudos doesn't arrange it for you. Gift cards bought by hand
+  show the same reminder under **Mark ordered**. Apparel keeps its steps (ordered, shipped with a
+  tracking link, delivered). With Tremendous on, gift cards are ordered there instead, and
   the link is sent and the request marked delivered for you (see
   [Gift cards through Tremendous](#gift-cards-through-tremendous-sandbox)). New requests are
   announced in the channel you pick in Settings, or DM'd to each admin.
@@ -354,11 +367,27 @@ With `KUDOS_TREMENDOUS_ENABLED=1`, approved gift-card requests are bought throug
 `KUDOS_TREMENDOUS_BASE_URL` is set to something else. It only uses the production API
 (`https://api.tremendous.com/api/v2`) if that variable is set to it on purpose.
 
-**One-time setup (admins):** open each gift card in **Admin → Prizes**, and give every amount
-its **Tremendous product ID**. The **Tremendous products** box on the prize page searches the
-catalogue by name or ID and says which of the prize's amounts each product sells. An amount
-with no product ID can't be ordered while Tremendous is on (the queue says so, and nothing is
-sent).
+**One-time setup (admins): pick each gift card from the catalog.** No need to visit Tremendous
+or copy IDs. On a new gift card (**Admin → Prizes → Add prize → Gift card**) or an existing
+one, **Choose from catalog** lists the gift cards Tremendous sells in US dollars (store gift
+cards and prepaid cards), with a search box, a category filter, each card's logo and short
+description, and the amounts it allows (e.g. "$5–$500"):
+
+- **New gift card:** choose one and the form fills in the name, brand, description and card
+  image (only fields you left empty), and every amount you add is linked to it when you save.
+- **Existing gift card:** choose one, then **Use this gift card** for **All amounts** (or one
+  amount). The prize page then shows each amount's gift card by logo and name.
+- **Amounts are checked:** if Tremendous doesn't sell an amount ("Example Books Card allows
+  $10–$50; $100 isn't available"), Kudos says so while you type, and refuses to link or save it.
+- **The catalog is loaded on the server** with the API key (which never reaches the browser) and
+  kept for an hour; **Refresh catalog** reloads it now. With Tremendous off or not set up, the box
+  says "Turn on Tremendous in Settings to browse the catalog." If Tremendous can't be reached, it
+  says why and the last catalog keeps working.
+- **Advanced** (collapsed under the amounts): type a Tremendous product ID by hand, only for a
+  gift card the catalog doesn't list. A typed ID wins over the catalog pick for its amount.
+
+An amount with no gift card linked can't be ordered while Tremendous is on (the queue says so,
+and nothing is sent). Ordering itself is unchanged.
 
 **In the queue:** approve the request as usual, then press **Order with Tremendous**:
 
@@ -405,8 +434,8 @@ marked delivered by hand. Pasted gift-card codes (Tremendous off) keep the manua
    | `KUDOS_TREMENDOUS_FUNDING_SOURCE_ID` | `Q5VJ2HHF3Z3Q` (the sandbox balance) |
    | `KUDOS_TREMENDOUS_BASE_URL` | `https://testflight.tremendous.com/api/v2` (the sandbox; empty means the same) |
 
-3. **Map the products** (see above), then try a gift-card request end to end: request it in
-   the shop, approve it, **Order with Tremendous**, and check the Slack DM.
+3. **Pick the gift cards from the catalog** (see above), then try a gift-card request end to
+   end: request it in the shop, approve it, **Order with Tremendous**, and check the Slack DM.
 
 Going live later means a funded production Tremendous account, a production key, and
 `KUDOS_TREMENDOUS_BASE_URL=https://api.tremendous.com/api/v2`, only with Avi's OK and after
@@ -465,6 +494,30 @@ Nothing here has been applied or deployed. `vercel.json` turns off automatic Ver
    and Admin and check the current page is highlighted; **Admin → Redemptions** (open one
    request); **Admin → Points → Give points** (give a few people 5 points); double-click a prize's
    checkout button and check only one request appears.
+
+No new environment variables are needed.
+
+## Turning on the round 3 polish for staging (Avi)
+
+Nothing here has been applied or deployed. `vercel.json` turns off automatic Vercel builds for
+`feat/kudos-round3-polish`, because **Mark redeemed** calls a new database function.
+
+1. **Database first.** In the staging Supabase **SQL Editor**, run
+   `supabase/migrations/20261115000100_round3_mark_redeemed.sql` (after the admin polish
+   migrations). It adds one function, `redeem_redemption()` (server only), that marks a custom
+   prize or donation ordered and delivered in one transaction. It changes no tables, only touches
+   Kudos data, and is safe to run twice; the current app keeps working on top of it.
+2. **Then the code:** merge this branch into the Phase 1 branch so staging redeploys with it.
+3. **Try it** (with `KUDOS_OPEN_ACCESS=1` you're Avi, an admin):
+   - **Home page** on a computer and a phone: your kudos beside the team feed, **Show more** under
+     each list.
+   - **Admin → Analytics → Last 6 months**: the chart's dates read "May", "Jun"…, nothing
+     overlaps, and **Export CSV (last 6 months)** downloads `kudos-last-6-months-….csv`. Old
+     links like `/admin?weeks=26` still open (as 6 months).
+   - **Admin → Prizes → Add prize → Gift card**: **Choose from catalog**, search "coffee", pick
+     one, add amounts and save. (Needs Tremendous on; see above.)
+   - **Admin → Redemptions**: approve a **Team lunch** request, then **Mark redeemed**. It shows
+     **Redeemed**, the points are spent once, and they get a DM.
 
 No new environment variables are needed.
 
@@ -533,7 +586,10 @@ npm run build && npm run lint && npm run typecheck && npm test
   called while their flags are off. The Tremendous adapter is tested against an in-memory fake
   of its API (`test/fake-tremendous.ts`, no network): one order per redemption on retries,
   timeouts and 409s, orders waiting for approval, error messages, the link DM, and that nothing
-  is sent while the flag is off.
+  is sent while the flag is off. Round 3 adds the home page lists, the analytics ranges (month
+  spans, old `?weeks=` links, CSV names) and chart labels that never overlap, the gift card
+  catalog (field mapping, filtering, the hour-long cache and refresh, amounts checks, no HTTP
+  while off) and **Mark redeemed** (one spend, repeats and two clicks at once, in Postgres too).
 
 ### How it fits together
 
@@ -541,10 +597,10 @@ npm run build && npm run lint && npm run typecheck && npm test
 | --- | --- |
 | Slack endpoints (signature-checked) | `src/app/api/slack/{commands,interactions,events}` |
 | Scheduled jobs (cron-secret-checked) | `src/app/api/cron/{weekly-recap,celebrations}` |
-| Web pages | `src/app/page.tsx` (home), `src/app/admin/*` |
-| Business logic (pure, tested) | `src/lib/{kudos,recap,celebrations,analytics,points}` |
+| Web pages | `src/app/page.tsx` (home; list lengths in `src/lib/home/feed.ts`), `src/app/admin/*` |
+| Business logic (pure, tested) | `src/lib/{kudos,recap,celebrations,analytics,points}` (analytics ranges in `analytics/ranges.ts`, chart labels in `analytics/axis.ts`) |
 | Prize shop and redemptions | `src/app/{prizes,redemptions,leaderboard}`, `src/app/admin/{prizes,redemptions,points}` |
-| Fulfillment providers | `src/lib/fulfillment` (manual, Tremendous in `tremendous/`, Printful stub) |
+| Fulfillment providers | `src/lib/fulfillment` (manual, Tremendous in `tremendous/` with the gift card catalog in `catalog.ts`, Printful stub) |
 | Data access | `src/lib/data` (Supabase, or in-memory for tests and demo) |
-| Database | `supabase/migrations` (Phase 2: `20261110…`, Tremendous: `20261111000100…`, giving controls: `20261111000200…`, not applied yet), `supabase/seed.sql` |
+| Database | `supabase/migrations` (Phase 2: `20261110…`, Tremendous: `20261111000100…`, giving controls: `20261111000200…`, admin polish: `20261112…`, round 3: `20261115000100…`, not applied yet), `supabase/seed.sql` |
 | Slack app | `slack/manifest.yml` |

@@ -296,6 +296,12 @@ export interface KudosStore {
   placeRedemption(input: NewRedemption & { requestKey: string }): Promise<PlacedRedemption>;
   /** Approve / decline (releases) / ordered (spends) / shipped / delivered, or throws PointsRuleError. */
   transitionRedemption(input: RedemptionTransitionInput): Promise<Redemption>;
+  /**
+   * "Mark redeemed" for a custom prize or donation (redeem_redemption()): ordered (one spend)
+   * then delivered in one transaction. Already delivered: returned unchanged with
+   * `redeemed: false`, nothing spent.
+   */
+  redeemRedemption(input: { redemptionId: string; actor: string; providerRef?: string | null }): Promise<{ redeemed: boolean; redemption: Redemption }>;
   /** Saves a vendor attempt (pending / placed / failed) without touching points or status. */
   recordProviderAttempt(input: ProviderAttemptInput): Promise<Redemption>;
   /** The requester and admins only (RLS). */

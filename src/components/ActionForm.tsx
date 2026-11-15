@@ -28,6 +28,7 @@ export function ActionForm({
   className,
   variant = "primary",
   resetOnSuccess = false,
+  id,
 }: {
   action: (prev: ActionResult, formData: FormData) => Promise<ActionResult>;
   submitLabel: string;
@@ -36,6 +37,8 @@ export function ActionForm({
   variant?: "primary" | "secondary";
   /** Clear the fields after a success (e.g. a points adjustment, so it isn't sent twice). */
   resetOnSuccess?: boolean;
+  /** For fields outside the form that belong to it (`form="…"`), e.g. the gift card catalog picker. */
+  id?: string;
 }) {
   // Only for a submit before the page is interactive: the form still posts to the server action
   // (never a GET that would put the fields, e.g. a gift card code, in the URL).
@@ -63,6 +66,7 @@ export function ActionForm({
 
   return (
     <form
+      id={id}
       action={formAction}
       className={className}
       onSubmit={(event) => {

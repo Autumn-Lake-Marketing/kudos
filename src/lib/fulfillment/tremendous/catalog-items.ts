@@ -1,0 +1,180 @@
+/**
+ * The Tremendous catalogue as the admin picker shows it: plain fields, USD amounts, a logo.
+ * Pure (no keys, no HTTP), so the browser-side picker can use it too; loading the catalogue is
+ * server-only (catalog.ts).
+ */
+import type { TremendousProduct } from "./client";
+
+/** Kudos gift-card amounts are US dollars. */
+export const CATALOG_CURRENCY = "USD";
+
+/** Categories the picker lists: store gift cards and prepaid cards (not cash-outs or charities). */
+export const GIFT_CARD_CATEGORIES: readonly string[] = ["merchant_card", "visa_card"];
+
+export interface CatalogProduct {
+  id: string;
+  name: string;
+  /** Short plain-text description (HTML stripped). */
+  blurb: string;
+  category: string;
+  subcategory: string | null;
+  /** The picker's filter: a merchant card's subcategory, or the category itself. */
+  group: string;
+  /** Logo first (falls back to the card image); https only. */
+  logoUrl: string | null;
+  /** Card image first (falls back to the logo). */
+  cardUrl: string | null;
+  /** Allowed USD amounts, in dollars: each band runs from min to max. Empty = not listed. */
+  bands: { min: number; max: number }[];
+}
+
+const GROUP_LABELS: Record<string, string> = {
+  visa_card: "Prepaid cards",
+  merchant_card: "Other stores",
+  charity: "Charities",
+};
+
+/** "food_and_drink" → "Food and drink"; "visa_card" → "Prepaid cards". */
+export function groupLabel(group: string): string {
+  if (GROUP_LABELS[group]) return GROUP_LABELS[group];
+  const words = group.replace(/_/g, " ").trim();
+  return words ? words[0]!.toUpperCase() + words.slice(1) : "Other";
+}
+
+/** HTML or text → short plain text, cut at a word. */
+export function plainText(text: string | null | undefined, max = 180): string {
+  const plain = (text ?? "")
+    .replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<br\s*\/?>|<\/p>|<\/li>/gi, " ")
+    .replace(/<[^>]*>/g, "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#0?39;|&apos;/g, "'")
+    .replace(/&amp;/g, "&")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (plain.length <= max) return plain;
+  const cut = plain.slice(0, max - 1);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > max * 0.6 ? cut.slice(0, space) : cut).replace(/[\s,.;:–-]+$/, "")}…`;
+}
+
+function httpsUrl(src: unknown): string | null {
+  if (typeof src !== "string") return null;
+  try {
+    return new URL(src).protocol === "https:" ? src : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The picker's view of a product, or null if it isn't sold in US dollars. */
+export function toCatalogProduct(p: TremendousProduct): CatalogProduct | null {
+  const usdBands = (p.skus ?? [])
+    .filter((s) => (s.currency_code ?? CATALOG_CURRENCY) === CATALOG_CURRENCY && typeof s.min === "number" && typeof s.max === "number" && s.max >= s.min)
+    .map((s) => ({ min: s.min!, max: s.max! }))
+    .sort((a, b) => a.min - b.min);
+  const usd = (p.currency_codes ?? []).includes(CATALOG_CURRENCY) || usdBands.length > 0;
+  if (!usd) return null;
+  const image = (type: string) => httpsUrl(p.images?.find((i) => i.type === type && httpsUrl(i.src))?.src);
+  const logo = image("logo");
+  const card = image("card");
+  const category = p.category ?? "merchant_card";
+  const subcategory = p.subcategory ?? null;
+  return {
+    id: p.id,
+    name: p.name.trim(),
+    blurb: plainText(p.description),
+    category,
+    subcategory,
+    group: category === "merchant_card" && subcategory ? subcategory : category,
+    logoUrl: logo ?? card,
+    cardUrl: card ?? logo,
+    bands: usdBands,
+  };
+}
+
+/** $5, $2,000, $12.50 */
+export function formatDollars(amount: number): string {
+  const whole = Number.isInteger(amount);
+  return `$${amount.toLocaleString("en-US", { minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: 2 })}`;
+}
+
+/** "$5–$500", "$10, $25, $50", or "Amounts not listed". */
+export function rangeText(bands: readonly { min: number; max: number }[]): string {
+  if (bands.length === 0) return "Amounts not listed";
+  const parts = bands.map((b) => (b.min === b.max ? formatDollars(b.min) : `${formatDollars(b.min)}–${formatDollars(b.max)}`));
+  return parts.length > 4 ? `${parts.slice(0, 4).join(", ")}, …` : parts.join(", ");
+}
+
+/** Whether Tremendous sells this product at `valueCents` (no bands listed = assume yes; ordering checks again). */
+export function amountAllowed(product: Pick<CatalogProduct, "bands">, valueCents: number): boolean {
+  if (product.bands.length === 0) return true;
+  const dollars = valueCents / 100;
+  return product.bands.some((b) => dollars >= b.min && dollars <= b.max);
+}
+
+/** "Example Coffee eGift allows $5–$100; $250 isn't available." or null when every amount is fine. */
+export function amountProblem(product: Pick<CatalogProduct, "name" | "bands">, valueCents: readonly number[]): string | null {
+  const bad = [...new Set(valueCents)].filter((v) => !amountAllowed(product, v)).sort((a, b) => a - b);
+  if (bad.length === 0) return null;
+  const amounts = bad.map((v) => formatDollars(v / 100));
+  const list = amounts.length === 1 ? amounts[0]! : `${amounts.slice(0, -1).join(", ")} and ${amounts.at(-1)}`;
+  return `${product.name} allows ${rangeText(product.bands)}; ${list} ${amounts.length === 1 ? "isn't" : "aren't"} available.`;
+}
+
+export function isGiftCardProduct(p: Pick<CatalogProduct, "category">): boolean {
+  return GIFT_CARD_CATEGORIES.includes(p.category);
+}
+
+/** The picker's category filter: every group with gift cards in it, A to Z. */
+export function catalogGroups(products: readonly CatalogProduct[]): { id: string; label: string; count: number }[] {
+  const counts = new Map<string, number>();
+  for (const p of products) counts.set(p.group, (counts.get(p.group) ?? 0) + 1);
+  return [...counts.entries()].map(([id, count]) => ({ id, label: groupLabel(id), count })).sort((a, b) => a.label.localeCompare(b.label));
+}
+
+/** Search by name (or an exact product id) within one group ("all" for every group), A to Z. */
+export function filterCatalog(products: readonly CatalogProduct[], { query = "", group = "all" }: { query?: string; group?: string }): CatalogProduct[] {
+  const q = query.trim().toLowerCase();
+  return products
+    .filter((p) => group === "all" || p.group === group)
+    .filter((p) => !q || p.name.toLowerCase().includes(q) || p.id.toLowerCase() === q)
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** What a new gift-card prize starts with when its product is picked from the catalogue. */
+export function prizeDefaults(p: CatalogProduct): { name: string; brand: string; description: string; imageUrl: string; imageAlt: string } {
+  const brand = p.name.replace(/\s*(e-?gift( card)?|gift card|card)$/i, "").trim() || p.name;
+  const name = /gift|card/i.test(p.name) ? p.name : `${p.name} gift card`;
+  return {
+    name: name.slice(0, 120),
+    brand: brand.slice(0, 120),
+    description: p.blurb,
+    imageUrl: p.cardUrl ?? p.logoUrl ?? "",
+    imageAlt: `${brand} gift card`.slice(0, 200),
+  };
+}
+
+/**
+ * Checks a gift card's amounts against the catalogue: every product id must be a USD product
+ * Tremendous lists, and every amount one it sells. The first problem, or null.
+ */
+export function denominationProblem(
+  denominations: readonly { valueCents: number; tremendousProductId?: string | null }[],
+  products: readonly CatalogProduct[],
+): string | null {
+  const byProduct = new Map<string, number[]>();
+  for (const d of denominations) {
+    if (d.tremendousProductId) byProduct.set(d.tremendousProductId, [...(byProduct.get(d.tremendousProductId) ?? []), d.valueCents]);
+  }
+  for (const [id, amounts] of byProduct) {
+    const product = products.find((p) => p.id === id);
+    if (!product) return `Product ${id} isn't a US-dollar product in the Tremendous catalog. Pick the gift card from the catalog instead.`;
+    const problem = amountProblem(product, amounts);
+    if (problem) return problem;
+  }
+  return null;
+}

@@ -30,7 +30,7 @@ export default async function MyRedemptionsPage() {
                 {r.status === "declined" ? " (returned)" : ""}
               </p>
             </div>
-            <StatusBadge status={r.status} />
+            <StatusBadge redemption={r} />
           </Link>
         </li>
       ))}
