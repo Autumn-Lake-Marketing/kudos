@@ -52,6 +52,12 @@ describe("parseRange", () => {
     expect(parseRange({ weeks: "1" })).toBe("4w");
   });
 
+  it("a repeated param (an array from Next) uses the first value instead of crashing", () => {
+    expect(parseRange({ range: ["6m", "3m"] })).toBe("6m");
+    expect(parseRange({ range: [], weeks: ["26", "4"] })).toBe("6m");
+    expect(parseRange({ range: ["bogus"] })).toBeNull();
+  });
+
   it("prefers ?range= and ignores junk", () => {
     expect(parseRange({ range: "12m", weeks: "4" })).toBe("12m");
     expect(parseRange({ range: "bogus", weeks: "26" })).toBe("6m");
@@ -194,6 +200,11 @@ describe("Admin > Analytics page", () => {
     expect(html).toContain('href="/admin/export?range=6m"');
     expect(html).toMatch(/Export CSV \((<!-- -->)?last 6 months(<!-- -->)?\)/);
     expect(html).toContain("Last 6 months");
+  });
+
+  it("a repeated ?range= still renders (the first one wins)", async () => {
+    const html = renderToStaticMarkup(await AnalyticsPage({ searchParams: Promise.resolve({ range: ["12m", "3m"] }) }));
+    expect(html).toMatch(/✓ (<!-- -->)?Last 12 months/);
   });
 
   it("defaults to 3 months and keeps old ?weeks= links working", async () => {

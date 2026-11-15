@@ -112,6 +112,9 @@ export function parsePrizeForm(type: PrizeType, read: FormReader): PrizeFormResu
       const points = read(`denom.${i}.points`).trim();
       const product = normalizeProductId(read(`denom.${i}.product`));
       if (!amount && !points && !product) continue;
+      // A saved amount whose amount and points were cleared is being retired: its product ID
+      // (pre-filled under "Advanced", out of sight) doesn't keep it.
+      if (!amount && !points && read(`denom.${i}.id`).trim()) continue;
       const valueCents = parseDollars(amount);
       if (valueCents === null) return { ok: false, message: `Amount ${i + 1}: enter a dollar value like 25 or 12.50.` };
       const pointCostN = wholeNumber(points, 1, MAX_POINT_COST);

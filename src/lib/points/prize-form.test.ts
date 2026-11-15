@@ -99,6 +99,25 @@ describe("parsePrizeForm", () => {
     expect(parsePrizeForm("gift_card", reader({ ...base, "denom.0.product": "TESTPROD01" }))).toMatchObject({ ok: false, message: expect.stringMatching(/Amount 1/) });
   });
 
+  it("gift card: clearing a saved amount retires it, even with its product ID still filled in under Advanced", () => {
+    const base = { name: "Coffee gift card", brand: "Example Coffee Co." };
+    const result = parsePrizeForm(
+      "gift_card",
+      reader({
+        ...base,
+        "denom.0.id": "d10",
+        "denom.0.amount": "10",
+        "denom.0.points": "100",
+        "denom.0.product": "TESTPROD01",
+        "denom.1.id": "d25",
+        "denom.1.amount": "",
+        "denom.1.points": "",
+        "denom.1.product": "TESTPROD01",
+      }),
+    );
+    expect(result.ok && result.input.denominations).toEqual([{ id: "d10", valueCents: 1000, pointCost: 100, isActive: true, tremendousProductId: "TESTPROD01" }]);
+  });
+
   it("apparel: size × color rows with per-variant stock, plus quick fill", () => {
     const result = parsePrizeForm(
       "apparel",
