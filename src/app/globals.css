@@ -349,6 +349,28 @@ code {
   background: var(--brand-wash);
 }
 
+.segment {
+  white-space: nowrap;
+}
+
+/* Analytics ranges on a phone: two by two instead of four squeezed into one pill. */
+@media (max-width: 640px) {
+  .segmented.ranges {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    border-radius: 12px;
+    width: 100%;
+  }
+  .segmented.ranges .segment {
+    text-align: center;
+  }
+}
+
+/* A wide table scrolls inside its card instead of pushing the page sideways. */
+.table-scroll {
+  overflow-x: auto;
+}
+
 /* Buttons and forms */
 
 .button {
