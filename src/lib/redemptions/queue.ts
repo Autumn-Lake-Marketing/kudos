@@ -9,7 +9,7 @@
  *   Done:         delivered or declined
  */
 import type { Prize, Redemption, RedemptionStatus } from "@/lib/domain/types";
-import { REDEMPTION_STATUSES } from "@/lib/points/redemptions";
+import { MANUAL_NOTE, REDEEM_LABEL, REDEMPTION_STATUSES, redeemsInOneStep } from "@/lib/points/redemptions";
 import { awaitsLinkDelivery } from "./deliver";
 
 export const QUEUE_FILTERS = ["needs-action", "in-progress", "done", "all"] as const;
@@ -58,9 +58,12 @@ export function inFilter(r: QueueRedemption, filter: QueueFilter | RedemptionSta
  * the row says so and links to the redemption's page.
  */
 export type PrimaryAction =
-  | { kind: "transition"; to: RedemptionStatus; label: string }
+  /** `note`: a small line under the button ("This needs to be done manually."). */
+  | { kind: "transition"; to: RedemptionStatus; label: string; note?: string }
   | { kind: "check-vendor"; label: string }
-  | { kind: "send-link"; label: string };
+  | { kind: "send-link"; label: string }
+  /** A custom prize or donation: done in one step (spends the points once, ends "Redeemed"). */
+  | { kind: "redeem"; label: string; note: string };
 
 export interface QueueContext {
   /** The vendor that handles this one's next step ("Tremendous"), or null for manual. */
@@ -71,6 +74,12 @@ export interface QueueContext {
 
 export function primaryAction(r: Redemption, ctx: QueueContext): PrimaryAction | null {
   const giftCard = ctx.prize?.type === "gift_card";
+  const oneStep = redeemsInOneStep(ctx.prize?.type);
+  // A custom prize or donation is handed over by an admin: one step, from approved (or from an
+  // older request that was marked ordered before this step existed).
+  if (oneStep && !ctx.vendor && (r.status === "approved" || r.status === "ordered" || r.status === "shipped")) {
+    return { kind: "redeem", label: REDEEM_LABEL, note: MANUAL_NOTE };
+  }
   switch (r.status) {
     case "requested":
       return { kind: "transition", to: "approved", label: "Approve" };
@@ -82,7 +91,8 @@ export function primaryAction(r: Redemption, ctx: QueueContext): PrimaryAction |
         if (denom && !denom.tremendousProductId) return null;
         return { kind: "transition", to: "ordered", label: r.providerStatus === "failed" ? `Retry with ${ctx.vendor}` : `Order with ${ctx.vendor}` };
       }
-      return { kind: "transition", to: "ordered", label: "Mark ordered" };
+      // A gift card bought by hand (Tremendous off) gets the same reminder; apparel is unchanged.
+      return giftCard ? { kind: "transition", to: "ordered", label: "Mark ordered", note: MANUAL_NOTE } : { kind: "transition", to: "ordered", label: "Mark ordered" };
     }
     case "ordered":
       if (ctx.vendor) return { kind: "transition", to: "shipped", label: "Send the link" };

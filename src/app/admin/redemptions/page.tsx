@@ -20,7 +20,7 @@ import {
   type PrimaryAction,
   type QueueFilter,
 } from "@/lib/redemptions/queue";
-import { checkVendorOrderAction, sendGiftCardLinkAction, transitionRedemptionAction } from "../points-actions";
+import { checkVendorOrderAction, redeemRedemptionAction, sendGiftCardLinkAction, transitionRedemptionAction } from "../points-actions";
 
 export const dynamic = "force-dynamic";
 
@@ -40,11 +40,29 @@ function NextStep({ r, action }: { r: Redemption; action: PrimaryAction }) {
       </ActionForm>
     );
   }
-  return (
+  if (action.kind === "redeem") {
+    return (
+      <div className="with-note">
+        <ActionForm action={redeemRedemptionAction} submitLabel={action.label} className="row-action">
+          <input type="hidden" name="id" value={r.id} />
+        </ActionForm>
+        <span className="manual-note">{action.note}</span>
+      </div>
+    );
+  }
+  const form = (
     <ActionForm action={transitionRedemptionAction} submitLabel={action.label} variant={action.to === "approved" || action.to === "ordered" ? "primary" : "secondary"} className="row-action">
       <input type="hidden" name="id" value={r.id} />
       <input type="hidden" name="to" value={action.to} />
     </ActionForm>
+  );
+  return action.note ? (
+    <div className="with-note">
+      {form}
+      <span className="manual-note">{action.note}</span>
+    </div>
+  ) : (
+    form
   );
 }
 
@@ -66,7 +84,7 @@ function Row({ r, person, prize, timeZone }: { r: Redemption; person: Person | u
       </td>
       <td className="num">{r.points.toLocaleString("en-US")} pts</td>
       <td>
-        <StatusBadge status={r.status} />
+        <StatusBadge redemption={r} />
       </td>
       <td className="muted small">{formatDate(r.requestedAt, timeZone)}</td>
       <td className="row-next">

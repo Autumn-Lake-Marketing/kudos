@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { ActionForm } from "@/components/ActionForm";
-import { checkVendorOrderAction, sendGiftCardLinkAction, transitionRedemptionAction } from "@/app/admin/points-actions";
+import { checkVendorOrderAction, redeemRedemptionAction, sendGiftCardLinkAction, transitionRedemptionAction } from "@/app/admin/points-actions";
 import type { Prize, Redemption, RedemptionStatus } from "@/lib/domain/types";
 import { formatDateTime } from "@/lib/format";
 import { providerForRedemption } from "@/lib/fulfillment/registry";
 import { formatDenomination } from "@/lib/points/catalogue";
-import { NEXT_STATUSES } from "@/lib/points/redemptions";
+import { MANUAL_NOTE, NEXT_STATUSES, REDEEM_LABEL, redeemsInOneStep } from "@/lib/points/redemptions";
 import { awaitsLinkDelivery } from "@/lib/redemptions/deliver";
 
 /**
@@ -47,6 +47,8 @@ export function RedemptionActions({ r, prize, vendor, linkBlocker }: { r: Redemp
   // An open vendor order has to be checked before anything else (no decline, no second order).
   const vendorOpen = Boolean(vendor) && r.status === "approved" && (r.providerStatus === "pending" || r.providerStatus === "placed");
   const denom = prize?.denominations.find((d) => d.id === r.denominationId);
+  // A custom prize or donation: an admin hands it over, then marks it redeemed in one step.
+  const oneStep = redeemsInOneStep(prize?.type) && !vendor;
   const hidden = (to: RedemptionStatus) => (
     <>
       <input type="hidden" name="id" value={r.id} />
@@ -81,6 +83,37 @@ export function RedemptionActions({ r, prize, vendor, linkBlocker }: { r: Redemp
         <ActionForm action={transitionRedemptionAction} submitLabel="Mark delivered" variant="secondary" className="inline-form">
           {hidden("delivered")}
         </ActionForm>
+      </div>
+    );
+  }
+  if (oneStep && (r.status === "approved" || r.status === "ordered" || r.status === "shipped")) {
+    return (
+      <div className="fulfil-actions">
+        <div>
+          <ActionForm
+            action={redeemRedemptionAction}
+            submitLabel={r.status === "approved" ? `${REDEEM_LABEL} (spends ${r.points} pts)` : REDEEM_LABEL}
+            className="inline-form"
+          >
+            <input type="hidden" name="id" value={r.id} />
+            <label className="field">
+              <span>Reference (optional)</span>
+              <input name="providerRef" maxLength={200} placeholder="Receipt or booking number" />
+            </label>
+          </ActionForm>
+          <p className="manual-note">{MANUAL_NOTE}</p>
+        </div>
+        {r.status === "approved" ? (
+          <ActionForm action={transitionRedemptionAction} submitLabel="Decline (return points)" variant="secondary" className="inline-form">
+            {hidden("declined")}
+            <label className="field">
+              <span>Note to them (optional)</span>
+              <input name="note" maxLength={1000} placeholder="Why it can't happen" />
+            </label>
+          </ActionForm>
+        ) : (
+          <p className="muted small">Already ordered, so it can&apos;t be declined. Use a points adjustment if you need to give points back.</p>
+        )}
       </div>
     );
   }
@@ -139,13 +172,17 @@ export function RedemptionActions({ r, prize, vendor, linkBlocker }: { r: Redemp
         }
         if (to === "ordered") {
           return (
-            <ActionForm key={to} action={transitionRedemptionAction} submitLabel={`Mark ordered (spends ${r.points} pts)`} className="inline-form">
-              {hidden(to)}
-              <label className="field">
-                <span>Order reference (optional)</span>
-                <input name="providerRef" maxLength={200} placeholder="Receipt or order number" />
-              </label>
-            </ActionForm>
+            <div key={to}>
+              <ActionForm action={transitionRedemptionAction} submitLabel={`Mark ordered (spends ${r.points} pts)`} className="inline-form">
+                {hidden(to)}
+                <label className="field">
+                  <span>Order reference (optional)</span>
+                  <input name="providerRef" maxLength={200} placeholder="Receipt or order number" />
+                </label>
+              </ActionForm>
+              {/* A gift card bought by hand (Tremendous off) gets the reminder; apparel is unchanged. */}
+              {giftCard ? <p className="manual-note">{MANUAL_NOTE}</p> : null}
+            </div>
           );
         }
         if (to === "shipped") {
@@ -173,7 +210,10 @@ export function RedemptionActions({ r, prize, vendor, linkBlocker }: { r: Redemp
         );
       })}
       {r.status === "ordered" || r.status === "shipped" || r.status === "delivered" ? (
-        <p className="muted small">Already ordered, so it can&apos;t be declined. Use a points adjustment if you need to give points back.</p>
+        <p className="muted small">
+          Already {redeemsInOneStep(prize?.type) ? "redeemed" : "ordered"}, so it can&apos;t be declined. Use a points adjustment if you need to give
+          points back.
+        </p>
       ) : null}
     </div>
   );

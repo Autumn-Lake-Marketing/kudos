@@ -28,7 +28,7 @@ import {
   parsePrizeForm,
   prizeInputOf,
 } from "@/lib/points/prize-form";
-import { REDEMPTION_STATUSES } from "@/lib/points/redemptions";
+import { isOneStepRedemption, REDEMPTION_STATUSES } from "@/lib/points/redemptions";
 import { awaitsLinkDelivery, deliverGiftCardLink, type DeliveryResult } from "@/lib/redemptions/deliver";
 import { notifyRequester } from "@/lib/redemptions/notify";
 import type { ActionResult } from "./actions";
@@ -251,7 +251,7 @@ export async function transitionRedemptionAction(_prev: ActionResult, formData: 
     return vendorOutcome(redemption, delivery);
   }
   const messages: Record<Exclude<RedemptionStatus, "requested">, string> = {
-    approved: "Approved. Their points are set aside until it's ordered.",
+    approved: `Approved. Their points are set aside until it's ${isOneStepRedemption(redemption) ? "redeemed" : "ordered"}.`,
     declined: `Declined. ${redemption.points} points went back to their balance.`,
     ordered: `Marked ordered. ${redemption.points} points are now spent.`,
     shipped: giftCardCode ? "Code saved and sent to them." : "Marked shipped.",
@@ -304,6 +304,42 @@ export async function sendGiftCardLinkAction(_prev: ActionResult, formData: Form
   revalidatePath(`/admin/redemptions/${delivery.redemption.id}`);
   if (!delivery.sent) return { ok: false, message: `Couldn't send the link: ${delivery.problem}.` };
   return { ok: true, message: `${linkOutcome(delivery).replace(/^the gift card link was/, "The gift card link was")}.` };
+}
+
+/**
+ * "Mark redeemed" on a custom prize or donation (a team lunch, extra PTO): ordered then delivered
+ * in one database transaction, so the points are spent once and it ends "Redeemed". A repeat
+ * (double click, second tab) finds it already redeemed and changes nothing.
+ */
+export async function redeemRedemptionAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  const admin = await assertAdmin();
+  const id = text(formData, "id");
+  const providerRef = text(formData, "providerRef").slice(0, 200) || null;
+  let redemption: Redemption;
+  let spent = false;
+  let dm = false;
+  try {
+    const writer = await getPointsWriter();
+    const before = await writer.getRedemption(id);
+    if (!before) return { ok: false, message: "That redemption doesn't exist anymore." };
+    if (before.status === "delivered") return { ok: true, message: "Already redeemed. Nothing changed." };
+    const done = await writer.redeemRedemption({ redemptionId: id, actor: admin.email, providerRef });
+    // Another click got there first (it was approved when we looked): nothing more to say or send.
+    if (!done.redeemed) return { ok: true, message: "Already redeemed. Nothing changed." };
+    redemption = done.redemption;
+    spent = before.status === "approved";
+    dm = dmAfter(writer, before.status, redemption);
+  } catch (error) {
+    revalidateShop();
+    return { ok: false, message: errorMessage(error) };
+  }
+  revalidateShop();
+  revalidatePath(`/redemptions/${redemption.id}`);
+  revalidatePath(`/admin/redemptions/${redemption.id}`);
+  return {
+    ok: true,
+    message: `Marked redeemed.${spent ? ` ${redemption.points} points are now spent.` : ""}${dm ? " They'll get a Slack DM." : ""}`,
+  };
 }
 
 /**

@@ -8,7 +8,7 @@ import { getNotificationSlack, getUserStore } from "@/lib/data";
 import type { LedgerEntry, Redemption, RedemptionStatus } from "@/lib/domain/types";
 import { formatDateTime } from "@/lib/format";
 import { dollarsFor, formatUsd } from "@/lib/points/math";
-import { STATUS_LABELS, STATUS_TIMESTAMP } from "@/lib/points/redemptions";
+import { isOneStepRedemption, STATUS_TIMESTAMP, statusLabel } from "@/lib/points/redemptions";
 import { linkDeliveryBlocker } from "@/lib/redemptions/deliver";
 import { QUEUE_FILTER_LABELS, queueStage } from "@/lib/redemptions/queue";
 
@@ -22,11 +22,17 @@ const LEDGER_WORDS: Partial<Record<LedgerEntry["kind"], string>> = {
 
 type HistoryItem = { at: Date; text: string };
 
-/** Status steps (from the redemption's timestamps) and the points entries, oldest first. */
+/**
+ * Status steps (from the redemption's timestamps) and the points entries, oldest first. A custom
+ * prize or donation that was marked redeemed shows "Redeemed", not the ordered/delivered steps
+ * it went through underneath.
+ */
 function history(r: Redemption, ledger: LedgerEntry[]): HistoryItem[] {
+  const redeemed = isOneStepRedemption(r) && r.deliveredAt !== null;
   const steps: HistoryItem[] = (Object.keys(STATUS_TIMESTAMP) as RedemptionStatus[]).flatMap((s) => {
     const at = r[STATUS_TIMESTAMP[s]];
-    return at ? [{ at, text: STATUS_LABELS[s] }] : [];
+    if (redeemed && (s === "ordered" || s === "shipped")) return [];
+    return at ? [{ at, text: statusLabel(r, s) }] : [];
   });
   const points: HistoryItem[] = ledger
     .filter((e) => e.redemptionId === r.id && LEDGER_WORDS[e.kind])
@@ -65,7 +71,7 @@ export default async function AdminRedemptionPage({ params }: { params: Promise<
           {r.prizeName}
           {r.optionLabel ? <span className="muted"> · {r.optionLabel}</span> : null}
         </h1>
-        <StatusBadge status={r.status} />
+        <StatusBadge redemption={r} />
       </div>
       <p className="muted">
         {person?.realName ?? person?.displayName ?? "Unknown"}
@@ -87,7 +93,7 @@ export default async function AdminRedemptionPage({ params }: { params: Promise<
           <RedemptionFacts r={r} prize={prize ?? undefined} timeZone={timeZone} />
           <p className="small muted">
             Fulfilled by {r.provider === "tremendous" ? "Tremendous" : r.provider === "manual" ? "hand (manual)" : r.provider}
-            {r.providerStatus ? "" : "; no vendor order yet"}.
+            {r.providerStatus || !vendor ? "" : "; no vendor order yet"}.
             {prize ? (
               <>
                 {" "}

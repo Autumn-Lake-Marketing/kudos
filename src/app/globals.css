@@ -2271,3 +2271,17 @@ th {
     grid-template-columns: 1fr;
   }
 }
+
+/* "This needs to be done manually.": a quiet line right under the button it belongs to. */
+.manual-note {
+  display: block;
+  margin: 0.3rem 0 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+/* A button with its note directly underneath (Admin > Redemptions rows). */
+.with-note {
+  display: grid;
+  justify-items: start;
+}
