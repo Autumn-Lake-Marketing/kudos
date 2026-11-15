@@ -38,12 +38,12 @@ function names(list: Person[]): string {
   return n.length <= 1 ? (n[0] ?? "") : `${n.slice(0, -1).join(", ")} and ${n[n.length - 1]}`;
 }
 
-export function KudosItem({ kudos, ctx }: { kudos: Kudos; ctx: KudosContext }) {
+export function KudosItem({ kudos, ctx, id }: { kudos: Kudos; ctx: KudosContext; id?: string }) {
   const giver = ctx.peopleById.get(kudos.giverId) ?? unknownPerson;
-  const recipients = kudos.recipientIds.map((id) => ctx.peopleById.get(id) ?? unknownPerson);
+  const recipients = kudos.recipientIds.map((personId) => ctx.peopleById.get(personId) ?? unknownPerson);
   const value = kudos.valueId ? ctx.valuesById.get(kudos.valueId) : undefined;
   return (
-    <li className="kudos-item">
+    <li className="kudos-item" id={id}>
       <Avatar person={giver} />
       <div className="kudos-body">
         <p className="kudos-line">
@@ -65,12 +65,23 @@ export function KudosItem({ kudos, ctx }: { kudos: Kudos; ctx: KudosContext }) {
   );
 }
 
-export function KudosList({ kudos, ctx, empty }: { kudos: Kudos[]; ctx: KudosContext; empty: string }) {
+/** `idPrefix` numbers the items (`feed-1`, `feed-2`, …) so "Show more" can jump to the first new one. */
+export function KudosList({
+  kudos,
+  ctx,
+  empty,
+  idPrefix,
+}: {
+  kudos: Kudos[];
+  ctx: KudosContext;
+  empty: string;
+  idPrefix?: string;
+}) {
   if (kudos.length === 0) return <p className="muted empty">{empty}</p>;
   return (
     <ul className="kudos-list">
-      {kudos.map((k) => (
-        <KudosItem key={k.id} kudos={k} ctx={ctx} />
+      {kudos.map((k, i) => (
+        <KudosItem key={k.id} kudos={k} ctx={ctx} id={idPrefix ? `${idPrefix}-${i + 1}` : undefined} />
       ))}
     </ul>
   );
