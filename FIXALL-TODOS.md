@@ -15,8 +15,8 @@ into `feat/kudos-phase1`, never `main`.
 - [x] 6. Low: F18–F29 (`f01797e`; F20 / F22 landed earlier; migrations `…0600_vendor_orders` (F19 part), `…0700_auth_guards`, `…0800_gift_code_encryption`)
 - [x] 7. Migrations reviewed (each additive, keeps rows, safe to run twice, old signatures kept; run in order on PGlite and on Postgres 17 locally) and listed in `supabase/README.md`; README ("Turning on the review fixes for staging", open-access guard, gift-code key setup / rotation, concurrency tests, production notes), CLAUDE.md conventions and `.env.example` updated
 - [x] 8. lint, typecheck, test (1,008 incl. the multi-connection suite against a local Postgres 17), build green locally; diff scanned for secrets (only empty `.env.example` placeholders)
-- [ ] 9. Push; ONE PR into `feat/kudos-phase1`; CI green
-- [ ] 10. Review stack (cap 5 rounds); verdict recorded in the PR
+- [x] 9. Pushed; ONE PR into `feat/kudos-phase1`: https://github.com/AutumnAvi/kudos/pull/8 ("Supersedes #7 (includes 409b433)"); CI `checks` green on every push (Postgres suite ran on the `postgres:16` service)
+- [x] 10. Review stack (cap 5): **passed in round 4** (Opus 9 · Muse Wonder 9 · Grok 9, all APPROVE; Codex skipped in round 4, Codex low). Table in the PR description. Never merged.
 
 ## Findings (commit · test)
 - [x] K1 linked gift-card amount removal · `a2f8a93` (cherry-pick of `409b433`) · `src/lib/points/prize-form.test.ts`
@@ -228,6 +228,13 @@ Declined:
 - Muse R11 (more than 10 never-reset manual givers read every give): only when the company itself
   runs manual allowances that were never reset, where the whole history is the allowance window;
   aggregating it in SQL is a larger change than the fix needs.
+
+### Review round 4 (Opus 9 · Muse Wonder 9 · Grok 9; Codex skipped, Codex low) — passed
+
+- Fixed: a missing space in the "Send to Tremendous again" help text (Opus R15).
+- Declined: Opus R16 (while `auth.test` fails, a `user_change` moving a teammate to another
+  organization saves the new team but leaves them active until the next sync; `prepareKudos`
+  refuses them as soon as the workspace can be checked, and the sync fixes the row).
 
 ## Needs Avi / staging
 
