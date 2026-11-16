@@ -54,15 +54,14 @@ async function postRecap(
   settings: Settings & { kudosChannelId: string },
   week: ReturnType<typeof previousWeek>,
 ) {
-  const [kudos, values, people, gives] = await Promise.all([
+  const [kudos, people, gives] = await Promise.all([
     deps.store.listKudos({ from: week.start, to: week.end }),
-    deps.store.listValues({ includeInactive: true }),
     deps.store.listPeople(),
     // Points off: the recap is exactly the Phase 1 one.
     settings.pointsEnabled ? deps.store.listLedger({ kinds: ["give"], from: week.start, to: week.end }) : Promise.resolve(null),
   ]);
-  const recap = buildWeeklyRecap(kudos, week, values, gives);
-  const card = weeklyRecapCard(recap, week, new Map(people.map((p) => [p.id, p])), values);
+  const recap = buildWeeklyRecap(kudos, week, gives);
+  const card = weeklyRecapCard(recap, week, new Map(people.map((p) => [p.id, p])));
   const posted = await deps.slack.postMessage({ channel: settings.kudosChannelId, ...card });
   return { posted, card, total: recap.totalKudos };
 }

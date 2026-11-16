@@ -1,22 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_VALUES } from "@/lib/domain/default-values";
+import { DEFAULT_TEMPLATES } from "@/lib/domain/default-templates";
 import type { Kudos, Person } from "@/lib/domain/types";
 import { weeklyRecapCard } from "./card";
-import { buildWeeklyRecap, pickKudosMvps, topValues } from "./recap";
+import { buildWeeklyRecap, pickKudosMvps } from "./recap";
 import { weekContaining } from "./week";
 
-const [teamwork, compassion, extraMile] = DEFAULT_VALUES;
+const [teamwork, compassion, extraMile] = DEFAULT_TEMPLATES;
 const week = weekContaining(new Date("2026-11-11T12:00:00Z"), "Asia/Hebron");
 const inWeek = new Date("2026-11-10T09:00:00Z");
 
 let n = 0;
-function k(giverId: string, recipientIds: string[], valueId: string | null = null, createdAt = inWeek): Kudos {
+function k(giverId: string, recipientIds: string[], templateId: string | null = null, createdAt = inWeek): Kudos {
   n += 1;
   return {
     id: `k${n}`,
     giverId,
     recipientIds,
-    valueId,
+    templateId,
     message: "thanks",
     source: "slash_command",
     contextPermalink: null,
@@ -69,8 +69,8 @@ describe("Kudos MVP", () => {
   });
 });
 
-describe("top values", () => {
-  it("ranks by count, ignores kudos without a value, breaks ties by value order", () => {
+describe("no template line in the recap", () => {
+  it("kudos sent from templates count like any other, and no template label or emoji is shown", () => {
     const kudos = [
       k("ann", ["ben"], extraMile!.id),
       k("ann", ["ben"], compassion!.id),
@@ -78,19 +78,23 @@ describe("top values", () => {
       k("ann", ["ben"], teamwork!.id),
       k("ann", ["ben"], null),
     ];
-    expect(topValues(kudos, [...DEFAULT_VALUES])).toEqual([
-      { valueId: extraMile!.id, count: 2 },
-      { valueId: teamwork!.id, count: 1 },
-      { valueId: compassion!.id, count: 1 },
-    ]);
+    const recap = buildWeeklyRecap(kudos, week);
+    expect(recap.totalKudos).toBe(5);
+    expect(recap).not.toHaveProperty("topValues");
+    const text = JSON.stringify(weeklyRecapCard(recap, week, people).blocks);
+    expect(text).not.toMatch(/Top values|Top templates/);
+    for (const t of DEFAULT_TEMPLATES) {
+      expect(text).not.toContain(t.name);
+      expect(text).not.toContain(t.emoji);
+    }
   });
 });
 
 describe("weekly recap", () => {
   it("empty week: zero counts, no MVP, and a gentle nudge card", () => {
-    const recap = buildWeeklyRecap([k("ann", ["ben"], null, new Date("2026-10-01T00:00:00Z"))], week, [...DEFAULT_VALUES]);
-    expect(recap).toEqual({ totalKudos: 0, peopleRecognized: 0, givers: 0, topValues: [], shoutOuts: [], mvps: [], topEarners: null });
-    const card = weeklyRecapCard(recap, week, people, [...DEFAULT_VALUES]);
+    const recap = buildWeeklyRecap([k("ann", ["ben"], null, new Date("2026-10-01T00:00:00Z"))], week);
+    expect(recap).toEqual({ totalKudos: 0, peopleRecognized: 0, givers: 0, shoutOuts: [], mvps: [], topEarners: null });
+    const card = weeklyRecapCard(recap, week, people);
     expect(JSON.stringify(card.blocks)).toContain("No kudos were shared last week");
     expect(JSON.stringify(card.blocks)).not.toContain("MVP");
   });
@@ -102,26 +106,26 @@ describe("weekly recap", () => {
       k("cat", ["dov"], teamwork!.id, new Date("2026-11-14T21:59:59.999Z")), // Sat 23:59:59 local, this week
       k("cat", ["dov"], teamwork!.id, new Date("2026-11-14T22:00:00.000Z")), // next week
     ];
-    const recap = buildWeeklyRecap(kudos, week, [...DEFAULT_VALUES]);
+    const recap = buildWeeklyRecap(kudos, week);
     expect(recap.totalKudos).toBe(2);
     expect(recap.givers).toBe(2);
     expect(recap.peopleRecognized).toBe(2);
   });
 
-  it("card shows counts, MVP, top values and shout-outs", () => {
+  it("card shows counts, MVP and shout-outs (no template line)", () => {
     const kudos = [k("ann", ["ben"], teamwork!.id), k("cat", ["ben"], teamwork!.id), k("ben", ["dov"], compassion!.id)];
-    const card = weeklyRecapCard(buildWeeklyRecap(kudos, week, [...DEFAULT_VALUES]), week, people, [...DEFAULT_VALUES]);
+    const card = weeklyRecapCard(buildWeeklyRecap(kudos, week), week, people);
     const text = JSON.stringify(card.blocks);
     expect(card.text).toBe("Weekly recognition recap (Nov 8 – Nov 14, 2026): 3 kudos shared");
     expect(text).toContain("*3 kudos* shared · *2 teammates* recognized · *3 people* giving thanks");
     expect(text).toContain(":trophy: *Kudos MVP:* <@U_ben>, with 2 kudos from 2 people");
-    expect(text).toContain("🤝 *Teamwork* · 2");
+    expect(text).not.toContain("Teamwork");
     expect(text).toContain("<@U_ben> (2), <@U_dov> (1)");
   });
 
   it("card names co-MVPs together", () => {
     const kudos = [k("ann", ["ben"]), k("ann", ["cat"])];
-    const text = JSON.stringify(weeklyRecapCard(buildWeeklyRecap(kudos, week, []), week, people, []).blocks);
+    const text = JSON.stringify(weeklyRecapCard(buildWeeklyRecap(kudos, week), week, people).blocks);
     expect(text).toContain("*Kudos MVPs:* <@U_ben> and <@U_cat>, with 1 kudos from 1 person each");
   });
 });

@@ -5,7 +5,7 @@
  * uses an example.com address. Times are stored as "minutes ago" so the history always ends
  * near the moment the seed is loaded.
  */
-import { DEFAULT_VALUES } from "@/lib/domain/default-values";
+import { DEFAULT_TEMPLATES } from "@/lib/domain/default-templates";
 import type { CelebrationDate, KudosSource, Person } from "@/lib/domain/types";
 import { buildFakePoints, type FakePoints } from "./fake-points";
 
@@ -13,7 +13,7 @@ export interface FakeKudos {
   id: string;
   giverId: string;
   recipientIds: string[];
-  valueId: string | null;
+  templateId: string | null;
   message: string;
   source: KudosSource;
   minutesAgo: number;
@@ -130,14 +130,15 @@ export function buildFakeData(): FakeData {
       const recipientCount = roll < 0.8 ? 1 : roll < 0.95 ? 2 : 3;
       const recipients = new Set<string>();
       while (recipients.size < recipientCount) recipients.add(pick(others).id);
-      const value = rand() < 0.85 ? pick(DEFAULT_VALUES) : null;
+      // Most seeded kudos started from a message template (the giver then wrote their own words).
+      const template = rand() < 0.85 ? pick(DEFAULT_TEMPLATES) : null;
       const sourceRoll = rand();
       n += 1;
       kudos.push({
         id: fakeId(2, n),
         giverId: giver.id,
         recipientIds: [...recipients],
-        valueId: value?.id ?? null,
+        templateId: template?.id ?? null,
         message: pick(MESSAGES),
         source: sourceRoll < 0.6 ? "slash_command" : sourceRoll < 0.85 ? "modal" : "message_shortcut",
         // Spread across the week, at least an hour ago.

@@ -1,9 +1,9 @@
 import { DEFAULT_DOLLARS_PER_POINT, DEFAULT_MONTHLY_ALLOWANCE, DEFAULT_POINT_OPTIONS } from "@/lib/config";
-import { DEFAULT_VALUES } from "@/lib/domain/default-values";
+import { DEFAULT_TEMPLATES } from "@/lib/domain/default-templates";
 import type {
   CelebrationDate,
   CelebrationKind,
-  CompanyValue,
+  MessageTemplate,
   Kudos,
   LedgerEntry,
   Person,
@@ -47,7 +47,7 @@ import {
   type SavePrizeOptions,
   type SavedKudos,
   type SlackPersonInput,
-  type ValueInput,
+  type TemplateInput,
 } from "./store";
 
 const DEFAULT_SETTINGS: Settings = {
@@ -76,6 +76,14 @@ function newId(): string {
 }
 
 const clone = <T>(value: T): T => structuredClone(value);
+
+/** Like the Supabase store: trimmed ends (the text keeps its line breaks). */
+function trimTemplate(input: TemplateInput): TemplateInput {
+  return { ...input, name: input.name.trim(), emoji: input.emoji.trim(), templateText: input.templateText.trim() };
+}
+
+/** Postgres char_length(): characters (code points), not UTF-16 units. */
+const charLength = (text: string) => [...text].length;
 const ago = (now: Date, minutes: number | undefined) => (minutes === undefined ? null : new Date(now.getTime() - minutes * 60_000));
 
 /**
@@ -85,7 +93,7 @@ const ago = (now: Date, minutes: number | undefined) => (minutes === undefined ?
  */
 export class MemoryStore implements KudosStore {
   people: Person[] = [];
-  values: CompanyValue[] = DEFAULT_VALUES.map((v) => ({ ...v }));
+  values: MessageTemplate[] = DEFAULT_TEMPLATES.map((v) => ({ ...v }));
   kudos: Kudos[] = [];
   celebrations: CelebrationDate[] = [];
   settings: Settings = { ...DEFAULT_SETTINGS, pointOptions: [...DEFAULT_SETTINGS.pointOptions] };
@@ -124,7 +132,7 @@ export class MemoryStore implements KudosStore {
         id: k.id,
         giverId: k.giverId,
         recipientIds: [...k.recipientIds],
-        valueId: k.valueId,
+        templateId: k.templateId,
         message: k.message,
         source: k.source,
         contextPermalink: null,
@@ -188,30 +196,45 @@ export class MemoryStore implements KudosStore {
     return { person: { ...person }, created: true };
   }
 
-  async listValues(options: { includeInactive?: boolean } = {}) {
+  async listTemplates(options: { includeInactive?: boolean } = {}) {
     return this.values
       .filter((v) => options.includeInactive || v.isActive)
-      .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name))
+      .map((v) => ({ ...v }));
   }
 
-  async createValue(input: ValueInput) {
-    this.assertUniqueValueName(input.name);
-    const value: CompanyValue = { id: newId(), ...input };
-    this.values.push(value);
-    return { ...value };
+  async createTemplate(input: TemplateInput) {
+    this.assertTemplate(input);
+    const template: MessageTemplate = { id: newId(), description: "", ...trimTemplate(input) };
+    this.values.push(template);
+    return { ...template };
   }
 
-  async updateValue(id: string, input: ValueInput) {
-    const value = this.values.find((v) => v.id === id);
-    if (!value) throw new Error("Value not found");
-    this.assertUniqueValueName(input.name, id);
-    Object.assign(value, input);
-    return { ...value };
+  async updateTemplate(id: string, input: TemplateInput) {
+    const template = this.values.find((v) => v.id === id);
+    if (!template) throw new Error("Template not found");
+    this.assertTemplate(input, id);
+    Object.assign(template, trimTemplate(input));
+    return { ...template };
   }
 
-  private assertUniqueValueName(name: string, exceptId?: string) {
-    if (this.values.some((v) => v.id !== exceptId && v.name.toLowerCase() === name.trim().toLowerCase())) {
-      throw new Error(`A value named "${name}" already exists`);
+  async deleteTemplate(id: string) {
+    const index = this.values.findIndex((v) => v.id === id);
+    if (index < 0) throw new Error("That template was already deleted.");
+    this.values.splice(index, 1);
+    // Like the foreign key (on delete set null): kudos stay, without the link.
+    for (const k of this.kudos) if (k.templateId === id) k.templateId = null;
+  }
+
+  /** Mirrors the table: unique label (any case), 1–80 characters, text up to 1,000. */
+  private assertTemplate(input: TemplateInput, exceptId?: string) {
+    const name = input.name.trim();
+    if (charLength(name) < 1 || charLength(name) > 80) throw new Error('new row for relation "values" violates check constraint "values_name_check"');
+    if (charLength(input.templateText.trim()) > 1000) {
+      throw new Error('new row for relation "values" violates check constraint "values_template_text_length"');
+    }
+    if (this.values.some((v) => v.id !== exceptId && v.name.toLowerCase() === name.toLowerCase())) {
+      throw new Error(`A template named "${name}" already exists`);
     }
   }
 
@@ -248,6 +271,10 @@ export class MemoryStore implements KudosStore {
     const active = (id: string) => this.people.some((p) => p.id === id && p.isActive && !p.isBot);
     if (!active(input.giverId)) throw new Error("Only active teammates can give kudos");
     if (!input.recipientIds.every(active)) throw new Error("Kudos can only go to active teammates (not bots)");
+    // kudos.value_id references values(id): a deleted template fails the insert, as in Postgres.
+    if (input.templateId && !this.values.some((v) => v.id === input.templateId)) {
+      throw new Error('insert or update on table "kudos" violates foreign key constraint "kudos_value_id_fkey"');
+    }
     const { slackRequestKey, ...fields } = input;
     const kudos: Kudos = {
       id: newId(),

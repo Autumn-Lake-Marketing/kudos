@@ -1,6 +1,5 @@
-import type { CompanyValue } from "@/lib/domain/types";
 import type { Block } from "@/lib/slack/client";
-import { escapeMrkdwn, joinNames, mention } from "@/lib/slack/mrkdwn";
+import { joinNames, mention } from "@/lib/slack/mrkdwn";
 import { formatCalendarDate } from "@/lib/time/zoned";
 import type { PeopleById, WeeklyRecap } from "./recap";
 import type { WeekWindow } from "./week";
@@ -26,7 +25,6 @@ export function weeklyRecapCard(
   recap: WeeklyRecap,
   window: Pick<WeekWindow, "startDate" | "lastDate">,
   people: PeopleById,
-  values: CompanyValue[],
 ): { text: string; blocks: Block[] } {
   const label = weekLabel(window);
   const header: Block = { type: "header", text: { type: "plain_text", text: "📣 Weekly recognition recap", emoji: true } };
@@ -60,16 +58,6 @@ export function weeklyRecapCard(
         text: `:trophy: *${title}:* ${names}, with ${plural(top.received, "kudos", "kudos")} from ${plural(top.distinctGivers, "person", "people")}${recap.mvps.length > 1 ? " each" : ""}`,
       },
     });
-  }
-
-  if (recap.topValues.length > 0) {
-    const byId = new Map(values.map((v) => [v.id, v]));
-    const lines = recap.topValues.map((t) => {
-      const v = byId.get(t.valueId);
-      // Admin-entered: escaped so a value named "<!channel>" can't ping everyone every week.
-      return `${v ? escapeMrkdwn(v.emoji) : "•"} *${v ? escapeMrkdwn(v.name) : "A value"}* · ${t.count}`;
-    });
-    blocks.push({ type: "section", text: { type: "mrkdwn", text: `*Top values*\n${lines.join("\n")}` } });
   }
 
   if (recap.topEarners && recap.topEarners.length > 0) {

@@ -398,7 +398,7 @@ describe("weekly recap with points", () => {
     id,
     giverId,
     recipientIds,
-    valueId: null,
+    templateId: null,
     message: "thanks",
     source: "modal",
     contextPermalink: null,
@@ -451,9 +451,9 @@ describe("weekly recap with points", () => {
     await runWeeklyRecap(off, { now, timeZone: "Asia/Hebron" });
     const posted = off.slack.posted[0]!;
     expect(JSON.stringify(posted.blocks)).not.toMatch(/point/i);
-    const phase1 = buildWeeklyRecap(off.store.kudos, week, off.store.values);
+    const phase1 = buildWeeklyRecap(off.store.kudos, week);
     const people = new Map(off.store.people.map((p) => [p.id, p]));
-    expect(posted.blocks).toEqual(weeklyRecapCard(phase1, week, people, off.store.values).blocks);
+    expect(posted.blocks).toEqual(weeklyRecapCard(phase1, week, people).blocks);
   });
 });
 

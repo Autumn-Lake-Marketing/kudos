@@ -17,7 +17,7 @@ function setup() {
     id: "k1",
     giverId: "p1",
     recipientIds: ["p2"],
-    valueId: null,
+    templateId: null,
     message: "thanks",
     source: "modal",
     contextPermalink: null,

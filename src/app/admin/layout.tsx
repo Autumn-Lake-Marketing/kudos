@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 const TABS: { href: string; label: string; exact?: boolean }[] = [
   { href: "/admin", label: "Analytics", exact: true },
-  { href: "/admin/values", label: "Values" },
+  { href: "/admin/templates", label: "Message templates" },
   { href: "/admin/people", label: "People" },
   { href: "/admin/prizes", label: "Prizes" },
   { href: "/admin/redemptions", label: "Redemptions" },

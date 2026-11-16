@@ -4,7 +4,7 @@ import { MemoryStore } from "@/lib/data/memory-store";
 import { buildFakeData } from "@/lib/seed/fake-data";
 
 /**
- * F14: a fresh setup without the Slack app (no SLACK_BOT_TOKEN) can still save values,
+ * F14: a fresh setup without the Slack app (no SLACK_BOT_TOKEN) can still save message templates,
  * settings, prizes and giving. The real getAdminDeps() runs here; only Supabase is replaced
  * (every SupabaseStore is one in-memory store), so nothing talks to Slack or a database.
  */
@@ -63,12 +63,15 @@ describe("F14: admin actions without SLACK_BOT_TOKEN", () => {
     expect(() => deps.slack).toThrow(/Missing environment variable SLACK_BOT_TOKEN/);
   });
 
-  it("saving a value works", async () => {
-    expect(await admin.saveValueAction(null, form({ name: "Curiosity", emoji: "🔎", description: "Asks why", sortOrder: "6", isActive: "on" }))).toEqual({
+  it("saving and deleting a message template works", async () => {
+    expect(await admin.saveTemplateAction(null, form({ name: "Curiosity", emoji: "🔎", templateText: "Thanks for asking why about ___.", sortOrder: "6", isActive: "on" }))).toEqual({
       ok: true,
       message: "Added “Curiosity”.",
     });
-    expect(ctx.store.values.some((v) => v.name === "Curiosity")).toBe(true);
+    const added = ctx.store.values.find((v) => v.name === "Curiosity")!;
+    expect(added.templateText).toBe("Thanks for asking why about ___.");
+    expect(await admin.deleteTemplateAction(null, form({ id: added.id }))).toEqual({ ok: true, message: "Deleted." });
+    expect(ctx.store.values.some((v) => v.name === "Curiosity")).toBe(false);
   });
 
   it("saving settings works", async () => {

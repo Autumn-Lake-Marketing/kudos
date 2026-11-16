@@ -1,6 +1,6 @@
 import { appTimezone } from "@/lib/config";
 import { PointsRuleError, type SavedKudos } from "@/lib/data/store";
-import type { CompanyValue, Kudos } from "@/lib/domain/types";
+import type { Kudos } from "@/lib/domain/types";
 import {
   announceKudos,
   friendlyPointsError,
@@ -11,16 +11,17 @@ import {
   type KudosDraft,
   type PreparedKudos,
 } from "@/lib/kudos/give";
-import { parseKudosCommand, valueTag } from "@/lib/kudos/parse";
+import { parseKudosCommand } from "@/lib/kudos/parse";
+import { offeredTemplates } from "@/lib/kudos/templates";
 import { ensurePeople, savePersonFromEvent, slackUserToPerson } from "@/lib/people/sync";
 import { effectiveGiving, periodPhrase } from "@/lib/points/giving";
 import { pointsPhrase } from "@/lib/points/math";
 import { givingAllowance, givingFor } from "@/lib/points/service";
-import type { SlackUser } from "./client";
+import { SlackApiError, type SlackUser } from "./client";
 import { KUDOS_MODAL_CALLBACK_ID, MESSAGE_SHORTCUT_CALLBACK_ID, SLASH_COMMAND } from "./ids";
 import { escapeMrkdwn, joinNames, mention } from "./mrkdwn";
 import { pointsReply } from "./shop";
-import { kudosModal, readKudosModal, type ModalPoints } from "./views";
+import { clickedTemplateId, kudosModal, kudosModalAfterTemplate, readKudosModal, type KudosModalView, type ModalPoints } from "./views";
 
 export interface SlackHandlerDeps extends KudosDeps {
   /** Run work after Slack has been answered (Slack expects a reply within 3 seconds). */
@@ -39,21 +40,21 @@ const SOMETHING_WRONG_TEXT = "Sorry, something went wrong sending your kudos. Pl
 const ephemeral = (text: string) => Response.json({ response_type: "ephemeral", text });
 const ack = () => new Response(null, { status: 200 });
 
-function valuesList(values: CompanyValue[]): string {
-  return values.map((v) => `${escapeMrkdwn(v.emoji)} \`${escapeMrkdwn(valueTag(v.name))}\``).join("  ");
-}
-
-/** `canGivePoints`: giving is on for this person (when off they can still check their balance). */
-export function helpText(values: CompanyValue[], pointsEnabled = false, canGivePoints = pointsEnabled): string {
+/**
+ * `/kudos help`. `hasTemplates`: the form offers message templates. `canGivePoints`: giving is on
+ * for this person (when off they can still check their balance).
+ */
+export function helpText(hasTemplates: boolean, pointsEnabled = false, canGivePoints = pointsEnabled): string {
   return [
     "*Give kudos* :tada:",
-    `• \`${SLASH_COMMAND} @teammate #value your message\` (the value is optional)`,
+    `• \`${SLASH_COMMAND} @teammate your message\``,
     `• \`${SLASH_COMMAND} @teammate @another thanks for the launch!\` recognizes several people at once`,
     pointsEnabled && canGivePoints ? `• \`${SLASH_COMMAND} @teammate +25 thanks!\` adds points (\`@a +25 @b +10\` gives each their own amount)` : "",
-    `• \`${SLASH_COMMAND}\` on its own opens a form`,
+    hasTemplates
+      ? `• \`${SLASH_COMMAND}\` on its own opens a form with message templates to start from (you can edit the message)`
+      : `• \`${SLASH_COMMAND}\` on its own opens a form`,
     "• Or pick *Give kudos* from the ⋯ menu on any message",
     pointsEnabled ? `• \`${SLASH_COMMAND} balance\` shows your points; \`${SLASH_COMMAND} prizes\` shows what you can redeem` : "",
-    values.length > 0 ? `Values: ${valuesList(values)}` : "",
   ]
     .filter(Boolean)
     .join("\n");
@@ -189,19 +190,14 @@ interface SlashResult {
 async function slashWork(deps: SlackHandlerDeps, params: URLSearchParams): Promise<SlashResult> {
   const giverSlackId = params.get("user_id") ?? "";
   const triggerId = params.get("trigger_id") ?? "";
-  const [values, settings] = await Promise.all([deps.store.listValues(), deps.store.getSettings()]);
-  const parsed = parseKudosCommand(params.get("text") ?? "", values, settings.pointOptions);
+  const settings = await deps.store.getSettings();
+  const parsed = parseKudosCommand(params.get("text") ?? "", settings.pointOptions);
 
-  if (parsed.kind === "help") return { reply: helpText(values, settings.pointsEnabled, await givesPoints(deps, giverSlackId, settings.pointsEnabled)) };
-  if (parsed.kind === "balance" || parsed.kind === "prizes") return { reply: await pointsReply(deps, giverSlackId, parsed.kind) };
-
-  if (parsed.unknownValue) {
-    return {
-      reply:
-        `I don't know the value \`${escapeMrkdwn(parsed.unknownValue)}\`. Try one of these: ${valuesList(values)}\n` +
-        `Or leave the value out: \`${SLASH_COMMAND} @teammate your message\``,
-    };
+  if (parsed.kind === "help") {
+    const templates = offeredTemplates(await deps.store.listTemplates());
+    return { reply: helpText(templates.length > 0, settings.pointsEnabled, await givesPoints(deps, giverSlackId, settings.pointsEnabled)) };
   }
+  if (parsed.kind === "balance" || parsed.kind === "prizes") return { reply: await pointsReply(deps, giverSlackId, parsed.kind) };
 
   // Not enough to send yet: open the form with whatever we understood.
   if (parsed.recipientSlackIds.length === 0 || !parsed.message) {
@@ -209,11 +205,10 @@ async function slashWork(deps: SlackHandlerDeps, params: URLSearchParams): Promi
     await deps.slack.openView(
       triggerId,
       kudosModal(
-        values,
+        await deps.store.listTemplates(),
         { source: "modal" },
         {
           recipientSlackIds: parsed.recipientSlackIds,
-          valueId: parsed.valueId,
           message: parsed.message,
           points: amounts.size === 1 ? [...amounts][0] : undefined,
         },
@@ -230,7 +225,8 @@ async function slashWork(deps: SlackHandlerDeps, params: URLSearchParams): Promi
   const outcome = await prepareAndSave(deps, {
     giverSlackId,
     recipientSlackIds: parsed.recipientSlackIds,
-    valueId: parsed.valueId,
+    // The slash command has no templates; `#words` are part of the message.
+    templateId: null,
     message: parsed.message,
     source: "slash_command",
     contextPermalink: null,
@@ -274,7 +270,28 @@ interface InteractionPayload {
   user?: { id: string };
   channel?: { id: string };
   message?: { user?: string; ts?: string };
-  view?: Parameters<typeof readKudosModal>[0] & { id?: string; callback_id?: string };
+  view?: KudosModalView;
+  /** block_actions: what was clicked. */
+  actions?: { action_id?: string; block_id?: string; value?: string; selected_option?: { value?: string } | null }[];
+}
+
+/**
+ * A template button (or "More templates…") clicked in the kudos form: answered at once, then the
+ * form is redrawn with views.update. The template text and the points picker are read again from
+ * the store; only what the person typed or picked comes from the payload. If the form changed in
+ * the meantime (hash_conflict), this update is dropped.
+ */
+async function updateFormForTemplate(deps: SlackHandlerDeps, userId: string, view: KudosModalView & { id: string }, templateId: string) {
+  // Turned-off ones too, so the last clicked one's text is still known (only active ones are offered).
+  const templates = await deps.store.listTemplates({ includeInactive: true });
+  const updated = kudosModalAfterTemplate(view, templates, templateId, await modalPoints(deps, userId));
+  if (!updated) return;
+  try {
+    await deps.slack.updateView({ viewId: view.id, hash: view.hash, view: updated });
+  } catch (error) {
+    if (error instanceof SlackApiError && error.code === "hash_conflict") return;
+    throw error;
+  }
 }
 
 /** POST /api/slack/interactions (already signature-verified). */
@@ -283,12 +300,12 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
   const userId = payload.user?.id ?? "";
 
   if (payload.type === "message_action" && payload.callback_id === MESSAGE_SHORTCUT_CALLBACK_ID) {
-    const values = await deps.store.listValues();
+    const templates = await deps.store.listTemplates();
     const author = payload.message?.user;
     await deps.slack.openView(
       payload.trigger_id ?? "",
       kudosModal(
-        values,
+        templates,
         { source: "message_shortcut", contextChannelId: payload.channel?.id, contextMessageTs: payload.message?.ts },
         { recipientSlackIds: author && author !== userId ? [author] : [] },
         await modalPoints(deps, userId),
@@ -297,21 +314,30 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
     return ack();
   }
 
+  if (payload.type === "block_actions" && payload.view?.callback_id === KUDOS_MODAL_CALLBACK_ID) {
+    const view = payload.view;
+    const templateId = clickedTemplateId(payload.actions?.[0] ?? {});
+    // Answer Slack right away; the redraw happens after the response.
+    if (templateId && view.id && userId) deps.defer(() => updateFormForTemplate(deps, userId, { ...view, id: view.id! }, templateId));
+    return ack();
+  }
+
   if (payload.type === "view_submission" && payload.view?.callback_id === KUDOS_MODAL_CALLBACK_ID) {
     // Submitting the same modal again (e.g. after Slack's timeout) keeps its view id: one kudos.
     const slackRequestKey = payload.view.id || null;
     const view = payload.view;
+    const answers = readKudosModal(view);
     // Null: a repeat of a modal already saved (it just closes).
     const work = (async (): Promise<SendOutcome | null> => {
       if (slackRequestKey && (await deps.store.findKudosBySlackRequestKey(slackRequestKey))) return null;
-      const answers = readKudosModal(view);
       const { contextChannelId, contextMessageTs } = answers.metadata;
       const contextPermalink =
         contextChannelId && contextMessageTs ? await deps.slack.getPermalink(contextChannelId, contextMessageTs) : null;
       return prepareAndSave(deps, {
         giverSlackId: userId,
         recipientSlackIds: answers.recipientSlackIds,
-        valueId: answers.valueId,
+        // The template clicked last, if any (analytics only; the message is what they wrote).
+        templateId: answers.templateId,
         // Modal text is plain text; make it Slack-safe before storing/posting.
         message: escapeMrkdwn(answers.message),
         source: answers.metadata.source,
@@ -340,7 +366,11 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
     if (!answer.inTime) return ack();
     const outcome = answer.result;
     if (!outcome) return ack();
-    if (!outcome.ok) return Response.json({ response_action: "errors", errors: { [outcome.field]: outcome.error } });
+    if (!outcome.ok) {
+      // The message box's block_id changes when a template fills it (message_<n>).
+      const blockId = outcome.field === "message" ? answers.messageBlockId : outcome.field;
+      return Response.json({ response_action: "errors", errors: { [blockId]: outcome.error } });
+    }
     if (outcome.kudos.created) deferAnnounce(deps, outcome.prepared, outcome.kudos, dm);
     // Empty 200 closes the modal; the card shows up in the channel.
     return ack();

@@ -1,4 +1,4 @@
-import type { CompanyValue, Kudos, Person } from "@/lib/domain/types";
+import type { MessageTemplate, Kudos, Person } from "@/lib/domain/types";
 import { mrkdwnToPlainText } from "@/lib/slack/mrkdwn";
 import { toIsoDate, zonedDate } from "@/lib/time/zoned";
 
@@ -19,15 +19,16 @@ export const EXPORT_COLUMNS = [
   "giver_email",
   "recipients",
   "recipient_emails",
-  "value",
+  "template",
   "message",
   "source",
 ] as const;
 
-export function kudosToCsv(kudos: Kudos[], people: Person[], values: CompanyValue[], timeZone: string): string {
+/** One row per kudos; `template` is the label of the template it started from (empty if none). */
+export function kudosToCsv(kudos: Kudos[], people: Person[], templates: MessageTemplate[], timeZone: string): string {
   const byId = new Map(people.map((p) => [p.id, p]));
   const bySlack = new Map(people.filter((p) => p.slackUserId).map((p) => [p.slackUserId!, p]));
-  const valueById = new Map(values.map((v) => [v.id, v]));
+  const templateById = new Map(templates.map((t) => [t.id, t]));
   const name = (id: string) => byId.get(id)?.realName ?? byId.get(id)?.displayName ?? "Unknown";
   const email = (id: string) => byId.get(id)?.email ?? "";
 
@@ -41,7 +42,7 @@ export function kudosToCsv(kudos: Kudos[], people: Person[], values: CompanyValu
         email(k.giverId),
         k.recipientIds.map(name).join("; "),
         k.recipientIds.map(email).join("; "),
-        k.valueId ? (valueById.get(k.valueId)?.name ?? "") : "",
+        k.templateId ? (templateById.get(k.templateId)?.name ?? "") : "",
         mrkdwnToPlainText(k.message, bySlack),
         k.source,
       ]

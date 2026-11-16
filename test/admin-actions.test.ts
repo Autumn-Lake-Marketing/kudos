@@ -33,7 +33,8 @@ function form(fields: Record<string, string> = {}) {
 }
 
 const calls: [string, () => Promise<unknown>][] = [
-  ["saveValueAction", () => actions.saveValueAction(null, form({ name: "Sneaky", emoji: "x" }))],
+  ["saveTemplateAction", () => actions.saveTemplateAction(null, form({ name: "Sneaky", emoji: "x", templateText: "hi" }))],
+  ["deleteTemplateAction", () => actions.deleteTemplateAction(null, form({ id: "00000000-0000-4000-8000-000000000001" }))],
   ["savePersonDatesAction", () => actions.savePersonDatesAction(null, form({ personId: "p1", birthday: "01-01" }))],
   ["importCelebrationsAction", () => actions.importCelebrationsAction(null, form())],
   ["syncSlackUsersAction", () => actions.syncSlackUsersAction(null, form())],
@@ -79,6 +80,7 @@ describe("admin server actions", () => {
     ctx.user = { id: "u2", email: ADMIN_EMAILS[0]!, emailVerified: true };
     expect(await actions.saveSettingsAction(null, form({ kudosChannelId: "#kudos" }))).toMatchObject({ ok: false });
     expect(await actions.runRecapAction(null, form({ asOf: "2026-02-30" }))).toMatchObject({ ok: false });
-    expect(await actions.saveValueAction(null, form({ name: "" }))).toMatchObject({ ok: false });
+    expect(await actions.saveTemplateAction(null, form({ name: "" }))).toMatchObject({ ok: false });
+    expect(await actions.saveTemplateAction(null, form({ name: "Ok", templateText: "" }))).toMatchObject({ ok: false });
   });
 });

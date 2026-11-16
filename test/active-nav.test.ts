@@ -73,6 +73,7 @@ describe("admin tabs highlight the current section, also on nested pages", () =>
 
   it.each([
     ["/admin", ["Analytics"]],
+    ["/admin/templates", ["Message templates"]],
     ["/admin/redemptions", ["Redemptions"]],
     ["/admin/redemptions/r1", ["Redemptions"]],
     ["/admin/prizes/new", ["Prizes"]],

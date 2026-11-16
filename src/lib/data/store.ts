@@ -2,7 +2,7 @@ import type {
   AllowancePeriod,
   CelebrationDate,
   CelebrationKind,
-  CompanyValue,
+  MessageTemplate,
   Kudos,
   KudosSource,
   LedgerEntry,
@@ -41,7 +41,7 @@ export interface SlackPersonInput {
 export interface NewKudos {
   giverId: string;
   recipientIds: string[];
-  valueId: string | null;
+  templateId: string | null;
   message: string;
   source: KudosSource;
   contextPermalink: string | null;
@@ -80,7 +80,8 @@ export interface KudosCounts {
 /** The settings columns that say a cron already posted (week start / day, as YYYY-MM-DD). */
 export type RunMarker = "lastRecapWeekStart" | "lastCelebrationsDate";
 
-export type ValueInput = Pick<CompanyValue, "name" | "emoji" | "description" | "sortOrder" | "isActive">;
+/** What the admin "Message templates" page saves (the legacy description is left as it is). */
+export type TemplateInput = Pick<MessageTemplate, "name" | "emoji" | "templateText" | "sortOrder" | "isActive">;
 
 // ---------------------------------------------------------------------------
 // Phase 2: points, prizes and redemptions
@@ -295,9 +296,12 @@ export interface KudosStore {
    */
   upsertPersonFromSlack(input: SlackPersonInput, options?: { create?: boolean }): Promise<{ person: Person | null; created: boolean }>;
 
-  listValues(options?: { includeInactive?: boolean }): Promise<CompanyValue[]>;
-  createValue(input: ValueInput): Promise<CompanyValue>;
-  updateValue(id: string, input: ValueInput): Promise<CompanyValue>;
+  /** Message templates in sort order (active ones unless `includeInactive`). */
+  listTemplates(options?: { includeInactive?: boolean }): Promise<MessageTemplate[]>;
+  createTemplate(input: TemplateInput): Promise<MessageTemplate>;
+  updateTemplate(id: string, input: TemplateInput): Promise<MessageTemplate>;
+  /** Removes a template. Kudos sent from it stay; they just lose the link (value_id is set null). */
+  deleteTemplate(id: string): Promise<void>;
 
   /** Saves the kudos and its recipients atomically (once per Slack request key). */
   insertKudos(input: NewKudos): Promise<SavedKudos>;

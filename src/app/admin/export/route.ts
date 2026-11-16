@@ -26,12 +26,12 @@ export async function GET(request: Request) {
   const from = range ? rangeWeeks(range, now, timeZone)[0]!.start : undefined;
 
   const store = await getUserStore();
-  const [kudos, people, values] = await Promise.all([
+  const [kudos, people, templates] = await Promise.all([
     store.listKudos({ from }),
     store.listPeople(),
-    store.listValues({ includeInactive: true }),
+    store.listTemplates({ includeInactive: true }),
   ]);
-  return new Response(kudosToCsv(kudos, people, values, timeZone), {
+  return new Response(kudosToCsv(kudos, people, templates, timeZone), {
     headers: {
       "content-type": "text/csv; charset=utf-8",
       "content-disposition": `attachment; filename="${kudosCsvFilename(range, zonedDate(now, timeZone))}"`,

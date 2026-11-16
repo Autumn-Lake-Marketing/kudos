@@ -19,7 +19,7 @@ function withOutsiders() {
 const draft = (recipientSlackIds: string[], giverSlackId = "U0GIVER") => ({
   giverSlackId,
   recipientSlackIds,
-  valueId: null,
+  templateId: null,
   message: "thanks for the help!",
   source: "modal" as const,
   contextPermalink: null,

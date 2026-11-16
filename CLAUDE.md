@@ -108,6 +108,17 @@ lists, nothing from its "Out of scope".
   a `ProviderOrderFinalError` does); vendor attempts are claimed with
   `claim_redemption_provider()`. Apparel stays manual until a Printful adapter exists. The
   Tremendous base URL must be a Tremendous host unless `KUDOS_TREMENDOUS_ALLOW_CUSTOM_HOST=1`.
+- Message templates (once company values; table `public."values"`, column `template_text`;
+  `kudos.value_id` = the template clicked last, optional, analytics only, never a reason to refuse):
+  the prefill rule is `applyTemplate()` in `src/lib/kudos/templates.ts` (empty or unedited last
+  template → replace; their own words → append after a blank line; same template unchanged →
+  no-op; capped at 1000 without splitting an emoji). Every place that offers templates uses it.
+  The Slack form's buttons (`block_id: "templates"`, ≤10 + "More templates…") are acked at once
+  and redrawn with `views.update` (view hash; `hash_conflict` dropped); the message box moves to
+  a new `message_<rev>` block on each change, `private_metadata` carries ids only (`templateId`,
+  `rev`), points are re-read from the store. No "value" in user-facing copy: slash `#words` are
+  message text; cards, DMs, feed and recap show no template line. Migrations apply in filename
+  order (`20261117000100_message_templates.sql` after the review fixes).
 - Gift card codes are sealed with `sealGiftCode()` / read with `openGiftCode()`
   (`src/lib/points/gift-codes.ts`, `KUDOS_GIFT_CODE_KEY`); an unreadable one is never shown or
   sent. CSV exports never include street, postal code or phone.

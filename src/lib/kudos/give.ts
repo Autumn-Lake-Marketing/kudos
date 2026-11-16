@@ -1,6 +1,6 @@
 import { appTimezone } from "@/lib/config";
 import { PointsRuleError, type KudosStore, type SavedKudos } from "@/lib/data/store";
-import type { CompanyValue, Kudos, KudosSource, Person } from "@/lib/domain/types";
+import type { Kudos, KudosSource, Person } from "@/lib/domain/types";
 import { ensurePeople, outsider, workspaceOrUnknown } from "@/lib/people/sync";
 import type { AllowancePeriod } from "@/lib/domain/types";
 import { effectiveGiving } from "@/lib/points/giving";
@@ -8,7 +8,8 @@ import { checkGive } from "@/lib/points/math";
 import { givingAllowance } from "@/lib/points/service";
 import { kudosCard, kudosDm } from "@/lib/slack/cards";
 import type { SlackClient } from "@/lib/slack/client";
-import { MAX_MESSAGE_LENGTH, MAX_RECIPIENTS } from "@/lib/slack/views";
+import { MAX_MESSAGE_LENGTH } from "@/lib/kudos/templates";
+import { MAX_RECIPIENTS } from "@/lib/slack/views";
 
 export interface KudosDeps {
   store: KudosStore;
@@ -18,7 +19,8 @@ export interface KudosDeps {
 export interface KudosDraft {
   giverSlackId: string;
   recipientSlackIds: string[];
-  valueId: string | null;
+  /** The message template the giver clicked last, if any (optional, analytics only). */
+  templateId: string | null;
   /** Slack-safe mrkdwn (escape plain text from modals before passing it in). */
   message: string;
   source: KudosSource;
@@ -29,13 +31,14 @@ export interface KudosDraft {
   slackRequestKey?: string | null;
 }
 
-export type DraftField = "recipients" | "value" | "message" | "points";
+export type DraftField = "recipients" | "message" | "points";
 
 export interface PreparedKudos {
   draft: KudosDraft;
   giver: Person;
   recipients: Person[];
-  value: CompanyValue | null;
+  /** The template it started from, when it still exists; null otherwise (never a reason to refuse). */
+  templateId: string | null;
   channelId: string;
   /** Points for each recipient, aligned with `recipients`. All zero for plain kudos. */
   points: number[];
@@ -64,7 +67,7 @@ export type PrepareResult = ({ ok: true } & PreparedKudos) | { ok: false; field:
 
 const fail = (field: DraftField, error: string): PrepareResult => ({ ok: false, field, error });
 
-/** Validates a kudos and resolves the people, value and channel. Nothing is saved or posted. */
+/** Validates a kudos and resolves the people and channel. Nothing is saved or posted. */
 export async function prepareKudos(deps: KudosDeps, draft: KudosDraft): Promise<PrepareResult> {
   const recipientSlackIds = [...new Set(draft.recipientSlackIds)];
   if (recipientSlackIds.length === 0) return fail("recipients", "Pick at least one teammate to recognize.");
@@ -77,11 +80,10 @@ export async function prepareKudos(deps: KudosDeps, draft: KudosDraft): Promise<
   if (!message) return fail("message", "Add a short message about what they did.");
   if (message.length > MAX_MESSAGE_LENGTH * 2) return fail("message", "That message is too long. Please shorten it.");
 
-  let value: CompanyValue | null = null;
-  if (draft.valueId) {
-    value = (await deps.store.listValues()).find((v) => v.id === draft.valueId) ?? null;
-    if (!value) return fail("value", "That value isn't available anymore. Pick another one or leave it empty.");
-  }
+  // Only for analytics: a template deleted since the click is simply left off (turned off still counts).
+  const templateId = draft.templateId
+    ? ((await deps.store.listTemplates({ includeInactive: true })).find((t) => t.id === draft.templateId)?.id ?? null)
+    : null;
 
   const settings = await deps.store.getSettings();
   if (!settings.kudosChannelId) {
@@ -141,7 +143,7 @@ export async function prepareKudos(deps: KudosDeps, draft: KudosDraft): Promise<
     draft: { ...draft, message, recipientSlackIds },
     giver,
     recipients,
-    value,
+    templateId,
     channelId: settings.kudosChannelId,
     points: requestedPoints,
     totalPoints,
@@ -151,18 +153,32 @@ export async function prepareKudos(deps: KudosDeps, draft: KudosDraft): Promise<
   };
 }
 
+/** The template was deleted after prepareKudos() looked it up (kudos.value_id's foreign key refused it). */
+const TEMPLATE_GONE = /kudos_value_id_fkey/;
+
 /**
  * Saves the kudos: with points through the transactional create_kudos_with_points function
  * (which re-checks the allowance under a lock), otherwise exactly as in Phase 1. Throws
  * PointsRuleError if a points rule refuses it (e.g. the allowance ran out in the meantime).
+ * A template deleted in the meantime never stops a kudos: the save (which wrote nothing) is
+ * done again without the link, with the same request key.
  */
 export async function saveKudos(deps: KudosDeps, prepared: PreparedKudos): Promise<SavedKudos> {
+  try {
+    return await saveWithTemplate(deps, prepared, prepared.templateId);
+  } catch (error) {
+    if (prepared.templateId && error instanceof Error && TEMPLATE_GONE.test(error.message)) return saveWithTemplate(deps, prepared, null);
+    throw error;
+  }
+}
+
+async function saveWithTemplate(deps: KudosDeps, prepared: PreparedKudos, templateId: string | null): Promise<SavedKudos> {
   const slackRequestKey = prepared.draft.slackRequestKey ?? null;
   if (prepared.totalPoints > 0) {
     return deps.store.insertKudosWithPoints({
       giverId: prepared.giver.id,
       recipientIds: prepared.recipients.map((r) => r.id),
-      valueId: prepared.value?.id ?? null,
+      templateId,
       message: prepared.draft.message,
       source: prepared.draft.source,
       contextPermalink: prepared.draft.contextPermalink,
@@ -174,7 +190,7 @@ export async function saveKudos(deps: KudosDeps, prepared: PreparedKudos): Promi
   return deps.store.insertKudos({
     giverId: prepared.giver.id,
     recipientIds: prepared.recipients.map((r) => r.id),
-    valueId: prepared.value?.id ?? null,
+    templateId,
     message: prepared.draft.message,
     source: prepared.draft.source,
     contextPermalink: prepared.draft.contextPermalink,
@@ -195,7 +211,6 @@ export async function announceKudos(deps: KudosDeps, prepared: PreparedKudos, ku
   const cardInput = {
     giver: prepared.giver,
     recipients: prepared.recipients,
-    value: prepared.value,
     message: kudos.message,
     contextPermalink: kudos.contextPermalink,
   };

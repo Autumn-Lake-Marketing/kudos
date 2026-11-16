@@ -24,10 +24,9 @@ export default async function HomePage({ searchParams }: { searchParams?: Promis
     received: shownCount(params.received, MINE_WINDOW),
     given: shownCount(params.given, MINE_WINDOW),
   };
-  const [me, people, values, latest, config] = await Promise.all([
+  const [me, people, latest, config] = await Promise.all([
     user.email ? store.getPersonByEmail(user.email) : Promise.resolve(null),
     store.listPeople(),
-    store.listValues({ includeInactive: true }),
     // One extra tells us whether there's more to show.
     store.listKudos({ limit: shown.feed + 1 }),
     store.getPointsConfig(),
@@ -43,7 +42,7 @@ export default async function HomePage({ searchParams }: { searchParams?: Promis
   const feed = listWindow(latest, shown.feed, FEED_WINDOW);
   const receivedList = listWindow(received, shown.received, MINE_WINDOW);
   const givenList = listWindow(given, shown.given, MINE_WINDOW);
-  const ctx = buildKudosContext(people, values, appTimezone());
+  const ctx = buildKudosContext(people, appTimezone());
   const isAdmin = isAdminEmail(user.email);
   const more = (key: keyof HomeParams, next: number | null, what: string) =>
     next === null ? null : (
@@ -62,8 +61,8 @@ export default async function HomePage({ searchParams }: { searchParams?: Promis
         <section className="hero">
           <h1>{me ? `Hi ${me.displayName} 👋` : "Welcome to Kudos"}</h1>
           <p className="muted">
-            Give kudos in Slack with <code>/kudos @teammate #value your message</code>, or pick <em>Give kudos</em> from any
-            message&apos;s ⋯ menu.
+            Give kudos in Slack with <code>/kudos @teammate your message</code>, or type <code>/kudos</code> on its own to open
+            the form. You can also pick <em>Give kudos</em> from any message&apos;s ⋯ menu.
           </p>
         </section>
 

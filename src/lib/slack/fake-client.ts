@@ -1,9 +1,12 @@
-import type { Block, SlackChannel, SlackClient, SlackMessage, SlackUser } from "./client";
+import { SlackApiError, type Block, type SlackChannel, type SlackClient, type SlackMessage, type SlackUser } from "./client";
 
 /** Records every call instead of talking to Slack. Used by tests and local demo mode. */
 export class FakeSlackClient implements SlackClient {
   readonly posted: (SlackMessage & { ts: string })[] = [];
   readonly openedViews: { triggerId: string; view: Block }[] = [];
+  readonly updatedViews: { viewId: string; hash?: string; view: Block }[] = [];
+  /** Make views.update fail with this Slack error code (e.g. "hash_conflict"). */
+  failUpdatesWith: string | null = null;
   readonly responses: { responseUrl: string; message: { text: string; blocks?: Block[] } }[] = [];
   /** Channels/users whose chat.postMessage should fail, to test partial failures. */
   failPostsTo = new Set<string>();
@@ -26,6 +29,11 @@ export class FakeSlackClient implements SlackClient {
 
   async openView(triggerId: string, view: Block) {
     this.openedViews.push({ triggerId, view });
+  }
+
+  async updateView(update: { viewId: string; hash?: string; view: Block }) {
+    if (this.failUpdatesWith) throw new SlackApiError("views.update", this.failUpdatesWith);
+    this.updatedViews.push(update);
   }
 
   async getPermalink(channel: string, messageTs: string) {
