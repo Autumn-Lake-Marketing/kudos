@@ -41,7 +41,8 @@ function ChannelField({ name, label, value, channels, optionalLabel }: { name: s
 
 export default async function SettingsPage() {
   await requireAdminPage("/admin/settings");
-  const { store, slack } = await getAdminDeps();
+  const deps = await getAdminDeps();
+  const store = deps.store;
   const settings = await store.getSettings();
   const month = monthWindow(new Date(), appTimezone());
   const estimate = spendEstimate(await store.listLedger({ kinds: ["spend"], from: month.start, to: month.end }), month, settings.dollarsPerPoint);
@@ -60,7 +61,8 @@ export default async function SettingsPage() {
   let channels: SlackChannel[] | null = null;
   let channelError: string | null = null;
   try {
-    channels = await slack.listPublicChannels();
+    // Built here, so a missing SLACK_BOT_TOKEN only costs the channel list.
+    channels = await deps.slack.listPublicChannels();
   } catch (error) {
     channelError = error instanceof Error ? error.message : String(error);
   }

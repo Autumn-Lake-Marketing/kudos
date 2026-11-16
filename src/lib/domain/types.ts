@@ -10,6 +10,10 @@ export interface Person {
   title: string | null;
   isActive: boolean;
   isBot: boolean;
+  /** A Slack guest (restricted / ultra-restricted): never a member, never active. */
+  isGuest?: boolean;
+  /** The Slack workspace the profile belongs to, when Slack said. */
+  slackTeamId?: string | null;
 }
 
 export interface CompanyValue {

@@ -164,11 +164,34 @@ async function checkWithVendor(store: KudosStore, provider: VendorProvider, orde
   return settle(store, provider, order, placed, actor);
 }
 
+/**
+ * An approved redemption whose vendor order was completed ("placed": bought, but marking it
+ * ordered didn't finish) belongs to that vendor until it's settled: with the vendor turned off
+ * it isn't handed to the manual path, which would invite a second purchase. (A pending one is
+ * already refused by the database's vendor guard.) Null when nothing is held.
+ */
+export function heldVendorOrder(r: Pick<Redemption, "status" | "provider" | "providerStatus" | "providerRef">): { vendor: string; ref: string | null } | null {
+  if (r.status !== "approved" || r.provider === "manual" || r.providerStatus !== "placed") return null;
+  return { vendor: r.provider.charAt(0).toUpperCase() + r.provider.slice(1), ref: r.providerRef };
+}
+
 export async function fulfil(store: KudosStore, input: FulfilInput, env: Env = providerEnv()): Promise<Redemption> {
   const order = await loadOrder(store, input.redemptionId);
   const { redemption, prize } = order;
   const provider = providerForRedemption(prize, redemption, env);
-  let { trackingUrl, giftCardCode, providerRef } = input;
+  let { trackingUrl, giftCardCode, providerRef, note } = input;
+
+  const held = heldVendorOrder(redemption);
+  if (held && provider.id !== redemption.provider && input.to !== "declined") {
+    throw new PointsRuleError(
+      `This request already has a ${held.vendor} order${held.ref ? ` (${held.ref})` : ""}. Turn ${held.vendor} back on and use “Check ${held.vendor}” to settle it, instead of buying it again by hand`,
+    );
+  }
+  // A vendor's order reference is never replaced: a hand reference goes in the note instead.
+  if (!provider.automatic && redemption.provider !== "manual" && redemption.providerRef && providerRef?.trim() && providerRef.trim() !== redemption.providerRef) {
+    note = [note?.trim(), `Bought by hand: ${providerRef.trim()}`].filter(Boolean).join(" · ");
+    providerRef = null;
+  }
 
   if (input.to === "ordered") {
     if (provider.automatic && provider.id !== "manual") return orderWithVendor(store, provider as VendorProvider, order, input);
@@ -194,7 +217,7 @@ export async function fulfil(store: KudosStore, input: FulfilInput, env: Env = p
     await provider.markDelivered(order);
   }
 
-  return store.transitionRedemption({ ...input, trackingUrl, giftCardCode, providerRef });
+  return store.transitionRedemption({ ...input, note, trackingUrl, giftCardCode, providerRef });
 }
 
 /**

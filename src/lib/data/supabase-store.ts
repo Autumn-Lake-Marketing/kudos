@@ -59,6 +59,8 @@ interface PersonRow {
   title: string | null;
   is_active: boolean;
   is_bot: boolean;
+  is_guest?: boolean;
+  slack_team_id?: string | null;
 }
 
 interface ValueRow {
@@ -400,6 +402,8 @@ function toPerson(r: PersonRow): Person {
     title: r.title,
     isActive: r.is_active,
     isBot: r.is_bot,
+    isGuest: r.is_guest ?? false,
+    slackTeamId: r.slack_team_id ?? null,
   };
 }
 
@@ -413,6 +417,8 @@ function personColumns(p: SlackPersonInput) {
     title: p.title,
     is_active: p.isActive,
     is_bot: p.isBot,
+    is_guest: p.isGuest ?? false,
+    slack_team_id: p.slackTeamId ?? null,
   };
 }
 
@@ -533,27 +539,14 @@ export class SupabaseStore implements KudosStore {
     return res.data ? toPerson(res.data as PersonRow) : null;
   }
 
-  async upsertPersonFromSlack(input: SlackPersonInput) {
-    const columns = personColumns(input);
-    const bySlack = await this.db.from("people").select("id").eq("slack_user_id", input.slackUserId).maybeSingle();
-    if (bySlack.error) throw new Error(`find person: ${bySlack.error.message}`);
-    let existingId = (bySlack.data as { id: string } | null)?.id;
-    if (!existingId && columns.email) {
-      const byEmail = await this.db
-        .from("people")
-        .select("id")
-        .eq("email", columns.email)
-        .is("slack_user_id", null)
-        .maybeSingle();
-      if (byEmail.error) throw new Error(`find person: ${byEmail.error.message}`);
-      existingId = (byEmail.data as { id: string } | null)?.id;
-    }
-    if (existingId) {
-      const row = check(await this.db.from("people").update(columns).eq("id", existingId).select("*").single(), "update person");
-      return { person: toPerson(row as PersonRow), created: false };
-    }
-    const row = check(await this.db.from("people").insert(columns).select("*").single(), "insert person");
-    return { person: toPerson(row as PersonRow), created: true };
+  async upsertPersonFromSlack(input: SlackPersonInput, options: { create?: boolean } = {}) {
+    // One locked step in the database, so concurrent saves of the same Slack user can't collide
+    // on the unique Slack id / email (and an email only links a placeholder row with no history).
+    const saved = rpcResult<{ created: boolean; person: PersonRow | null }>(
+      await this.db.rpc("upsert_person_from_slack", { p: personColumns(input), p_create: options.create ?? true }),
+      "save person",
+    );
+    return { person: saved.person ? toPerson(saved.person) : null, created: saved.created };
   }
 
   async listValues(options: { includeInactive?: boolean } = {}) {

@@ -574,3 +574,59 @@ describe("F13: a request buys the gift card it was asked for", () => {
     expect(next.tremendousProductId).toBe(other.id);
   });
 });
+
+describe("F10: a vendor order stays with its vendor", () => {
+  /** Bought at Tremendous, but saving "ordered" failed: approved with a placed order. */
+  async function placedButApproved(): Promise<string> {
+    const id = await approvedGiftCard();
+    const real = ctx.store.transitionRedemption.bind(ctx.store);
+    const spy = vi.spyOn(ctx.store, "transitionRedemption").mockImplementationOnce(async () => {
+      throw new Error("update redemption: connection reset");
+    });
+    await expect(fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON)).rejects.toThrow(/couldn't save it/);
+    spy.mockImplementation(real);
+    expect(get(id)).toMatchObject({ status: "approved", provider: "tremendous", providerStatus: "placed" });
+    return id;
+  }
+
+  it("with Tremendous turned off, it isn't handed to the manual path (no second purchase), and keeps its reference", async () => {
+    const id = await placedButApproved();
+    const ref = get(id).providerRef;
+    expect(ref).toMatch(/^ORD/);
+    await expect(fulfil(ctx.store, step(id, "ordered", { providerRef: "BY-HAND-1" }), OFF)).rejects.toThrow(
+      `This request already has a Tremendous order (${ref}). Turn Tremendous back on and use “Check Tremendous” to settle it, instead of buying it again by hand`,
+    );
+    expect(get(id)).toMatchObject({ status: "approved", providerRef: ref });
+    expect(entries(id)).toEqual(["hold"]);
+    // Settled where it was bought: one spend, the same order, no second purchase.
+    await checkVendorOrder(ctx.store, { redemptionId: id, actor: ADMIN_EMAIL }, TREMENDOUS_ON);
+    expect(get(id)).toMatchObject({ status: "shipped", providerRef: ref });
+    expect(entries(id)).toEqual(["hold", "spend"]);
+    expect(fake.purchases).toBe(1);
+  });
+
+  it("the queue says to settle it in Tremendous instead of offering Mark ordered", async () => {
+    const { primaryAction, needsAttention } = await import("@/lib/redemptions/queue");
+    const id = await placedButApproved();
+    const ctxOff = { vendor: null, prize: coffee, denominationId: get(id).denominationId };
+    expect(primaryAction(get(id), ctxOff)).toBeNull();
+    expect(needsAttention(get(id), ctxOff)).toBe("Has a Tremendous order: turn Tremendous back on and check it (don't buy it by hand)");
+    expect(primaryAction(get(id), { ...ctxOff, vendor: "Tremendous" })).toEqual({ kind: "check-vendor", label: "Check Tremendous" });
+  });
+
+  it("a dead vendor order bought again by hand keeps the vendor's reference; the hand one goes in the note", async () => {
+    fake.newOrderStatus = "PENDING APPROVAL";
+    const id = await approvedGiftCard();
+    await fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON);
+    const ref = fake.orders[0]!.id;
+    fake.setStatus(ref, "CANCELED");
+    await expect(checkVendorOrder(ctx.store, { redemptionId: id, actor: ADMIN_EMAIL }, TREMENDOUS_ON)).rejects.toThrow(/canceled/);
+    await fulfil(ctx.store, step(id, "ordered", { providerRef: "RECEIPT-99" }), OFF);
+    expect(get(id)).toMatchObject({ status: "ordered", providerRef: ref, adminNote: expect.stringContaining("Bought by hand: RECEIPT-99") });
+  });
+
+  it("the store refuses to replace a vendor's reference (mirrors the database guard)", async () => {
+    const id = await placedButApproved();
+    await expect(ctx.store.transitionRedemption({ redemptionId: id, to: "ordered", actor: ADMIN_EMAIL, providerRef: "OTHER-REF" })).rejects.toThrow(/its reference can't be replaced/);
+  });
+});

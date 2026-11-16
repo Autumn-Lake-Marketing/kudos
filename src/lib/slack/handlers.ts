@@ -12,7 +12,7 @@ import {
   type PreparedKudos,
 } from "@/lib/kudos/give";
 import { parseKudosCommand, valueTag } from "@/lib/kudos/parse";
-import { ensurePeople, slackUserToPerson } from "@/lib/people/sync";
+import { ensurePeople, savePersonFromEvent, slackUserToPerson } from "@/lib/people/sync";
 import { effectiveGiving, periodPhrase } from "@/lib/points/giving";
 import { pointsPhrase } from "@/lib/points/math";
 import { givingAllowance, givingFor } from "@/lib/points/service";
@@ -341,9 +341,10 @@ export async function handleEvent(deps: SlackHandlerDeps, body: EventPayload): P
   if (body.type !== "event_callback" || !event?.user) return;
   if (event.type !== "team_join" && event.type !== "user_change") return;
   if (body.event_id && !(await deps.store.claimSlackEvent(body.event_id))) return;
-  const person = slackUserToPerson(event.user);
-  if (person.isBot) return;
+  const user = event.user;
+  if (slackUserToPerson(user).isBot) return;
   deps.defer(async () => {
-    await deps.store.upsertPersonFromSlack(person);
+    // Guests and other organizations are never added (one already here is deactivated).
+    await savePersonFromEvent(deps, user);
   });
 }

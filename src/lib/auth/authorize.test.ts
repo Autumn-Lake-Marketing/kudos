@@ -76,4 +76,24 @@ describe("safeNextPath", () => {
       expect(safeNextPath(next)).toBe("/");
     },
   );
+
+  // F9: URL parsing strips tab / CR / LF and reads "\" as "/", so these became "//evil.example".
+  it.each(["/\n/evil.example", "/\r/evil.example", "/\t/evil.example", "/\t\t/evil.example", "/ /evil.example", "/\u0000/evil.example", "/\u007f/evil.example", "/a\\b", "/\\\\evil"])(
+    "rejects control characters, whitespace and backslashes: %j",
+    (next) => {
+      expect(safeNextPath(next)).toBe("/");
+    },
+  );
+
+  it("whatever it returns stays on this site", () => {
+    for (const next of ["/\n/evil.example", "/\t/evil.example", "/%0a/evil", "/%2F%2Fevil.example", "/./%2e/evil", "/admin?x=//evil#//evil"]) {
+      const out = safeNextPath(next);
+      expect(new URL(out, "https://kudos.example.com").origin, JSON.stringify(next)).toBe("https://kudos.example.com");
+    }
+  });
+
+  it("keeps an encoded newline as text (it can't change the host), and keeps the query and hash", () => {
+    expect(safeNextPath("/%0a/evil")).toBe("/%0a/evil");
+    expect(safeNextPath("/prizes?tab=gift#top")).toBe("/prizes?tab=gift#top");
+  });
 });

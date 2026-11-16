@@ -14,6 +14,7 @@ vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user }));
 vi.mock("@/lib/data", () => ({
   getAdminDeps: async () => ({ store: ctx.store, slack: ctx.slack }),
   getUserStore: async () => ctx.store,
+  getPointsWriter: async () => ctx.store,
 }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/navigation", () => ({

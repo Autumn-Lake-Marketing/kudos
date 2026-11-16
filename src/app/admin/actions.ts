@@ -6,7 +6,7 @@ import { savePersonDates } from "@/lib/celebrations/admin";
 import { applyCelebrationImport, planCelebrationImport } from "@/lib/celebrations/import";
 import { runDailyCelebrations } from "@/lib/celebrations/run";
 import { appTimezone } from "@/lib/config";
-import { getAdminDeps } from "@/lib/data";
+import { getAdminDeps, getPointsWriter } from "@/lib/data";
 import { syncSlackUsers } from "@/lib/people/sync";
 import type { JobResult } from "@/lib/recap/run";
 import { runWeeklyRecap } from "@/lib/recap/run";
@@ -100,11 +100,13 @@ export async function importCelebrationsAction(_prev: ActionResult, formData: Fo
 export async function syncSlackUsersAction(_prev: ActionResult, _formData: FormData): Promise<ActionResult> {
   await assertAdmin();
   try {
-    const summary = await syncSlackUsers(await getAdminDeps());
+    // Profiles are saved by the service-role upsert_person_from_slack() (after assertAdmin()).
+    const deps = await getAdminDeps();
+    const summary = await syncSlackUsers({ store: await getPointsWriter(), slack: deps.slack });
     revalidatePath("/admin/people");
     return {
       ok: true,
-      message: `Slack sync done: ${summary.added} added, ${summary.updated} updated (${summary.deactivated} deactivated), ${summary.skippedBots} bots skipped.`,
+      message: `Slack sync done: ${summary.added} added, ${summary.updated} updated (${summary.deactivated} deactivated), ${summary.skippedBots} bots and ${summary.skippedGuests} guests or other organizations skipped.`,
     };
   } catch (error) {
     return { ok: false, message: `Slack sync failed: ${errorMessage(error)}` };

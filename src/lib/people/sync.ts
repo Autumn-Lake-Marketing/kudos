@@ -22,12 +22,41 @@ export function slackUserToPerson(user: SlackUser): SlackPersonInput {
     title: profile.title?.trim() || null,
     isActive: !user.deleted,
     isBot: isBotUser(user),
+    isGuest: Boolean(user.is_restricted || user.is_ultra_restricted),
+    slackTeamId: user.team_id?.trim() || null,
   };
+}
+
+/** The workspace kudos belong to: KUDOS_SLACK_TEAM_ID, or the bot's own (auth.test). Null = unknown (no check). */
+export async function workspaceTeamId(slack: SlackClient): Promise<string | null> {
+  return process.env.KUDOS_SLACK_TEAM_ID?.trim() || (await slack.getTeamId());
+}
+
+export type Outsider = "guest" | "external";
+
+/** Slack guests and people from another organization (Slack Connect) are never teammates here. */
+export function outsider(person: { isGuest?: boolean; slackTeamId?: string | null }, teamId: string | null): Outsider | null {
+  if (person.isGuest) return "guest";
+  if (teamId && person.slackTeamId && person.slackTeamId !== teamId) return "external";
+  return null;
+}
+
+/** What gets saved for a Slack profile: an outsider is never active, and is only updated, never added. */
+function directoryInput(input: SlackPersonInput, teamId: string | null): { input: SlackPersonInput; create: boolean } {
+  return outsider(input, teamId) ? { input: { ...input, isActive: false }, create: false } : { input, create: true };
+}
+
+/** Saves a profile from a Slack event (team_join / user_change) under the same rules as a sync. */
+export async function savePersonFromEvent(deps: { store: KudosStore; slack: SlackClient }, user: SlackUser): Promise<Person | null> {
+  const saved = directoryInput(slackUserToPerson(user), await workspaceTeamId(deps.slack));
+  return (await deps.store.upsertPersonFromSlack(saved.input, { create: saved.create })).person;
 }
 
 /**
  * Returns people for the given Slack ids, fetching and saving anyone we haven't seen yet
- * (so kudos work before the first full sync).
+ * (so kudos work before the first full sync). A guest or someone from another organization is
+ * not added: they come back unsaved (no id, inactive, `isGuest` / their team) so the caller can
+ * say why they can't take part.
  */
 export async function ensurePeople(
   deps: { store: KudosStore; slack: SlackClient },
@@ -36,12 +65,15 @@ export async function ensurePeople(
   const unique = [...new Set(slackUserIds)];
   const known = await deps.store.getPeopleBySlackIds(unique);
   const bySlackId = new Map(known.map((p) => [p.slackUserId as string, p]));
+  let teamId: string | null | undefined;
   for (const id of unique) {
     if (bySlackId.has(id)) continue;
     const user = await deps.slack.getUser(id);
     if (!user) continue;
-    const { person } = await deps.store.upsertPersonFromSlack(slackUserToPerson(user));
-    bySlackId.set(id, person);
+    teamId ??= await workspaceTeamId(deps.slack);
+    const saved = directoryInput(slackUserToPerson(user), teamId);
+    const { person } = await deps.store.upsertPersonFromSlack(saved.input, { create: saved.create });
+    bySlackId.set(id, person ?? { id: "", ...saved.input });
   }
   return bySlackId;
 }
@@ -51,21 +83,28 @@ export interface SyncSummary {
   updated: number;
   deactivated: number;
   skippedBots: number;
+  /** Guests and people from other organizations not added (one already in the directory is deactivated). */
+  skippedGuests: number;
 }
 
-/** Full Slack user sync (admin button / test mode). Bots are skipped. */
+/** Full Slack user sync (admin button / test mode). Bots, guests and other organizations are skipped. */
 export async function syncSlackUsers(deps: { store: KudosStore; slack: SlackClient }): Promise<SyncSummary> {
-  const summary: SyncSummary = { added: 0, updated: 0, deactivated: 0, skippedBots: 0 };
+  const summary: SyncSummary = { added: 0, updated: 0, deactivated: 0, skippedBots: 0, skippedGuests: 0 };
+  const teamId = await workspaceTeamId(deps.slack);
   for (const user of await deps.slack.listUsers()) {
     if (isBotUser(user)) {
       summary.skippedBots += 1;
       continue;
     }
-    const input = slackUserToPerson(user);
-    const { created } = await deps.store.upsertPersonFromSlack(input);
+    const saved = directoryInput(slackUserToPerson(user), teamId);
+    const { person, created } = await deps.store.upsertPersonFromSlack(saved.input, { create: saved.create });
+    if (!person) {
+      summary.skippedGuests += 1;
+      continue;
+    }
     if (created) summary.added += 1;
     else summary.updated += 1;
-    if (!input.isActive) summary.deactivated += 1;
+    if (!saved.input.isActive) summary.deactivated += 1;
   }
   return summary;
 }

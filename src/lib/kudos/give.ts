@@ -1,7 +1,7 @@
 import { appTimezone } from "@/lib/config";
 import { PointsRuleError, type KudosStore, type SavedKudos } from "@/lib/data/store";
 import type { CompanyValue, Kudos, KudosSource, Person } from "@/lib/domain/types";
-import { ensurePeople } from "@/lib/people/sync";
+import { ensurePeople, outsider, workspaceTeamId } from "@/lib/people/sync";
 import type { AllowancePeriod } from "@/lib/domain/types";
 import { effectiveGiving } from "@/lib/points/giving";
 import { checkGive } from "@/lib/points/math";
@@ -51,6 +51,15 @@ export interface PreparedKudos {
   pointsDropped: boolean;
 }
 
+export const GIVER_OUTSIDER_MESSAGE =
+  "Kudos are for teammates in this workspace, so guests and people from other organizations can't send them here.";
+
+export function recipientOutsiderMessage(person: Pick<Person, "displayName">, why: "guest" | "external"): string {
+  return why === "guest"
+    ? `${person.displayName} is a guest in this workspace, so they can't receive kudos. Pick a teammate instead.`
+    : `${person.displayName} is from another organization, so they can't receive kudos here. Pick a teammate instead.`;
+}
+
 export type PrepareResult = ({ ok: true } & PreparedKudos) | { ok: false; field: DraftField; error: string };
 
 const fail = (field: DraftField, error: string): PrepareResult => ({ ok: false, field, error });
@@ -88,12 +97,16 @@ export async function prepareKudos(deps: KudosDeps, draft: KudosDraft): Promise<
   const people = await ensurePeople(deps, [draft.giverSlackId, ...recipientSlackIds]);
   const giver = people.get(draft.giverSlackId);
   if (!giver) return fail("recipients", "We couldn't find your Slack profile. Please try again.");
+  // Guests and people from other organizations (Slack Connect) aren't part of Kudos.
+  const teamId = [giver, ...recipientSlackIds.map((id) => people.get(id))].some((p) => p?.slackTeamId) ? await workspaceTeamId(deps.slack) : null;
+  if (outsider(giver, teamId)) return fail("recipients", GIVER_OUTSIDER_MESSAGE);
 
   const recipients: Person[] = [];
   for (const id of recipientSlackIds) {
     const person = people.get(id);
     if (!person) return fail("recipients", "We couldn't find one of those teammates in Slack.");
     if (person.isBot) return fail("recipients", "Bots can't receive kudos. Pick a teammate instead.");
+    if (outsider(person, teamId)) return fail("recipients", recipientOutsiderMessage(person, outsider(person, teamId)!));
     if (!person.isActive) return fail("recipients", `${person.displayName} is no longer active in Slack.`);
     recipients.push(person);
   }

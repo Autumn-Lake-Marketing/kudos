@@ -164,15 +164,25 @@ export class MemoryStore implements KudosStore {
     return this.people.find((p) => p.email?.toLowerCase() === e) ?? null;
   }
 
-  async upsertPersonFromSlack(input: SlackPersonInput) {
+  /** Mirrors upsert_person_from_slack(): by Slack id, else a history-free placeholder with the email. */
+  async upsertPersonFromSlack(input: SlackPersonInput, options: { create?: boolean } = {}) {
+    const email = input.email?.trim().toLowerCase() || null;
+    const blank = (id: string) =>
+      !this.ledger.some((e) => e.personId === id || e.giverId === id) &&
+      !this.kudos.some((k) => k.giverId === id || k.recipientIds.includes(id)) &&
+      !this.redemptions.some((r) => r.personId === id);
     const existing =
       this.people.find((p) => p.slackUserId === input.slackUserId) ??
-      (input.email ? this.people.find((p) => !p.slackUserId && p.email?.toLowerCase() === input.email?.toLowerCase()) : undefined);
+      (email ? this.people.find((p) => !p.slackUserId && p.email?.toLowerCase() === email && blank(p.id)) : undefined);
+    // The email belongs to someone else: this profile doesn't take it over.
+    const taken = email !== null && this.people.some((p) => p !== existing && p.email?.toLowerCase() === email);
+    const fields = { ...input, email: taken ? null : email, isGuest: input.isGuest ?? false, slackTeamId: input.slackTeamId ?? null };
     if (existing) {
-      Object.assign(existing, input);
+      Object.assign(existing, fields, { email: fields.email ?? (existing.slackUserId === input.slackUserId ? existing.email : null) });
       return { person: { ...existing }, created: false };
     }
-    const person: Person = { id: newId(), ...input };
+    if (options.create === false) return { person: null, created: false };
+    const person: Person = { id: newId(), ...fields };
     this.people.push(person);
     return { person: { ...person }, created: true };
   }
@@ -752,7 +762,7 @@ export class MemoryStore implements KudosStore {
     if (!r) throw new PointsRuleError("Redemption not found");
     const plan = planTransition(r.status, input.to);
     if (!plan.ok) throw new PointsRuleError(plan.message);
-    const vendorBlock = vendorGuard(r, input.to);
+    const vendorBlock = vendorGuard(r, input.to, input.providerRef);
     if (vendorBlock) throw new PointsRuleError(vendorBlock);
     const prize = this.prizes.find((p) => p.id === r.prizeId);
     const code = input.giftCardCode?.trim() || null;
@@ -797,13 +807,16 @@ export class MemoryStore implements KudosStore {
 }
 
 /** Mirrors the redemptions_vendor_guard trigger: no decline or hand-placed order while a vendor order is open. */
-function vendorGuard(r: Redemption, to: Redemption["status"]): string | null {
+function vendorGuard(r: Redemption, to: Redemption["status"], providerRef?: string | null): string | null {
   const vendor = r.provider.charAt(0).toUpperCase() + r.provider.slice(1);
   if (r.status === "approved" && to === "declined" && (r.providerStatus === "pending" || r.providerStatus === "placed")) {
     return `A ${vendor} order is open for this redemption, so it can't be declined yet. Check its status first`;
   }
   if (r.status === "approved" && to === "ordered" && r.providerStatus === "pending") {
     return `A ${vendor} order is still pending for this redemption. Check its status instead of ordering it again`;
+  }
+  if (r.provider !== "manual" && r.providerRef && providerRef?.trim() && providerRef.trim() !== r.providerRef) {
+    return `This redemption already has ${vendor} order ${r.providerRef}, so its reference can't be replaced`;
   }
   return null;
 }

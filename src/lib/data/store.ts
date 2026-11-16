@@ -32,6 +32,10 @@ export interface SlackPersonInput {
   title: string | null;
   isActive: boolean;
   isBot: boolean;
+  /** Restricted / ultra-restricted (guest) in Slack. */
+  isGuest?: boolean;
+  /** The user's Slack workspace (team_id). */
+  slackTeamId?: string | null;
 }
 
 export interface NewKudos {
@@ -284,8 +288,12 @@ export interface KudosStore {
   getPerson(id: string): Promise<Person | null>;
   getPeopleBySlackIds(slackUserIds: string[]): Promise<Person[]>;
   getPersonByEmail(email: string): Promise<Person | null>;
-  /** Insert or update by Slack id; links an existing person with the same email. */
-  upsertPersonFromSlack(input: SlackPersonInput): Promise<{ person: Person; created: boolean }>;
+  /**
+   * Insert or update by Slack id, in one locked step (upsert_person_from_slack()). Links an
+   * existing row with the same email only if it's a placeholder with no history. `create: false`
+   * only updates someone already there (person null when there's no one).
+   */
+  upsertPersonFromSlack(input: SlackPersonInput, options?: { create?: boolean }): Promise<{ person: Person | null; created: boolean }>;
 
   listValues(options?: { includeInactive?: boolean }): Promise<CompanyValue[]>;
   createValue(input: ValueInput): Promise<CompanyValue>;

@@ -135,4 +135,12 @@ describe.skipIf(!TEST_DATABASE_URL)("points functions under real concurrency (Po
     const n = await db.service<{ n: number }>("select count(*)::int as n from public.points_ledger where kind = 'adjust' and person_id = $1", [who]);
     expect(n.rows[0]!.n).toBe(1);
   });
+
+  it("F16: the same Slack user saved from several places at once ends up as one row", async () => {
+    const p = JSON.stringify({ slack_user_id: "U0RACE1", email: "race.person@example.com", display_name: "Race", is_active: true, is_bot: false });
+    const results = await settle(Array.from({ length: 6 }, () => db.service("select public.upsert_person_from_slack($1::jsonb, true)", [p])));
+    expect(reasons(results)).toEqual([]);
+    const n = await db.service<{ n: number }>("select count(*)::int as n from public.people where slack_user_id = 'U0RACE1'");
+    expect(n.rows[0]!.n).toBe(1);
+  });
 });
