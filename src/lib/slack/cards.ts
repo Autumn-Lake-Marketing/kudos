@@ -1,24 +1,21 @@
 import { appLink } from "@/lib/config";
-import type { MessageTemplate, Person } from "@/lib/domain/types";
+import type { Person } from "@/lib/domain/types";
 import { pointsPhrase } from "@/lib/points/math";
 import type { Block } from "./client";
-import { escapeMrkdwn, joinNames, mention, quote } from "./mrkdwn";
+import { joinNames, mention, quote } from "./mrkdwn";
 
 export interface KudosCardInput {
   giver: Person;
   recipients: Person[];
-  value: MessageTemplate | null;
   /** Stored message, already Slack-safe mrkdwn. */
   message: string;
   contextPermalink: string | null;
 }
 
-/** Admin-entered text: escaped like messages, so a value named "<!channel>" can't ping anyone. */
-function valueLine(value: MessageTemplate | null): string | null {
-  return value ? `${escapeMrkdwn(value.emoji)} *${escapeMrkdwn(value.name)}*` : null;
-}
-
-/** The public card posted in the kudos channel. People can react to it like any message. */
+/**
+ * The public card posted in the kudos channel. People can react to it like any message. The
+ * message speaks for itself: no template label, even when it started from one.
+ */
 export function kudosCard(input: KudosCardInput): { text: string; blocks: Block[] } {
   const recipients = joinNames(input.recipients.map(mention));
   const headline = `:tada: ${mention(input.giver)} gave kudos to ${recipients}`;
@@ -27,13 +24,11 @@ export function kudosCard(input: KudosCardInput): { text: string; blocks: Block[
     { type: "section", text: { type: "mrkdwn", text: quote(input.message) } },
   ];
   const context: string[] = [];
-  const value = valueLine(input.value);
-  if (value) context.push(value);
   if (input.contextPermalink) context.push(`<${input.contextPermalink}|See the message they were thanked for>`);
   context.push("Recognize someone with `/kudos`");
   blocks.push({ type: "context", elements: context.map((text) => ({ type: "mrkdwn", text })) });
 
-  return { text: `${headline}${input.value ? ` for ${escapeMrkdwn(input.value.name)}` : ""}`, blocks };
+  return { text: headline, blocks };
 }
 
 /** The DM each recipient gets. Points (if any) are only mentioned here, never on the public card. */
@@ -59,8 +54,6 @@ export function kudosDm(
     });
   }
   const context: string[] = [];
-  const value = valueLine(input.value);
-  if (value) context.push(value);
   if (input.cardPermalink) context.push(`<${input.cardPermalink}|See it in the kudos channel>`);
   if (context.length > 0) blocks.push({ type: "context", elements: context.map((text) => ({ type: "mrkdwn", text })) });
   return { text: headline, blocks };

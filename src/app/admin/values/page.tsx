@@ -2,7 +2,6 @@ import { ActionForm } from "@/components/ActionForm";
 import type { MessageTemplate } from "@/lib/domain/types";
 import { requireAdminPage } from "@/lib/auth/guards";
 import { getUserStore } from "@/lib/data";
-import { valueTag } from "@/lib/kudos/parse";
 import { saveValueAction } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -47,10 +46,7 @@ export default async function ValuesPage() {
       <div className="stack">
         {values.map((v) => (
           <section key={v.id} className={v.isActive ? "card" : "card inactive"}>
-            <p className="muted small">
-              Slack tag: <code>{valueTag(v.name)}</code>
-              {v.isActive ? "" : " · hidden"}
-            </p>
+            {v.isActive ? null : <p className="muted small">Hidden</p>}
             <ActionForm action={saveValueAction} submitLabel="Save" variant="secondary">
               <ValueFields value={v} />
             </ActionForm>

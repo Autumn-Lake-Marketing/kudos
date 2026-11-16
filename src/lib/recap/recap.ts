@@ -1,4 +1,4 @@
-import type { MessageTemplate, Kudos, LedgerEntry, Person } from "@/lib/domain/types";
+import type { Kudos, LedgerEntry, Person } from "@/lib/domain/types";
 import { leaderboard, type LeaderboardRow } from "@/lib/points/math";
 import { isInWindow, type WeekWindow } from "./week";
 
@@ -10,17 +10,10 @@ export interface PersonTally {
   distinctGivers: number;
 }
 
-export interface ValueTally {
-  templateId: string;
-  count: number;
-}
-
 export interface WeeklyRecap {
   totalKudos: number;
   peopleRecognized: number;
   givers: number;
-  /** Most-used values, highest first (kudos without a value aren't counted). */
-  topValues: ValueTally[];
   /** Everyone recognized this week, most kudos first. */
   shoutOuts: PersonTally[];
   /** Kudos MVP(s). More than one only when tied on both kudos received and distinct givers. */
@@ -29,7 +22,6 @@ export interface WeeklyRecap {
   topEarners: LeaderboardRow[] | null;
 }
 
-export const TOP_VALUES_LIMIT = 3;
 export const TOP_EARNERS_LIMIT = 3;
 
 /** Tally kudos received and distinct givers per recipient. */
@@ -66,16 +58,6 @@ export function pickKudosMvps(kudos: Kudos[]): PersonTally[] {
   return tallies.filter((t) => t.received === best.received && t.distinctGivers === best.distinctGivers);
 }
 
-export function topValues(kudos: Kudos[], values: MessageTemplate[], limit = TOP_VALUES_LIMIT): ValueTally[] {
-  const counts = new Map<string, number>();
-  for (const k of kudos) if (k.templateId) counts.set(k.templateId, (counts.get(k.templateId) ?? 0) + 1);
-  const order = new Map(values.map((v) => [v.id, v.sortOrder]));
-  return [...counts.entries()]
-    .map(([templateId, count]) => ({ templateId, count }))
-    .sort((a, b) => b.count - a.count || (order.get(a.templateId) ?? 999) - (order.get(b.templateId) ?? 999))
-    .slice(0, limit);
-}
-
 /**
  * Everything the weekly recap shows, from the kudos that fall inside `window`. Pass the
  * ledger's give entries when points are on to add the top point earners.
@@ -83,7 +65,6 @@ export function topValues(kudos: Kudos[], values: MessageTemplate[], limit = TOP
 export function buildWeeklyRecap(
   allKudos: Kudos[],
   window: Pick<WeekWindow, "start" | "end">,
-  values: MessageTemplate[],
   gives: LedgerEntry[] | null = null,
 ): WeeklyRecap {
   const kudos = allKudos.filter((k) => isInWindow(k.createdAt, window));
@@ -92,7 +73,6 @@ export function buildWeeklyRecap(
     totalKudos: kudos.length,
     peopleRecognized: shoutOuts.length,
     givers: new Set(kudos.map((k) => k.giverId)).size,
-    topValues: topValues(kudos, values),
     shoutOuts,
     mvps: pickKudosMvps(kudos),
     topEarners: gives ? leaderboard(gives, window, TOP_EARNERS_LIMIT) : null,

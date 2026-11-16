@@ -19,6 +19,18 @@ describe("WebSlackClient", () => {
     expect(JSON.parse(init.body as string)).toMatchObject({ channel: "C1", text: "hi", unfurl_links: false });
   });
 
+  it("updates a modal with views.update, passing the view id and hash; a hash_conflict is a SlackApiError", async () => {
+    const fetchImpl = fakeFetch({});
+    const client = new WebSlackClient("xoxb-test-not-real", fetchImpl as unknown as typeof fetch);
+    await client.updateView({ viewId: "V0MODAL", hash: "1700000000.abc", view: { type: "modal", blocks: [] } });
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://slack.com/api/views.update");
+    expect(JSON.parse(init.body as string)).toEqual({ view_id: "V0MODAL", hash: "1700000000.abc", view: { type: "modal", blocks: [] } });
+
+    const conflict = new WebSlackClient("t", fakeFetch({ "views.update": { ok: false, error: "hash_conflict" } }) as unknown as typeof fetch);
+    await expect(conflict.updateView({ viewId: "V0MODAL", hash: "old", view: {} })).rejects.toEqual(new SlackApiError("views.update", "hash_conflict"));
+  });
+
   it("throws SlackApiError when Slack says ok: false", async () => {
     const client = new WebSlackClient("t", fakeFetch({ "chat.postMessage": { ok: false, error: "channel_not_found" } }) as unknown as typeof fetch);
     await expect(client.postMessage({ channel: "C1", text: "hi" })).rejects.toEqual(new SlackApiError("chat.postMessage", "channel_not_found"));

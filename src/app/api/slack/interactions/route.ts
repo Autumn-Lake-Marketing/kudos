@@ -1,10 +1,11 @@
 import { getSlackDeps } from "@/lib/slack/deps";
 import { handleInteraction } from "@/lib/slack/handlers";
 import { readVerifiedSlackRequest } from "@/lib/slack/verify";
+import { readKudosModal } from "@/lib/slack/views";
 
 export const dynamic = "force-dynamic";
 
-/** Interactivity endpoint: message shortcut and modal submissions. */
+/** Interactivity endpoint: message shortcut, template buttons in the form, and modal submissions. */
 export async function POST(request: Request) {
   const verified = await readVerifiedSlackRequest(request);
   if (!verified.ok) return verified.response;
@@ -21,7 +22,9 @@ export async function POST(request: Request) {
   } catch (error) {
     console.error("interaction failed", error);
     if (payload.type === "view_submission") {
-      return Response.json({ response_action: "errors", errors: { message: "Sorry, something went wrong. Please try again." } });
+      // On the message box, wherever it is now (message, or message_<n> after a template click).
+      const blockId = readKudosModal(payload.view ?? {}).messageBlockId;
+      return Response.json({ response_action: "errors", errors: { [blockId]: "Sorry, something went wrong. Please try again." } });
     }
     return new Response(null, { status: 200 });
   }

@@ -37,6 +37,11 @@ export interface SlackChannel {
 export interface SlackClient {
   postMessage(message: SlackMessage): Promise<{ channel: string; ts: string }>;
   openView(triggerId: string, view: Block): Promise<void>;
+  /**
+   * Replace an open modal (views.update). `hash` is the one Slack sent with the view: if the
+   * modal changed since, Slack refuses with `hash_conflict` (a SlackApiError).
+   */
+  updateView(update: { viewId: string; hash?: string; view: Block }): Promise<void>;
   getPermalink(channel: string, messageTs: string): Promise<string | null>;
   getUser(userId: string): Promise<SlackUser | null>;
   listUsers(): Promise<SlackUser[]>;
@@ -115,6 +120,10 @@ export class WebSlackClient implements SlackClient {
 
   async openView(triggerId: string, view: Block) {
     await this.call("views.open", { trigger_id: triggerId, view });
+  }
+
+  async updateView({ viewId, hash, view }: { viewId: string; hash?: string; view: Block }) {
+    await this.call("views.update", { view_id: viewId, ...(hash ? { hash } : {}), view });
   }
 
   async getPermalink(channel: string, messageTs: string) {

@@ -1,4 +1,4 @@
-import type { MessageTemplate, Kudos, Person } from "@/lib/domain/types";
+import type { Kudos, Person } from "@/lib/domain/types";
 import { timeAgo } from "@/lib/format";
 import { mrkdwnToPlainText } from "@/lib/slack/mrkdwn";
 import { Avatar } from "./Avatar";
@@ -6,16 +6,14 @@ import { Avatar } from "./Avatar";
 export interface KudosContext {
   peopleById: Map<string, Person>;
   peopleBySlackId: Map<string, Person>;
-  valuesById: Map<string, MessageTemplate>;
   now: Date;
   timeZone: string;
 }
 
-export function buildKudosContext(people: Person[], values: MessageTemplate[], timeZone: string, now = new Date()): KudosContext {
+export function buildKudosContext(people: Person[], timeZone: string, now = new Date()): KudosContext {
   return {
     peopleById: new Map(people.map((p) => [p.id, p])),
     peopleBySlackId: new Map(people.filter((p) => p.slackUserId).map((p) => [p.slackUserId!, p])),
-    valuesById: new Map(values.map((v) => [v.id, v])),
     now,
     timeZone,
   };
@@ -41,7 +39,7 @@ function names(list: Person[]): string {
 export function KudosItem({ kudos, ctx, id }: { kudos: Kudos; ctx: KudosContext; id?: string }) {
   const giver = ctx.peopleById.get(kudos.giverId) ?? unknownPerson;
   const recipients = kudos.recipientIds.map((personId) => ctx.peopleById.get(personId) ?? unknownPerson);
-  const value = kudos.templateId ? ctx.valuesById.get(kudos.templateId) : undefined;
+  // No template label: the message speaks for itself.
   return (
     <li className="kudos-item" id={id}>
       <Avatar person={giver} />
@@ -51,11 +49,6 @@ export function KudosItem({ kudos, ctx, id }: { kudos: Kudos; ctx: KudosContext;
         </p>
         <p className="kudos-message">{mrkdwnToPlainText(kudos.message, ctx.peopleBySlackId)}</p>
         <p className="kudos-meta">
-          {value ? (
-            <span className="pill">
-              <span aria-hidden="true">{value.emoji}</span> {value.name}
-            </span>
-          ) : null}
           <time dateTime={kudos.createdAt.toISOString()} className="muted small">
             {timeAgo(kudos.createdAt, ctx.now, ctx.timeZone)}
           </time>
