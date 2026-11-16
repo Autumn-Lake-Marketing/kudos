@@ -21,9 +21,9 @@ into `feat/kudos-phase1`, never `main`.
 ## Findings (commit · test)
 - [x] K1 linked gift-card amount removal · `a2f8a93` (cherry-pick of `409b433`) · `src/lib/points/prize-form.test.ts`
 - [x] K2 repeated `?range=` / `?weeks=` · `a2f8a93` · `test/analytics-ranges.test.ts`
-- [x] F1 Slack kudos idempotency · STEP3 · `test/db/kudos-idempotency.test.ts`, `test/slack/idempotency.test.ts`
-- [x] F2 open access production guard · STEP3 · `test/open-access.test.ts`, `src/lib/open-access.test.ts`
-- [x] F3 no refund on uncertain Tremendous lookup · STEP3 · `test/tremendous-fulfil.test.ts` ("F3: …")
+- [x] F1 Slack kudos idempotency · `e5fe299` · `test/db/kudos-idempotency.test.ts`, `test/slack/idempotency.test.ts`
+- [x] F2 open access production guard · `e5fe299` · `test/open-access.test.ts`, `src/lib/open-access.test.ts`
+- [x] F3 no refund on uncertain Tremendous lookup · `e5fe299` · `test/tremendous-fulfil.test.ts` ("F3: …")
 - [ ] F4 recap / celebration double posts
 - [ ] F5 home received-kudos query
 - [ ] F6 1000-row truncation + `getPerson`
@@ -40,7 +40,7 @@ into `feat/kudos-phase1`, never `main`.
 - [ ] F17 unbounded loads
 - [ ] F18 `points_config()` guard
 - [ ] F19 concurrent Mark ordered
-- [x] F20 SQL active / not-bot checks · STEP3 · `test/db/kudos-idempotency.test.ts` ("F20: …"); MemoryStore mirrors it
+- [x] F20 SQL active / not-bot checks · `e5fe299` · `test/db/kudos-idempotency.test.ts` ("F20: …"); MemoryStore mirrors it
 - [ ] F21 Google provider only
 - [ ] F22 email linking only for placeholders
 - [ ] F23 Tremendous host allowlist
