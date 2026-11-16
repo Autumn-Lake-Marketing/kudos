@@ -79,4 +79,35 @@ lists, nothing from its "Out of scope".
   redemption only through the same `transition_redemption()` steps (spend once on `ordered`);
   vendor attempts are saved with `record_redemption_provider()` and never change points.
 - Points off (Settings) must give exactly the Phase 1 behavior: no shop, balances or pickers,
-  and attaching points is refused. `KUDOS_OPEN_ACCESS` staging must keep working.
+  and attaching points is refused. `KUDOS_OPEN_ACCESS` staging must keep working, and only works
+  with `KUDOS_ENVIRONMENT=staging` (refused for `production`, unset on Vercel, or a
+  `KUDOS_PRODUCTION_HOSTS` site URL; `src/lib/open-access.ts`).
+- Slack writes are idempotent: kudos save through `create_kudos_once()` keyed by the modal's
+  `view.id` / the slash command's `trigger_id`; Events API ids are claimed once
+  (`claim_slack_event()`). Handlers answer within `SLACK_REPLY_BUDGET_MS` and finish late saves in
+  `after()` (result via `response_url` / DM).
+- Admin > Points forms carry a one-time `requestKey` (`adjust_points_once()` /
+  `adjust_points_bulk_once()`); a repeat says "Already recorded". Crons claim their week / day
+  first (`claimRunMarker()`), and give it back only if posting fails.
+- Every person lock in the points functions is `for no key update` (no deadlocks with ledger
+  foreign keys); the multi-connection suite `test/db-pg` (needs `KUDOS_TEST_DATABASE_URL`, CI
+  has a `postgres:16` service) covers it. New signatures go into new functions (e.g. `…_once()`),
+  because tests re-apply older migrations.
+- List reads page past PostgREST's 1000-row cap (`allRows()` in `supabase-store.ts`); look one
+  person up with `getPerson()`. Pages read bounded windows (home: limits + `kudosCounts()`;
+  Admin > Points: `pointsBalances()` + windows); the ledger CSV streams.
+- Slack guests and other workspaces (`team_id` ≠ `KUDOS_SLACK_TEAM_ID` / `auth.test`) are never
+  added or active and can't give or receive kudos; profiles save through
+  `upsert_person_from_slack()` (email links only a history-free placeholder).
+- Auth is Google-only in TS (`signInMethod`) and SQL (`auth_email()`); `safeNextPath()` refuses
+  control characters, whitespace and backslashes. On Vercel sign-in always uses
+  `NEXT_PUBLIC_SITE_URL`.
+- Fulfillment: a request keeps the gift card product it was asked for
+  (`redemptions.tremendous_product_id`); a completed vendor order stays with its vendor and its
+  reference is never replaced; an uncertain lookup of a pending order never unlocks a refund (only
+  a `ProviderOrderFinalError` does); vendor attempts are claimed with
+  `claim_redemption_provider()`. Apparel stays manual until a Printful adapter exists. The
+  Tremendous base URL must be a Tremendous host unless `KUDOS_TREMENDOUS_ALLOW_CUSTOM_HOST=1`.
+- Gift card codes are sealed with `sealGiftCode()` / read with `openGiftCode()`
+  (`src/lib/points/gift-codes.ts`, `KUDOS_GIFT_CODE_KEY`); an unreadable one is never shown or
+  sent. CSV exports never include street, postal code or phone.

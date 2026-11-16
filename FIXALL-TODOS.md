@@ -13,7 +13,7 @@ into `feat/kudos-phase1`, never `main`.
 - [x] 4. Medium data/concurrency: F4, F5, F6, F8, F11, F12, F13, F15, F17 (`7288656`, `79c17c5`; migrations `…0200_bounded_reads`, `…0300_points_safety`, `…0400_save_prize`). F16 moved to step 5 (same SQL function as F7 / F22)
 - [x] 5. Medium auth/integration: F7, F9, F10, F14, plus F16 and F22 (`9b95b49`; migrations `…0500_people_sync`, `…0600_vendor_orders`)
 - [x] 6. Low: F18–F29 (`f01797e`; F20 / F22 landed earlier; migrations `…0600_vendor_orders` (F19 part), `…0700_auth_guards`, `…0800_gift_code_encryption`)
-- [ ] 7. Migrations reviewed and listed; README / CLAUDE.md updated
+- [x] 7. Migrations reviewed (each additive, keeps rows, safe to run twice, old signatures kept; run in order on PGlite and on Postgres 17 locally) and listed in `supabase/README.md`; README ("Turning on the review fixes for staging", open-access guard, gift-code key setup / rotation, concurrency tests, production notes), CLAUDE.md conventions and `.env.example` updated
 - [ ] 8. lint, typecheck, test, build green locally
 - [ ] 9. Push; ONE PR into `feat/kudos-phase1`; CI green
 - [ ] 10. Review stack (cap 5 rounds); verdict recorded in the PR
@@ -168,5 +168,19 @@ into `feat/kudos-phase1`, never `main`.
 
 ## Needs Avi / staging
 
-- Set `KUDOS_ENVIRONMENT=staging` on kudos-staging **before** this PR deploys there, or open access
-  turns off (F2).
+- **Required before this deploys to kudos-staging:** set `KUDOS_ENVIRONMENT=staging` (or open
+  access turns off and everyone has to sign in with Google). `NEXT_PUBLIC_SITE_URL` must be set
+  on Vercel (sign-in no longer falls back to the request's Host there).
+- **Optional:** `KUDOS_GIFT_CODE_KEY` (`openssl rand -base64 32`, encrypts gift card codes),
+  `KUDOS_SLACK_TEAM_ID` (workspace id; empty = the bot's own), `KUDOS_PRODUCTION_HOSTS` (the real
+  site's domain). Never `KUDOS_TREMENDOUS_ALLOW_CUSTOM_HOST` on staging or production.
+- **Migrations to apply on staging, in order** (none applied anywhere):
+  1. `20261116000100_slack_idempotency.sql`
+  2. `20261116000200_bounded_reads.sql`
+  3. `20261116000300_points_safety.sql`
+  4. `20261116000400_save_prize.sql`
+  5. `20261116000500_people_sync.sql`
+  6. `20261116000600_vendor_orders.sql`
+  7. `20261116000700_auth_guards.sql`
+  8. `20261116000800_gift_code_encryption.sql`
+- Close PR #7 (this PR includes `409b433`).
