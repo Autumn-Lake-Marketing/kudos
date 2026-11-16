@@ -7,19 +7,20 @@ dashboard.
 
 **What's in Phase 1**
 
-- **Kudos in Slack:** `/kudos @person #value message`, a **Give kudos** message shortcut, and a
-  form (modal) for picking people, a value and a message. Each kudos is posted as a card in the
+- **Kudos in Slack:** `/kudos @person your message`, a **Give kudos** message shortcut, and a
+  form (modal) for picking people and writing the message. Each kudos is posted as a card in the
   kudos channel (people can react to it) and every recipient gets a DM.
-- **Company values:** Teamwork 🤝, Compassion 💛, Going the Extra Mile 🚀, Integrity 🧭 and
-  Growth 🌱 to start; admins can edit them.
-- **Weekly recognition recap:** every Sunday morning: how many kudos, the top values,
-  shout-outs and the **Kudos MVP** (most kudos received; ties go to whoever was thanked by more
+- **Message templates:** buttons in the form that fill in the message, which you can then
+  edit. Teamwork 🤝, Compassion 💛, Going the Extra Mile 🚀, Integrity 🧭 and Growth 🌱 to
+  start (they used to be company values); admins can edit, reorder, turn off, add or delete them.
+- **Weekly recognition recap:** every Sunday morning: how many kudos, shout-outs and the
+  **Kudos MVP** (most kudos received; ties go to whoever was thanked by more
   different people).
 - **Celebrations:** birthdays and work anniversaries, posted each morning.
 - **Web app:** anyone on the team signs in with Google to see kudos they received and gave
   beside the team feed. Each list starts short (the latest 8 in the feed, 3 of yours) and
   grows with **Show more**; on a phone it's one column, your cards first.
-- **Admin dashboard:** values, people (Slack sync, birthdays, start dates, CSV import),
+- **Admin dashboard:** message templates, people (Slack sync, birthdays, start dates, CSV import),
   channel settings, analytics (**Last 4 weeks**, **3**, **6** or **12 months**, with a
   "Kudos over time" chart), CSV export and **test mode** buttons to run the recap,
   celebrations and Slack sync on demand.
@@ -163,8 +164,9 @@ Not ready for Google yet? You can skip this step for now and use
 
 ### 7. Try it (test mode)
 
-- In Slack, type `/kudos @someone #teamwork thanks for the help!` and check #kudos and their DMs.
-- Type `/kudos` on its own to open the form, or use **⋯ → Give kudos** on any message.
+- In Slack, type `/kudos @someone thanks for the help!` and check #kudos and their DMs.
+- Type `/kudos` on its own to open the form, or use **⋯ → Give kudos** on any message. Click a
+  template button to fill in the message, then edit it.
 - In **Admin → Test mode** click **Run weekly recap now**, **Run celebrations now** or **Sync
   Slack users now**. Pick a **Pretend today is** date to time-travel, for example a seeded
   person's birthday. Test mode always posts and never interferes with the regular schedule.
@@ -204,10 +206,10 @@ redeploy.
 
 | You type | What happens |
 | --- | --- |
-| `/kudos @maya #teamwork thanks for jumping in!` | Kudos for Maya with the Teamwork value |
-| `/kudos @maya @dan great launch` | Kudos for both (the value is optional) |
-| `/kudos` | Opens the form |
-| `/kudos help` | Shows how it works and the value tags |
+| `/kudos @maya thanks for jumping in!` | Kudos for Maya |
+| `/kudos @maya @dan great launch` | Kudos for both |
+| `/kudos` | Opens the form, with message template buttons to start from |
+| `/kudos help` | Shows how it works |
 | `/kudos @maya +25 thanks!` | Kudos with 25 points for Maya (from your giving allowance) |
 | `/kudos @maya +25 @dan +10 great launch` | Different points for each person |
 | `/kudos @maya @dan +10 great launch` | 10 points each |
@@ -223,9 +225,29 @@ for you, the form has no points picker, `/kudos balance` has no "left to give" l
 `/kudos @maya +25 thanks!` is sent as a plain kudos with a short note saying it went without
 points.
 
-Value tags are the value name in lowercase with dashes, e.g. `#going-the-extra-mile`. Typing
-the full name (`Going the Extra Mile`) right after the people works too. If a tag isn't a
-known value, Kudos replies with the list instead of guessing.
+Everything after the people (and their points) is the message, `#words` included: there are no
+tags to pick.
+
+### Message templates
+
+The form shows one button per message template (in the admins' order; past 10, the rest are in
+a **More templates…** list), right above the message box. Clicking one fills in the message,
+which you can then edit. The card, DMs, website feed and weekly recap show only the message;
+which template you started from is counted in **Admin → Analytics → Templates used**.
+
+How a click fills the box (one shared rule, `applyTemplate()` in `src/lib/kudos/templates.ts`):
+
+- **Empty box, or it still holds the template you clicked last (unedited):** the new template
+  replaces it.
+- **You wrote your own words:** they're never thrown away. The template is added after them,
+  separated by a blank line.
+- **The template you click is already in the box, unchanged:** nothing changes.
+- The message never goes past 1,000 characters (and an emoji is never cut in half).
+
+Everything else you entered (people, points) stays. Admins manage templates in
+**Admin → Message templates**: a label (the button text, up to 40 characters), an optional
+emoji, the message (up to 1,000 characters, line breaks kept), the order and on/off. Old
+`/admin/values` links open that page.
 
 ## Schedule
 
@@ -575,7 +597,7 @@ Nothing here has been applied or deployed. `vercel.json` turns off automatic Ver
      set of points.
    - **Admin → Points → Give points**: submit, then refresh and submit again: "Already recorded".
    - Slack-guest teammates (if any) can't be picked or thanked; the message says why.
-   - Admin pages without the Slack bot token still save values, settings, prizes and giving.
+   - Admin pages without the Slack bot token still save message templates, settings, prizes and giving.
 
 ### Gift card codes are encrypted
 
@@ -594,6 +616,28 @@ codes are stored as before and the log says so once.
   check with the vendor) any of those that people still need.
 - **If a key is lost or wrong**, codes saved with it can't be shown or sent (nothing leaks):
   the redemption page tells admins why. Re-issue those gift cards from the vendor.
+
+## Turning on message templates for staging (Avi)
+
+Values became message templates: buttons in the Slack "Give kudos" form that fill in the
+message. Nothing here has been applied or deployed, and `vercel.json` turns off automatic
+Vercel builds for `feat/kudos-message-templates`.
+
+1. **Database first.** In the staging Supabase **SQL Editor**, run
+   `20261117000100_message_templates.sql` (after the review-fix migrations above). It adds
+   `values.template_text` (up to 1,000 characters) and fills it in for the five starting
+   templates, only where it's still empty; any other value gets its description (or its name)
+   as starter text. It keeps every row and is safe to run twice; the current app keeps working
+   on top of it.
+2. **Then the code:** merge this branch into the Phase 1 branch so staging redeploys with it.
+3. **Optional:** in the Slack app config, change the `/kudos` usage hint to
+   `@person [+points] your message | balance | prizes | help` (it still mentions `#value`). No
+   new scopes or URLs: the buttons use the existing interactivity URL.
+4. **Try it:** type `/kudos`, pick someone, click **🤝 Teamwork** (the box fills in), edit it,
+   click **🌱 Growth** (added after your words), send. Then check **Admin → Message templates**
+   and **Admin → Analytics → Templates used**.
+
+No new environment variables are needed.
 
 ## Trying Phase 2 on staging (later)
 
@@ -672,6 +716,10 @@ npm run build && npm run lint && npm run typecheck && npm test
   spans, old `?weeks=` links, CSV names) and chart labels that never overlap, the gift card
   catalog (field mapping, filtering, the hour-long cache and refresh, amounts checks, no HTTP
   while off) and **Mark redeemed** (one spend, repeats and two clicks at once, in Postgres too).
+  Message templates add the prefill rule, the form's buttons (overflow list, highlight, no row
+  without templates), template clicks (`views.update` with the view hash, a new message block,
+  people and points kept, giving off), the admin page and its checks, and the migration's
+  backfill (PGlite).
 
 ### How it fits together
 
@@ -684,5 +732,5 @@ npm run build && npm run lint && npm run typecheck && npm test
 | Prize shop and redemptions | `src/app/{prizes,redemptions,leaderboard}`, `src/app/admin/{prizes,redemptions,points}` |
 | Fulfillment providers | `src/lib/fulfillment` (manual, Tremendous in `tremendous/` with the gift card catalog in `catalog.ts`, Printful stub) |
 | Data access | `src/lib/data` (Supabase, or in-memory for tests and demo) |
-| Database | `supabase/migrations` (Phase 2: `20261110…`, Tremendous: `20261111000100…`, giving controls: `20261111000200…`, admin polish: `20261112…`, round 3: `20261115000100…`, not applied yet), `supabase/seed.sql` |
+| Database | `supabase/migrations` (Phase 2: `20261110…`, Tremendous: `20261111000100…`, giving controls: `20261111000200…`, admin polish: `20261112…`, round 3: `20261115000100…`, review fixes: `20261116…`, message templates: `20261117000100…`, not applied yet), `supabase/seed.sql` |
 | Slack app | `slack/manifest.yml` |
