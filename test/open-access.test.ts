@@ -3,11 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { authorizeAdmin } from "@/lib/auth/authorize";
 import { MemoryStore } from "@/lib/data/memory-store";
 
-type FakeAuthUser = { id: string; email: string; email_confirmed_at: string | null };
+type FakeAuthUser = { id: string; email: string; email_confirmed_at: string | null; app_metadata?: { provider?: string; providers?: string[] } };
 
 const ctx = vi.hoisted(() => ({
   realUser: null as FakeAuthUser | null,
   oauthCalls: 0,
+  lastOAuth: null as { options?: { redirectTo?: string } } | null,
 }));
 
 // Supabase clients are tagged so the tests can see which one a store was built on.
@@ -19,8 +20,9 @@ vi.mock("@/lib/supabase/server", () => ({
         ctx.realUser
           ? { data: { user: ctx.realUser }, error: null }
           : { data: { user: null }, error: new Error("Auth session missing!") },
-      signInWithOAuth: async () => {
+      signInWithOAuth: async (args: { options?: { redirectTo?: string } }) => {
         ctx.oauthCalls++;
+        ctx.lastOAuth = args;
         return { data: { url: "https://accounts.example.com/oauth" }, error: null };
       },
     },
@@ -32,7 +34,8 @@ vi.mock("@/lib/data/supabase-store", () => ({
     constructor(readonly db: { kind: string }) {}
   },
 }));
-vi.mock("next/headers", () => ({ headers: async () => new Headers({ host: "localhost:3000" }) }));
+// A spoofable Host header: deployed, sign-in must never use it.
+vi.mock("next/headers", () => ({ headers: async () => new Headers({ host: "evil.example", "x-forwarded-host": "evil.example" }) }));
 vi.mock("next/navigation", () => ({
   usePathname: () => null,
   redirect: (url: string) => {
@@ -50,6 +53,7 @@ const REAL_USER: FakeAuthUser = {
   id: "6f1c2a9e-1111-4b2b-9c3d-000000000001",
   email: "maya.cohen@example.com",
   email_confirmed_at: "2026-11-01T08:00:00Z",
+  app_metadata: { provider: "google", providers: ["google"] },
 };
 
 async function storeClientKind(): Promise<string> {
@@ -78,7 +82,8 @@ beforeEach(() => {
   vi.stubEnv("KUDOS_OPEN_ACCESS_EMAIL", "");
   vi.stubEnv("KUDOS_ENVIRONMENT", "");
   vi.stubEnv("KUDOS_PRODUCTION_HOSTS", "");
-  vi.stubEnv("NEXT_PUBLIC_SITE_URL", "");
+  // A deployed build always has its site URL (sign-in needs it there, F27).
+  vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://kudos-staging.example.com");
 });
 
 afterEach(() => vi.unstubAllEnvs());
@@ -90,7 +95,7 @@ describe("open access off (the default): sign-in is required", () => {
 
   it("a real session is used as before", async () => {
     ctx.realUser = REAL_USER;
-    expect(await getSessionUser()).toEqual({ id: REAL_USER.id, email: REAL_USER.email, emailVerified: true });
+    expect(await getSessionUser()).toEqual({ id: REAL_USER.id, email: REAL_USER.email, emailVerified: true, signInMethod: "google" });
   });
 
   it("data goes through the user's own RLS-scoped client", async () => {
@@ -132,7 +137,7 @@ describe("open access on (KUDOS_OPEN_ACCESS=1, KUDOS_ENVIRONMENT=staging) on a V
 
   it("a real session still wins over the stand-in", async () => {
     ctx.realUser = REAL_USER;
-    expect(await getSessionUser()).toEqual({ id: REAL_USER.id, email: REAL_USER.email, emailVerified: true });
+    expect(await getSessionUser()).toEqual({ id: REAL_USER.id, email: REAL_USER.email, emailVerified: true, signInMethod: "google" });
     expect(await storeClientKind()).toBe("user");
   });
 
@@ -221,5 +226,51 @@ describe("F2: open access is refused outside an explicit staging opt-in (fails c
     vi.stubEnv("KUDOS_PRODUCTION_HOSTS", "kudos.example.com");
     vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://kudos-staging.example.com");
     expect(await getSessionUser()).toMatchObject({ id: "open-access" });
+  });
+});
+
+describe("F21: only Google sign-ins count", () => {
+  it("a session from another sign-in method is marked as such and never passes the admin check", async () => {
+    ctx.realUser = { ...REAL_USER, email: "avweinreb@autumnlakemarketing.com", app_metadata: { provider: "email", providers: ["email"] } };
+    const user = await getSessionUser();
+    expect(user).toMatchObject({ signInMethod: "other" });
+    expect(authorizeAdmin(user)).toEqual({ ok: false, reason: "not_google" });
+  });
+
+  it("a Google identity linked to the account counts", async () => {
+    ctx.realUser = { ...REAL_USER, email: "avweinreb@autumnlakemarketing.com", app_metadata: { provider: "email", providers: ["email", "google"] } };
+    expect(authorizeAdmin(await getSessionUser()).ok).toBe(true);
+  });
+
+  it("the staging stand-in is unaffected", async () => {
+    vi.stubEnv("KUDOS_OPEN_ACCESS", "1");
+    vi.stubEnv("KUDOS_ENVIRONMENT", "staging");
+    const user = await getSessionUser();
+    expect(user?.signInMethod).toBeUndefined();
+    expect(authorizeAdmin(user).ok).toBe(true);
+  });
+});
+
+describe("F27: the OAuth return address in deployed environments", () => {
+  it("on Vercel it's always NEXT_PUBLIC_SITE_URL, never the request's Host", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://kudos.example.com/");
+    await expect(signInWithGoogle(signInForm("/prizes"))).rejects.toThrow(/^REDIRECT:https:\/\/accounts\.example\.com\/oauth$/);
+    expect(ctx.lastOAuth?.options?.redirectTo).toBe("https://kudos.example.com/auth/callback?next=%2Fprizes");
+  });
+
+  it("local development (not on Vercel) may fall back to the request's host", async () => {
+    vi.stubEnv("VERCEL", "");
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "");
+    await expect(signInWithGoogle(signInForm("/"))).rejects.toThrow(/^REDIRECT:https:\/\/accounts/);
+    expect(ctx.lastOAuth?.options?.redirectTo).toBe("https://evil.example/auth/callback?next=%2F");
+  });
+
+  it("on Vercel without NEXT_PUBLIC_SITE_URL sign-in stops with a clear message (no Google call)", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "");
+    await expect(signInWithGoogle(signInForm("/"))).rejects.toThrow(/^REDIRECT:\/login\?error=site_url$/);
+    expect(ctx.oauthCalls).toBe(0);
+    const html = renderToStaticMarkup(await LoginPage({ searchParams: Promise.resolve({ error: "site_url" }) }));
+    expect(html).toContain("the site address (NEXT_PUBLIC_SITE_URL) is missing");
   });
 });

@@ -265,6 +265,7 @@ class RpcQuery implements PromiseLike<FakeResult> {
         if (this.call.range) data = data.slice(this.call.range[0], this.call.range[1] + 1);
         if (this.call.limit !== undefined) data = (data as unknown[]).slice(0, this.call.limit);
         data = (data as unknown[]).slice(0, MAX_ROWS);
+        if (this.single_ && (data as unknown[]).length === 0) return { data: null, error: { message: "JSON object requested, multiple (or no) rows returned", code: "PGRST116" } };
         if (this.single_) data = (data as unknown[])[0] ?? null;
       }
       return { data, error: null };

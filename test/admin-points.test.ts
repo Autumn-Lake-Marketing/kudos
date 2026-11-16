@@ -456,3 +456,16 @@ describe("weekly recap with points", () => {
     expect(posted.blocks).toEqual(weeklyRecapCard(phase1, week, people, off.store.values).blocks);
   });
 });
+
+describe("F26: the redemptions CSV leaves out street addresses and phone numbers", () => {
+  it("keeps name, city and country; drops street, postal code and phone", () => {
+    const shirt = ctx.store.redemptions.find((r) => r.shipping)!;
+    const r = { ...shirt, shipping: { name: "Ship Name", line1: "12 Secret Street", line2: "Flat 3", city: "Sampletown", region: "Example Region", postalCode: "99999", country: "Example Country", phone: "+1 555 0199" } };
+    const csv = redemptionsToCsv([r], ctx.store.people, 0.1, "Asia/Hebron");
+    const [header, row] = csv.split("\r\n");
+    expect(header).not.toMatch(/ship_line1|ship_line2|ship_postal_code|ship_phone|ship_region/);
+    expect(header).toMatch(/ship_name,ship_city,ship_country/);
+    expect(row).toContain("Ship Name,Sampletown,Example Country");
+    for (const secret of ["12 Secret Street", "Flat 3", "99999", "555 0199"]) expect(csv).not.toContain(secret);
+  });
+});

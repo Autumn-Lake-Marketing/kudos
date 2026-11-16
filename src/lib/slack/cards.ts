@@ -2,7 +2,7 @@ import { appLink } from "@/lib/config";
 import type { CompanyValue, Person } from "@/lib/domain/types";
 import { pointsPhrase } from "@/lib/points/math";
 import type { Block } from "./client";
-import { joinNames, mention, quote } from "./mrkdwn";
+import { escapeMrkdwn, joinNames, mention, quote } from "./mrkdwn";
 
 export interface KudosCardInput {
   giver: Person;
@@ -13,8 +13,9 @@ export interface KudosCardInput {
   contextPermalink: string | null;
 }
 
+/** Admin-entered text: escaped like messages, so a value named "<!channel>" can't ping anyone. */
 function valueLine(value: CompanyValue | null): string | null {
-  return value ? `${value.emoji} *${value.name}*` : null;
+  return value ? `${escapeMrkdwn(value.emoji)} *${escapeMrkdwn(value.name)}*` : null;
 }
 
 /** The public card posted in the kudos channel. People can react to it like any message. */
@@ -32,7 +33,7 @@ export function kudosCard(input: KudosCardInput): { text: string; blocks: Block[
   context.push("Recognize someone with `/kudos`");
   blocks.push({ type: "context", elements: context.map((text) => ({ type: "mrkdwn", text })) });
 
-  return { text: `${headline}${input.value ? ` for ${input.value.name}` : ""}`, blocks };
+  return { text: `${headline}${input.value ? ` for ${escapeMrkdwn(input.value.name)}` : ""}`, blocks };
 }
 
 /** The DM each recipient gets. Points (if any) are only mentioned here, never on the public card. */

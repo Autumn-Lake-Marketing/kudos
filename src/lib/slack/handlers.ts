@@ -40,7 +40,7 @@ const ephemeral = (text: string) => Response.json({ response_type: "ephemeral", 
 const ack = () => new Response(null, { status: 200 });
 
 function valuesList(values: CompanyValue[]): string {
-  return values.map((v) => `${v.emoji} \`${valueTag(v.name)}\``).join("  ");
+  return values.map((v) => `${escapeMrkdwn(v.emoji)} \`${escapeMrkdwn(valueTag(v.name))}\``).join("  ");
 }
 
 /** `canGivePoints`: giving is on for this person (when off they can still check their balance). */

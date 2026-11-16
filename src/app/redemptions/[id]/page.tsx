@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Header } from "@/components/Header";
 import { StatusBadge, StatusTracker } from "@/components/shop/Status";
 import { appTimezone } from "@/lib/config";
+import { GiftCodeUnreadableError } from "@/lib/points/gift-codes";
 import { pointsPhrase } from "@/lib/points/math";
 import { isGiftCardLink } from "@/lib/redemptions/notify";
 import { getShopContext } from "@/lib/shop/context";
@@ -31,7 +32,17 @@ export default async function RedemptionPage({
   const redemption = await store.getRedemption(id);
   // RLS already limits this to the requester and admins; check again for the open-access reader.
   if (!redemption || (redemption.personId !== me?.id && !isAdmin)) notFound();
-  const code = redemption.status === "shipped" || redemption.status === "delivered" ? await store.getGiftCardCode(redemption.id) : null;
+  let code: string | null = null;
+  let codeProblem: string | null = null;
+  if (redemption.status === "shipped" || redemption.status === "delivered") {
+    try {
+      code = await store.getGiftCardCode(redemption.id);
+    } catch (error) {
+      // Fails closed: no code shown (F29). Admins see why; the requester is told to ask.
+      if (!(error instanceof GiftCodeUnreadableError)) throw error;
+      codeProblem = isAdmin ? error.message : "We can't show this gift card right now. Please ask an admin to check it.";
+    }
+  }
   const placed = (await searchParams).placed === "1";
   const s = redemption.shipping;
 
@@ -62,6 +73,11 @@ export default async function RedemptionPage({
           </p>
         </section>
 
+        {codeProblem ? (
+          <p className="notice" role="status">
+            {codeProblem}
+          </p>
+        ) : null}
         {code && isGiftCardLink(code) ? (
           <section className="card code-card">
             <h2>Your gift card</h2>

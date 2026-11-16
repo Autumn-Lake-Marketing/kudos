@@ -393,6 +393,12 @@ export interface KudosStore {
   redeemRedemption(input: { redemptionId: string; actor: string; providerRef?: string | null }): Promise<{ redeemed: boolean; redemption: Redemption }>;
   /** Saves a vendor attempt (pending / placed / failed) without touching points or status. */
   recordProviderAttempt(input: ProviderAttemptInput): Promise<Redemption>;
+  /**
+   * Marks a vendor attempt as in flight, only if the vendor status is still `expectedStatus`
+   * (claim_redemption_provider(), compare-and-set): of two clicks at once, one wins and the
+   * other gets a PointsRuleError saying it's already in progress.
+   */
+  claimProviderAttempt(input: { redemptionId: string; provider: ProviderAttemptInput["provider"]; expectedStatus: ProviderOrderStatus | null; message: string }): Promise<Redemption>;
   /** The requester and admins only (RLS). */
   getGiftCardCode(redemptionId: string): Promise<string | null>;
 }

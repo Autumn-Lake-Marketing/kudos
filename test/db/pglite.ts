@@ -12,15 +12,20 @@ export async function createDatabase(options: { seed?: boolean } = {}): Promise<
 
 let userCounter = 0;
 
-/** Create an auth user and switch the session to it, like a signed-in Supabase request. */
-export async function actAs(db: PGlite, email: string, options: { confirmed?: boolean } = {}) {
+/**
+ * Create an auth user and switch the session to it, like a signed-in Supabase request. Signed in
+ * with Google unless `provider` says otherwise.
+ */
+export async function actAs(db: PGlite, email: string, options: { confirmed?: boolean; provider?: string } = {}) {
   await db.exec("reset role");
   userCounter += 1;
   const id = `99999999-0000-4000-8000-${userCounter.toString().padStart(12, "0")}`;
-  await db.query("insert into auth.users (id, email, email_confirmed_at) values ($1, $2, $3)", [
+  const provider = options.provider ?? "google";
+  await db.query("insert into auth.users (id, email, email_confirmed_at, raw_app_meta_data) values ($1, $2, $3, $4)", [
     id,
     email,
     options.confirmed === false ? null : new Date().toISOString(),
+    JSON.stringify({ provider, providers: [provider] }),
   ]);
   await db.query("select set_config('request.jwt.claim.sub', $1, false)", [id]);
   await db.exec("set role authenticated");

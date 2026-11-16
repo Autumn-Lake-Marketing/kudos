@@ -379,3 +379,28 @@ describe("admin helpers", () => {
     expect(fake.calls.every((c) => c.method === "GET" && c.path === "/funding_sources")).toBe(true);
   });
 });
+
+describe("F23: the API key only goes to Tremendous's own hosts", () => {
+  const base = { KUDOS_TREMENDOUS_API_KEY: FAKE_KEY, KUDOS_TREMENDOUS_FUNDING_SOURCE_ID: FAKE_FUNDING_SOURCE };
+
+  it("the sandbox and production URLs are allowed", () => {
+    expect(tremendousConfig({ ...base }).ok).toBe(true);
+    expect(tremendousConfig({ ...base, KUDOS_TREMENDOUS_BASE_URL: TREMENDOUS_SANDBOX_URL }).ok).toBe(true);
+    expect(tremendousConfig({ ...base, KUDOS_TREMENDOUS_BASE_URL: TREMENDOUS_PRODUCTION_URL }).ok).toBe(true);
+  });
+
+  it.each(["https://tremendous.example.com/api/v2", "https://api.tremendous.com.evil.example/api/v2", "https://testflight.tremendous.co/api/v2"])(
+    "any other host (%s) is refused before any HTTP call, without printing the key",
+    (url) => {
+      const result = tremendousConfig({ ...base, KUDOS_TREMENDOUS_BASE_URL: url });
+      expect(result).toEqual({ ok: false, problems: [expect.stringMatching(/must be the Tremendous sandbox or production API/)] });
+      expect(JSON.stringify(result)).not.toContain(FAKE_KEY);
+    },
+  );
+
+  it("another host works only with KUDOS_TREMENDOUS_ALLOW_CUSTOM_HOST=1, and still only over https", () => {
+    expect(tremendousConfig({ ...base, KUDOS_TREMENDOUS_BASE_URL: "https://proxy.example.com/api/v2", KUDOS_TREMENDOUS_ALLOW_CUSTOM_HOST: "1" }).ok).toBe(true);
+    expect(tremendousConfig({ ...base, KUDOS_TREMENDOUS_BASE_URL: "https://proxy.example.com/api/v2", KUDOS_TREMENDOUS_ALLOW_CUSTOM_HOST: "true" }).ok).toBe(false);
+    expect(tremendousConfig({ ...base, KUDOS_TREMENDOUS_BASE_URL: "http://proxy.example.com/api/v2", KUDOS_TREMENDOUS_ALLOW_CUSTOM_HOST: "1" }).ok).toBe(false);
+  });
+});

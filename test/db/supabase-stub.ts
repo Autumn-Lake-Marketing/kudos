@@ -17,10 +17,13 @@ $roles$;
 
 create schema auth;
 grant usage on schema auth to anon, authenticated, service_role;
+-- As in Supabase: raw_app_meta_data holds the sign-in provider ("provider", and "providers" for
+-- every linked one).
 create table auth.users (
   id uuid primary key,
   email text,
-  email_confirmed_at timestamptz
+  email_confirmed_at timestamptz,
+  raw_app_meta_data jsonb not null default '{}'::jsonb
 );
 create function auth.uid() returns uuid language sql stable as $$
   select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid

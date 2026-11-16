@@ -5,16 +5,32 @@ export interface SessionUser {
   email: string | null;
   /** Supabase sets this once the identity provider (Google) has verified the email. */
   emailVerified: boolean;
+  /**
+   * How a real Supabase session signed in: "google", or "other" (e.g. an email sign-up, if that
+   * were ever left on). Only Google counts. Unset for the demo and staging open-access stand-ins.
+   */
+  signInMethod?: "google" | "other";
 }
 
 export type AdminDecision =
   | { ok: true; user: SessionUser & { email: string } }
-  | { ok: false; reason: "signed_out" | "unverified_email" | "not_allowlisted" };
+  | { ok: false; reason: "signed_out" | "unverified_email" | "not_google" | "not_allowlisted" };
+
+/** Whether a Supabase user signed in with Google (their first provider, or a linked Google identity). */
+export function signedInWithGoogle(user: {
+  app_metadata?: { provider?: string; providers?: string[] } | null;
+  identities?: { provider?: string }[] | null;
+}): boolean {
+  const meta = user.app_metadata ?? {};
+  return meta.provider === "google" || Boolean(meta.providers?.includes("google")) || Boolean(user.identities?.some((i) => i.provider === "google"));
+}
 
 /** Pure admin check used by every admin page, server action and API route. */
 export function authorizeAdmin(user: SessionUser | null): AdminDecision {
   if (!user) return { ok: false, reason: "signed_out" };
   if (!user.email || !user.emailVerified) return { ok: false, reason: "unverified_email" };
+  // Admin access is Google sign-in only, whatever else Supabase Auth allows.
+  if (user.signInMethod === "other") return { ok: false, reason: "not_google" };
   if (!isAdminEmail(user.email)) return { ok: false, reason: "not_allowlisted" };
   return { ok: true, user: { ...user, email: user.email } };
 }

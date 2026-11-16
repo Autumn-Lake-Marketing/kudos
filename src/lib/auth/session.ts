@@ -2,7 +2,7 @@ import "server-only";
 import { isDemoMode, demoUserEmail } from "@/lib/demo";
 import { isOpenAccess, openAccessUser } from "@/lib/open-access";
 import { createUserSupabase } from "@/lib/supabase/server";
-import type { SessionUser } from "./authorize";
+import { signedInWithGoogle, type SessionUser } from "./authorize";
 
 /**
  * The signed-in user, verified against Supabase Auth (not just the cookie). With staging open
@@ -19,5 +19,6 @@ export async function getSessionUser(): Promise<SessionUser | null> {
     id: data.user.id,
     email: data.user.email ?? null,
     emailVerified: Boolean(data.user.email_confirmed_at),
+    signInMethod: signedInWithGoogle(data.user) ? "google" : "other",
   };
 }

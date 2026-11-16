@@ -11,25 +11,29 @@ export function providerEnv(): Env {
     KUDOS_TREMENDOUS_API_KEY: process.env.KUDOS_TREMENDOUS_API_KEY,
     KUDOS_TREMENDOUS_FUNDING_SOURCE_ID: process.env.KUDOS_TREMENDOUS_FUNDING_SOURCE_ID,
     KUDOS_TREMENDOUS_BASE_URL: process.env.KUDOS_TREMENDOUS_BASE_URL,
+    KUDOS_TREMENDOUS_ALLOW_CUSTOM_HOST: process.env.KUDOS_TREMENDOUS_ALLOW_CUSTOM_HOST,
     KUDOS_PRINTFUL_ENABLED: process.env.KUDOS_PRINTFUL_ENABLED,
     KUDOS_PRINTFUL_API_KEY: process.env.KUDOS_PRINTFUL_API_KEY,
     KUDOS_PRINTFUL_STORE_ID: process.env.KUDOS_PRINTFUL_STORE_ID,
   };
 }
 
+let warnedPrintful = false;
+
 /**
- * Who fulfills a prize: manual, unless a vendor adapter's flag is on for that prize type
- * (Tremendous for gift cards; the Printful stub for apparel). With every flag off (the default)
- * the vendor adapters are never reached.
+ * Who fulfills a prize: manual, unless Tremendous is on for gift cards. Apparel always stays
+ * manual: the Printful adapter is a stub that can't place orders, so routing to it would only
+ * leave requests stuck. KUDOS_PRINTFUL_ENABLED=1 is ignored (and said so once in the log) until a
+ * real adapter exists. With every flag off (the default) no vendor adapter is reached.
  */
 export function providerFor(prize: Pick<Prize, "type">, env: Env = providerEnv()): FulfillmentProvider {
   if (prize.type === "gift_card") {
     const tremendous = new TremendousGiftCardProvider(env);
     if (tremendous.isEnabled()) return tremendous;
   }
-  if (prize.type === "apparel") {
-    const printful = new PrintfulProvider(env);
-    if (printful.isEnabled()) return printful;
+  if (prize.type === "apparel" && new PrintfulProvider(env).isEnabled() && !warnedPrintful) {
+    warnedPrintful = true;
+    console.warn("KUDOS_PRINTFUL_ENABLED is set, but the Printful adapter is a stub that places no orders, so apparel stays manual. The flag is ignored.");
   }
   return new ManualProvider();
 }

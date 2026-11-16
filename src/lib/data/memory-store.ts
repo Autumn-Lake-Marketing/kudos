@@ -15,6 +15,7 @@ import type {
   Settings,
 } from "@/lib/domain/types";
 import { formatDenomination, variantLabel } from "@/lib/points/catalogue";
+import { openGiftCode, sealGiftCode } from "@/lib/points/gift-codes";
 import { allowanceWindow, effectiveGiving, periodPhrase } from "@/lib/points/giving";
 import { allowanceUsed, balanceOf, leaderboard } from "@/lib/points/math";
 import { planTransition, redeemsInOneStep, STATUS_TIMESTAMP } from "@/lib/points/redemptions";
@@ -774,7 +775,7 @@ export class MemoryStore implements KudosStore {
       if (variant) variant.stock += 1;
       else if (prize.stock !== null) prize.stock += 1;
     }
-    if (code) this.giftCardCodes.set(r.id, code);
+    if (code) this.giftCardCodes.set(r.id, sealGiftCode(code));
     r.status = input.to;
     r[STATUS_TIMESTAMP[input.to]] = this.now();
     r.trackingUrl = input.trackingUrl?.trim() || r.trackingUrl;
@@ -785,6 +786,10 @@ export class MemoryStore implements KudosStore {
 
   /** Mirrors record_redemption_provider(). */
   async recordProviderAttempt(input: ProviderAttemptInput) {
+    return this.recordProviderAttemptNow(input);
+  }
+
+  private recordProviderAttemptNow(input: ProviderAttemptInput) {
     const r = this.redemptions.find((x) => x.id === input.redemptionId);
     if (!r) throw new PointsRuleError("Redemption not found");
     if (r.status !== "approved" && r.status !== "ordered") {
@@ -801,8 +806,20 @@ export class MemoryStore implements KudosStore {
     return clone(r);
   }
 
+  /** Mirrors claim_redemption_provider(): checked and set with no await in between. */
+  async claimProviderAttempt(input: { redemptionId: string; provider: ProviderAttemptInput["provider"]; expectedStatus: Redemption["providerStatus"]; message: string }) {
+    const r = this.redemptions.find((x) => x.id === input.redemptionId);
+    if (!r) throw new PointsRuleError("Redemption not found");
+    if (r.providerStatus !== input.expectedStatus) {
+      const vendor = (r.provider === "manual" ? input.provider : r.provider).replace(/^./, (c) => c.toUpperCase());
+      throw new PointsRuleError(`This request is already being ordered from ${vendor}. Refresh in a moment to see where it stands`);
+    }
+    return this.recordProviderAttemptNow({ redemptionId: r.id, provider: input.provider, status: "pending", providerRef: null, message: input.message });
+  }
+
   async getGiftCardCode(redemptionId: string) {
-    return this.giftCardCodes.get(redemptionId) ?? null;
+    const stored = this.giftCardCodes.get(redemptionId);
+    return stored ? openGiftCode(stored) : null;
   }
 }
 

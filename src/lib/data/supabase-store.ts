@@ -23,6 +23,7 @@ import type {
   RedemptionStatus,
   Settings,
 } from "@/lib/domain/types";
+import { openGiftCode, sealGiftCode } from "@/lib/points/gift-codes";
 import { isAllowancePeriod } from "@/lib/points/giving";
 import { denominationKey, stockToSave, syncChildren, variantKey } from "./prize-sync";
 import {
@@ -231,6 +232,16 @@ interface RedemptionRow {
 }
 
 const PAGE_SIZE = 1000;
+/** What a non-member sees: points off, nothing else. */
+const NO_POINTS_CONFIG: PointsConfig = {
+  pointsEnabled: false,
+  monthlyAllowance: 0,
+  pointOptions: [],
+  leaderboardEnabled: false,
+  givingEnabledDefault: false,
+  allowancePeriod: "monthly",
+  allowanceResetAt: null,
+};
 const RUN_MARKER_COLUMNS = { lastRecapWeekStart: "last_recap_week_start", lastCelebrationsDate: "last_celebrations_date" } as const;
 const PRIZE_SELECT = "*, prize_denominations(*), prize_variants(*), prize_images(*)";
 /** Signed prize image URLs last an hour (pages are rendered per request). */
@@ -729,8 +740,15 @@ export class SupabaseStore implements KudosStore {
   // ---------------------------------------------------------------------------
 
   async getPointsConfig(): Promise<PointsConfig> {
-    const row = check(await this.db.rpc("points_config").single(), "points config") as Partial<PointsConfigRow> &
-      Pick<PointsConfigRow, "points_enabled" | "monthly_allowance" | "point_options" | "leaderboard_enabled">;
+    const res = await this.db.rpc("points_config").single();
+    // PGRST116: no row (see below).
+    if (res.error && (res.error as { code?: string }).code !== "PGRST116") throw new Error(`points config: ${res.error.message}`);
+    const row = (res.error ? null : res.data) as
+      | (Partial<PointsConfigRow> & Pick<PointsConfigRow, "points_enabled" | "monthly_allowance" | "point_options" | "leaderboard_enabled">)
+      | null;
+    // No row: someone signed in who isn't a member (points_config() answers members only). They see
+    // points as off, which is the Phase 1 page with its "not in the team directory" notice.
+    if (!row) return { ...NO_POINTS_CONFIG };
     // The giving columns arrived with the giving-controls migration. If they're missing (a
     // points_config() from before it), giving keeps the defaults that reproduce the old
     // behavior (on, monthly) instead of reading as "off" for everyone.
@@ -1062,7 +1080,8 @@ export class SupabaseStore implements KudosStore {
             p_actor: input.actor,
             p_note: input.note ?? null,
             p_tracking_url: input.trackingUrl ?? null,
-            p_gift_card_code: input.giftCardCode ?? null,
+            // Encrypted before it leaves the server (F29); never logged.
+            p_gift_card_code: input.giftCardCode?.trim() ? sealGiftCode(input.giftCardCode.trim()) : null,
             p_provider_ref: input.providerRef ?? null,
           })
           .single(),
@@ -1096,9 +1115,27 @@ export class SupabaseStore implements KudosStore {
     );
   }
 
+  async claimProviderAttempt(input: { redemptionId: string; provider: ProviderAttemptInput["provider"]; expectedStatus: ProviderOrderStatus | null; message: string }) {
+    return toRedemption(
+      rpcResult<RedemptionRow>(
+        await this.db
+          .rpc("claim_redemption_provider", {
+            p_redemption_id: input.redemptionId,
+            p_provider: input.provider,
+            p_expected_status: input.expectedStatus,
+            p_message: input.message,
+          })
+          .single(),
+        "claim fulfillment attempt",
+      ),
+    );
+  }
+
   async getGiftCardCode(redemptionId: string) {
     const res = await this.db.from("redemption_codes").select("code").eq("redemption_id", redemptionId).maybeSingle();
     if (res.error) throw new Error(`get code: ${res.error.message}`);
-    return (res.data as { code: string } | null)?.code ?? null;
+    const stored = (res.data as { code: string } | null)?.code ?? null;
+    // Plain text from before encryption still reads; a code no key opens throws (nothing shown).
+    return stored ? openGiftCode(stored) : null;
   }
 }

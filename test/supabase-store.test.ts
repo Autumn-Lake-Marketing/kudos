@@ -122,3 +122,15 @@ describe("F6: single lookups use getPerson, not the whole directory", () => {
     expect(listPeople).not.toHaveBeenCalled();
   });
 });
+
+describe("F18: points_config() for someone who isn't a member", () => {
+  it("no row reads as points off (nothing about the settings leaks), a row as before", async () => {
+    const { db, store } = storeWith(() => {});
+    db.rpcs.set("points_config", () => []);
+    expect(await store.getPointsConfig()).toMatchObject({ pointsEnabled: false, monthlyAllowance: 0, pointOptions: [] });
+    db.rpcs.set("points_config", () => [
+      { points_enabled: true, monthly_allowance: 100, point_options: [25, 10], leaderboard_enabled: true, giving_enabled_default: true, allowance_period: "weekly", allowance_reset_at: null },
+    ]);
+    expect(await store.getPointsConfig()).toMatchObject({ pointsEnabled: true, monthlyAllowance: 100, pointOptions: [10, 25], allowancePeriod: "weekly" });
+  });
+});

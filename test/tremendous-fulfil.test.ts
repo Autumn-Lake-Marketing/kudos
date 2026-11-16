@@ -630,3 +630,25 @@ describe("F10: a vendor order stays with its vendor", () => {
     await expect(ctx.store.transitionRedemption({ redemptionId: id, to: "ordered", actor: ADMIN_EMAIL, providerRef: "OTHER-REF" })).rejects.toThrow(/its reference can't be replaced/);
   });
 });
+
+describe("F19: two Mark ordered clicks at once", () => {
+  it("only one reaches Tremendous; the other is told it's already in progress", async () => {
+    const id = await approvedGiftCard();
+    const results = await Promise.allSettled([fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON), fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON)]);
+    expect(posts("POST", /^\/orders$/)).toBe(1);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const loser = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
+    expect(String(loser.reason.message)).toBe("This request is already being ordered from Tremendous. Refresh in a moment to see where it stands");
+    expect(get(id).status).toBe("shipped");
+    expect(entries(id)).toEqual(["hold", "spend"]);
+  });
+
+  it("a retry after a definite failure claims it from 'failed'", async () => {
+    const id = await approvedGiftCard();
+    fake.failNext(/^POST \/orders$/, 402);
+    await expect(fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON)).rejects.toThrow();
+    expect(get(id).providerStatus).toBe("failed");
+    await fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON);
+    expect(get(id).status).toBe("shipped");
+  });
+});

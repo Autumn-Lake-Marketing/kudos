@@ -114,7 +114,8 @@ describe("with a flag turned on", () => {
     const env = { KUDOS_TREMENDOUS_ENABLED: "1" };
     expect(providerFor({ type: "gift_card" }, env)).toBeInstanceOf(TremendousGiftCardProvider);
     for (const type of ["custom", "apparel", "donation"] as const) expect(providerFor({ type }, env)).toBeInstanceOf(ManualProvider);
-    expect(providerFor({ type: "apparel" }, { KUDOS_PRINTFUL_ENABLED: "1" })).toBeInstanceOf(PrintfulProvider);
+    // F24: the Printful flag is ignored until a real adapter exists (apparel stays manual).
+    expect(providerFor({ type: "apparel" }, { KUDOS_PRINTFUL_ENABLED: "1" })).toBeInstanceOf(ManualProvider);
     expect(providerFor({ type: "gift_card" }, { KUDOS_PRINTFUL_ENABLED: "1" })).toBeInstanceOf(ManualProvider);
   });
 
@@ -139,24 +140,35 @@ describe("with a flag turned on", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it("the Printful stub refuses every later step too, as before", async () => {
+  it("F24: with KUDOS_PRINTFUL_ENABLED=1 apparel's later steps still go by hand (the stub is never reached)", async () => {
     const shirt = store.redemptions.find((r) => r.variantId && r.status === "ordered") ?? store.redemptions.find((r) => r.variantId && r.status === "shipped")!;
     const env = { KUDOS_PRINTFUL_ENABLED: "1" };
-    expect(providerForRedemption({ type: "apparel" }, shirt, env)).toBeInstanceOf(PrintfulProvider);
+    expect(providerForRedemption({ type: "apparel" }, shirt, env)).toBeInstanceOf(ManualProvider);
     const to = shirt.status === "ordered" ? "shipped" : "delivered";
-    await expect(fulfil(store, step(shirt.id, to, { trackingUrl: "https://tracking.example.com/Q" }), env)).rejects.toBeInstanceOf(ProviderNotImplementedError);
-    expect(store.redemptions.find((r) => r.id === shirt.id)!.status).toBe(shirt.status);
+    await fulfil(store, step(shirt.id, to, { trackingUrl: "https://tracking.example.com/Q" }), env);
+    expect(store.redemptions.find((r) => r.id === shirt.id)!.status).toBe(to);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it("the Printful stub refuses to place an order, so no points are spent", async () => {
+  it("F24: with KUDOS_PRINTFUL_ENABLED=1 an apparel order is marked ordered by hand (one spend), not stuck on the stub", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const shirt = store.redemptions.find((r) => r.status === "requested" && r.variantId)!;
     await fulfil(store, step(shirt.id, "approved"), { KUDOS_PRINTFUL_ENABLED: "1" });
     const spends = store.ledger.filter((e) => e.kind === "spend").length;
-    await expect(fulfil(store, step(shirt.id, "ordered"), { KUDOS_PRINTFUL_ENABLED: "1" })).rejects.toBeInstanceOf(ProviderNotImplementedError);
-    await expect(fulfil(store, step(shirt.id, "ordered"), { KUDOS_PRINTFUL_ENABLED: "1" })).rejects.toThrow(/stub in this phase: no order was placed/);
-    expect(store.redemptions.find((r) => r.id === shirt.id)).toMatchObject({ status: "approved", provider: "manual", providerStatus: null });
-    expect(store.ledger.filter((e) => e.kind === "spend")).toHaveLength(spends);
+    await fulfil(store, step(shirt.id, "ordered", { providerRef: "PRINT-SHOP-1" }), { KUDOS_PRINTFUL_ENABLED: "1" });
+    expect(store.redemptions.find((r) => r.id === shirt.id)).toMatchObject({ status: "ordered", provider: "manual", providerStatus: null, providerRef: "PRINT-SHOP-1" });
+    expect(store.ledger.filter((e) => e.kind === "spend")).toHaveLength(spends + 1);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("the Printful stub itself still refuses everything and makes no HTTP calls", async () => {
+    const stub = new PrintfulProvider({ KUDOS_PRINTFUL_ENABLED: "1" });
+    const shirt = store.redemptions.find((r) => r.variantId)!;
+    const order = { redemption: shirt, prize: store.prizes.find((p) => p.id === shirt.prizeId)!, person: store.people[0]! };
+    await expect(stub.placeOrder(order, { providerRef: null })).rejects.toBeInstanceOf(ProviderNotImplementedError);
+    await expect(stub.markShipped(order, { trackingUrl: null })).rejects.toThrow(/stub in this phase: no order was placed/);
+    await expect(new PrintfulProvider({}).placeOrder(order, { providerRef: null })).rejects.toBeInstanceOf(ProviderDisabledError);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 });
@@ -201,5 +213,18 @@ describe("provider env names are documented", () => {
   it("the stubs hold no keys and make no HTTP calls", () => {
     const stubs = readFileSync(path.join(root, "src/lib/fulfillment/stubs.ts"), "utf8");
     expect(stubs).not.toMatch(/fetch\(|https?:\/\/|XMLHttpRequest|axios/);
+  });
+});
+
+describe("F24: the ignored Printful flag is logged once", () => {
+  it("says so the first time apparel is routed with the flag on, then stays quiet", async () => {
+    vi.resetModules();
+    const { providerFor: fresh } = await import("@/lib/fulfillment/registry");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    fresh({ type: "apparel" }, { KUDOS_PRINTFUL_ENABLED: "1" });
+    fresh({ type: "apparel" }, { KUDOS_PRINTFUL_ENABLED: "1" });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]![0]).toMatch(/KUDOS_PRINTFUL_ENABLED is set, but the Printful adapter is a stub .* apparel stays manual/);
+    warn.mockRestore();
   });
 });

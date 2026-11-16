@@ -142,8 +142,9 @@ async function orderWithVendor(store: KudosStore, provider: VendorProvider, orde
       `${vendorName(provider)} order ${r.providerRef} ended without delivering, and ${vendorName(provider)} won't take a second order for the same request. Decline it (the points go back) so they can request it again, or turn ${vendorName(provider)} off and buy it by hand`,
     );
   }
-  // Mark it as in flight before calling the vendor, so it can't be declined meanwhile.
-  await store.recordProviderAttempt({ redemptionId: r.id, provider: provider.id, status: "pending", providerRef: null, message: `Sending the order to ${vendorName(provider)}.` });
+  // Claim it as in flight before calling the vendor (compare-and-set on the status read above),
+  // so it can't be declined meanwhile and a second click at the same moment doesn't send it too.
+  await store.claimProviderAttempt({ redemptionId: r.id, provider: provider.id, expectedStatus: r.providerStatus, message: `Sending the order to ${vendorName(provider)}.` });
   let placed: PlacedOrder;
   try {
     placed = await provider.placeOrder(order, { providerRef: null });

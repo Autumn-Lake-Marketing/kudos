@@ -21,7 +21,11 @@ export default async function LoginPage({
       <div className="card narrow">
         <h1 className="brand">🎉 Kudos</h1>
         <p className="muted">Recognize the people who make work better.</p>
-        {error ? <p className="error">Sign-in didn&apos;t work. Please try again.</p> : null}
+        {error === "site_url" ? (
+          <p className="error">Sign-in isn&apos;t set up yet: the site address (NEXT_PUBLIC_SITE_URL) is missing. Ask an admin.</p>
+        ) : error ? (
+          <p className="error">Sign-in didn&apos;t work. Please try again.</p>
+        ) : null}
         <form action={signInWithGoogle}>
           <input type="hidden" name="next" value={nextPath} />
           <button type="submit" className="button primary wide">

@@ -1,4 +1,7 @@
-/** CSV exports of the points ledger and redemptions (admins only). Gift-card codes are never included. */
+/**
+ * CSV exports of the points ledger and redemptions (admins only). Gift-card codes are never
+ * included, and neither are street addresses, postal codes or phone numbers.
+ */
 import type { LedgerEntry, Person, Redemption } from "@/lib/domain/types";
 import { dollarsFor } from "@/lib/points/math";
 import { toIsoDate, zonedDate } from "@/lib/time/zoned";
@@ -34,14 +37,11 @@ export const REDEMPTION_COLUMNS = [
   "shipped_at_utc",
   "delivered_at_utc",
   "declined_at_utc",
+  // Shipping: who and where to, roughly (like the admin list). The street, postal code and phone
+  // stay on the redemption's page only, never in a file that gets passed around.
   "ship_name",
-  "ship_line1",
-  "ship_line2",
   "ship_city",
-  "ship_region",
-  "ship_postal_code",
   "ship_country",
-  "ship_phone",
   "tracking_url",
   "admin_note",
   "provider",
@@ -139,13 +139,8 @@ export function redemptionsToCsv(redemptions: Redemption[], people: Person[], do
         iso(r.deliveredAt),
         iso(r.declinedAt),
         s?.name ?? null,
-        s?.line1 ?? null,
-        s?.line2 ?? null,
         s?.city ?? null,
-        s?.region ?? null,
-        s?.postalCode ?? null,
         s?.country ?? null,
-        s?.phone ?? null,
         r.trackingUrl,
         r.adminNote,
         r.provider,

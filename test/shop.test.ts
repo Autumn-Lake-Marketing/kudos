@@ -232,6 +232,26 @@ describe("shop pages", () => {
     await expect(RedemptionPage({ params: Promise.resolve({ id: someoneElses.id }), searchParams: Promise.resolve({}) })).resolves.toBeTruthy();
   });
 
+  it("F29: a code no key can open is never shown; the requester is told to ask, an admin sees why", async () => {
+    const key = (n: number) => Buffer.alloc(32, n).toString("base64");
+    vi.stubEnv("KUDOS_GIFT_CODE_KEY", key(1));
+    const maya = personByEmail(MAYA);
+    const mine = ctx.store.redemptions.find((r) => r.personId === maya.id)!;
+    for (const to of ["approved", "ordered", "shipped"] as const) {
+      await ctx.store.transitionRedemption({ redemptionId: mine.id, to, actor: "admin@example.com", giftCardCode: to === "shipped" ? "TEST-CODE-9191" : null });
+    }
+    vi.stubEnv("KUDOS_GIFT_CODE_KEY", key(2));
+    const page = () => html(RedemptionPage({ params: Promise.resolve({ id: mine.id }), searchParams: Promise.resolve({}) }));
+    const asMaya = await page();
+    expect(asMaya).not.toContain("TEST-CODE-9191");
+    expect(asMaya).toContain("We can&#x27;t show this gift card right now. Please ask an admin to check it.");
+    ctx.user = { id: "u-admin", email: ADMIN_EMAILS[0]!, emailVerified: true };
+    const asAdmin = await page();
+    expect(asAdmin).not.toContain("TEST-CODE-9191");
+    expect(asAdmin).toContain("can&#x27;t be read with the current KUDOS_GIFT_CODE_KEY");
+    vi.unstubAllEnvs();
+  });
+
   it("the leaderboard ranks this month or all time, and disappears when turned off", async () => {
     const month = await html(LeaderboardPage({ searchParams: Promise.resolve({}) }));
     expect(month).toContain("Leaderboard");
