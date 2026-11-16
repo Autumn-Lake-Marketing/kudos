@@ -210,7 +210,7 @@ export class TremendousGiftCardProvider implements FulfillmentProvider {
         // pending. Sending it again can't buy twice here (same external_id).
         throw new ProviderOrderNotFoundError(
           this.id,
-          "Tremendous has no order for this request with this API key. If the account is right, use “Send to Tremendous again” (it won't buy it twice for the same request).",
+          "Tremendous has no order for this request with this API key. Check the API key and KUDOS_TREMENDOUS_BASE_URL first; if they're the account it was sent to, use “Send to Tremendous again” (it won't buy it twice in the same Tremendous account).",
         );
       }
       throw vendorError(error, r.providerRef);

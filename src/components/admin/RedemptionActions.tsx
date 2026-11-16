@@ -83,7 +83,8 @@ export function RedemptionActions({ r, prize, vendor, linkBlocker }: { r: Redemp
               {hidden("ordered")}
             </ActionForm>
             <p className="muted small">
-              If {vendor.name} says it has no order for this request: sending it again looks it up first and never buys it twice.
+              If {vendor.name} says it has no order for this request: sending it again looks it up first and won&apos;t buy it twice in the same
+              {vendor.name} account. Check that the API key and base URL are the account it was sent to before you do.
             </p>
           </>
         ) : null}

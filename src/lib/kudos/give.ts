@@ -1,7 +1,7 @@
 import { appTimezone } from "@/lib/config";
 import { PointsRuleError, type KudosStore, type SavedKudos } from "@/lib/data/store";
 import type { CompanyValue, Kudos, KudosSource, Person } from "@/lib/domain/types";
-import { ensurePeople, outsider, workspaceTeamId } from "@/lib/people/sync";
+import { ensurePeople, outsider, workspaceOrUnknown } from "@/lib/people/sync";
 import type { AllowancePeriod } from "@/lib/domain/types";
 import { effectiveGiving } from "@/lib/points/giving";
 import { checkGive } from "@/lib/points/math";
@@ -98,7 +98,8 @@ export async function prepareKudos(deps: KudosDeps, draft: KudosDraft): Promise<
   const giver = people.get(draft.giverSlackId);
   if (!giver) return fail("recipients", "We couldn't find your Slack profile. Please try again.");
   // Guests and people from other organizations (Slack Connect) aren't part of Kudos.
-  const teamId = [giver, ...recipientSlackIds.map((id) => people.get(id))].some((p) => p?.slackTeamId) ? await workspaceTeamId(deps.slack) : null;
+  // Unknown right now (auth.test failed): people already in the directory keep their saved guest flag.
+  const teamId = [giver, ...recipientSlackIds.map((id) => people.get(id))].some((p) => p?.slackTeamId) ? ((await workspaceOrUnknown(deps.slack)) ?? null) : null;
   if (outsider(giver, teamId)) return fail("recipients", GIVER_OUTSIDER_MESSAGE);
 
   const recipients: Person[] = [];

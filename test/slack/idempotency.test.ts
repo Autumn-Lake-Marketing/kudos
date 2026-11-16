@@ -176,7 +176,7 @@ describe("F1: Slack is answered within its 3 second window", () => {
     const reply = (await (await handleSlashCommand(deps, slashParams("<@U0ALICE> thanks!"))).json()) as Ephemeral;
     expect(reply.text).toBe(STILL_SENDING_TEXT);
     await expect(flush()).rejects.toThrow(/database is down/);
-    expect(slack.responses.map((r) => r.message.text)).toEqual(["Sorry, something went wrong sending your kudos. Please try again."]);
+    expect(slack.responses.map((r) => r.message.text)).toEqual(["Sorry, something went wrong. Please try again."]);
   });
 
   it("a fast save answers with the result, as before", async () => {

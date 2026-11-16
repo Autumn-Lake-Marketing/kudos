@@ -33,7 +33,7 @@ export interface SlackHandlerDeps extends KudosDeps {
 export const SLACK_REPLY_BUDGET_MS = 2500;
 
 export const ALREADY_SENT_TEXT = ":white_check_mark: That kudos was already sent, so nothing changed.";
-export const STILL_SENDING_TEXT = ":hourglass_flowing_sand: Working on it… I'll reply here in a moment.";
+export const STILL_SENDING_TEXT = ":hourglass_flowing_sand: Working on it…";
 const SOMETHING_WRONG_TEXT = "Sorry, something went wrong sending your kudos. Please try again.";
 
 const ephemeral = (text: string) => Response.json({ response_type: "ephemeral", text });
@@ -259,7 +259,7 @@ export async function handleSlashCommand(deps: SlackHandlerDeps, params: URLSear
       if (result.reply) await tell(result.reply);
       if (result.sent) await announceAndTell(deps, result.sent.prepared, result.sent.kudos, tell);
     },
-    () => tell(SOMETHING_WRONG_TEXT),
+    () => tell("Sorry, something went wrong. Please try again."),
   );
   if (!answer.inTime) return ephemeral(STILL_SENDING_TEXT);
   const result = answer.result;

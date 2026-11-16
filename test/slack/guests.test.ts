@@ -138,3 +138,30 @@ describe("F7: guests get a clear answer everywhere in Slack (review round 1)", (
     expect(store.people.find((p) => p.slackUserId === "U0OTHER")).toBeUndefined();
   });
 });
+
+describe("F7 (review round 3): while the workspace can't be checked, only demotions are saved", () => {
+  it("an excluded person from another organization is never reactivated by a user_change", async () => {
+    const { deps, store, slack, flush } = withOutsiders();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    store.people.push({ id: "p-partner", slackUserId: "U0OTHER", email: "partner.person@example.com", displayName: "Pat Partner", realName: null, avatarUrl: null, title: null, isActive: true, isBot: false });
+    await syncSlackUsers(deps);
+    expect(store.people.find((p) => p.id === "p-partner")).toMatchObject({ isActive: false, isGuest: true });
+    slack.getTeamId = async () => {
+      throw new Error("Slack auth.test failed: ratelimited");
+    };
+    await handleEvent(deps, { type: "event_callback", event_id: "Ev0REACT", event: { type: "user_change", user: EXTERNAL } });
+    await flush();
+    expect(store.people.find((p) => p.id === "p-partner")).toMatchObject({ isActive: false, isGuest: true });
+  });
+
+  it("known teammates can still send kudos while auth.test fails", async () => {
+    const { deps, slack } = withOutsiders();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    slack.users.find((u) => u.id === "U0ALICE")!.team_id = "T0KUDOS";
+    expect(await giveKudos(deps, draft(["U0ALICE"]))).toMatchObject({ ok: true });
+    slack.getTeamId = async () => {
+      throw new Error("Slack auth.test failed: ratelimited");
+    };
+    expect(await giveKudos(deps, draft(["U0ALICE"]))).toMatchObject({ ok: true });
+  });
+});

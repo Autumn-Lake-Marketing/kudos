@@ -62,8 +62,8 @@ function safeMessage(error: unknown, provider: VendorProvider): string {
  * Saves a failed vendor call on the redemption and returns the error to throw. An uncertain
  * failure (the order may exist anyway) stays "pending", so nobody can decline or re-order it by
  * hand until it's been checked; a definite one is "failed", which allows a retry or a decline.
- * Checking an order that's already pending at the vendor is stricter: only the vendor's final
- * word (failed, canceled, never existed) makes it "failed". A refused key (401/403), a rate limit
+ * Checking (or sending again) an order that's already pending at the vendor is stricter: only the
+ * vendor's final word (a lookup saying failed or canceled) makes it "failed". A refused key (401/403), a rate limit
  * (429), any other lookup error or missing settings keep it pending, because the gift card may
  * still go out and a decline would hand the points back too.
  * Once the vendor has completed the order ("placed", or already marked ordered) it stays placed:
@@ -165,7 +165,9 @@ async function orderWithVendor(store: KudosStore, provider: VendorProvider, orde
   try {
     placed = await provider.placeOrder(order, { providerRef: null });
   } catch (error) {
-    throw await recordFailure(store, provider, r, error);
+    // Sending again after an uncertain first send: even a definite refusal of this POST says
+    // nothing about the first one, so it stays pending (no decline, no refund).
+    throw await recordFailure(store, provider, r, error, { lookup: resend });
   }
   return settle(store, provider, order, placed, input.actor);
 }

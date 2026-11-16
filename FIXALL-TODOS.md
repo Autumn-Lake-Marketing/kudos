@@ -207,6 +207,28 @@ Fixed:
   raced work, so even reads slower than the whole budget get Slack an answer in time.
 - F3 404 (Codex R1, re-raised): see the F3 decision above.
 
+### Review round 3 (Opus 7.5 · Codex 8 · Muse Wonder 8 · Grok 8)
+
+Fixed:
+- While `auth.test` fails, an event could reactivate someone a sync had excluded (all four;
+  Opus / Codex blocker): now an existing row can only be demoted (left, or became a guest), and
+  nobody is added or promoted until the workspace can be checked.
+- Known teammates could not send kudos while `auth.test` failed (Muse R8): their saved guest flag
+  is used instead.
+- A refused resend (e.g. 401) after an uncertain first send unlocked a refund (Codex R1, blocker):
+  any failure while sending a pending order again keeps it pending.
+- "Send to Tremendous again" wording (Opus R12): it won't buy twice *in the same account*; check
+  the API key and base URL first. Comment (Opus R13). Late slash replies are generic (Muse R10,
+  Opus R14).
+
+Declined:
+- Muse R9 (two simultaneous "send again" clicks): Tremendous keys the order by the redemption id
+  (no second purchase), the spend is unique in the database, and settling tolerates a click that
+  already finished it; the worst case is one confusing message.
+- Muse R11 (more than 10 never-reset manual givers read every give): only when the company itself
+  runs manual allowances that were never reset, where the whole history is the allowance window;
+  aggregating it in SQL is a larger change than the fix needs.
+
 ## Needs Avi / staging
 
 - **Required before this deploys to kudos-staging:** set `KUDOS_ENVIRONMENT=staging` (or open

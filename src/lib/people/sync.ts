@@ -53,7 +53,7 @@ function directoryInput(input: SlackPersonInput, teamId: string | null): { input
 }
 
 /** The workspace, or undefined when it can't be checked right now (auth.test failed). */
-async function workspaceOrUnknown(slack: SlackClient): Promise<string | null | undefined> {
+export async function workspaceOrUnknown(slack: SlackClient): Promise<string | null | undefined> {
   try {
     return await workspaceTeamId(slack);
   } catch (error) {
@@ -64,13 +64,21 @@ async function workspaceOrUnknown(slack: SlackClient): Promise<string | null | u
 
 /**
  * Saves a profile from a Slack event (team_join / user_change) under the same rules as a sync.
- * If the workspace can't be checked, nobody new is added, but someone already in the directory
- * is still updated (so a member who just became a guest or left is deactivated straight away).
+ * If the workspace can't be checked, nobody new is added and an existing row can only be demoted
+ * (left, or became a guest): someone a sync excluded is never made active or a teammate again
+ * until the workspace can be checked.
  */
 export async function savePersonFromEvent(deps: { store: KudosStore; slack: SlackClient }, user: SlackUser): Promise<Person | null> {
   const teamId = await workspaceOrUnknown(deps.slack);
-  const saved = directoryInput(slackUserToPerson(user), teamId ?? null);
-  return (await deps.store.upsertPersonFromSlack(saved.input, { create: saved.create && teamId !== undefined })).person;
+  if (teamId !== undefined) {
+    const saved = directoryInput(slackUserToPerson(user), teamId);
+    return (await deps.store.upsertPersonFromSlack(saved.input, { create: saved.create })).person;
+  }
+  const [existing] = await deps.store.getPeopleBySlackIds([user.id]);
+  if (!existing) return null;
+  const input = slackUserToPerson(user);
+  const isGuest = Boolean(existing.isGuest || input.isGuest);
+  return (await deps.store.upsertPersonFromSlack({ ...input, isGuest, isActive: existing.isActive && input.isActive && !isGuest }, { create: false })).person;
 }
 
 /**

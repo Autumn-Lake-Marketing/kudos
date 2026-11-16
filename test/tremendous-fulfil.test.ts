@@ -702,3 +702,17 @@ describe("F3 (review round 2): sending a pending order again never buys twice", 
     expect(posts("POST", /^\/orders$/)).toBe(1);
   });
 });
+
+describe("F3 (review round 3): a refused resend never unlocks a refund", () => {
+  it("the first send may have bought it: a 401 on the resend keeps it pending", async () => {
+    const id = await approvedGiftCard();
+    fake.failNext(/^POST \/orders$/, "timeout");
+    await expect(fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON)).rejects.toThrow();
+    get(id).providerUpdatedAt = new Date(Date.now() - 3 * 60_000);
+    fake.failNext(/^POST \/orders$/, 401);
+    await expect(fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON)).rejects.toThrow(/^Not confirmed yet/);
+    expect(get(id)).toMatchObject({ status: "approved", providerStatus: "pending" });
+    await expect(fulfil(ctx.store, step(id, "declined"), TREMENDOUS_ON)).rejects.toThrow(/can't be declined yet/);
+    expect(entries(id)).toEqual(["hold"]);
+  });
+});
