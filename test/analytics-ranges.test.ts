@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
 import { MemoryStore } from "@/lib/data/memory-store";
@@ -191,6 +191,15 @@ describe("chartSummary", () => {
 });
 
 describe("Admin > Analytics page", () => {
+  // The page reads the real clock; pin it to NOW so the 12-month window's start doesn't move
+  // with the calendar (it shifted a week when the date rolled past Nov 15 2026).
+  beforeEach(() => {
+    vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   const page = async (params: Record<string, string> = {}) => renderToStaticMarkup(await AnalyticsPage({ searchParams: Promise.resolve(params) }));
 
   it("offers the four ranges as links and marks the selected one", async () => {

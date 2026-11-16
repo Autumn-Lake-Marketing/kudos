@@ -8,7 +8,7 @@ into `feat/kudos-phase1`, never `main`.
 
 ## Steps
 - [x] 1. Setup: worktree, branch and base confirmed; this checklist; `vercel.json` `git.deploymentEnabled["feat/kudos-review-fixes"] = false`
-- [ ] 2. Cherry-pick `409b433` (PR #7) and verify K1 / K2
+- [x] 2. Cherry-pick `409b433` (PR #7) as `a2f8a93` and verify K1 / K2 (both tests fail on `5998e83` code, pass after); pinned the clock in the Analytics page tests (one failed on `5998e83` from Nov 16 on, because the 12-month window follows the real date)
 - [ ] 3. High: F1, F2, F3
 - [ ] 4. Medium data/concurrency: F4, F5, F6, F8, F11, F12, F13, F15, F16, F17
 - [ ] 5. Medium auth/integration: F7, F9, F10, F14
@@ -19,8 +19,8 @@ into `feat/kudos-phase1`, never `main`.
 - [ ] 10. Review stack (cap 5 rounds); verdict recorded in the PR
 
 ## Findings (commit · test)
-- [ ] K1 linked gift-card amount removal
-- [ ] K2 repeated `?range=` / `?weeks=`
+- [x] K1 linked gift-card amount removal · `a2f8a93` (cherry-pick of `409b433`) · `src/lib/points/prize-form.test.ts`
+- [x] K2 repeated `?range=` / `?weeks=` · `a2f8a93` · `test/analytics-ranges.test.ts`
 - [ ] F1 Slack kudos idempotency
 - [ ] F2 open access production guard
 - [ ] F3 no refund on uncertain Tremendous lookup
@@ -57,6 +57,9 @@ into `feat/kudos-phase1`, never `main`.
 
 - **No auto-deploy for this branch** (`vercel.json` `git.deploymentEnabled`), like the earlier
   feature branches.
+- **Pinned the clock in the Analytics page tests.** One test (12-month chart dates) read the real
+  clock and started failing on Nov 16 2026, independent of any change here. The block now fakes
+  `Date` at the file's existing `NOW` (Sunday Nov 15 2026); every assertion is unchanged.
 
 ## Needs Avi / staging
 
