@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_VALUES } from "@/lib/domain/default-values";
+import { DEFAULT_TEMPLATES } from "@/lib/domain/default-templates";
 import { giveKudos } from "@/lib/kudos/give";
 import { handleEvent, handleInteraction, handleSlashCommand } from "@/lib/slack/handlers";
 import { KUDOS_MODAL_CALLBACK_ID, MESSAGE_SHORTCUT_CALLBACK_ID } from "@/lib/slack/ids";
 import { KUDOS_CHANNEL, setup, slashParams } from "./fixtures";
 
-const teamwork = DEFAULT_VALUES[0]!;
+const teamwork = DEFAULT_TEMPLATES[0]!;
 const json = async (res: Response) => (res.headers.get("content-type")?.includes("json") ? res.json() : res.text());
 
 function textOf(blocks: unknown): string {
@@ -18,7 +18,7 @@ describe("giveKudos (service)", () => {
     const result = await giveKudos(deps, {
       giverSlackId: "U0GIVER",
       recipientSlackIds: ["U0ALICE", "U0BOB", "U0CARA"],
-      valueId: teamwork.id,
+      templateId: teamwork.id,
       message: "shipped the redesign together",
       source: "slash_command",
       contextPermalink: null,
@@ -49,13 +49,13 @@ describe("giveKudos (service)", () => {
     const result = await giveKudos(deps, {
       giverSlackId: "U0GIVER",
       recipientSlackIds: ["U0ALICE"],
-      valueId: null,
+      templateId: null,
       message: "thanks!",
       source: "modal",
       contextPermalink: null,
     });
     expect(result.ok).toBe(true);
-    expect(store.kudos[0]!.valueId).toBeNull();
+    expect(store.kudos[0]!.templateId).toBeNull();
     expect(textOf(slack.postsTo(KUDOS_CHANNEL)[0]!.blocks)).not.toContain("Teamwork");
     expect(slack.postsTo("U0ALICE")).toHaveLength(1);
   });
@@ -65,7 +65,7 @@ describe("giveKudos (service)", () => {
     const result = await giveKudos(deps, {
       giverSlackId: "U0GIVER",
       recipientSlackIds: ["U0ALICE"],
-      valueId: "not-a-real-value",
+      templateId: "not-a-real-value",
       message: "thanks!",
       source: "modal",
       contextPermalink: null,
@@ -86,7 +86,7 @@ describe("giveKudos (service)", () => {
     const result = await giveKudos(deps, {
       giverSlackId: "U0GIVER",
       recipientSlackIds: recipients,
-      valueId: null,
+      templateId: null,
       message: "thanks",
       source: "modal",
       contextPermalink: null,
@@ -102,7 +102,7 @@ describe("giveKudos (service)", () => {
     const result = await giveKudos(deps, {
       giverSlackId: "U0GIVER",
       recipientSlackIds: ["U0ALICE"],
-      valueId: null,
+      templateId: null,
       message: "thanks",
       source: "modal",
       contextPermalink: null,
@@ -128,7 +128,7 @@ describe("giveKudos (service)", () => {
     await giveKudos(deps, {
       giverSlackId: "U0GIVER",
       recipientSlackIds: ["U0ALICE"],
-      valueId: null,
+      templateId: null,
       message: "thanks",
       source: "modal",
       contextPermalink: null,
@@ -144,7 +144,7 @@ describe("giveKudos (service)", () => {
     const result = await giveKudos(deps, {
       giverSlackId: "U0GIVER",
       recipientSlackIds: ["U0ALICE", "U0BOB"],
-      valueId: null,
+      templateId: null,
       message: "thanks",
       source: "modal",
       contextPermalink: null,
@@ -165,7 +165,7 @@ describe("/kudos slash command", () => {
     });
     await flush();
     expect(store.kudos).toHaveLength(1);
-    expect(store.kudos[0]).toMatchObject({ source: "slash_command", valueId: teamwork.id, message: "the deck was amazing &amp; on time" });
+    expect(store.kudos[0]).toMatchObject({ source: "slash_command", templateId: teamwork.id, message: "the deck was amazing &amp; on time" });
     expect(slack.postsTo(KUDOS_CHANNEL)).toHaveLength(1);
     expect(slack.postsTo("U0ALICE")).toHaveLength(1);
     expect(slack.postsTo("U0BOB")).toHaveLength(1);
@@ -176,7 +176,7 @@ describe("/kudos slash command", () => {
     const { deps, store, slack, flush } = setup();
     await handleSlashCommand(deps, slashParams("<@U0ALICE> thank you!"));
     await flush();
-    expect(store.kudos[0]!.valueId).toBeNull();
+    expect(store.kudos[0]!.templateId).toBeNull();
     expect(slack.posted).toHaveLength(2);
   });
 

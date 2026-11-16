@@ -398,7 +398,7 @@ describe("weekly recap with points", () => {
     id,
     giverId,
     recipientIds,
-    valueId: null,
+    templateId: null,
     message: "thanks",
     source: "modal",
     contextPermalink: null,

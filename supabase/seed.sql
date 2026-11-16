@@ -3,12 +3,12 @@
 
 begin;
 
-insert into public."values" (id, name, emoji, description, sort_order) values
-  ('00000000-0000-4000-8000-000000000001', 'Teamwork', '🤝', 'We win together: sharing context, lending a hand and making each other better.', 1),
-  ('00000000-0000-4000-8000-000000000002', 'Compassion', '💛', 'We lead with care for our clients and for each other.', 2),
-  ('00000000-0000-4000-8000-000000000003', 'Going the Extra Mile', '🚀', 'We do more than asked when it counts, and we do it with heart.', 3),
-  ('00000000-0000-4000-8000-000000000004', 'Integrity', '🧭', 'We are honest, keep our word and do the right thing when no one is watching.', 4),
-  ('00000000-0000-4000-8000-000000000005', 'Growth', '🌱', 'We stay curious, learn out loud and help others level up.', 5)
+insert into public."values" (id, name, emoji, description, template_text, sort_order) values
+  ('00000000-0000-4000-8000-000000000001', 'Teamwork', '🤝', 'We win together: sharing context, lending a hand and making each other better.', 'Thanks for being such a great teammate! When you helped with ___, it made a real difference.', 1),
+  ('00000000-0000-4000-8000-000000000002', 'Compassion', '💛', 'We lead with care for our clients and for each other.', 'Thank you for the care you showed when ___. It meant a lot to the people around you.', 2),
+  ('00000000-0000-4000-8000-000000000003', 'Going the Extra Mile', '🚀', 'We do more than asked when it counts, and we do it with heart.', 'You went above and beyond on ___. Thank you for the extra effort!', 3),
+  ('00000000-0000-4000-8000-000000000004', 'Integrity', '🧭', 'We are honest, keep our word and do the right thing when no one is watching.', 'Thank you for doing the right thing with ___, even when it wasn''t the easy choice.', 4),
+  ('00000000-0000-4000-8000-000000000005', 'Growth', '🌱', 'We stay curious, learn out loud and help others level up.', 'It''s been great watching you grow. The way you ___ shows how much you''ve learned.', 5)
 on conflict (id) do nothing;
 
 insert into public.people (id, email, display_name, real_name, title) values

@@ -29,7 +29,7 @@ export async function GET(request: Request) {
   const [kudos, people, values] = await Promise.all([
     store.listKudos({ from }),
     store.listPeople(),
-    store.listValues({ includeInactive: true }),
+    store.listTemplates({ includeInactive: true }),
   ]);
   return new Response(kudosToCsv(kudos, people, values, timeZone), {
     headers: {

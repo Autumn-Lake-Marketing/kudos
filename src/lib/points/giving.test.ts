@@ -189,7 +189,7 @@ describe("MemoryStore mirrors create_kudos_with_points", () => {
     return s;
   }
   const kudos = (s: MemoryStore, giverId: string, points: number[], recipientIds = ["ana", "bo"].slice(0, points.length)) =>
-    s.insertKudosWithPoints({ giverId, recipientIds, points, valueId: null, message: "thanks", source: "slash_command", contextPermalink: null, timeZone: TZ });
+    s.insertKudosWithPoints({ giverId, recipientIds, points, templateId: null, message: "thanks", source: "slash_command", contextPermalink: null, timeZone: TZ });
 
   it("defaults keep today's rule: 100 a month", async () => {
     const s = store();

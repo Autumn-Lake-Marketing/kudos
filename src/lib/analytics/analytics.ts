@@ -1,4 +1,4 @@
-import type { CompanyValue, Kudos, Person } from "@/lib/domain/types";
+import type { MessageTemplate, Kudos, Person } from "@/lib/domain/types";
 import { tallyRecipients } from "@/lib/recap/recap";
 import { weekContaining, type WeekWindow } from "@/lib/recap/week";
 
@@ -23,14 +23,14 @@ export function kudosPerWeek(kudos: Kudos[], weeks: WeekWindow[]): WeekCount[] {
 
 export interface ValueCount {
   /** null = kudos given without a value. */
-  value: CompanyValue | null;
+  value: MessageTemplate | null;
   count: number;
 }
 
 /** Kudos per value, most first; values with no kudos are included so admins see the gap. */
-export function kudosByValue(kudos: Kudos[], values: CompanyValue[]): ValueCount[] {
+export function kudosByValue(kudos: Kudos[], values: MessageTemplate[]): ValueCount[] {
   const counts = new Map<string | null, number>();
-  for (const k of kudos) counts.set(k.valueId, (counts.get(k.valueId) ?? 0) + 1);
+  for (const k of kudos) counts.set(k.templateId, (counts.get(k.templateId) ?? 0) + 1);
   const rows: ValueCount[] = values
     .filter((v) => v.isActive || counts.has(v.id))
     .map((v) => ({ value: v, count: counts.get(v.id) ?? 0 }));

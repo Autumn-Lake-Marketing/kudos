@@ -1,4 +1,4 @@
-import type { CompanyValue, Kudos, LedgerEntry, Person } from "@/lib/domain/types";
+import type { MessageTemplate, Kudos, LedgerEntry, Person } from "@/lib/domain/types";
 import { leaderboard, type LeaderboardRow } from "@/lib/points/math";
 import { isInWindow, type WeekWindow } from "./week";
 
@@ -11,7 +11,7 @@ export interface PersonTally {
 }
 
 export interface ValueTally {
-  valueId: string;
+  templateId: string;
   count: number;
 }
 
@@ -66,13 +66,13 @@ export function pickKudosMvps(kudos: Kudos[]): PersonTally[] {
   return tallies.filter((t) => t.received === best.received && t.distinctGivers === best.distinctGivers);
 }
 
-export function topValues(kudos: Kudos[], values: CompanyValue[], limit = TOP_VALUES_LIMIT): ValueTally[] {
+export function topValues(kudos: Kudos[], values: MessageTemplate[], limit = TOP_VALUES_LIMIT): ValueTally[] {
   const counts = new Map<string, number>();
-  for (const k of kudos) if (k.valueId) counts.set(k.valueId, (counts.get(k.valueId) ?? 0) + 1);
+  for (const k of kudos) if (k.templateId) counts.set(k.templateId, (counts.get(k.templateId) ?? 0) + 1);
   const order = new Map(values.map((v) => [v.id, v.sortOrder]));
   return [...counts.entries()]
-    .map(([valueId, count]) => ({ valueId, count }))
-    .sort((a, b) => b.count - a.count || (order.get(a.valueId) ?? 999) - (order.get(b.valueId) ?? 999))
+    .map(([templateId, count]) => ({ templateId, count }))
+    .sort((a, b) => b.count - a.count || (order.get(a.templateId) ?? 999) - (order.get(b.templateId) ?? 999))
     .slice(0, limit);
 }
 
@@ -83,7 +83,7 @@ export function topValues(kudos: Kudos[], values: CompanyValue[], limit = TOP_VA
 export function buildWeeklyRecap(
   allKudos: Kudos[],
   window: Pick<WeekWindow, "start" | "end">,
-  values: CompanyValue[],
+  values: MessageTemplate[],
   gives: LedgerEntry[] | null = null,
 ): WeeklyRecap {
   const kudos = allKudos.filter((k) => isInWindow(k.createdAt, window));

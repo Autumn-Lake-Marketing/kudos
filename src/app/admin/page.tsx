@@ -29,7 +29,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   const [kudos, people, values, settings] = await Promise.all([
     store.listKudos({ from: range.start, to: range.end }),
     store.listPeople(),
-    store.listValues({ includeInactive: true }),
+    store.listTemplates({ includeInactive: true }),
     store.getSettings(),
   ]);
   // Points analytics only when points are on (Phase 1 dashboard otherwise).

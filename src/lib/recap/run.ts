@@ -56,7 +56,7 @@ async function postRecap(
 ) {
   const [kudos, values, people, gives] = await Promise.all([
     deps.store.listKudos({ from: week.start, to: week.end }),
-    deps.store.listValues({ includeInactive: true }),
+    deps.store.listTemplates({ includeInactive: true }),
     deps.store.listPeople(),
     // Points off: the recap is exactly the Phase 1 one.
     settings.pointsEnabled ? deps.store.listLedger({ kinds: ["give"], from: week.start, to: week.end }) : Promise.resolve(null),

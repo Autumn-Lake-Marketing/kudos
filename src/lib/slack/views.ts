@@ -1,4 +1,4 @@
-import type { AllowancePeriod, CompanyValue, KudosSource } from "@/lib/domain/types";
+import type { AllowancePeriod, MessageTemplate, KudosSource } from "@/lib/domain/types";
 import { periodPhrase } from "@/lib/points/giving";
 import { formatCalendarDate, type CalendarDate } from "@/lib/time/zoned";
 import type { Block } from "./client";
@@ -17,7 +17,7 @@ export interface KudosModalMetadata {
 
 export interface KudosModalInitial {
   recipientSlackIds?: string[];
-  valueId?: string | null;
+  templateId?: string | null;
   message?: string;
   /** Points for each person. */
   points?: number;
@@ -69,12 +69,12 @@ function plain(text: string) {
   return { type: "plain_text", text, emoji: true };
 }
 
-function valueOption(v: CompanyValue) {
+function valueOption(v: MessageTemplate) {
   return { text: plain(`${v.emoji} ${v.name}`.trim().slice(0, 75)), value: v.id };
 }
 
 export function kudosModal(
-  values: CompanyValue[],
+  values: MessageTemplate[],
   metadata: KudosModalMetadata,
   initial: KudosModalInitial = {},
   points: ModalPoints | null = null,
@@ -93,7 +93,7 @@ export function kudosModal(
     placeholder: plain("Pick a value (optional)"),
     options: values.map(valueOption),
   };
-  const initialValue = values.find((v) => v.id === initial.valueId);
+  const initialValue = values.find((v) => v.id === initial.templateId);
   if (initialValue) valueSelect.initial_option = valueOption(initialValue);
 
   const message: Record<string, unknown> = {
@@ -132,7 +132,7 @@ export function kudosModal(
 export function readKudosModal(view: {
   private_metadata?: string;
   state?: { values?: Record<string, Record<string, { selected_users?: string[]; selected_option?: { value?: string } | null; value?: string | null }>> };
-}): { metadata: KudosModalMetadata; recipientSlackIds: string[]; valueId: string | null; message: string; points: number } {
+}): { metadata: KudosModalMetadata; recipientSlackIds: string[]; templateId: string | null; message: string; points: number } {
   let metadata: KudosModalMetadata = { source: "modal" };
   try {
     const parsed = JSON.parse(view.private_metadata || "{}") as Partial<KudosModalMetadata>;
@@ -144,7 +144,7 @@ export function readKudosModal(view: {
   return {
     metadata,
     recipientSlackIds: state.recipients?.value?.selected_users ?? [],
-    valueId: state.value?.value?.selected_option?.value ?? null,
+    templateId: state.value?.value?.selected_option?.value ?? null,
     message: state.message?.value?.value ?? "",
     points: Number.parseInt(state.points?.value?.selected_option?.value ?? "0", 10) || 0,
   };

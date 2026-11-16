@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { DEFAULT_VALUES } from "@/lib/domain/default-values";
+import { DEFAULT_TEMPLATES } from "@/lib/domain/default-templates";
 import { buildFakeData } from "@/lib/seed/fake-data";
 import { renderSeedSql } from "@/lib/seed/seed-sql";
 import { readMigrations, readSeed } from "./migrations";
@@ -22,16 +22,16 @@ describe("seed", () => {
     expect(buildFakeData().celebrations.some((c) => c.kind === "birthday" && c.month === 2 && c.day === 29)).toBe(true);
   });
 
-  it("default values migration matches DEFAULT_VALUES", () => {
+  it("default values migration matches DEFAULT_TEMPLATES (names, emoji, descriptions, order)", () => {
     const sql = readMigrations().find((m) => m.file.includes("default_values"))!.sql;
-    expect(DEFAULT_VALUES.map((v) => v.name)).toEqual([
+    expect(DEFAULT_TEMPLATES.map((v) => v.name)).toEqual([
       "Teamwork",
       "Compassion",
       "Going the Extra Mile",
       "Integrity",
       "Growth",
     ]);
-    for (const v of DEFAULT_VALUES) {
+    for (const v of DEFAULT_TEMPLATES) {
       expect(sql).toContain(`('${v.id}', '${v.name}', '${v.emoji}', '${v.description}', ${v.sortOrder})`);
     }
   });

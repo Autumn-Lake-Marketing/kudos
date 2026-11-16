@@ -1,5 +1,5 @@
 import { appLink } from "@/lib/config";
-import type { CompanyValue, Person } from "@/lib/domain/types";
+import type { MessageTemplate, Person } from "@/lib/domain/types";
 import { pointsPhrase } from "@/lib/points/math";
 import type { Block } from "./client";
 import { escapeMrkdwn, joinNames, mention, quote } from "./mrkdwn";
@@ -7,14 +7,14 @@ import { escapeMrkdwn, joinNames, mention, quote } from "./mrkdwn";
 export interface KudosCardInput {
   giver: Person;
   recipients: Person[];
-  value: CompanyValue | null;
+  value: MessageTemplate | null;
   /** Stored message, already Slack-safe mrkdwn. */
   message: string;
   contextPermalink: string | null;
 }
 
 /** Admin-entered text: escaped like messages, so a value named "<!channel>" can't ping anyone. */
-function valueLine(value: CompanyValue | null): string | null {
+function valueLine(value: MessageTemplate | null): string | null {
   return value ? `${escapeMrkdwn(value.emoji)} *${escapeMrkdwn(value.name)}*` : null;
 }
 

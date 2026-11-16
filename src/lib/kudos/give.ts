@@ -1,6 +1,6 @@
 import { appTimezone } from "@/lib/config";
 import { PointsRuleError, type KudosStore, type SavedKudos } from "@/lib/data/store";
-import type { CompanyValue, Kudos, KudosSource, Person } from "@/lib/domain/types";
+import type { MessageTemplate, Kudos, KudosSource, Person } from "@/lib/domain/types";
 import { ensurePeople, outsider, workspaceOrUnknown } from "@/lib/people/sync";
 import type { AllowancePeriod } from "@/lib/domain/types";
 import { effectiveGiving } from "@/lib/points/giving";
@@ -18,7 +18,7 @@ export interface KudosDeps {
 export interface KudosDraft {
   giverSlackId: string;
   recipientSlackIds: string[];
-  valueId: string | null;
+  templateId: string | null;
   /** Slack-safe mrkdwn (escape plain text from modals before passing it in). */
   message: string;
   source: KudosSource;
@@ -35,7 +35,7 @@ export interface PreparedKudos {
   draft: KudosDraft;
   giver: Person;
   recipients: Person[];
-  value: CompanyValue | null;
+  value: MessageTemplate | null;
   channelId: string;
   /** Points for each recipient, aligned with `recipients`. All zero for plain kudos. */
   points: number[];
@@ -77,9 +77,9 @@ export async function prepareKudos(deps: KudosDeps, draft: KudosDraft): Promise<
   if (!message) return fail("message", "Add a short message about what they did.");
   if (message.length > MAX_MESSAGE_LENGTH * 2) return fail("message", "That message is too long. Please shorten it.");
 
-  let value: CompanyValue | null = null;
-  if (draft.valueId) {
-    value = (await deps.store.listValues()).find((v) => v.id === draft.valueId) ?? null;
+  let value: MessageTemplate | null = null;
+  if (draft.templateId) {
+    value = (await deps.store.listTemplates()).find((v) => v.id === draft.templateId) ?? null;
     if (!value) return fail("value", "That value isn't available anymore. Pick another one or leave it empty.");
   }
 
@@ -162,7 +162,7 @@ export async function saveKudos(deps: KudosDeps, prepared: PreparedKudos): Promi
     return deps.store.insertKudosWithPoints({
       giverId: prepared.giver.id,
       recipientIds: prepared.recipients.map((r) => r.id),
-      valueId: prepared.value?.id ?? null,
+      templateId: prepared.value?.id ?? null,
       message: prepared.draft.message,
       source: prepared.draft.source,
       contextPermalink: prepared.draft.contextPermalink,
@@ -174,7 +174,7 @@ export async function saveKudos(deps: KudosDeps, prepared: PreparedKudos): Promi
   return deps.store.insertKudos({
     giverId: prepared.giver.id,
     recipientIds: prepared.recipients.map((r) => r.id),
-    valueId: prepared.value?.id ?? null,
+    templateId: prepared.value?.id ?? null,
     message: prepared.draft.message,
     source: prepared.draft.source,
     contextPermalink: prepared.draft.contextPermalink,

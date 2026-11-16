@@ -1,6 +1,6 @@
 import { appTimezone } from "@/lib/config";
 import { PointsRuleError, type SavedKudos } from "@/lib/data/store";
-import type { CompanyValue, Kudos } from "@/lib/domain/types";
+import type { MessageTemplate, Kudos } from "@/lib/domain/types";
 import {
   announceKudos,
   friendlyPointsError,
@@ -39,12 +39,12 @@ const SOMETHING_WRONG_TEXT = "Sorry, something went wrong sending your kudos. Pl
 const ephemeral = (text: string) => Response.json({ response_type: "ephemeral", text });
 const ack = () => new Response(null, { status: 200 });
 
-function valuesList(values: CompanyValue[]): string {
+function valuesList(values: MessageTemplate[]): string {
   return values.map((v) => `${escapeMrkdwn(v.emoji)} \`${escapeMrkdwn(valueTag(v.name))}\``).join("  ");
 }
 
 /** `canGivePoints`: giving is on for this person (when off they can still check their balance). */
-export function helpText(values: CompanyValue[], pointsEnabled = false, canGivePoints = pointsEnabled): string {
+export function helpText(values: MessageTemplate[], pointsEnabled = false, canGivePoints = pointsEnabled): string {
   return [
     "*Give kudos* :tada:",
     `• \`${SLASH_COMMAND} @teammate #value your message\` (the value is optional)`,
@@ -189,7 +189,7 @@ interface SlashResult {
 async function slashWork(deps: SlackHandlerDeps, params: URLSearchParams): Promise<SlashResult> {
   const giverSlackId = params.get("user_id") ?? "";
   const triggerId = params.get("trigger_id") ?? "";
-  const [values, settings] = await Promise.all([deps.store.listValues(), deps.store.getSettings()]);
+  const [values, settings] = await Promise.all([deps.store.listTemplates(), deps.store.getSettings()]);
   const parsed = parseKudosCommand(params.get("text") ?? "", values, settings.pointOptions);
 
   if (parsed.kind === "help") return { reply: helpText(values, settings.pointsEnabled, await givesPoints(deps, giverSlackId, settings.pointsEnabled)) };
@@ -213,7 +213,7 @@ async function slashWork(deps: SlackHandlerDeps, params: URLSearchParams): Promi
         { source: "modal" },
         {
           recipientSlackIds: parsed.recipientSlackIds,
-          valueId: parsed.valueId,
+          templateId: parsed.templateId,
           message: parsed.message,
           points: amounts.size === 1 ? [...amounts][0] : undefined,
         },
@@ -230,7 +230,7 @@ async function slashWork(deps: SlackHandlerDeps, params: URLSearchParams): Promi
   const outcome = await prepareAndSave(deps, {
     giverSlackId,
     recipientSlackIds: parsed.recipientSlackIds,
-    valueId: parsed.valueId,
+    templateId: parsed.templateId,
     message: parsed.message,
     source: "slash_command",
     contextPermalink: null,
@@ -283,7 +283,7 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
   const userId = payload.user?.id ?? "";
 
   if (payload.type === "message_action" && payload.callback_id === MESSAGE_SHORTCUT_CALLBACK_ID) {
-    const values = await deps.store.listValues();
+    const values = await deps.store.listTemplates();
     const author = payload.message?.user;
     await deps.slack.openView(
       payload.trigger_id ?? "",
@@ -311,7 +311,7 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
       return prepareAndSave(deps, {
         giverSlackId: userId,
         recipientSlackIds: answers.recipientSlackIds,
-        valueId: answers.valueId,
+        templateId: answers.templateId,
         // Modal text is plain text; make it Slack-safe before storing/posting.
         message: escapeMrkdwn(answers.message),
         source: answers.metadata.source,

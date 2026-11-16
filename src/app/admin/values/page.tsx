@@ -1,5 +1,5 @@
 import { ActionForm } from "@/components/ActionForm";
-import type { CompanyValue } from "@/lib/domain/types";
+import type { MessageTemplate } from "@/lib/domain/types";
 import { requireAdminPage } from "@/lib/auth/guards";
 import { getUserStore } from "@/lib/data";
 import { valueTag } from "@/lib/kudos/parse";
@@ -7,7 +7,7 @@ import { saveValueAction } from "../actions";
 
 export const dynamic = "force-dynamic";
 
-function ValueFields({ value }: { value?: CompanyValue }) {
+function ValueFields({ value }: { value?: MessageTemplate }) {
   return (
     <div className="value-fields">
       {value ? <input type="hidden" name="id" value={value.id} /> : null}
@@ -36,7 +36,7 @@ function ValueFields({ value }: { value?: CompanyValue }) {
 
 export default async function ValuesPage() {
   await requireAdminPage("/admin/values");
-  const values = await (await getUserStore()).listValues({ includeInactive: true });
+  const values = await (await getUserStore()).listTemplates({ includeInactive: true });
   return (
     <main>
       <h1>Company values</h1>

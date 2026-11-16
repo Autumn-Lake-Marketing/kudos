@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_VALUES } from "@/lib/domain/default-values";
+import { DEFAULT_TEMPLATES } from "@/lib/domain/default-templates";
 import { parseKudosCommand, totalPoints, valueTag } from "./parse";
 
-const values = [...DEFAULT_VALUES];
+const values = [...DEFAULT_TEMPLATES];
 const id = (name: string) => values.find((v) => v.name === name)!.id;
 
 describe("parseKudosCommand", () => {
@@ -11,7 +11,7 @@ describe("parseKudosCommand", () => {
       kind: "kudos",
       recipientSlackIds: ["U0ALICE"],
       pointsBySlackId: { U0ALICE: 0 },
-      valueId: id("Teamwork"),
+      templateId: id("Teamwork"),
       unknownValue: null,
       message: "thanks for jumping in!",
     });
@@ -29,33 +29,33 @@ describe("parseKudosCommand", () => {
 
   it("treats the value as optional", () => {
     const parsed = parseKudosCommand("<@U0ALICE> thanks for the help", values);
-    expect(parsed.valueId).toBeNull();
+    expect(parsed.templateId).toBeNull();
     expect(parsed.unknownValue).toBeNull();
     expect(parsed.message).toBe("thanks for the help");
   });
 
   it("flags an unknown #value instead of guessing", () => {
     const parsed = parseKudosCommand("<@U0ALICE> #teamwrk thanks", values);
-    expect(parsed.valueId).toBeNull();
+    expect(parsed.templateId).toBeNull();
     expect(parsed.unknownValue).toBe("#teamwrk");
   });
 
   it("matches multi-word values by tag, compact tag or full name", () => {
-    expect(parseKudosCommand("<@U0A> #going-the-extra-mile wow", values).valueId).toBe(id("Going the Extra Mile"));
-    expect(parseKudosCommand("<@U0A> #GoingTheExtraMile wow", values).valueId).toBe(id("Going the Extra Mile"));
+    expect(parseKudosCommand("<@U0A> #going-the-extra-mile wow", values).templateId).toBe(id("Going the Extra Mile"));
+    expect(parseKudosCommand("<@U0A> #GoingTheExtraMile wow", values).templateId).toBe(id("Going the Extra Mile"));
     const byName = parseKudosCommand("<@U0A> Going the extra mile: stayed late", values);
-    expect(byName.valueId).toBe(id("Going the Extra Mile"));
+    expect(byName.templateId).toBe(id("Going the Extra Mile"));
     expect(byName.message).toBe("stayed late");
   });
 
   it("does not match a value name that is only the start of a word", () => {
     const parsed = parseKudosCommand("<@U0A> Growthy numbers this week", values);
-    expect(parsed.valueId).toBeNull();
+    expect(parsed.templateId).toBeNull();
     expect(parsed.message).toBe("Growthy numbers this week");
   });
 
   it("accepts a value that Slack turned into a channel link", () => {
-    expect(parseKudosCommand("<@U0A> <#C0TEAM|teamwork> thanks", values).valueId).toBe(id("Teamwork"));
+    expect(parseKudosCommand("<@U0A> <#C0TEAM|teamwork> thanks", values).templateId).toBe(id("Teamwork"));
   });
 
   it("ignores inactive values", () => {
@@ -109,7 +109,7 @@ describe("parseKudosCommand: subcommands", () => {
 describe("parseKudosCommand: +points", () => {
   it("+N after one person is their points", () => {
     const parsed = parseKudosCommand("<@U0ALICE> +25 #teamwork thanks!", values);
-    expect(parsed).toMatchObject({ recipientSlackIds: ["U0ALICE"], pointsBySlackId: { U0ALICE: 25 }, valueId: id("Teamwork"), message: "thanks!" });
+    expect(parsed).toMatchObject({ recipientSlackIds: ["U0ALICE"], pointsBySlackId: { U0ALICE: 25 }, templateId: id("Teamwork"), message: "thanks!" });
   });
 
   it("+N after several people goes to each of them", () => {
@@ -133,7 +133,7 @@ describe("parseKudosCommand: +points", () => {
   it("accepts +N after the value, and pts / points suffixes", () => {
     expect(parseKudosCommand("<@U0ALICE> #growth +25 pts thanks", values)).toMatchObject({
       pointsBySlackId: { U0ALICE: 25 },
-      valueId: id("Growth"),
+      templateId: id("Growth"),
       message: "thanks",
     });
     expect(parseKudosCommand("<@U0ALICE> +10 points: thanks", values)).toMatchObject({ pointsBySlackId: { U0ALICE: 10 }, message: "thanks" });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { CompanyValue, Person } from "@/lib/domain/types";
+import type { MessageTemplate, Person } from "@/lib/domain/types";
 import { weeklyRecapCard } from "@/lib/recap/card";
 import { buildWeeklyRecap } from "@/lib/recap/recap";
 import { previousWeek } from "@/lib/recap/week";
@@ -7,7 +7,7 @@ import { kudosCard, kudosDm } from "@/lib/slack/cards";
 import { helpText } from "@/lib/slack/handlers";
 
 /** An admin-entered value meant to ping the whole channel. */
-const NASTY: CompanyValue = { id: "v-nasty", name: "<!channel> Team", emoji: "<!here>", description: "", sortOrder: 0, isActive: true };
+const NASTY: MessageTemplate = { id: "v-nasty", name: "<!channel> Team", emoji: "<!here>", description: "", templateText: "<!everyone> thanks", sortOrder: 0, isActive: true };
 const person = (id: string, slack: string): Person => ({ id, slackUserId: slack, email: null, displayName: id, realName: null, avatarUrl: null, title: null, isActive: true, isBot: false });
 const giver = person("p1", "U1");
 const alice = person("p2", "U2");
@@ -28,7 +28,7 @@ describe("F28: value names and emoji can't ping anyone", () => {
   it("in the weekly recap's top values", () => {
     const now = new Date("2026-11-15T06:00:00Z");
     const week = previousWeek(now, "Asia/Hebron");
-    const kudos = [{ id: "k1", giverId: "p1", recipientIds: ["p2"], valueId: NASTY.id, message: "x", source: "modal" as const, contextPermalink: null, slackChannelId: null, slackMessageTs: null, createdAt: new Date(week.start.getTime() + 3600_000) }];
+    const kudos = [{ id: "k1", giverId: "p1", recipientIds: ["p2"], templateId: NASTY.id, message: "x", source: "modal" as const, contextPermalink: null, slackChannelId: null, slackMessageTs: null, createdAt: new Date(week.start.getTime() + 3600_000) }];
     const recap = buildWeeklyRecap(kudos, week, [NASTY], null);
     const card = weeklyRecapCard(recap, week, new Map([giver, alice].map((p) => [p.id, p])), [NASTY]);
     expect(pings(JSON.stringify(card))).toBe(false);

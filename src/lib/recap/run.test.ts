@@ -12,7 +12,7 @@ function kudos(id: string, createdAt: string, recipientIds = ["p2"]): Kudos {
     id,
     giverId: "p1",
     recipientIds,
-    valueId: null,
+    templateId: null,
     message: "thanks",
     source: "modal",
     contextPermalink: null,

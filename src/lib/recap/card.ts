@@ -1,4 +1,4 @@
-import type { CompanyValue } from "@/lib/domain/types";
+import type { MessageTemplate } from "@/lib/domain/types";
 import type { Block } from "@/lib/slack/client";
 import { escapeMrkdwn, joinNames, mention } from "@/lib/slack/mrkdwn";
 import { formatCalendarDate } from "@/lib/time/zoned";
@@ -26,7 +26,7 @@ export function weeklyRecapCard(
   recap: WeeklyRecap,
   window: Pick<WeekWindow, "startDate" | "lastDate">,
   people: PeopleById,
-  values: CompanyValue[],
+  values: MessageTemplate[],
 ): { text: string; blocks: Block[] } {
   const label = weekLabel(window);
   const header: Block = { type: "header", text: { type: "plain_text", text: "📣 Weekly recognition recap", emoji: true } };
@@ -65,7 +65,7 @@ export function weeklyRecapCard(
   if (recap.topValues.length > 0) {
     const byId = new Map(values.map((v) => [v.id, v]));
     const lines = recap.topValues.map((t) => {
-      const v = byId.get(t.valueId);
+      const v = byId.get(t.templateId);
       // Admin-entered: escaped so a value named "<!channel>" can't ping everyone every week.
       return `${v ? escapeMrkdwn(v.emoji) : "•"} *${v ? escapeMrkdwn(v.name) : "A value"}* · ${t.count}`;
     });

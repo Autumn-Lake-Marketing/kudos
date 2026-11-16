@@ -72,7 +72,7 @@ describe("F6: list reads page past PostgREST's 1000-row cap", () => {
         })),
       );
     });
-    expect(await store.listValues()).toHaveLength(1200);
+    expect(await store.listTemplates()).toHaveLength(1200);
     expect(await store.listCelebrations()).toHaveLength(1300);
     expect(await store.listPersonGiving()).toHaveLength(1100);
     expect(await store.listPrizes()).toHaveLength(1050);
@@ -132,5 +132,66 @@ describe("F18: points_config() for someone who isn't a member", () => {
       { points_enabled: true, monthly_allowance: 100, point_options: [25, 10], leaderboard_enabled: true, giving_enabled_default: true, allowance_period: "weekly", allowance_reset_at: null },
     ]);
     expect(await store.getPointsConfig()).toMatchObject({ pointsEnabled: true, monthlyAllowance: 100, pointOptions: [10, 25], allowancePeriod: "weekly" });
+  });
+});
+
+describe("message templates in the stores", () => {
+  const input = { name: "  Curiosity ", emoji: " 🔎 ", templateText: "  Thanks for asking why about ___.\n\nIt helped.  ", sortOrder: 6, isActive: true };
+
+  it("SupabaseStore reads template_text, writes it (trimmed, line breaks kept) and never writes the old description", async () => {
+    const { db, store } = storeWith((d) => {
+      d.table("values").push({ id: "v-1", name: "Teamwork", emoji: "🤝", description: "Old words", template_text: "Thanks for ___!", sort_order: 1, is_active: true });
+    });
+    expect(await store.listTemplates()).toEqual([
+      { id: "v-1", name: "Teamwork", emoji: "🤝", description: "Old words", templateText: "Thanks for ___!", sortOrder: 1, isActive: true },
+    ]);
+    const created = await store.createTemplate(input);
+    expect(created).toMatchObject({ name: "Curiosity", emoji: "🔎", templateText: "Thanks for asking why about ___.\n\nIt helped." });
+    await store.updateTemplate("v-1", { ...input, name: "Teamwork" });
+    const writes = db.calls.filter((c) => c.table === "values" && (c.action === "insert" || c.action === "update"));
+    expect(writes).toHaveLength(2);
+    for (const w of writes) {
+      expect(w.payload).toMatchObject({ template_text: "Thanks for asking why about ___.\n\nIt helped." });
+      expect(w.payload).not.toHaveProperty("description");
+    }
+    expect(db.table("values").find((r) => r.id === "v-1")!.description).toBe("Old words");
+  });
+
+  it("SupabaseStore deletes a template, and says so when it was already gone", async () => {
+    const { db, store } = storeWith((d) => {
+      d.table("values").push({ id: "v-1", name: "Teamwork", emoji: "", description: "", template_text: "x", sort_order: 1, is_active: true });
+    });
+    await store.deleteTemplate("v-1");
+    expect(db.table("values")).toHaveLength(0);
+    await expect(store.deleteTemplate("v-1")).rejects.toThrow("That template was already deleted.");
+  });
+
+  it("MemoryStore mirrors the table: trims, checks the label and text limits, unique labels, delete unlinks kudos", async () => {
+    const store = new MemoryStore();
+    const created = await store.createTemplate(input);
+    expect(created).toMatchObject({ name: "Curiosity", templateText: "Thanks for asking why about ___.\n\nIt helped.", description: "" });
+    await expect(store.createTemplate({ ...input, name: "curiosity" })).rejects.toThrow(/already exists/);
+    await expect(store.createTemplate({ ...input, name: "x".repeat(81) })).rejects.toThrow(/values_name_check/);
+    await expect(store.createTemplate({ ...input, name: "Long", templateText: "y".repeat(1001) })).rejects.toThrow(/values_template_text_length/);
+    // Characters, like Postgres: 1,000 emoji fit.
+    await expect(store.createTemplate({ ...input, name: "Emoji", templateText: "🎉".repeat(1000) })).resolves.toBeTruthy();
+
+    const teamwork = store.values[0]!;
+    store.kudos.push({
+      id: "k-1",
+      giverId: "p-1",
+      recipientIds: ["p-2"],
+      templateId: teamwork.id,
+      message: "Thanks!",
+      source: "modal",
+      contextPermalink: null,
+      slackChannelId: null,
+      slackMessageTs: null,
+      createdAt: new Date(),
+    });
+    await store.deleteTemplate(teamwork.id);
+    expect(store.kudos.find((k) => k.id === "k-1")!.templateId).toBeNull();
+    expect((await store.listTemplates({ includeInactive: true })).some((t) => t.id === teamwork.id)).toBe(false);
+    await expect(store.deleteTemplate(teamwork.id)).rejects.toThrow("That template was already deleted.");
   });
 });

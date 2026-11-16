@@ -1,4 +1,4 @@
-import type { CompanyValue, Kudos, Person } from "@/lib/domain/types";
+import type { MessageTemplate, Kudos, Person } from "@/lib/domain/types";
 import { mrkdwnToPlainText } from "@/lib/slack/mrkdwn";
 import { toIsoDate, zonedDate } from "@/lib/time/zoned";
 
@@ -24,7 +24,7 @@ export const EXPORT_COLUMNS = [
   "source",
 ] as const;
 
-export function kudosToCsv(kudos: Kudos[], people: Person[], values: CompanyValue[], timeZone: string): string {
+export function kudosToCsv(kudos: Kudos[], people: Person[], values: MessageTemplate[], timeZone: string): string {
   const byId = new Map(people.map((p) => [p.id, p]));
   const bySlack = new Map(people.filter((p) => p.slackUserId).map((p) => [p.slackUserId!, p]));
   const valueById = new Map(values.map((v) => [v.id, v]));
@@ -41,7 +41,7 @@ export function kudosToCsv(kudos: Kudos[], people: Person[], values: CompanyValu
         email(k.giverId),
         k.recipientIds.map(name).join("; "),
         k.recipientIds.map(email).join("; "),
-        k.valueId ? (valueById.get(k.valueId)?.name ?? "") : "",
+        k.templateId ? (valueById.get(k.templateId)?.name ?? "") : "",
         mrkdwnToPlainText(k.message, bySlack),
         k.source,
       ]

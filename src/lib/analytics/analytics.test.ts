@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_VALUES } from "@/lib/domain/default-values";
+import { DEFAULT_TEMPLATES } from "@/lib/domain/default-templates";
 import type { Kudos, Person } from "@/lib/domain/types";
 import { kudosByPerson, kudosByValue, kudosPerWeek, lastWeeks, participation } from "./analytics";
 import { csvCell, kudosToCsv } from "./export";
@@ -17,11 +17,11 @@ const person = (id: string, extra: Partial<Person> = {}): Person => ({
   ...extra,
 });
 const people = [person("ann"), person("ben"), person("cat"), person("dov", { isActive: false })];
-const k = (giverId: string, recipientIds: string[], createdAt: string, valueId: string | null = null, message = "thanks"): Kudos => ({
+const k = (giverId: string, recipientIds: string[], createdAt: string, templateId: string | null = null, message = "thanks"): Kudos => ({
   id: `${giverId}-${createdAt}`,
   giverId,
   recipientIds,
-  valueId,
+  templateId,
   message,
   source: "modal",
   contextPermalink: null,
@@ -29,7 +29,7 @@ const k = (giverId: string, recipientIds: string[], createdAt: string, valueId: 
   slackMessageTs: null,
   createdAt: new Date(createdAt),
 });
-const teamwork = DEFAULT_VALUES[0]!;
+const teamwork = DEFAULT_TEMPLATES[0]!;
 
 describe("analytics", () => {
   it("builds consecutive local weeks ending with the current one", () => {
@@ -44,7 +44,7 @@ describe("analytics", () => {
   });
 
   it("counts by value, including values nobody used and kudos without a value", () => {
-    const rows = kudosByValue([k("ann", ["ben"], "2026-11-10T10:00:00Z", teamwork.id), k("ann", ["ben"], "2026-11-10T11:00:00Z")], [...DEFAULT_VALUES]);
+    const rows = kudosByValue([k("ann", ["ben"], "2026-11-10T10:00:00Z", teamwork.id), k("ann", ["ben"], "2026-11-10T11:00:00Z")], [...DEFAULT_TEMPLATES]);
     expect(rows[0]).toEqual({ value: teamwork, count: 1 });
     expect(rows.find((r) => r.value === null)).toEqual({ value: null, count: 1 });
     expect(rows).toHaveLength(6);
@@ -78,7 +78,7 @@ describe("CSV export", () => {
     const csv = kudosToCsv(
       [k("ann", ["ben", "cat"], "2026-11-07T22:30:00Z", teamwork.id, "great &amp; fast, =1+1")],
       people,
-      [...DEFAULT_VALUES],
+      [...DEFAULT_TEMPLATES],
       "Asia/Hebron",
     );
     const [header, row] = csv.trim().split("\r\n");

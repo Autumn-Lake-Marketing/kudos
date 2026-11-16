@@ -35,17 +35,17 @@ export async function saveValueAction(_prev: ActionResult, formData: FormData): 
   const input = {
     name: text(formData, "name"),
     emoji: text(formData, "emoji"),
-    description: text(formData, "description"),
+    templateText: text(formData, "templateText"),
     sortOrder: Number.parseInt(text(formData, "sortOrder") || "0", 10) || 0,
     isActive: formData.get("isActive") === "on",
   };
   if (!input.name || input.name.length > 80) return { ok: false, message: "Give the value a name (up to 80 characters)." };
   if (input.emoji.length > 16) return { ok: false, message: "Use a single emoji." };
-  if (input.description.length > 300) return { ok: false, message: "Keep the description under 300 characters." };
+  if (input.templateText.length > 1000) return { ok: false, message: "Keep the message under 1,000 characters." };
   try {
     const { store } = await getAdminDeps();
-    if (id) await store.updateValue(id, input);
-    else await store.createValue(input);
+    if (id) await store.updateTemplate(id, input);
+    else await store.createTemplate(input);
   } catch (error) {
     return { ok: false, message: `Couldn't save: ${errorMessage(error)}` };
   }

@@ -162,7 +162,7 @@ describe("points turned off", () => {
     const result = await giveKudos(deps, {
       giverSlackId: "U0GIVER",
       recipientSlackIds: ["U0ALICE"],
-      valueId: null,
+      templateId: null,
       message: "thanks",
       source: "modal",
       contextPermalink: null,
@@ -174,7 +174,7 @@ describe("points turned off", () => {
         giverId: "x",
         recipientIds: ["y"],
         points: [10],
-        valueId: null,
+        templateId: null,
         message: "m",
         source: "modal",
         contextPermalink: null,

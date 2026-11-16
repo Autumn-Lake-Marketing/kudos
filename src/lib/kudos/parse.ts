@@ -1,5 +1,5 @@
 import { DEFAULT_POINT_OPTIONS } from "@/lib/config";
-import type { CompanyValue } from "@/lib/domain/types";
+import type { MessageTemplate } from "@/lib/domain/types";
 
 export type CommandKind = "help" | "kudos" | "balance" | "prizes";
 
@@ -12,7 +12,7 @@ export interface ParsedKudosCommand {
    * a `+N` after the last person (or after the value) goes to everyone without their own.
    */
   pointsBySlackId: Record<string, number>;
-  valueId: string | null;
+  templateId: string | null;
   /** Set when the user wrote a #value we don't know (we refuse rather than guess). */
   unknownValue: string | null;
   /** The rest of the text, still in Slack's escaped mrkdwn form. */
@@ -66,7 +66,7 @@ const SUBCOMMANDS: Record<string, CommandKind> = { help: "help", "?": "help", ba
  */
 export function parseKudosCommand(
   text: string,
-  values: CompanyValue[],
+  values: MessageTemplate[],
   pointOptions: readonly number[] = DEFAULT_POINT_OPTIONS,
 ): ParsedKudosCommand {
   let rest = text.trim();
@@ -74,7 +74,7 @@ export function parseKudosCommand(
     kind: "kudos",
     recipientSlackIds: [],
     pointsBySlackId: {},
-    valueId: null,
+    templateId: null,
     unknownValue: null,
     message: "",
   };
@@ -104,7 +104,7 @@ export function parseKudosCommand(
   }
   rest = rest.trim();
 
-  let valueId: string | null = null;
+  let templateId: string | null = null;
   let unknownValue: string | null = null;
   const active = values.filter((v) => v.isActive);
 
@@ -112,11 +112,11 @@ export function parseKudosCommand(
   const channelRef = CHANNEL_REF.exec(rest);
   if (tag) {
     const match = active.find((v) => compact(v.name) === compact(tag[1] as string));
-    if (match) valueId = match.id;
+    if (match) templateId = match.id;
     else unknownValue = `#${tag[1]}`;
     rest = rest.slice(tag[0].length);
   } else if (channelRef && active.some((v) => compact(v.name) === compact(channelRef[1] as string))) {
-    valueId = active.find((v) => compact(v.name) === compact(channelRef[1] as string))!.id;
+    templateId = active.find((v) => compact(v.name) === compact(channelRef[1] as string))!.id;
     rest = rest.slice(channelRef[0].length);
   } else {
     // A value written out by name, e.g. "Going the Extra Mile thanks for…". Longest name first.
@@ -126,7 +126,7 @@ export function parseKudosCommand(
       const name = v.name.toLowerCase();
       const next = rest.charAt(name.length);
       if (lower.startsWith(name) && (next === "" || /[\s:,.!\-–—]/.test(next))) {
-        valueId = v.id;
+        templateId = v.id;
         rest = rest.slice(name.length);
         break;
       }
@@ -149,7 +149,7 @@ export function parseKudosCommand(
     kind: "kudos",
     recipientSlackIds: recipients,
     pointsBySlackId,
-    valueId,
+    templateId,
     unknownValue,
     message: rest.replace(LEADING_PUNCTUATION, "").trim(),
   };

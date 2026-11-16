@@ -1,4 +1,4 @@
-import { DEFAULT_VALUES } from "@/lib/domain/default-values";
+import { DEFAULT_TEMPLATES } from "@/lib/domain/default-templates";
 import { buildFakeData } from "./fake-data";
 
 function lit(value: string | number | boolean | null): string {
@@ -76,7 +76,7 @@ export function renderSeedSql(): string {
   const kudosRows = data.kudos
     .map(
       (k) =>
-        `  (${[k.id, k.giverId, k.valueId, k.message, k.source].map(lit).join(", ")}, now() - interval '${k.minutesAgo} minutes')`,
+        `  (${[k.id, k.giverId, k.templateId, k.message, k.source].map(lit).join(", ")}, now() - interval '${k.minutesAgo} minutes')`,
     )
     .join(",\n");
 
@@ -85,8 +85,8 @@ export function renderSeedSql(): string {
 
 begin;
 
-insert into public."values" (id, name, emoji, description, sort_order) values
-${rows(DEFAULT_VALUES.map((v) => [v.id, v.name, v.emoji, v.description, v.sortOrder]))}
+insert into public."values" (id, name, emoji, description, template_text, sort_order) values
+${rows(DEFAULT_TEMPLATES.map((v) => [v.id, v.name, v.emoji, v.description, v.templateText, v.sortOrder]))}
 on conflict (id) do nothing;
 
 insert into public.people (id, email, display_name, real_name, title) values

@@ -4,7 +4,7 @@ import type {
   AllowancePeriod,
   CelebrationDate,
   CelebrationKind,
-  CompanyValue,
+  MessageTemplate,
   FulfillmentProviderId,
   Kudos,
   KudosSource,
@@ -47,7 +47,7 @@ import {
   type SavePrizeOptions,
   type SavedKudos,
   type SlackPersonInput,
-  type ValueInput,
+  type TemplateInput,
 } from "./store";
 
 interface PersonRow {
@@ -69,6 +69,7 @@ interface ValueRow {
   name: string;
   emoji: string;
   description: string;
+  template_text?: string;
   sort_order: number;
   is_active: boolean;
 }
@@ -433,12 +434,21 @@ function personColumns(p: SlackPersonInput) {
   };
 }
 
-function toValue(r: ValueRow): CompanyValue {
-  return { id: r.id, name: r.name, emoji: r.emoji, description: r.description, sortOrder: r.sort_order, isActive: r.is_active };
+function toTemplate(r: ValueRow): MessageTemplate {
+  return {
+    id: r.id,
+    name: r.name,
+    emoji: r.emoji,
+    description: r.description,
+    templateText: r.template_text ?? "",
+    sortOrder: r.sort_order,
+    isActive: r.is_active,
+  };
 }
 
-function valueColumns(v: ValueInput) {
-  return { name: v.name.trim(), emoji: v.emoji.trim(), description: v.description.trim(), sort_order: v.sortOrder, is_active: v.isActive };
+/** The template text keeps its line breaks; only the ends are trimmed. */
+function templateColumns(v: TemplateInput) {
+  return { name: v.name.trim(), emoji: v.emoji.trim(), template_text: v.templateText.trim(), sort_order: v.sortOrder, is_active: v.isActive };
 }
 
 function toKudos(r: KudosRow): Kudos {
@@ -446,7 +456,7 @@ function toKudos(r: KudosRow): Kudos {
     id: r.id,
     giverId: r.giver_id,
     recipientIds: (r.kudos_recipients ?? []).map((x) => x.person_id),
-    valueId: r.value_id,
+    templateId: r.value_id,
     message: r.message,
     source: r.source,
     contextPermalink: r.context_permalink,
@@ -560,22 +570,28 @@ export class SupabaseStore implements KudosStore {
     return { person: saved.person ? toPerson(saved.person) : null, created: saved.created };
   }
 
-  async listValues(options: { includeInactive?: boolean } = {}) {
-    const rows = await allRows<ValueRow>("list values", () => {
+  async listTemplates(options: { includeInactive?: boolean } = {}) {
+    const rows = await allRows<ValueRow>("list templates", () => {
       const q = this.db.from("values").select("*").order("sort_order").order("name").order("id");
       return options.includeInactive ? q : q.eq("is_active", true);
     });
-    return rows.map(toValue);
+    return rows.map(toTemplate);
   }
 
-  async createValue(input: ValueInput) {
-    return toValue(check(await this.db.from("values").insert(valueColumns(input)).select("*").single(), "create value") as ValueRow);
+  async createTemplate(input: TemplateInput) {
+    return toTemplate(check(await this.db.from("values").insert(templateColumns(input)).select("*").single(), "create template") as ValueRow);
   }
 
-  async updateValue(id: string, input: ValueInput) {
-    return toValue(
-      check(await this.db.from("values").update(valueColumns(input)).eq("id", id).select("*").single(), "update value") as ValueRow,
+  async updateTemplate(id: string, input: TemplateInput) {
+    return toTemplate(
+      check(await this.db.from("values").update(templateColumns(input)).eq("id", id).select("*").single(), "update template") as ValueRow,
     );
+  }
+
+  async deleteTemplate(id: string) {
+    // RLS: only admins delete; kudos.value_id is set null by the foreign key.
+    const rows = check(await this.db.from("values").delete().eq("id", id).select("id"), "delete template") as { id: string }[];
+    if (rows.length === 0) throw new Error("That template was already deleted.");
   }
 
   /** Slack saves go through create_kudos_once(): one kudos per request key, and whether this call made it. */
@@ -586,7 +602,7 @@ export class SupabaseStore implements KudosStore {
         p_giver_id: input.giverId,
         p_recipient_ids: input.recipientIds,
         p_points: points,
-        p_value_id: input.valueId,
+        p_value_id: input.templateId,
         p_message: input.message,
         p_source: input.source,
         p_context_permalink: input.contextPermalink,
@@ -617,7 +633,7 @@ export class SupabaseStore implements KudosStore {
         .rpc("create_kudos", {
           p_giver_id: input.giverId,
           p_recipient_ids: input.recipientIds,
-          p_value_id: input.valueId,
+          p_value_id: input.templateId,
           p_message: input.message,
           p_source: input.source,
           p_context_permalink: input.contextPermalink,
@@ -857,7 +873,7 @@ export class SupabaseStore implements KudosStore {
           p_giver_id: input.giverId,
           p_recipient_ids: input.recipientIds,
           p_points: input.points,
-          p_value_id: input.valueId,
+          p_value_id: input.templateId,
           p_message: input.message,
           p_source: input.source,
           p_context_permalink: input.contextPermalink,

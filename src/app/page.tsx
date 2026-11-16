@@ -27,7 +27,7 @@ export default async function HomePage({ searchParams }: { searchParams?: Promis
   const [me, people, values, latest, config] = await Promise.all([
     user.email ? store.getPersonByEmail(user.email) : Promise.resolve(null),
     store.listPeople(),
-    store.listValues({ includeInactive: true }),
+    store.listTemplates({ includeInactive: true }),
     // One extra tells us whether there's more to show.
     store.listKudos({ limit: shown.feed + 1 }),
     store.getPointsConfig(),
