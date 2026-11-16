@@ -144,6 +144,11 @@ export class MemoryStore implements KudosStore {
     return [...this.people].sort((a, b) => a.displayName.localeCompare(b.displayName));
   }
 
+  async getPerson(id: string) {
+    const person = this.people.find((p) => p.id === id);
+    return person ? { ...person } : null;
+  }
+
   async getPeopleBySlackIds(slackUserIds: string[]) {
     return this.people.filter((p) => p.slackUserId && slackUserIds.includes(p.slackUserId));
   }
@@ -250,8 +255,19 @@ export class MemoryStore implements KudosStore {
       .filter((k) => !query.from || k.createdAt >= query.from)
       .filter((k) => !query.to || k.createdAt < query.to)
       .filter((k) => !query.personId || k.giverId === query.personId || k.recipientIds.includes(query.personId))
+      .filter((k) => !query.receivedBy || k.recipientIds.includes(query.receivedBy))
+      .filter((k) => !query.givenBy || k.giverId === query.givenBy)
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
     return (query.limit ? rows.slice(0, query.limit) : rows).map((k) => ({ ...k, recipientIds: [...k.recipientIds] }));
+  }
+
+  async kudosCounts(personId: string) {
+    const received = this.kudos.filter((k) => k.recipientIds.includes(personId));
+    return {
+      received: received.length,
+      given: this.kudos.filter((k) => k.giverId === personId).length,
+      givers: new Set(received.map((k) => k.giverId)).size,
+    };
   }
 
   async listCelebrations() {
@@ -318,14 +334,19 @@ export class MemoryStore implements KudosStore {
   }
 
   async listLedger(query: LedgerQuery = {}) {
-    return this.ledger
+    const rows = this.ledger
       .filter((e) => !query.personId || e.personId === query.personId)
       .filter((e) => !query.giverId || (e.kind === "give" && e.giverId === query.giverId))
       .filter((e) => !query.kinds || query.kinds.includes(e.kind))
       .filter((e) => !query.from || e.createdAt >= query.from)
       .filter((e) => !query.to || e.createdAt < query.to)
-      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
-      .map((e) => ({ ...e }));
+      .sort((a, b) => (a.createdAt.getTime() - b.createdAt.getTime()) * (query.newestFirst ? -1 : 1));
+    const start = query.offset ?? 0;
+    return rows.slice(start, query.limit === undefined ? undefined : start + query.limit).map((e) => ({ ...e }));
+  }
+
+  async pointsBalances() {
+    return [...new Set(this.ledger.map((e) => e.personId))].map((personId) => ({ personId, ...balanceOf(this.ledger, personId) }));
   }
 
   async pointsLeaderboard(query: { from?: Date; to?: Date; limit: number }) {
@@ -527,6 +548,7 @@ export class MemoryStore implements KudosStore {
 
   async listRedemptions(query: RedemptionQuery = {}) {
     const rows = this.redemptions
+      .filter((r) => !query.ids || query.ids.includes(r.id))
       .filter((r) => !query.personId || r.personId === query.personId)
       .filter((r) => !query.statuses || query.statuses.includes(r.status))
       .filter((r) => !query.from || r.requestedAt >= query.from)

@@ -1,4 +1,4 @@
-import { ledgerToCsv } from "@/lib/analytics/points-export";
+import { ledgerCsvStream } from "@/lib/analytics/points-export";
 import { assertAdmin, NotAdminError } from "@/lib/auth/guards";
 import { appTimezone } from "@/lib/config";
 import { getUserStore } from "@/lib/data";
@@ -6,7 +6,7 @@ import { toIsoDate, zonedDate } from "@/lib/time/zoned";
 
 export const dynamic = "force-dynamic";
 
-/** CSV export of the whole points ledger (admins only). */
+/** CSV export of the whole points ledger (admins only), streamed a page at a time. */
 export async function GET() {
   try {
     await assertAdmin();
@@ -16,8 +16,9 @@ export async function GET() {
   }
   const timeZone = appTimezone();
   const store = await getUserStore();
-  const [ledger, people] = await Promise.all([store.listLedger(), store.listPeople()]);
-  return new Response(ledgerToCsv(ledger, people, timeZone), {
+  const people = await store.listPeople();
+  const csv = ledgerCsvStream((offset, limit) => store.listLedger({ offset, limit }), people, timeZone);
+  return new Response(csv, {
     headers: {
       "content-type": "text/csv; charset=utf-8",
       "content-disposition": `attachment; filename="kudos-points-ledger-${toIsoDate(zonedDate(new Date(), timeZone))}.csv"`,

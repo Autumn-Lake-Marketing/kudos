@@ -1,0 +1,124 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { describe, expect, it, vi } from "vitest";
+import { MemoryStore } from "@/lib/data/memory-store";
+import { SupabaseStore } from "@/lib/data/supabase-store";
+import type { Redemption } from "@/lib/domain/types";
+import { fulfil } from "@/lib/fulfillment/fulfil";
+import { deliverGiftCardLink } from "@/lib/redemptions/deliver";
+import { notifyAdminsOfRequest, notifyRequester } from "@/lib/redemptions/notify";
+import { buildFakeData } from "@/lib/seed/fake-data";
+import { FakeSlackClient } from "@/lib/slack/fake-client";
+import { FakeSupabase, MAX_ROWS } from "./fake-supabase";
+
+const pad = (n: number) => String(n).padStart(5, "0");
+const person = (n: number) => ({
+  id: `p-${pad(n)}`,
+  slack_user_id: `U${pad(n)}`,
+  email: `person${n}@example.com`,
+  display_name: `Person ${pad(n)}`,
+  real_name: null,
+  avatar_url: null,
+  title: null,
+  is_active: true,
+  is_bot: false,
+});
+
+function storeWith(fill: (db: FakeSupabase) => void) {
+  const db = new FakeSupabase();
+  fill(db);
+  return { db, store: new SupabaseStore(db as unknown as SupabaseClient) };
+}
+
+describe("F6: list reads page past PostgREST's 1000-row cap", () => {
+  it("the fake answers at most 1000 rows per request, like max_rows", async () => {
+    const { db } = storeWith((db) => db.table("people").push(...Array.from({ length: 1500 }, (_, i) => person(i))));
+    const res = await db.from("people").select("*");
+    expect((res.data as unknown[]).length).toBe(MAX_ROWS);
+  });
+
+  it("listPeople returns all 2,500 people, in name order", async () => {
+    const { store, db } = storeWith((db) => db.table("people").push(...Array.from({ length: 2500 }, (_, i) => person(2500 - i))));
+    const people = await store.listPeople();
+    expect(people).toHaveLength(2500);
+    expect(new Set(people.map((p) => p.id)).size).toBe(2500);
+    expect(people[0]!.displayName).toBe("Person 00001");
+    expect(db.calls.filter((c) => c.table === "people").map((c) => c.range)).toEqual([
+      [0, 999],
+      [1000, 1999],
+      [2000, 2999],
+    ]);
+  });
+
+  it("values, celebrations, giving settings and prizes page too", async () => {
+    const { store } = storeWith((db) => {
+      db.table("values").push(...Array.from({ length: 1200 }, (_, i) => ({ id: `v-${pad(i)}`, name: `Value ${pad(i)}`, emoji: "", description: "", sort_order: i, is_active: true })));
+      db.table("celebrations").push(...Array.from({ length: 1300 }, (_, i) => ({ person_id: `p-${pad(i)}`, kind: "birthday", month: 1, day: 1, year: null })));
+      db.table("people_giving_settings").push(...Array.from({ length: 1100 }, (_, i) => ({ person_id: `p-${pad(i)}`, can_give: true, allowance: null, reset_period: null, manual_reset_at: null })));
+      db.table("prizes").push(
+        ...Array.from({ length: 1050 }, (_, i) => ({
+          id: `z-${pad(i)}`,
+          type: "custom",
+          category: "experiences",
+          name: `Prize ${pad(i)}`,
+          description: "",
+          brand: null,
+          point_cost: 100,
+          stock: null,
+          is_published: true,
+          is_archived: false,
+          is_example: false,
+          sort_order: 0,
+          created_at: "2026-11-01T00:00:00Z",
+        })),
+      );
+    });
+    expect(await store.listValues()).toHaveLength(1200);
+    expect(await store.listCelebrations()).toHaveLength(1300);
+    expect(await store.listPersonGiving()).toHaveLength(1100);
+    expect(await store.listPrizes()).toHaveLength(1050);
+  });
+
+  it("getPerson reads one row by id", async () => {
+    const { store, db } = storeWith((db) => db.table("people").push(...Array.from({ length: 1500 }, (_, i) => person(i))));
+    expect(await store.getPerson("p-01400")).toMatchObject({ id: "p-01400", email: "person1400@example.com" });
+    expect(await store.getPerson("nobody")).toBeNull();
+    expect(db.calls.at(-1)).toMatchObject({ table: "people", filters: [{ op: "eq", column: "id", value: "nobody" }] });
+  });
+});
+
+describe("F6: single lookups use getPerson, not the whole directory", () => {
+  function setup() {
+    const store = MemoryStore.fromFakeData(buildFakeData(), new Date(), { kudosChannelId: "C0KUDOS" });
+    store.people.forEach((p, i) => (p.slackUserId = `U0SEED${i}`));
+    const listPeople = vi.spyOn(store, "listPeople");
+    const getPerson = vi.spyOn(store, "getPerson");
+    return { store, listPeople, getPerson, slack: new FakeSlackClient() };
+  }
+  const someRedemption = (store: MemoryStore, status: Redemption["status"]) => store.redemptions.find((r) => r.status === status)!;
+
+  it("notifyRequester", async () => {
+    const { store, listPeople, getPerson, slack } = setup();
+    const r = someRedemption(store, "approved");
+    expect((await notifyRequester({ store, slack }, r)).sent).toBe(1);
+    expect(getPerson).toHaveBeenCalledWith(r.personId);
+    expect(listPeople).not.toHaveBeenCalled();
+  });
+
+  it("notifyAdminsOfRequest finds the requester by id", async () => {
+    const { store, getPerson, slack } = setup();
+    store.settings.fulfillmentChannelId = "C0FULFIL";
+    const r = someRedemption(store, "requested");
+    expect((await notifyAdminsOfRequest({ store, slack }, r)).sent).toBe(1);
+    expect(getPerson).toHaveBeenCalledWith(r.personId);
+  });
+
+  it("deliverGiftCardLink and fulfil", async () => {
+    const { store, listPeople, getPerson, slack } = setup();
+    const shipped = { ...someRedemption(store, "approved"), status: "shipped" as const, provider: "tremendous" as const, providerStatus: "placed" as const };
+    await deliverGiftCardLink({ store, slack }, shipped, "admin@example.com", {});
+    const r = someRedemption(store, "approved");
+    await fulfil(store, { redemptionId: r.id, to: "declined", actor: "admin@example.com", note: null, trackingUrl: null, giftCardCode: null, providerRef: null }, {});
+    expect(getPerson).toHaveBeenCalledWith(r.personId);
+    expect(listPeople).not.toHaveBeenCalled();
+  });
+});

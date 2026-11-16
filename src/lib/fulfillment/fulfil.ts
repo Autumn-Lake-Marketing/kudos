@@ -43,7 +43,7 @@ async function loadOrder(store: KudosStore, redemptionId: string): Promise<Fulfi
   if (!redemption) throw new PointsRuleError("Redemption not found");
   const [prize, person] = await Promise.all([
     store.getPrize(redemption.prizeId),
-    store.listPeople().then((people) => people.find((p) => p.id === redemption.personId)),
+    store.getPerson(redemption.personId),
   ]);
   if (!prize || !person) throw new PointsRuleError("That redemption's prize or person is missing");
   return { redemption, prize, person };

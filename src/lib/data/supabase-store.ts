@@ -480,6 +480,22 @@ function check(result: { data: unknown; error: { message: string } | null }, wha
   return result.data;
 }
 
+type Ranged = { range(from: number, to: number): PromiseLike<{ data: unknown; error: { message: string } | null }> };
+
+/**
+ * Every row of a list query, a page at a time: PostgREST answers at most max_rows (1000) rows per
+ * request and silently drops the rest. `build` must order by a unique key so pages don't overlap.
+ */
+async function allRows<T>(what: string, build: () => Ranged): Promise<T[]> {
+  const out: T[] = [];
+  for (let offset = 0; ; offset += PAGE_SIZE) {
+    const rows = check(await build().range(offset, offset + PAGE_SIZE - 1), what) as T[];
+    out.push(...rows);
+    if (rows.length < PAGE_SIZE) break;
+  }
+  return out;
+}
+
 /**
  * Supabase-backed store. With a user-session client, RLS decides what is visible; with the
  * service-role client (Slack + cron), everything is.
@@ -488,8 +504,14 @@ export class SupabaseStore implements KudosStore {
   constructor(private readonly db: SupabaseClient) {}
 
   async listPeople() {
-    const rows = check(await this.db.from("people").select("*").order("display_name"), "list people");
-    return (rows as PersonRow[]).map(toPerson);
+    const rows = await allRows<PersonRow>("list people", () => this.db.from("people").select("*").order("display_name").order("id"));
+    return rows.map(toPerson);
+  }
+
+  async getPerson(id: string) {
+    const res = await this.db.from("people").select("*").eq("id", id).maybeSingle();
+    if (res.error) throw new Error(`get person: ${res.error.message}`);
+    return res.data ? toPerson(res.data as PersonRow) : null;
   }
 
   async getPeopleBySlackIds(slackUserIds: string[]) {
@@ -528,9 +550,11 @@ export class SupabaseStore implements KudosStore {
   }
 
   async listValues(options: { includeInactive?: boolean } = {}) {
-    let q = this.db.from("values").select("*").order("sort_order").order("name");
-    if (!options.includeInactive) q = q.eq("is_active", true);
-    return (check(await q, "list values") as ValueRow[]).map(toValue);
+    const rows = await allRows<ValueRow>("list values", () => {
+      const q = this.db.from("values").select("*").order("sort_order").order("name").order("id");
+      return options.includeInactive ? q : q.eq("is_active", true);
+    });
+    return rows.map(toValue);
   }
 
   async createValue(input: ValueInput) {
@@ -598,28 +622,27 @@ export class SupabaseStore implements KudosStore {
     if (res.error) throw new Error(`update kudos: ${res.error.message}`);
   }
 
-  async listKudos(query: KudosQuery = {}) {
-    let ids: string[] | null = null;
+  async listKudos(query: KudosQuery = {}): Promise<Kudos[]> {
+    // Given or received: the two bounded lists, merged (never a list of ids in the URL).
     if (query.personId) {
-      const received = check(
-        await this.db.from("kudos_recipients").select("kudos_id").eq("person_id", query.personId),
-        "list received",
-      ) as { kudos_id: string }[];
-      ids = received.map((r) => r.kudos_id);
+      const { personId, ...rest } = query;
+      const [received, given] = await Promise.all([this.listKudos({ ...rest, receivedBy: personId }), this.listKudos({ ...rest, givenBy: personId })]);
+      const merged = [...new Map([...received, ...given].map((k) => [k.id, k])).values()].sort(
+        (a, b) => b.createdAt.getTime() - a.createdAt.getTime() || a.id.localeCompare(b.id),
+      );
+      return query.limit ? merged.slice(0, query.limit) : merged;
     }
 
     const out: Kudos[] = [];
     for (let offset = 0; ; offset += PAGE_SIZE) {
-      let q = this.db
-        .from("kudos")
-        .select("*, kudos_recipients(person_id)")
-        .order("created_at", { ascending: false })
-        .order("id");
+      // Received: received_kudos() joins the recipients in the database, so only one page is read.
+      let q = query.receivedBy
+        ? this.db.rpc("received_kudos", { p_person_id: query.receivedBy }).select("*, kudos_recipients(person_id)")
+        : this.db.from("kudos").select("*, kudos_recipients(person_id)");
+      q = q.order("created_at", { ascending: false }).order("id");
       if (query.from) q = q.gte("created_at", query.from.toISOString());
       if (query.to) q = q.lt("created_at", query.to.toISOString());
-      if (query.personId) {
-        q = ids && ids.length > 0 ? q.or(`giver_id.eq.${query.personId},id.in.(${ids.join(",")})`) : q.eq("giver_id", query.personId);
-      }
+      if (query.givenBy) q = q.eq("giver_id", query.givenBy);
       const pageSize = query.limit ? Math.min(PAGE_SIZE, query.limit - out.length) : PAGE_SIZE;
       const rows = check(await q.range(offset, offset + pageSize - 1), "list kudos") as KudosRow[];
       out.push(...rows.map(toKudos));
@@ -628,9 +651,20 @@ export class SupabaseStore implements KudosStore {
     return out;
   }
 
+  async kudosCounts(personId: string) {
+    const row = check(await this.db.rpc("person_kudos_counts", { p_person_id: personId }).single(), "count kudos") as {
+      received: number;
+      given: number;
+      givers: number;
+    };
+    return { received: row.received, given: row.given, givers: row.givers };
+  }
+
   async listCelebrations() {
-    const rows = check(await this.db.from("celebrations").select("person_id, kind, month, day, year"), "list celebrations");
-    return (rows as CelebrationRow[]).map((r) => ({ personId: r.person_id, kind: r.kind, month: r.month, day: r.day, year: r.year }));
+    const rows = await allRows<CelebrationRow>("list celebrations", () =>
+      this.db.from("celebrations").select("person_id, kind, month, day, year").order("person_id").order("kind"),
+    );
+    return rows.map((r) => ({ personId: r.person_id, kind: r.kind, month: r.month, day: r.day, year: r.year }));
   }
 
   async setCelebration(input: CelebrationDate) {
@@ -689,7 +723,8 @@ export class SupabaseStore implements KudosStore {
   }
 
   async listPersonGiving() {
-    return (check(await this.db.from("people_giving_settings").select("*"), "list giving settings") as PersonGivingRow[]).map(toPersonGiving);
+    const rows = await allRows<PersonGivingRow>("list giving settings", () => this.db.from("people_giving_settings").select("*").order("person_id"));
+    return rows.map(toPersonGiving);
   }
 
   async savePersonGiving(input: PersonGivingInput) {
@@ -727,18 +762,32 @@ export class SupabaseStore implements KudosStore {
 
   async listLedger(query: LedgerQuery = {}) {
     const out: LedgerEntry[] = [];
-    for (let offset = 0; ; offset += PAGE_SIZE) {
-      let q = this.db.from("points_ledger").select("*").order("created_at").order("id");
+    const start = query.offset ?? 0;
+    for (let offset = start; ; offset += PAGE_SIZE) {
+      let q = this.db
+        .from("points_ledger")
+        .select("*")
+        .order("created_at", { ascending: !query.newestFirst })
+        .order("id", { ascending: !query.newestFirst });
       if (query.personId) q = q.eq("person_id", query.personId);
       if (query.giverId) q = q.eq("kind", "give").eq("giver_id", query.giverId);
       if (query.kinds) q = q.in("kind", query.kinds);
       if (query.from) q = q.gte("created_at", query.from.toISOString());
       if (query.to) q = q.lt("created_at", query.to.toISOString());
-      const rows = check(await q.range(offset, offset + PAGE_SIZE - 1), "list ledger") as LedgerRow[];
+      const pageSize = query.limit !== undefined ? Math.min(PAGE_SIZE, query.limit - out.length) : PAGE_SIZE;
+      if (pageSize <= 0) break;
+      const rows = check(await q.range(offset, offset + pageSize - 1), "list ledger") as LedgerRow[];
       out.push(...rows.map(toLedger));
-      if (rows.length < PAGE_SIZE) break;
+      if (rows.length < pageSize || (query.limit !== undefined && out.length >= query.limit)) break;
     }
     return out;
+  }
+
+  async pointsBalances() {
+    const rows = await allRows<{ person_id: string; earned: number; held: number; spent: number; available: number }>("points balances", () =>
+      this.db.rpc("points_balances").select("*").order("person_id"),
+    );
+    return rows.map((r) => ({ personId: r.person_id, earned: r.earned, held: r.held, spent: r.spent, available: r.available }));
   }
 
   async pointsLeaderboard(query: { from?: Date; to?: Date; limit: number }) {
@@ -797,9 +846,11 @@ export class SupabaseStore implements KudosStore {
   // ---------------------------------------------------------------------------
 
   async listPrizes(query: PrizeQuery = {}) {
-    let q = this.db.from("prizes").select(PRIZE_SELECT).order("sort_order").order("name");
-    if (!query.includeHidden) q = q.eq("is_published", true).eq("is_archived", false);
-    return (check(await q, "list prizes") as PrizeRow[]).map(toPrize);
+    const rows = await allRows<PrizeRow>("list prizes", () => {
+      const q = this.db.from("prizes").select(PRIZE_SELECT).order("sort_order").order("name").order("id");
+      return query.includeHidden ? q : q.eq("is_published", true).eq("is_archived", false);
+    });
+    return rows.map(toPrize);
   }
 
   async getPrize(id: string) {
@@ -933,6 +984,7 @@ export class SupabaseStore implements KudosStore {
     const out: Redemption[] = [];
     for (let offset = 0; ; offset += PAGE_SIZE) {
       let q = this.db.from("redemptions").select("*").order("requested_at", { ascending: false }).order("id");
+      if (query.ids) q = q.in("id", query.ids);
       if (query.personId) q = q.eq("person_id", query.personId);
       if (query.statuses) q = q.in("status", query.statuses);
       if (query.from) q = q.gte("requested_at", query.from.toISOString());

@@ -7,8 +7,8 @@ import { appTimezone } from "@/lib/config";
 import { getUserStore } from "@/lib/data";
 import type { LedgerEntry, Person, Redemption } from "@/lib/domain/types";
 import { formatDateTime } from "@/lib/format";
-import { ALLOWANCE_PERIODS, effectiveGiving, PERIOD_NAMES, periodPhrase, type EffectiveGiving } from "@/lib/points/giving";
-import { allowanceSummary, balanceOf, formatUsd, monthWindow, spendEstimate, totalOf, type AllowanceSummary } from "@/lib/points/math";
+import { ALLOWANCE_PERIODS, allowanceWindow, effectiveGiving, PERIOD_NAMES, periodPhrase, type EffectiveGiving } from "@/lib/points/giving";
+import { allowanceSummary, formatUsd, monthWindow, spendEstimate, totalOf, type AllowanceSummary } from "@/lib/points/math";
 import { formatCalendarDate } from "@/lib/time/zoned";
 import { adjustPointsAction, bulkAdjustPointsAction, resetAllowancesAction, savePersonGivingAction } from "../points-actions";
 
@@ -95,37 +95,54 @@ export default async function PointsAdminPage({ searchParams }: { searchParams?:
   const requested = (await searchParams)?.tab;
   const tab: Tab = TABS.some((t) => t.id === requested) ? (requested as Tab) : "balances";
   const store = await getUserStore();
-  const [ledger, people, redemptions, settings, overrides] = await Promise.all([
-    store.listLedger(),
-    store.listPeople(),
-    store.listRedemptions(),
-    store.getSettings(),
-    store.listPersonGiving(),
-  ]);
   const timeZone = appTimezone();
   const now = new Date();
   const month = monthWindow(now, timeZone);
+  // Bounded reads: balances are added up in the database, and only this month's activity, the
+  // gives inside current allowance windows and the latest entries are loaded (never the whole ledger).
+  const [balanceRows, people, settings, overrides, recent, monthEntries] = await Promise.all([
+    store.pointsBalances(),
+    store.listPeople(),
+    store.getSettings(),
+    store.listPersonGiving(),
+    store.listLedger({ newestFirst: true, limit: RECENT }),
+    store.listLedger({ kinds: ["give", "spend"], from: month.start, to: month.end }),
+  ]);
   const active = people.filter((p) => p.isActive && !p.isBot);
   const peopleById = new Map(people.map((p) => [p.id, p]));
-  const redemptionsById = new Map(redemptions.map((r) => [r.id, r]));
   const ownById = new Map(overrides.map((o) => [o.personId, o]));
   const givingById = new Map(active.map((p) => [p.id, effectiveGiving(settings, ownById.get(p.id))]));
+  // The earliest window anyone's allowance counts from (null: a manual period never reset, so all of it).
+  const starts = active.flatMap((p) => {
+    const g = givingById.get(p.id)!;
+    return g.canGive ? [allowanceWindow(now, timeZone, g.period, g.resetAt).start] : [];
+  });
+  const since = starts.includes(null) ? undefined : (starts as Date[]).reduce<Date | undefined>((a, b) => (!a || b < a ? b : a), undefined);
+  const redemptionIds = [...new Set(recent.flatMap((e) => (e.redemptionId ? [e.redemptionId] : [])))];
+  const [gives, redemptions] = await Promise.all([
+    starts.length > 0 ? store.listLedger({ kinds: ["give"], from: since }) : Promise.resolve([]),
+    redemptionIds.length > 0 ? store.listRedemptions({ ids: redemptionIds }) : Promise.resolve([]),
+  ]);
+  const redemptionsById = new Map(redemptions.map((r) => [r.id, r]));
   // "used / allowance" only for people who can give.
   const allowanceById = new Map(
     active.map((p) => {
       const giving = givingById.get(p.id)!;
-      return [p.id, giving.canGive ? allowanceSummary(ledger, p.id, giving, now, timeZone) : null];
+      return [p.id, giving.canGive ? allowanceSummary(gives, p.id, giving, now, timeZone) : null];
     }),
   );
+  const balanceById = new Map(balanceRows.map((b) => [b.personId, b]));
   const balances = active
-    .map((p) => ({ person: p, ...balanceOf(ledger, p.id), allowance: allowanceById.get(p.id) ?? null }))
+    .map((p) => {
+      const { earned = 0, held = 0, spent = 0, available = 0 } = balanceById.get(p.id) ?? {};
+      return { person: p, earned, held, spent, available, allowance: allowanceById.get(p.id) ?? null };
+    })
     .sort((a, b) => b.available - a.available || a.person.displayName.localeCompare(b.person.displayName));
   const availableById = new Map(balances.map((b) => [b.person.id, b.available]));
   const byName = [...active].sort((a, b) => (a.realName ?? a.displayName).localeCompare(b.realName ?? b.displayName));
   const defaults = { amount: settings.monthlyAllowance, period: PERIOD_NAMES[settings.allowancePeriod] };
-  const estimate = spendEstimate(ledger, month, settings.dollarsPerPoint);
+  const estimate = spendEstimate(monthEntries, month, settings.dollarsPerPoint);
   const outstanding = balances.reduce((n, b) => n + b.available + b.held, 0);
-  const recent = [...ledger].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()).slice(0, RECENT);
 
   return (
     <main>
@@ -154,7 +171,7 @@ export default async function PointsAdminPage({ searchParams }: { searchParams?:
       {/* Every section is in the page; only the chosen one shows (links work without JavaScript). */}
       <div id="balances" className="tab-panel" hidden={tab !== "balances"}>
         <div className="stat-row">
-          <StatTile label="Given this month" value={totalOf(ledger, "give", month).toLocaleString("en-US")} note="points, with kudos" />
+          <StatTile label="Given this month" value={totalOf(monthEntries, "give", month).toLocaleString("en-US")} note="points, with kudos" />
           <StatTile label="Redeemed this month" value={estimate.points.toLocaleString("en-US")} note="points spent on placed orders" />
           <StatTile label="Spend estimate this month" value={formatUsd(estimate.dollars)} note={`at ${formatUsd(settings.dollarsPerPoint)} a point`} />
           <StatTile label="Unspent balances" value={outstanding.toLocaleString("en-US")} note={`≈ ${formatUsd(outstanding * settings.dollarsPerPoint)} if all redeemed`} />

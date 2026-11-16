@@ -100,7 +100,7 @@ export function newRequestNotice(r: Redemption, requester: Person, note: string 
 /** DM the requester about their redemption's current status (no-op if they have no Slack id). */
 export async function notifyRequester(deps: NotifyDeps, r: Redemption): Promise<NotifyResult> {
   const result: NotifyResult = { sent: 0, errors: [] };
-  const person = (await deps.store.listPeople()).find((p) => p.id === r.personId);
+  const person = await deps.store.getPerson(r.personId);
   if (!person?.slackUserId) return result;
   try {
     // Send the code once: when it's shipped, or on delivery if it skipped the shipped step.
@@ -117,13 +117,12 @@ export async function notifyRequester(deps: NotifyDeps, r: Redemption): Promise<
 /** Tell admins about a new request: the fulfillment channel if set, otherwise a DM to each admin in Slack. */
 export async function notifyAdminsOfRequest(deps: NotifyDeps, r: Redemption, note: string | null = null): Promise<NotifyResult> {
   const result: NotifyResult = { sent: 0, errors: [] };
-  const [settings, people] = await Promise.all([deps.store.getSettings(), deps.store.listPeople()]);
-  const requester = people.find((p) => p.id === r.personId);
+  const [settings, requester] = await Promise.all([deps.store.getSettings(), deps.store.getPerson(r.personId)]);
   if (!requester) return { ...result, errors: ["requester not found"] };
   const message = newRequestNotice(r, requester, note);
   const targets = settings.fulfillmentChannelId
     ? [settings.fulfillmentChannelId]
-    : people.filter((p) => p.isActive && p.slackUserId && isAdminEmail(p.email)).map((p) => p.slackUserId!);
+    : (await deps.store.listPeople()).filter((p) => p.isActive && p.slackUserId && isAdminEmail(p.email)).map((p) => p.slackUserId!);
   if (targets.length === 0) result.errors.push("no fulfillment channel set and no admin is linked to Slack");
   for (const channel of targets) {
     try {

@@ -58,7 +58,19 @@ export interface KudosQuery {
   to?: Date;
   /** Kudos given or received by this person. */
   personId?: string;
+  /** Kudos this person received. */
+  receivedBy?: string;
+  /** Kudos this person gave. */
+  givenBy?: string;
   limit?: number;
+}
+
+/** One person's kudos totals (person_kudos_counts()). */
+export interface KudosCounts {
+  received: number;
+  given: number;
+  /** Different people who gave them kudos. */
+  givers: number;
 }
 
 export type ValueInput = Pick<CompanyValue, "name" | "emoji" | "description" | "sortOrder" | "isActive">;
@@ -88,6 +100,20 @@ export interface LedgerQuery {
   from?: Date;
   /** Exclusive. */
   to?: Date;
+  /** Newest first instead of oldest first (with `limit`: the latest entries). */
+  newestFirst?: boolean;
+  limit?: number;
+  /** Skip this many (for exports read page by page). */
+  offset?: number;
+}
+
+/** A person's balance, added up from the ledger (points_balances(); mirrors balanceOf()). */
+export interface PointsBalanceRow {
+  personId: string;
+  earned: number;
+  held: number;
+  spent: number;
+  available: number;
 }
 
 export interface NewKudosWithPoints extends NewKudos {
@@ -177,6 +203,8 @@ export interface PrizeImageInput {
 }
 
 export interface RedemptionQuery {
+  /** Only these redemptions. */
+  ids?: string[];
   personId?: string;
   statuses?: RedemptionStatus[];
   /** Requested at or after. */
@@ -233,7 +261,10 @@ export interface ProviderAttemptInput {
  * MemoryStore (tests and local demo mode).
  */
 export interface KudosStore {
+  /** Everyone in the directory (all pages). */
   listPeople(): Promise<Person[]>;
+  /** One person by id (use this instead of searching listPeople()). */
+  getPerson(id: string): Promise<Person | null>;
   getPeopleBySlackIds(slackUserIds: string[]): Promise<Person[]>;
   getPersonByEmail(email: string): Promise<Person | null>;
   /** Insert or update by Slack id; links an existing person with the same email. */
@@ -252,6 +283,8 @@ export interface KudosStore {
   setKudosSlackMessage(kudosId: string, channelId: string, ts: string): Promise<void>;
   /** Newest first. */
   listKudos(query?: KudosQuery): Promise<Kudos[]>;
+  /** How many kudos a person received and gave (without loading them). */
+  kudosCounts(personId: string): Promise<KudosCounts>;
 
   listCelebrations(): Promise<CelebrationDate[]>;
   setCelebration(input: CelebrationDate): Promise<void>;
@@ -265,6 +298,8 @@ export interface KudosStore {
   getPointsConfig(): Promise<PointsConfig>;
   /** Oldest first. With a member's session, RLS limits this to their own entries. */
   listLedger(query?: LedgerQuery): Promise<LedgerEntry[]>;
+  /** Every person's balance, added up in the database. With a member's session, RLS limits it to their own. */
+  pointsBalances(): Promise<PointsBalanceRow[]>;
   /** Points received in kudos per person (totals only), most first. */
   pointsLeaderboard(query: { from?: Date; to?: Date; limit: number }): Promise<LeaderboardRow[]>;
   /** Saves the kudos, its recipients and the give entries atomically, within the allowance (once per Slack request key). */

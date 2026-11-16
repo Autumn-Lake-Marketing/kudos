@@ -512,7 +512,7 @@ export async function savePersonGivingAction(_prev: ActionResult, formData: Form
   let name = "them";
   try {
     const { store } = await getAdminDeps();
-    const person = (await store.listPeople()).find((p) => p.id === personId);
+    const person = await store.getPerson(personId);
     if (!person) return { ok: false, message: "That person isn't in the directory anymore." };
     name = person.realName ?? person.displayName;
     const own = await store.getPersonGiving(personId);
@@ -537,7 +537,7 @@ export async function resetAllowancesAction(_prev: ActionResult, formData: FormD
   const personId = text(formData, "personId") || null;
   try {
     const { store } = await getAdminDeps();
-    if (personId && !(await store.listPeople()).some((p) => p.id === personId)) return { ok: false, message: "That person isn't in the directory anymore." };
+    if (personId && !(await store.getPerson(personId))) return { ok: false, message: "That person isn't in the directory anymore." };
     await store.resetAllowances(personId);
   } catch (error) {
     return { ok: false, message: `Couldn't reset: ${errorMessage(error)}` };

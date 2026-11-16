@@ -32,13 +32,14 @@ export default async function HomePage({ searchParams }: { searchParams?: Promis
     store.listKudos({ limit: shown.feed + 1 }),
     store.getPointsConfig(),
   ]);
-  const [mine, points] = await Promise.all([
-    me ? store.listKudos({ personId: me.id }) : Promise.resolve([]),
+  // Only what's shown (plus one, to know there's more) and the totals: never the whole history.
+  const [received, given, counts, points] = await Promise.all([
+    me ? store.listKudos({ receivedBy: me.id, limit: shown.received + 1 }) : Promise.resolve([]),
+    me ? store.listKudos({ givenBy: me.id, limit: shown.given + 1 }) : Promise.resolve([]),
+    me ? store.kudosCounts(me.id) : Promise.resolve({ received: 0, given: 0, givers: 0 }),
     // Points off: no balance or allowance anywhere (Phase 1 home page).
     me && config.pointsEnabled ? pointsSnapshot(store, me.id, new Date(), appTimezone()) : Promise.resolve(null),
   ]);
-  const received = mine.filter((k) => me && k.recipientIds.includes(me.id));
-  const given = mine.filter((k) => me && k.giverId === me.id);
   const feed = listWindow(latest, shown.feed, FEED_WINDOW);
   const receivedList = listWindow(received, shown.received, MINE_WINDOW);
   const givenList = listWindow(given, shown.given, MINE_WINDOW);
@@ -76,9 +77,9 @@ export default async function HomePage({ searchParams }: { searchParams?: Promis
           </div>
         ) : (
           <div className="stat-row home-stats">
-            <StatTile label="Kudos received" value={String(received.length)} note="All time" />
-            <StatTile label="Kudos given" value={String(given.length)} note="All time" />
-            <StatTile label="People who thanked you" value={String(new Set(received.map((k) => k.giverId)).size)} />
+            <StatTile label="Kudos received" value={String(counts.received)} note="All time" />
+            <StatTile label="Kudos given" value={String(counts.given)} note="All time" />
+            <StatTile label="People who thanked you" value={String(counts.givers)} />
           </div>
         )}
 
