@@ -10,7 +10,7 @@ into `feat/kudos-phase1`, never `main`.
 - [x] 1. Setup: worktree, branch and base confirmed; this checklist; `vercel.json` `git.deploymentEnabled["feat/kudos-review-fixes"] = false`
 - [x] 2. Cherry-pick `409b433` (PR #7) as `a2f8a93` and verify K1 / K2 (both tests fail on `5998e83` code, pass after); pinned the clock in the Analytics page tests (one failed on `5998e83` from Nov 16 on, because the 12-month window follows the real date)
 - [x] 3. High: F1, F2, F3 (migration `20261116000100_slack_idempotency.sql`; F20 SQL checks and the F8 lock change landed in the same function rewrite)
-- [ ] 4. Medium data/concurrency: F4, F5, F6, F8, F11, F12, F13, F15, F16, F17
+- [x] 4. Medium data/concurrency: F4, F5, F6, F8, F11, F12, F13, F15, F17 (`7288656`, `79c17c5`; migrations `…0200_bounded_reads`, `…0300_points_safety`, `…0400_save_prize`). F16 moved to step 5 (same SQL function as F7 / F22)
 - [ ] 5. Medium auth/integration: F7, F9, F10, F14
 - [ ] 6. Low: F18–F29
 - [ ] 7. Migrations reviewed and listed; README / CLAUDE.md updated
@@ -24,20 +24,20 @@ into `feat/kudos-phase1`, never `main`.
 - [x] F1 Slack kudos idempotency · `e5fe299` · `test/db/kudos-idempotency.test.ts`, `test/slack/idempotency.test.ts`
 - [x] F2 open access production guard · `e5fe299` · `test/open-access.test.ts`, `src/lib/open-access.test.ts`
 - [x] F3 no refund on uncertain Tremendous lookup · `e5fe299` · `test/tremendous-fulfil.test.ts` ("F3: …")
-- [ ] F4 recap / celebration double posts
-- [ ] F5 home received-kudos query
-- [ ] F6 1000-row truncation + `getPerson`
+- [x] F4 recap / celebration double posts · `79c17c5` · `test/cron-claims.test.ts`
+- [x] F5 home received-kudos query · `7288656` · `test/db/bounded-reads.test.ts` (1,200 received, PGlite), `test/bounded-pages.test.ts`
+- [x] F6 1000-row truncation + `getPerson` · `7288656` · `test/supabase-store.test.ts` (fake PostgREST capped at 1000 rows)
 - [ ] F7 Slack guests / external users
-- [ ] F8 reciprocal-gift deadlock
+- [x] F8 reciprocal-gift deadlock · `e5fe299` (kudos) + `79c17c5` (checkout, adjustments) · `test/db-pg/concurrency.test.ts` (fails with the old `for update`), `test/db/points-safety.test.ts` (static)
 - [ ] F9 open redirect
 - [ ] F10 vendor order stays with vendor
-- [ ] F11 prize save atomicity + limits
-- [ ] F12 idempotent admin point adjustments
-- [ ] F13 snapshot Tremendous product at request time
+- [x] F11 prize save atomicity + limits · `79c17c5` · `test/db/save-prize.test.ts`, `test/prize-save.test.ts`
+- [x] F12 idempotent admin point adjustments · `79c17c5` · `test/db/points-safety.test.ts`, `test/bulk-points.test.ts` ("F12: …"), `test/action-form.test.ts`, `test/db-pg/concurrency.test.ts`
+- [x] F13 snapshot Tremendous product at request time · `79c17c5` · `test/db/points-safety.test.ts`, `test/tremendous-fulfil.test.ts` ("F13: …")
 - [ ] F14 admin actions without Slack
-- [ ] F15 multi-connection Postgres suite + CI service
+- [x] F15 multi-connection Postgres suite + CI service · `79c17c5` · `test/db-pg/concurrency.test.ts` (allowance, checkout, stock, reciprocal gifts, F1, F12); `.github/workflows/ci.yml` `postgres:16` service
 - [ ] F16 person upsert race
-- [ ] F17 unbounded loads
+- [x] F17 unbounded loads · `7288656` · `test/bounded-pages.test.ts` (home, Admin > Points, streamed ledger CSV), `test/db/bounded-reads.test.ts`
 - [ ] F18 `points_config()` guard
 - [ ] F19 concurrent Mark ordered
 - [x] F20 SQL active / not-bot checks · `e5fe299` · `test/db/kudos-idempotency.test.ts` ("F20: …"); MemoryStore mirrors it
@@ -90,6 +90,35 @@ into `feat/kudos-phase1`, never `main`.
   that external id). A 404 for a known Tremendous order id is uncertain (another account or base
   URL). Every other lookup failure on a pending order keeps it pending; only a successful lookup
   returning FAILED / CANCELED marks it failed.
+
+- **F4: claim first, by a conditional update of the existing settings markers** (no new table):
+  `update settings set last_… = <week> where last_… is null or last_… <> <week>`; only the run
+  that gets a row back posts. A failed post (or a day with nothing to celebrate) puts the old value
+  back. Trade-off: a run that dies between the claim and the post skips that week rather than
+  posting twice.
+- **F5 / F17: new read-only SQL functions** `received_kudos()`, `person_kudos_counts()` and
+  `points_balances()` (security invoker, so RLS applies as before). Admin > Points reads balances
+  from `points_balances()`, this month's gives/spends, the gives inside current allowance windows
+  and the latest 40 entries, and only the redemptions those 40 mention. The ledger CSV streams in
+  pages of 1,000 (same file as before). `pointsSnapshot()` still reads one person's own ledger.
+- **F8 covers every person lock**, not only the giver in `create_kudos_with_points()`: checkout and
+  adjustments take the same lock and could deadlock with a give the same way.
+- **F11: the app still plans the change** (`syncChildren()`, unchanged) and `save_prize()` applies
+  it in one transaction. It is "security invoker" and service-role only, like every other write
+  function here (so the prize actions now use the service-role writer after `assertAdmin()`).
+  Photos are uploaded first under a pre-chosen prize id, then their rows go into the same
+  transaction; a failed save leaves at most an unused file. The celebration import is now one
+  upsert statement (all rows or none) instead of per-row results.
+- **F12: wrappers and a `points_requests` table**, not new arguments (same "safe to run twice"
+  reason as F1). The key is required: an old page without one is told to reload. The forms get a
+  fresh key from the server and make a new one after each success, so a second deliberate
+  adjustment is never mistaken for a repeat.
+- **F13: a request made before its amount was mapped** (snapshot without a product) uses the
+  amount's current mapping when it's ordered, so mapping it afterwards still works. One existing
+  test un-mapped the product after the request; it now un-maps it before (same intent).
+- **F15: local runs.** The suite skips without `KUDOS_TEST_DATABASE_URL`. I ran it against a
+  throwaway Postgres 17 in my scratchpad (not part of the repo); CI uses the `postgres:16` service.
+- **New dev dependency:** `pg` / `@types/pg` 8.23.1 (tests only).
 
 ## Needs Avi / staging
 
