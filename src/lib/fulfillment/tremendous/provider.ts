@@ -9,7 +9,6 @@
  * The reward link comes back to Kudos, which saves it like a gift-card code and DMs it to the
  * requester; Tremendous never emails anyone.
  */
-import type { PrizeDenomination } from "@/lib/domain/types";
 import { formatDenomination } from "@/lib/points/catalogue";
 import {
   ProviderConfigError,
@@ -102,16 +101,24 @@ export class TremendousGiftCardProvider implements FulfillmentProvider {
     return new TremendousClient(config.config, this.fetchImpl);
   }
 
-  private denomination(order: FulfillmentOrder): PrizeDenomination & { tremendousProductId: string } {
-    const denom = order.prize.denominations.find((d) => d.id === order.redemption.denominationId);
-    if (!denom) throw new ProviderConfigError(this.id, "This request has no gift card amount, so it can't be ordered from Tremendous. Nothing was ordered.");
-    if (!denom.tremendousProductId || !TREMENDOUS_ID.test(denom.tremendousProductId)) {
+  /**
+   * The product and face value to buy: the snapshot taken when it was requested (review F13), so
+   * re-mapping the amount afterwards can't change what this request gets. A request made before
+   * the amount was mapped (or before snapshots existed) uses the amount's current mapping.
+   */
+  private denomination(order: FulfillmentOrder): { productId: string; valueCents: number } {
+    const r = order.redemption;
+    const denom = order.prize.denominations.find((d) => d.id === r.denominationId);
+    if (!denom && !r.valueCents) throw new ProviderConfigError(this.id, "This request has no gift card amount, so it can't be ordered from Tremendous. Nothing was ordered.");
+    const valueCents = r.valueCents ?? denom!.valueCents;
+    const productId = r.tremendousProductId ?? denom?.tremendousProductId ?? null;
+    if (!productId || !TREMENDOUS_ID.test(productId)) {
       throw new ProviderConfigError(
         this.id,
-        `The ${formatDenomination(denom.valueCents)} amount of “${order.prize.name}” isn't linked to a Tremendous product yet. Pick its gift card from the catalog on the prize's edit page, then retry. Nothing was ordered.`,
+        `The ${formatDenomination(valueCents)} amount of “${order.prize.name}” isn't linked to a Tremendous product yet. Pick its gift card from the catalog on the prize's edit page, then retry. Nothing was ordered.`,
       );
     }
-    return denom as PrizeDenomination & { tremendousProductId: string };
+    return { productId, valueCents };
   }
 
   /**
@@ -161,7 +168,7 @@ export class TremendousGiftCardProvider implements FulfillmentProvider {
       placed = (
         await client.createOrder({
           externalId: order.redemption.id,
-          productId: denom.tremendousProductId,
+          productId: denom.productId,
           denomination: denom.valueCents / 100,
           currencyCode: CURRENCY,
           recipient: { name: order.person.realName ?? order.person.displayName, email: order.person.email },

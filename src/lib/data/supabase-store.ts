@@ -42,6 +42,8 @@ import {
   type ProviderAttemptInput,
   type RedemptionQuery,
   type RedemptionTransitionInput,
+  type RunMarker,
+  type SavePrizeOptions,
   type SavedKudos,
   type SlackPersonInput,
   type ValueInput,
@@ -222,9 +224,12 @@ interface RedemptionRow {
   delivered_at: string | null;
   declined_at: string | null;
   request_key?: string | null;
+  tremendous_product_id?: string | null;
+  value_cents?: number | null;
 }
 
 const PAGE_SIZE = 1000;
+const RUN_MARKER_COLUMNS = { lastRecapWeekStart: "last_recap_week_start", lastCelebrationsDate: "last_celebrations_date" } as const;
 const PRIZE_SELECT = "*, prize_denominations(*), prize_variants(*), prize_images(*)";
 /** Signed prize image URLs last an hour (pages are rendered per request). */
 const SIGNED_URL_SECONDS = 3600;
@@ -340,6 +345,8 @@ function toRedemption(r: RedemptionRow): Redemption {
     deliveredAt: date(r.delivered_at),
     declinedAt: date(r.declined_at),
     requestKey: r.request_key ?? null,
+    tremendousProductId: r.tremendous_product_id ?? null,
+    valueCents: r.value_cents ?? null,
   };
 }
 
@@ -677,6 +684,16 @@ export class SupabaseStore implements KudosStore {
     if (res.error) throw new Error(`save celebration: ${res.error.message}`);
   }
 
+  async setCelebrations(inputs: CelebrationDate[]) {
+    if (inputs.length === 0) return;
+    // One upsert statement is one transaction: the whole import saves, or none of it.
+    const res = await this.db.from("celebrations").upsert(
+      inputs.map((c) => ({ person_id: c.personId, kind: c.kind, month: c.month, day: c.day, year: c.year })),
+      { onConflict: "person_id,kind" },
+    );
+    if (res.error) throw new Error(`save celebrations: ${res.error.message}`);
+  }
+
   async clearCelebration(personId: string, kind: CelebrationKind) {
     const res = await this.db.from("celebrations").delete().eq("person_id", personId).eq("kind", kind);
     if (res.error) throw new Error(`clear celebration: ${res.error.message}`);
@@ -693,6 +710,25 @@ export class SupabaseStore implements KudosStore {
         "update settings",
       ) as SettingsRow,
     );
+  }
+
+  async claimRunMarker(marker: RunMarker, key: string) {
+    const column = RUN_MARKER_COLUMNS[marker];
+    // One statement: only the run that actually moves the marker gets a row back.
+    const res = await this.db
+      .from("settings")
+      .update({ [column]: key })
+      .eq("id", true)
+      .or(`${column}.is.null,${column}.neq.${key}`)
+      .select("id");
+    if (res.error) throw new Error(`claim ${column}: ${res.error.message}`);
+    return (res.data ?? []).length === 1;
+  }
+
+  async releaseRunMarker(marker: RunMarker, key: string, previous: string | null) {
+    const column = RUN_MARKER_COLUMNS[marker];
+    const res = await this.db.from("settings").update({ [column]: previous }).eq("id", true).eq(column, key);
+    if (res.error) throw new Error(`release ${column}: ${res.error.message}`);
   }
 
   // ---------------------------------------------------------------------------
@@ -833,6 +869,34 @@ export class SupabaseStore implements KudosStore {
     );
   }
 
+  async adjustPointsOnce(input: PointsAdjustmentInput & { requestKey: string }) {
+    const done = rpcResult<{ created: boolean; entries: LedgerRow[] }>(
+      await this.db.rpc("adjust_points_once", {
+        p_request_key: input.requestKey,
+        p_person_id: input.personId,
+        p_amount: input.amount,
+        p_reason: input.reason,
+        p_actor: input.actor,
+      }),
+      "adjust points",
+    );
+    return { created: done.created, entry: toLedger(done.entries[0]!) };
+  }
+
+  async adjustPointsBulkOnce(input: BulkAdjustmentInput & { requestKey: string }) {
+    const done = rpcResult<{ created: boolean; entries: LedgerRow[] }>(
+      await this.db.rpc("adjust_points_bulk_once", {
+        p_request_key: input.requestKey,
+        p_person_ids: input.personIds,
+        p_amount: input.amount,
+        p_reason: input.reason,
+        p_actor: input.actor,
+      }),
+      "adjust points",
+    );
+    return { created: done.created, entries: done.entries.map(toLedger) };
+  }
+
   async adjustPointsBulk(input: BulkAdjustmentInput) {
     const rows = rpcResult<LedgerRow[]>(
       await this.db.rpc("adjust_points_bulk", { p_person_ids: input.personIds, p_amount: input.amount, p_reason: input.reason, p_actor: input.actor }),
@@ -859,71 +923,50 @@ export class SupabaseStore implements KudosStore {
     return res.data ? toPrize(res.data as PrizeRow) : null;
   }
 
-  async savePrize(id: string | null, input: PrizeInput) {
-    let prizeId = id;
-    if (prizeId) {
-      const columns: Partial<ReturnType<typeof prizeColumns>> = prizeColumns(input);
-      // Unchanged stock field: keep the current value (requests may have reserved units since).
-      if (input.stockWas !== undefined && input.stock === input.stockWas) delete columns.stock;
-      check(await this.db.from("prizes").update(columns).eq("id", prizeId).select("id").single(), "update prize");
-    } else {
-      prizeId = (check(await this.db.from("prizes").insert(prizeColumns(input)).select("id").single(), "create prize") as { id: string }).id;
-    }
-    const existing = (await this.getPrize(prizeId))!;
+  async savePrize(id: string | null, input: PrizeInput, options: SavePrizeOptions = {}) {
+    // The change is worked out here (as before) and applied by save_prize() in one transaction.
+    const existing = id ? await this.getPrize(id) : null;
+    if (id && !existing) throw new Error("That prize doesn't exist anymore");
+    const prizeId = id ?? options.newId ?? crypto.randomUUID();
+    const prize: Record<string, unknown> = prizeColumns(input);
+    // Unchanged stock field: keep the current value (requests may have reserved units since).
+    if (existing && input.stockWas !== undefined && input.stock === input.stockWas) delete prize.stock;
 
-    const denoms = syncChildren(existing.denominations, input.denominations, denominationKey, denominationKey);
-    for (const u of denoms.update) {
-      const patch: Record<string, unknown> = { point_cost: u.input.pointCost, is_active: u.input.isActive, sort_order: u.sortOrder };
-      // Left out = keep the saved product mapping.
-      if (u.input.tremendousProductId !== undefined) patch.tremendous_product_id = u.input.tremendousProductId;
-      const res = await this.db.from("prize_denominations").update(patch).eq("id", u.id);
-      if (res.error) throw new Error(`save amount: ${res.error.message}`);
-    }
-    if (denoms.insert.length > 0) {
-      const res = await this.db.from("prize_denominations").insert(
-        denoms.insert.map((i) => ({
-          prize_id: prizeId,
+    const denoms = syncChildren(existing?.denominations ?? [], input.denominations, denominationKey, denominationKey);
+    const variants = syncChildren(existing?.variants ?? [], input.variants, variantKey, variantKey);
+    const plan = {
+      prize,
+      denominations: {
+        update: denoms.update.map((u) => ({
+          id: u.id,
+          point_cost: u.input.pointCost,
+          is_active: u.input.isActive,
+          sort_order: u.sortOrder,
+          // Left out = keep the saved product mapping.
+          ...(u.input.tremendousProductId !== undefined ? { tremendous_product_id: u.input.tremendousProductId } : {}),
+        })),
+        insert: denoms.insert.map((i) => ({
           value_cents: i.input.valueCents,
           point_cost: i.input.pointCost,
           is_active: i.input.isActive,
           sort_order: i.sortOrder,
           tremendous_product_id: i.input.tremendousProductId ?? null,
         })),
-      );
-      if (res.error) throw new Error(`add amount: ${res.error.message}`);
-    }
-    if (denoms.deactivate.length > 0) {
-      const res = await this.db.from("prize_denominations").update({ is_active: false }).in("id", denoms.deactivate);
-      if (res.error) throw new Error(`retire amount: ${res.error.message}`);
-    }
-
-    const variants = syncChildren(existing.variants, input.variants, variantKey, variantKey);
-    for (const u of variants.update) {
-      // The size and color are the row's key and never change; only stock, order and status do.
-      const keep = stockToSave(u.input, u.input.id === u.id, Number.NaN);
-      const patch: Record<string, unknown> = { is_active: u.input.isActive, sort_order: u.sortOrder };
-      if (!Number.isNaN(keep)) patch.stock = keep;
-      const res = await this.db.from("prize_variants").update(patch).eq("id", u.id);
-      if (res.error) throw new Error(`save variant: ${res.error.message}`);
-    }
-    if (variants.insert.length > 0) {
-      const res = await this.db.from("prize_variants").insert(
-        variants.insert.map((i) => ({
-          prize_id: prizeId,
-          size: i.input.size.trim(),
-          color: i.input.color.trim(),
-          stock: i.input.stock,
-          is_active: i.input.isActive,
-          sort_order: i.sortOrder,
-        })),
-      );
-      if (res.error) throw new Error(`add variant: ${res.error.message}`);
-    }
-    if (variants.deactivate.length > 0) {
-      const res = await this.db.from("prize_variants").update({ is_active: false }).in("id", variants.deactivate);
-      if (res.error) throw new Error(`retire variant: ${res.error.message}`);
-    }
-
+        deactivate: denoms.deactivate,
+      },
+      variants: {
+        update: variants.update.map((u) => {
+          // The size and color are the row's key and never change; only stock, order and status do.
+          const keep = stockToSave(u.input, u.input.id === u.id, Number.NaN);
+          return { id: u.id, is_active: u.input.isActive, sort_order: u.sortOrder, ...(Number.isNaN(keep) ? {} : { stock: keep }) };
+        }),
+        insert: variants.insert.map((i) => ({ size: i.input.size.trim(), color: i.input.color.trim(), stock: i.input.stock, is_active: i.input.isActive, sort_order: i.sortOrder })),
+        deactivate: variants.deactivate,
+      },
+      images: (options.images ?? []).map((i) => ({ storage_path: i.storagePath, url: i.url, alt: i.alt })),
+    };
+    const res = await this.db.rpc("save_prize", { p_prize_id: prizeId, p_is_new: !existing, p_plan: plan });
+    if (res.error) throw new Error(`save prize: ${res.error.message}`);
     return (await this.getPrize(prizeId))!;
   }
 

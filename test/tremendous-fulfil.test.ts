@@ -258,8 +258,10 @@ describe("Tremendous on: failures stay approved, keep the hold, and retry safely
   });
 
   it("an amount with no product mapped fails clearly with no HTTP call, then works once it's mapped", async () => {
+    // Unmapped when requested (a request keeps the product it was asked for, review F13).
+    const amount = coffee.denominations.find((d) => d.valueCents === 2500)!;
+    amount.tremendousProductId = null;
     const id = await approvedGiftCard();
-    coffee.denominations.find((d) => d.id === get(id).denominationId)!.tremendousProductId = null;
     await expect(fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON)).rejects.toThrow(/isn't linked to a Tremendous product yet/);
     expect(get(id)).toMatchObject({ status: "approved", providerStatus: "failed", providerMessage: expect.stringMatching(/isn't linked/) });
     expect(fake.calls).toHaveLength(0);
@@ -551,5 +553,24 @@ describe("F3: no refund while a pending gift card may still go out", () => {
     await expect(fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON)).rejects.toThrow(/didn't accept the API key/);
     expect(get(id)).toMatchObject({ providerStatus: "failed" });
     expect(fake.purchases).toBe(0);
+  });
+});
+
+describe("F13: a request buys the gift card it was asked for", () => {
+  it("re-mapping the amount after checkout still orders the product snapshotted at request time", async () => {
+    const id = await approvedGiftCard();
+    expect(get(id)).toMatchObject({ tremendousProductId: "FAKECOFFEE1", valueCents: 2500 });
+    // The admin re-maps the $25 amount to another (fake) product and changes nothing else.
+    const amount = coffee.denominations.find((d) => d.id === get(id).denominationId)!;
+    const other = fake.products.find((p) => p.id !== "FAKECOFFEE1")!;
+    amount.tremendousProductId = other.id;
+    await fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON);
+    const sent = JSON.parse(fake.orders[0]!.payload) as { reward: { products: string[]; value: { denomination: number } } };
+    expect(sent.reward.products).toEqual(["FAKECOFFEE1"]);
+    expect(sent.reward.value.denomination).toBe(25);
+    // A new request (a minute later) takes the new mapping.
+    ctx.store.now = () => new Date(Date.now() + 2 * 60_000);
+    const next = await ctx.store.requestRedemption({ personId: requesterId, prizeId: coffee.id, denominationId: amount.id, variantId: null, shipping: null });
+    expect(next.tremendousProductId).toBe(other.id);
   });
 });

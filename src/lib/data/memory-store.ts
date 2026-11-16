@@ -23,7 +23,9 @@ import { denominationKey, stockToSave, syncChildren, variantKey } from "./prize-
 import {
   BULK_ADJUST_MAX,
   DUPLICATE_REQUEST_MESSAGE,
+  MAX_DENOMINATION_CENTS,
   DUPLICATE_REQUEST_WINDOW_MS,
+  POINTS_REQUEST_KEY,
   PointsRuleError,
   type BulkAdjustmentInput,
   type KudosQuery,
@@ -40,6 +42,8 @@ import {
   type ProviderAttemptInput,
   type RedemptionQuery,
   type RedemptionTransitionInput,
+  type RunMarker,
+  type SavePrizeOptions,
   type SavedKudos,
   type SlackPersonInput,
   type ValueInput,
@@ -93,6 +97,8 @@ export class MemoryStore implements KudosStore {
   slackRequestKeys = new Map<string, string>();
   /** Slack Events API event ids already handled (slack_event_receipts). */
   slackEvents = new Set<string>();
+  /** Admin > Points form keys → the ledger entries they made (points_requests). */
+  pointsRequests = new Map<string, string[]>();
   /** Checkout keys: "personId:key" → redemption id (redemptions.request_key). */
   requestKeys = new Map<string, string>();
   /** Gift-card codes, kept apart from redemptions like the redemption_codes table. */
@@ -280,6 +286,13 @@ export class MemoryStore implements KudosStore {
     else this.celebrations.push({ ...input });
   }
 
+  /** Mirrors the single upsert: every row checked first, then all saved (or none). */
+  async setCelebrations(inputs: CelebrationDate[]) {
+    const bad = inputs.find((c) => !this.people.some((p) => p.id === c.personId) || c.month < 1 || c.month > 12 || c.day < 1 || c.day > 31);
+    if (bad) throw new Error(`insert or update on table "celebrations" violates a constraint (person ${bad.personId})`);
+    for (const input of inputs) await this.setCelebration(input);
+  }
+
   async clearCelebration(personId: string, kind: CelebrationKind) {
     this.celebrations = this.celebrations.filter((c) => !(c.personId === personId && c.kind === kind));
   }
@@ -291,6 +304,17 @@ export class MemoryStore implements KudosStore {
   async updateSettings(patch: Partial<Settings>) {
     this.settings = { ...this.settings, ...patch };
     return { ...this.settings };
+  }
+
+  /** Mirrors the conditional update: checked and set with no await in between. */
+  async claimRunMarker(marker: RunMarker, key: string) {
+    if (this.settings[marker] === key) return false;
+    this.settings = { ...this.settings, [marker]: key };
+    return true;
+  }
+
+  async releaseRunMarker(marker: RunMarker, key: string, previous: string | null) {
+    if (this.settings[marker] === key) this.settings = { ...this.settings, [marker]: previous };
   }
 
   // ---------------------------------------------------------------------------
@@ -418,6 +442,30 @@ export class MemoryStore implements KudosStore {
     return { ...this.addLedger({ kind: "adjust", personId: input.personId, amount: input.amount, reason: input.reason.trim(), createdBy: input.actor }) };
   }
 
+  /** Mirrors adjust_points_once(). */
+  async adjustPointsOnce(input: PointsAdjustmentInput & { requestKey: string }) {
+    const seen = this.requestEntries(input.requestKey);
+    if (seen) return { created: false, entry: seen[0]! };
+    const entry = await this.adjustPoints(input);
+    this.pointsRequests.set(input.requestKey, [entry.id]);
+    return { created: true, entry };
+  }
+
+  /** Mirrors adjust_points_bulk_once(). */
+  async adjustPointsBulkOnce(input: BulkAdjustmentInput & { requestKey: string }) {
+    const seen = this.requestEntries(input.requestKey);
+    if (seen) return { created: false, entries: seen };
+    const entries = await this.adjustPointsBulk(input);
+    this.pointsRequests.set(input.requestKey, entries.map((e) => e.id));
+    return { created: true, entries };
+  }
+
+  private requestEntries(key: string): LedgerEntry[] | null {
+    if (!POINTS_REQUEST_KEY.test(key)) throw new PointsRuleError("This form is out of date. Reload the page and try again");
+    const ids = this.pointsRequests.get(key);
+    return ids ? this.ledger.filter((e) => ids.includes(e.id)).map((e) => ({ ...e })) : null;
+  }
+
   /** Mirrors adjust_points_bulk(): every check for everyone first, then all the rows. */
   async adjustPointsBulk(input: BulkAdjustmentInput) {
     if (!Number.isInteger(input.amount) || input.amount === 0) throw new PointsRuleError("Enter a points amount other than zero");
@@ -454,10 +502,14 @@ export class MemoryStore implements KudosStore {
     return prize ? clone(prize) : null;
   }
 
-  async savePrize(id: string | null, input: PrizeInput) {
+  /** Mirrors save_prize(): checked first, then applied with no await in between (all or nothing). */
+  async savePrize(id: string | null, input: PrizeInput, options: SavePrizeOptions = {}) {
     const existing = id ? this.prizes.find((p) => p.id === id) : undefined;
     if (id && !existing) throw new Error("Prize not found");
-    const prizeId = existing?.id ?? newId();
+    // The table checks (prize_denominations.value_cents 1..100,000,000).
+    const bad = input.denominations.find((d) => !Number.isInteger(d.valueCents) || d.valueCents < 1 || d.valueCents > MAX_DENOMINATION_CENTS);
+    if (bad) throw new Error(`new row for relation "prize_denominations" violates check constraint (value_cents ${bad.valueCents})`);
+    const prizeId = existing?.id ?? options.newId ?? newId();
     const denominations = (existing?.denominations ?? []).map((d) => ({ ...d }));
     const denomPlan = syncChildren(denominations, input.denominations, denominationKey, denominationKey);
     for (const id of denomPlan.deactivate) denominations.find((d) => d.id === id)!.isActive = false;
@@ -498,7 +550,10 @@ export class MemoryStore implements KudosStore {
       sortOrder: input.sortOrder,
       denominations,
       variants,
-      images: existing?.images ?? [],
+      images: [
+        ...(existing?.images ?? []),
+        ...(options.images ?? []).map((image, i) => ({ id: newId(), prizeId, ...image, sortOrder: (existing?.images.length ?? 0) + i })),
+      ],
       createdAt: existing?.createdAt ?? this.now(),
     };
     if (existing) Object.assign(existing, prize);
@@ -580,6 +635,7 @@ export class MemoryStore implements KudosStore {
 
     let cost: number;
     let label: string | null = null;
+    let snapshot: Pick<Redemption, "tremendousProductId" | "valueCents"> = { tremendousProductId: null, valueCents: null };
     let reserve: (() => void) | null = null;
     let shipping = null;
     if (prize.type === "gift_card") {
@@ -588,6 +644,7 @@ export class MemoryStore implements KudosStore {
       if (!denom) throw new PointsRuleError("Pick one of the gift card amounts");
       cost = denom.pointCost;
       label = formatDenomination(denom.valueCents);
+      snapshot = { tremendousProductId: denom.tremendousProductId ?? null, valueCents: denom.valueCents };
     } else if (prize.type === "apparel") {
       if (input.denominationId) throw new PointsRuleError("Apparel has sizes and colors, not amounts");
       const variant = prize.variants.find((v) => v.id === input.variantId && v.isActive);
@@ -665,6 +722,7 @@ export class MemoryStore implements KudosStore {
       deliveredAt: null,
       declinedAt: null,
       requestKey: input.requestKey ?? null,
+      ...snapshot,
     };
     this.redemptions.push(redemption);
     if (key) this.requestKeys.set(key, redemption.id);

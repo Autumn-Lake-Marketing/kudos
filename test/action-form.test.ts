@@ -55,7 +55,7 @@ let root: Root;
 
 function render(
   action: (prev: ActionResult, formData: FormData) => Promise<ActionResult>,
-  extra: { resetOnSuccess?: boolean } = {},
+  extra: { resetOnSuccess?: boolean; requestKey?: string } = {},
   fields: ReactNode[] = [createElement("input", { key: "a", name: "amount", defaultValue: "50" }), createElement("input", { key: "r", name: "reason", defaultValue: "Prize never arrived" })],
 ) {
   act(() => {
@@ -168,7 +168,7 @@ describe("Admin > Points: adding points", () => {
     ctx.onRevalidate = refreshForever;
     const person = ctx.store.people.find((p) => p.isActive && !p.isBot)!;
     const before = balanceOf(ctx.store.ledger, person.id).available;
-    render(adjustPointsAction, { resetOnSuccess: true }, [
+    render(adjustPointsAction, { resetOnSuccess: true, requestKey: "11111111-2222-4333-8444-555555555555" }, [
       createElement("input", { key: "p", name: "personId", defaultValue: person.id }),
       createElement("input", { key: "a", name: "amount", defaultValue: "50" }),
       createElement("input", { key: "r", name: "reason", defaultValue: "Prize never arrived" }),
@@ -180,5 +180,23 @@ describe("Admin > Points: adding points", () => {
     expect(status()).toBe("Added 50 points.");
     // Exactly one entry: the form doesn't submit twice.
     expect(ctx.store.ledger.filter((e) => e.kind === "adjust" && e.personId === person.id && e.reason === "Prize never arrived")).toHaveLength(1);
+  });
+});
+
+describe("F12: ActionForm's one-time key", () => {
+  it("sends the key, and makes a new one after a success (a second deliberate adjustment isn't a repeat)", async () => {
+    const seen: string[] = [];
+    render(
+      async (_prev, formData) => {
+        seen.push(String(formData.get("requestKey")));
+        return { ok: true, message: "Saved." };
+      },
+      { requestKey: "11111111-2222-4333-8444-555555555555" },
+    );
+    await submit();
+    await submit();
+    expect(seen[0]).toBe("11111111-2222-4333-8444-555555555555");
+    expect(seen[1]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(seen[1]).not.toBe(seen[0]);
   });
 });

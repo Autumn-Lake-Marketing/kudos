@@ -21,7 +21,16 @@ export interface BulkPerson {
  * Admin > Points > Give points: pick people (search, select all), one amount and one reason,
  * review the total, then confirm. One server action writes everyone's entry, all or nothing.
  */
-export function BulkPointsForm({ people, action }: { people: BulkPerson[]; action: (prev: ActionResult, formData: FormData) => Promise<ActionResult> }) {
+export function BulkPointsForm({
+  people,
+  action,
+  requestKey,
+}: {
+  people: BulkPerson[];
+  action: (prev: ActionResult, formData: FormData) => Promise<ActionResult>;
+  /** One-time key made when the page renders; a new one after each success (one form, one set of entries). */
+  requestKey: string;
+}) {
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [amountText, setAmountText] = useState("");
@@ -29,6 +38,7 @@ export function BulkPointsForm({ people, action }: { people: BulkPerson[]; actio
   const [reviewing, setReviewing] = useState(false);
   const [pending, setPending] = useState(false);
   const [result, setResult] = useState<ActionResult>(null);
+  const [key, setKey] = useState(requestKey);
   const running = useRef(false);
   /** When "Review" was pressed: a double click on it mustn't land on "Confirm". */
   const reviewedAt = useRef(0);
@@ -71,6 +81,7 @@ export function BulkPointsForm({ people, action }: { people: BulkPerson[]; actio
       const answer = await action(null, new FormData(form));
       setResult(answer);
       if (answer?.ok) {
+        setKey(crypto.randomUUID());
         setPicked(new Set());
         setAmountText("");
         setReason("");
@@ -98,6 +109,7 @@ export function BulkPointsForm({ people, action }: { people: BulkPerson[]; actio
         }
       }}
     >
+      <input type="hidden" name="requestKey" value={key} />
       <fieldset className="bulk-people">
         <legend>1. Who</legend>
         <div className="bulk-tools">

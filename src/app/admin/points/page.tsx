@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import Link from "next/link";
 import { ActionForm } from "@/components/ActionForm";
 import { BulkPointsForm } from "@/components/admin/BulkPointsForm";
@@ -241,6 +242,7 @@ export default async function PointsAdminPage({ searchParams }: { searchParams?:
           <p className="muted small">Same amount and reason for everyone you pick. One ledger entry each; all of them or none.</p>
           <BulkPointsForm
             action={bulkAdjustPointsAction}
+            requestKey={randomUUID()}
             people={byName.map((p) => ({ id: p.id, name: p.realName ?? p.displayName, email: p.email, available: availableById.get(p.id) ?? 0 }))}
           />
         </section>
@@ -248,7 +250,7 @@ export default async function PointsAdminPage({ searchParams }: { searchParams?:
         <section className="card">
           <h2>One person</h2>
           <p className="muted small">Quick fix for one balance. A negative number takes points away (never below zero); the reason is kept.</p>
-          <ActionForm action={adjustPointsAction} submitLabel="Record adjustment" className="inline-form" resetOnSuccess>
+          <ActionForm action={adjustPointsAction} submitLabel="Record adjustment" className="inline-form" resetOnSuccess requestKey={randomUUID()}>
             <label className="field">
               <span>Person</span>
               <select name="personId" required defaultValue="">

@@ -79,7 +79,12 @@ export async function importCelebrationsAction(_prev: ActionResult, formData: Fo
   try {
     const { store } = await getAdminDeps();
     const plan = planCelebrationImport(await file.text(), await store.listPeople());
-    await applyCelebrationImport(store, plan);
+    try {
+      await applyCelebrationImport(store, plan);
+    } catch (error) {
+      // One statement: a failure saves none of the rows, so it's safe to fix and import again.
+      return { ok: false, message: `Nothing was imported (${errorMessage(error)}). Fix the file and import it again.` };
+    }
     revalidatePath("/admin/people");
     const details = plan.errors.map((e) => `Line ${e.line}: ${e.message}${e.raw ? `  (${e.raw})` : ""}`);
     return {

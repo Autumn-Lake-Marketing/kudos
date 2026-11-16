@@ -137,7 +137,11 @@ class Query implements PromiseLike<FakeResult> {
             .split(",")
             .some((part) => {
               const [column, op, ...rest] = part.split(".");
-              return op === "eq" && String(row[column!]) === rest.join(".");
+              const value = rest.join(".");
+              const cell = row[column!];
+              if (op === "is" && value === "null") return cell === null || cell === undefined;
+              if (op === "neq") return cell !== null && cell !== undefined && String(cell) !== value;
+              return op === "eq" && String(cell) === value;
             });
       }
     });

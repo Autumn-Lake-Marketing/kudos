@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ledgerToCsv, redemptionsToCsv } from "@/lib/analytics/points-export";
 import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
@@ -86,7 +87,7 @@ describe("admin points actions are admin-only", () => {
     ["setPrizeFlagsAction", () => actions.setPrizeFlagsAction(null, form({ id: "x", change: "archive" }))],
     ["duplicatePrizeAction", () => actions.duplicatePrizeAction(null, form({ id: "x" }))],
     ["transitionRedemptionAction", () => actions.transitionRedemptionAction(null, form({ id: "x", to: "approved" }))],
-    ["adjustPointsAction", () => actions.adjustPointsAction(null, form({ personId: "x", amount: "1000", reason: "free points" }))],
+    ["adjustPointsAction", () => actions.adjustPointsAction(null, form({ personId: "x", amount: "1000", reason: "free points", requestKey: randomUUID() }))],
     ["savePointsSettingsAction", () => actions.savePointsSettingsAction(null, form({ monthlyAllowance: "100000" }))],
   ];
   for (const [name, call] of calls) {
@@ -317,13 +318,13 @@ describe("manual adjustments and settings", () => {
   it("needs a reason, never goes below zero, and lands in the ledger", async () => {
     const person = ctx.store.people[9]!;
     const available = balanceOf(ctx.store.ledger, person.id).available;
-    expect(await actions.adjustPointsAction(null, form({ personId: person.id, amount: "50", reason: "" }))).toMatchObject({ ok: false });
-    expect(await actions.adjustPointsAction(null, form({ personId: person.id, amount: "0", reason: "nothing" }))).toMatchObject({ ok: false });
-    expect(await actions.adjustPointsAction(null, form({ personId: person.id, amount: String(-(available + 1)), reason: "too much" }))).toMatchObject({
+    expect(await actions.adjustPointsAction(null, form({ personId: person.id, amount: "50", reason: "", requestKey: randomUUID() }))).toMatchObject({ ok: false });
+    expect(await actions.adjustPointsAction(null, form({ personId: person.id, amount: "0", reason: "nothing", requestKey: randomUUID() }))).toMatchObject({ ok: false });
+    expect(await actions.adjustPointsAction(null, form({ personId: person.id, amount: String(-(available + 1)), reason: "too much", requestKey: randomUUID() }))).toMatchObject({
       ok: false,
       message: expect.stringMatching(/below zero/),
     });
-    expect(await actions.adjustPointsAction(null, form({ personId: person.id, amount: "+50", reason: "Prize never arrived" }))).toEqual({
+    expect(await actions.adjustPointsAction(null, form({ personId: person.id, amount: "+50", reason: "Prize never arrived", requestKey: randomUUID() }))).toEqual({
       ok: true,
       message: "Added 50 points.",
     });

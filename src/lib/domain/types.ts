@@ -253,4 +253,7 @@ export interface Redemption {
   declinedAt: Date | null;
   /** The checkout page's one-time key (null for older requests and seeds). */
   requestKey?: string | null;
+  /** Gift cards: the Tremendous product and face value when it was requested (the order buys these). */
+  tremendousProductId?: string | null;
+  valueCents?: number | null;
 }

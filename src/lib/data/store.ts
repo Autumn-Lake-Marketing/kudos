@@ -73,6 +73,9 @@ export interface KudosCounts {
   givers: number;
 }
 
+/** The settings columns that say a cron already posted (week start / day, as YYYY-MM-DD). */
+export type RunMarker = "lastRecapWeekStart" | "lastCelebrationsDate";
+
 export type ValueInput = Pick<CompanyValue, "name" | "emoji" | "description" | "sortOrder" | "isActive">;
 
 // ---------------------------------------------------------------------------
@@ -143,6 +146,11 @@ export interface BulkAdjustmentInput {
 
 export const BULK_ADJUST_MAX = 1000;
 
+/** An Admin > Points form's one-time key (a UUID made when the form renders). */
+export const POINTS_REQUEST_KEY = /^[A-Za-z0-9-]{16,64}$/;
+export const POINTS_FORM_OUT_OF_DATE = "This form is out of date. Reload the page and try again.";
+export const POINTS_ALREADY_RECORDED = "Already recorded: this form was sent before, so nothing changed.";
+
 export interface PointsAdjustmentInput {
   personId: string;
   /** Either sign, never zero. */
@@ -201,6 +209,15 @@ export interface PrizeImageInput {
   url: string | null;
   alt: string;
 }
+
+export interface SavePrizeOptions {
+  newId?: string;
+  /** Photos to add after the existing ones, in the same transaction. */
+  images?: PrizeImageInput[];
+}
+
+/** The database's cap on a gift-card amount (prize_denominations.value_cents): $1,000,000. */
+export const MAX_DENOMINATION_CENTS = 100_000_000;
 
 export interface RedemptionQuery {
   /** Only these redemptions. */
@@ -288,10 +305,19 @@ export interface KudosStore {
 
   listCelebrations(): Promise<CelebrationDate[]>;
   setCelebration(input: CelebrationDate): Promise<void>;
+  /** Saves many dates in one statement: all of them or none (the CSV import). */
+  setCelebrations(inputs: CelebrationDate[]): Promise<void>;
   clearCelebration(personId: string, kind: CelebrationKind): Promise<void>;
 
   getSettings(): Promise<Settings>;
   updateSettings(patch: Partial<Settings>): Promise<Settings>;
+  /**
+   * Claims a cron run before it posts (a conditional update of the marker): true for the one run
+   * that moved the marker to `key`, false if it was already there (another run has it).
+   */
+  claimRunMarker(marker: RunMarker, key: string): Promise<boolean>;
+  /** Gives a claim back when posting failed: the marker returns to `previous`, if it's still `key`. */
+  releaseRunMarker(marker: RunMarker, key: string, previous: string | null): Promise<void>;
 
   // Points. Writes go through the service-role Postgres functions (transactional).
   /** Points settings any signed-in teammate may read. */
@@ -305,8 +331,12 @@ export interface KudosStore {
   /** Saves the kudos, its recipients and the give entries atomically, within the allowance (once per Slack request key). */
   insertKudosWithPoints(input: NewKudosWithPoints): Promise<SavedKudos>;
   adjustPoints(input: PointsAdjustmentInput): Promise<LedgerEntry>;
+  /** "Adjust points" once per form (adjust_points_once()): a repeat of the key returns the first entry, created = false. */
+  adjustPointsOnce(input: PointsAdjustmentInput & { requestKey: string }): Promise<{ created: boolean; entry: LedgerEntry }>;
   /** One adjust entry per person, in one transaction; throws PointsRuleError and writes nothing if anyone fails. */
   adjustPointsBulk(input: BulkAdjustmentInput): Promise<LedgerEntry[]>;
+  /** "Give points" (bulk) once per form (adjust_points_bulk_once()): a repeat returns the first entries, created = false. */
+  adjustPointsBulkOnce(input: BulkAdjustmentInput & { requestKey: string }): Promise<{ created: boolean; entries: LedgerEntry[] }>;
   /** A person's own giving settings (null = all defaults). With a member's session, RLS allows their own only. */
   getPersonGiving(personId: string): Promise<PersonGiving | null>;
   /** Everyone's own giving settings (admins). */
@@ -320,8 +350,12 @@ export interface KudosStore {
   /** Shop order (sort order, then name). Published, unarchived prizes unless includeHidden. */
   listPrizes(query?: PrizeQuery): Promise<Prize[]>;
   getPrize(id: string): Promise<Prize | null>;
-  /** Creates (id null) or updates a prize with its denominations and variants. */
-  savePrize(id: string | null, input: PrizeInput): Promise<Prize>;
+  /**
+   * Creates (id null) or updates a prize with its denominations, variants and any new photos, all
+   * in one transaction (save_prize(); service role only). `newId` picks a new prize's id (so its
+   * photos can be uploaded under it first).
+   */
+  savePrize(id: string | null, input: PrizeInput, options?: SavePrizeOptions): Promise<Prize>;
   setPrizeFlags(id: string, flags: { isPublished?: boolean; isArchived?: boolean }): Promise<void>;
   addPrizeImage(prizeId: string, image: PrizeImageInput): Promise<PrizeImage>;
   removePrizeImage(imageId: string): Promise<void>;

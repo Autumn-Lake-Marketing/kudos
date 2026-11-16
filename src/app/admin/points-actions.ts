@@ -6,8 +6,8 @@ import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { assertAdmin } from "@/lib/auth/guards";
 import { getAdminDeps, getNotificationSlack, getPointsWriter } from "@/lib/data";
-import { BULK_ADJUST_MAX, PointsRuleError } from "@/lib/data/store";
-import type { KudosStore } from "@/lib/data/store";
+import { BULK_ADJUST_MAX, POINTS_ALREADY_RECORDED, POINTS_FORM_OUT_OF_DATE, POINTS_REQUEST_KEY, PointsRuleError } from "@/lib/data/store";
+import type { KudosStore, PrizeImageInput } from "@/lib/data/store";
 import type { Redemption, RedemptionStatus } from "@/lib/domain/types";
 import { checkVendorOrder, fulfil } from "@/lib/fulfillment/fulfil";
 import { providerEnv } from "@/lib/fulfillment/registry";
@@ -80,7 +80,8 @@ export async function savePrizeAction(_prev: ActionResult, formData: FormData): 
   }
 
   const id = text(formData, "id") || null;
-  let prizeId: string;
+  // A new prize's id is picked here, so its photos can be uploaded first under it.
+  const prizeId = id ?? randomUUID();
   try {
     const { store } = await getAdminDeps();
     if (id) {
@@ -88,13 +89,17 @@ export async function savePrizeAction(_prev: ActionResult, formData: FormData): 
       if (!existing) return { ok: false, message: "That prize doesn't exist anymore." };
       if (existing.type !== type) return { ok: false, message: "A prize's type can't change. Duplicate it instead." };
     }
-    prizeId = (await store.savePrize(id, parsed.input)).id;
+    // Uploads first (a failed save leaves at most an unused file); then the prize, its options
+    // and the new photos in one transaction (save_prize(), service role, after assertAdmin()).
+    const images: PrizeImageInput[] = [];
     for (const file of files) {
       const path = imagePath(prizeId, file.type, randomUUID());
       await store.uploadPrizeImage(path, file, file.type);
-      await store.addPrizeImage(prizeId, { storagePath: path, url: null, alt });
+      images.push({ storagePath: path, url: null, alt });
     }
-    if (imageUrl.url) await store.addPrizeImage(prizeId, { storagePath: null, url: imageUrl.url, alt });
+    if (imageUrl.url) images.push({ storagePath: null, url: imageUrl.url, alt });
+    const writer = await getPointsWriter();
+    await writer.savePrize(id, parsed.input, { newId: prizeId, images });
   } catch (error) {
     return { ok: false, message: `Couldn't save: ${errorMessage(error)}` };
   }
@@ -150,10 +155,8 @@ export async function duplicatePrizeAction(_prev: ActionResult, formData: FormDa
     const { store } = await getAdminDeps();
     const prize = await store.getPrize(text(formData, "id"));
     if (!prize) return { ok: false, message: "That prize doesn't exist anymore." };
-    copyId = (await store.savePrize(null, duplicatePrizeInput(prize))).id;
-    for (const image of prize.images) {
-      await store.addPrizeImage(copyId, { storagePath: image.storagePath, url: image.url, alt: image.alt });
-    }
+    const images = prize.images.map((image) => ({ storagePath: image.storagePath, url: image.url, alt: image.alt }));
+    copyId = (await (await getPointsWriter()).savePrize(null, duplicatePrizeInput(prize), { images })).id;
   } catch (error) {
     return { ok: false, message: `Couldn't duplicate: ${errorMessage(error)}` };
   }
@@ -368,7 +371,7 @@ export async function setPrizeProductAction(_prev: ActionResult, formData: FormD
     const problem = amountProblem(product, targets.map((d) => d.valueCents));
     if (problem) return { ok: false, message: scope === "all" && amounts.length > 1 ? `${problem} Change that amount, or link the others one at a time.` : problem };
     const chosen = new Set(targets.map((d) => d.id));
-    await store.savePrize(prize.id, {
+    await (await getPointsWriter()).savePrize(prize.id, {
       ...prizeInputOf(prize),
       denominations: amounts.map((d) => ({
         id: d.id,
@@ -413,12 +416,17 @@ export async function adjustPointsAction(_prev: ActionResult, formData: FormData
   if (reason.length < 3 || reason.length > 500) return { ok: false, message: "Add a reason (3 to 500 characters); it's kept with the entry." };
   const personId = text(formData, "personId");
   if (!personId) return { ok: false, message: "Pick a person." };
+  const requestKey = text(formData, "requestKey");
+  if (!POINTS_REQUEST_KEY.test(requestKey)) return { ok: false, message: POINTS_FORM_OUT_OF_DATE };
+  let created: boolean;
   try {
     const writer = await getPointsWriter();
-    await writer.adjustPoints({ personId, amount: Number(amountText), reason, actor: admin.email });
+    ({ created } = await writer.adjustPointsOnce({ personId, amount: Number(amountText), reason, actor: admin.email, requestKey }));
   } catch (error) {
     return { ok: false, message: `Couldn't adjust: ${errorMessage(error)}` };
   }
+  // The same form sent again (a double submit, a refresh, a second tab): nothing new was written.
+  if (!created) return { ok: true, message: POINTS_ALREADY_RECORDED };
   // Only the pages that show balances (an adjustment changes nothing else).
   for (const path of ["/admin/points", "/prizes", "/"]) revalidatePath(path);
   const n = Number(amountText);
@@ -439,10 +447,14 @@ export async function bulkAdjustPointsAction(_prev: ActionResult, formData: Form
   if (amount === null) return { ok: false, message: "Enter a whole number of points, like 25 or -10 (not 0)." };
   const reason = text(formData, "reason");
   if (reason.length < 3 || reason.length > 500) return { ok: false, message: "Add a reason (3 to 500 characters); it's kept with every entry." };
+  const requestKey = text(formData, "requestKey");
+  if (!POINTS_REQUEST_KEY.test(requestKey)) return { ok: false, message: POINTS_FORM_OUT_OF_DATE };
   let written: number;
   try {
     const writer = await getPointsWriter();
-    written = (await writer.adjustPointsBulk({ personIds, amount, reason, actor: admin.email })).length;
+    const done = await writer.adjustPointsBulkOnce({ personIds, amount, reason, actor: admin.email, requestKey });
+    if (!done.created) return { ok: true, message: POINTS_ALREADY_RECORDED };
+    written = done.entries.length;
   } catch (error) {
     return { ok: false, message: `Nothing was changed: ${errorMessage(error).replace(/, so nothing was changed/, "")}` };
   }

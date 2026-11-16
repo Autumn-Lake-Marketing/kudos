@@ -126,7 +126,8 @@ export function planCelebrationImport(csvText: string, people: Person[]): Celebr
   return plan;
 }
 
+/** Saves every good row at once: if the save fails, nothing from the file is saved (no half import). */
 export async function applyCelebrationImport(store: KudosStore, plan: CelebrationImportPlan): Promise<number> {
-  for (const update of plan.updates) await store.setCelebration(update);
+  await store.setCelebrations(plan.updates);
   return plan.updates.length;
 }

@@ -14,7 +14,7 @@ export const PHASE2_TABLES = [
 /** Giving controls: per-person allowance overrides. */
 export const GIVING_TABLES = ["people_giving_settings"];
 
-/** Review fixes: Slack Events API receipts (a retried event runs once). */
-export const REVIEW_FIX_TABLES = ["slack_event_receipts"];
+/** Review fixes: Slack Events API receipts (a retried event runs once), one-time admin points forms. */
+export const REVIEW_FIX_TABLES = ["points_requests", "slack_event_receipts"];
 
 export const ALL_TABLES = [...PHASE1_TABLES, ...PHASE2_TABLES, ...GIVING_TABLES, ...REVIEW_FIX_TABLES].sort();

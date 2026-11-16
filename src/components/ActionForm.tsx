@@ -29,6 +29,7 @@ export function ActionForm({
   variant = "primary",
   resetOnSuccess = false,
   id,
+  requestKey,
 }: {
   action: (prev: ActionResult, formData: FormData) => Promise<ActionResult>;
   submitLabel: string;
@@ -39,12 +40,18 @@ export function ActionForm({
   resetOnSuccess?: boolean;
   /** For fields outside the form that belong to it (`form="…"`), e.g. the gift card catalog picker. */
   id?: string;
+  /**
+   * A one-time key (made on the server when the page renders), sent as `requestKey` so the same
+   * submission twice is written once. A new one is made after each success.
+   */
+  requestKey?: string;
 }) {
   // Only for a submit before the page is interactive: the form still posts to the server action
   // (never a GET that would put the fields, e.g. a gift card code, in the URL).
   const [, formAction] = useActionState(action, null);
   const [state, setState] = useState<ActionResult>(null);
   const [pending, setPending] = useState(false);
+  const [key, setKey] = useState(requestKey);
   const running = useRef(false);
 
   async function submit(form: HTMLFormElement) {
@@ -55,6 +62,7 @@ export function ActionForm({
       const result = await action(state, new FormData(form));
       setState(result);
       if (result?.ok && resetOnSuccess) form.reset();
+      if (result?.ok && requestKey) setKey(crypto.randomUUID());
     } catch (error) {
       // A redirect is Next opening another page (e.g. a new prize), not a failure.
       if (!isRedirect(error)) setState({ ok: false, message: ACTION_FAILED_MESSAGE });
@@ -76,6 +84,7 @@ export function ActionForm({
         void submit(event.currentTarget);
       }}
     >
+      {key ? <input type="hidden" name="requestKey" value={key} /> : null}
       {children}
       <div className="form-actions">
         <button type="submit" className={`button ${variant}`} disabled={pending}>

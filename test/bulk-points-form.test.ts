@@ -51,7 +51,7 @@ beforeEach(() => {
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
-  act(() => root.render(createElement(BulkPointsForm, { people: PEOPLE, action })));
+  act(() => root.render(createElement(BulkPointsForm, { people: PEOPLE, action, requestKey: "11111111-2222-4333-8444-555555555555" })));
 });
 
 afterEach(() => {
