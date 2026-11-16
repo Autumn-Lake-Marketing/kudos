@@ -88,6 +88,16 @@ describe("F17: Admin > Points reads bounded windows", () => {
     expect(listLedger.mock.calls.some(([q]) => (q as LedgerQuery).giverId === maya.id)).toBe(true);
   });
 
+  it("counts a manual giver's gives once in 'used' (review round 2)", async () => {
+    ctx.user = ADMIN;
+    const maya = ctx.store.people.find((p) => p.email === MAYA)!;
+    await ctx.store.savePersonGiving({ personId: maya.id, canGive: true, allowance: 1000, resetPeriod: "manual" });
+    const used = ctx.store.ledger.filter((e) => e.kind === "give" && e.giverId === maya.id).reduce((n, e) => n + e.amount, 0);
+    expect(used).toBeGreaterThan(0);
+    const html = renderToStaticMarkup(await PointsAdminPage({ searchParams: Promise.resolve({ tab: "who" }) }));
+    expect(html).toContain(`Giving on · ${used} / 1000 since the last reset`);
+  });
+
   it("shows the same balances as adding up the whole ledger did", async () => {
     ctx.user = ADMIN;
     const html = renderToStaticMarkup(await PointsAdminPage({ searchParams: Promise.resolve({}) }));

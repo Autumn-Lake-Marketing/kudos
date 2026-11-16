@@ -245,7 +245,7 @@ describe("placing an order", () => {
   });
 
   it("checking finds the order by redemption id when no order id was saved, and says so when there's none", async () => {
-    await expect(adapter().checkOrder(order())).rejects.toThrow("Tremendous has no order for this request, so nothing was bought. You can order it again or decline it.");
+    await expect(adapter().checkOrder(order())).rejects.toThrow(/^Tremendous has no order for this request with this API key\. If the account is right, use “Send to Tremendous again”/);
     fake.failNext(/^POST \/orders$/, "network", { afterHandling: true });
     await expect(adapter().placeOrder(order(), { providerRef: null })).rejects.toThrow(/Couldn't reach Tremendous/);
     await expect(adapter().checkOrder(order())).resolves.toMatchObject({ providerRef: fake.orders[0]!.id, giftCardCode: expect.any(String) });
@@ -294,8 +294,9 @@ describe("placing an order", () => {
     const definite = (await adapter()
       .checkOrder(order(longAgo))
       .catch((e: unknown) => e)) as ProviderOrderError;
-    expect(definite.uncertain).toBe(false);
-    expect(definite.message).toMatch(/has no order for this request, so nothing was bought/);
+    // F3 (review round 2): still not proof (another account or base URL may have it): uncertain.
+    expect(definite.uncertain).toBe(true);
+    expect(definite.message).toMatch(/has no order for this request with this API key/);
   });
 
   it("gets a fresh link for an order already completed (e.g. saving it was interrupted)", async () => {

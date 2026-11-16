@@ -224,3 +224,34 @@ describe("F1 (review round 1): the reply budget counts from when the request arr
     expect(store.kudos).toHaveLength(1);
   });
 });
+
+describe("F1 (review round 2): reads that alone exceed the budget still get Slack an answer in time", () => {
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  it("slash command: a slow settings read", async () => {
+    const { deps, store, slack, flush } = setup();
+    deps.replyBudgetMs = 30;
+    const getSettings = store.getSettings.bind(store);
+    vi.spyOn(store, "getSettings").mockImplementation(async () => (await wait(80), getSettings()));
+    const started = Date.now();
+    const reply = (await (await handleSlashCommand(deps, slashParams("<@U0ALICE> thanks!"))).json()) as Ephemeral;
+    expect(Date.now() - started).toBeLessThan(70);
+    expect(reply.text).toBe(STILL_SENDING_TEXT);
+    await flush();
+    expect(store.kudos).toHaveLength(1);
+    expect(slack.responses.map((r) => r.message.text)).toEqual([expect.stringMatching(/^:tada: Kudos sent to <@U0ALICE>/)]);
+  });
+
+  it("modal: a slow replay lookup", async () => {
+    const { deps, store, flush } = setup();
+    deps.replyBudgetMs = 30;
+    const find = store.findKudosBySlackRequestKey.bind(store);
+    vi.spyOn(store, "findKudosBySlackRequestKey").mockImplementation(async (key) => (await wait(80), find(key)));
+    const started = Date.now();
+    const res = await handleInteraction(deps, submission("V0SLOWREAD", ["U0ALICE"]));
+    expect(Date.now() - started).toBeLessThan(70);
+    expect(res.status).toBe(200);
+    await flush();
+    expect(store.kudos).toHaveLength(1);
+  });
+});

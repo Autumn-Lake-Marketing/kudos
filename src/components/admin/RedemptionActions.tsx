@@ -77,6 +77,16 @@ export function RedemptionActions({ r, prize, vendor, linkBlocker }: { r: Redemp
           A {vendor.name} order is open, so this can&apos;t be declined or ordered again until it&apos;s checked. Checking never buys
           anything; once {vendor.name} completes it, it&apos;s marked ordered and the link is sent.
         </p>
+        {r.providerStatus === "pending" ? (
+          <>
+            <ActionForm action={transitionRedemptionAction} submitLabel={`Send to ${vendor.name} again`} variant="secondary" className="inline-form">
+              {hidden("ordered")}
+            </ActionForm>
+            <p className="muted small">
+              If {vendor.name} says it has no order for this request: sending it again looks it up first and never buys it twice.
+            </p>
+          </>
+        ) : null}
       </div>
     );
   }

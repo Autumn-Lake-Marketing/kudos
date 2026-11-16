@@ -294,7 +294,7 @@ describe("Tremendous on: failures stay approved, keep the hold, and retry safely
     expect(ctx.slack.posted).toHaveLength(1);
   });
 
-  it("checking an unconfirmed order that never reached Tremendous unblocks a retry or a decline (once it can't still be on its way)", async () => {
+  it("an unconfirmed order that never reached Tremendous can be sent again (never a decline: it may exist elsewhere)", async () => {
     const id = await approvedGiftCard();
     fake.failNext(/^POST \/orders$/, "network");
     await expect(fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON)).rejects.toThrow(/Couldn't reach Tremendous/);
@@ -306,11 +306,17 @@ describe("Tremendous on: failures stay approved, keep the hold, and retry safely
     expect(get(id)).toMatchObject({ providerStatus: "pending", providerUpdatedAt: sentAt, providerMessage: expect.stringMatching(/^Not confirmed yet: Couldn't reach Tremendous/) });
     await expect(fulfil(ctx.store, step(id, "declined"), TREMENDOUS_ON)).rejects.toThrow(/can't be declined yet/);
     get(id).providerUpdatedAt = new Date(Date.now() - 3 * 60_000);
-    await expect(checkVendorOrder(ctx.store, { redemptionId: id, actor: ADMIN_EMAIL }, TREMENDOUS_ON)).rejects.toThrow(/Tremendous has no order for this request, so nothing was bought/);
-    expect(get(id)).toMatchObject({ status: "approved", providerStatus: "failed" });
+    // F3: "no such order" isn't proof nothing was bought (another account or base URL may have
+    // it), so it stays pending: no decline, no points back.
+    await expect(checkVendorOrder(ctx.store, { redemptionId: id, actor: ADMIN_EMAIL }, TREMENDOUS_ON)).rejects.toThrow(/has no order for this request with this API key/);
+    expect(get(id)).toMatchObject({ status: "approved", providerStatus: "pending" });
+    await expect(fulfil(ctx.store, step(id, "declined"), TREMENDOUS_ON)).rejects.toThrow(/can't be declined yet/);
+    expect(entries(id)).toEqual(["hold"]);
+    // Sending it again is safe (same external_id): it's bought once and delivered.
     await fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON);
     expect(get(id).status).toBe("shipped");
     expect(fake.purchases).toBe(1);
+    expect(entries(id)).toEqual(["hold", "spend"]);
   });
 });
 
@@ -674,5 +680,25 @@ describe("review round 1: the queue and detail page follow the snapshot and held
     const html = renderToStaticMarkup(createElement(RedemptionActions, { r: get(id), prize: coffee, vendor: null, linkBlocker: null }));
     expect(html).toContain("This request has a Tremendous order, but Tremendous is turned off.");
     expect(html).not.toMatch(/Mark ordered|Decline \(return points\)/);
+  });
+});
+
+describe("F3 (review round 2): sending a pending order again never buys twice", () => {
+  it("if Tremendous does have it, 'send again' only finds and settles it (no second POST)", async () => {
+    fake.newOrderStatus = "PENDING APPROVAL";
+    const id = await approvedGiftCard();
+    await fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON);
+    fake.setStatus(fake.orders[0]!.id, "EXECUTED");
+    await fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON);
+    expect(posts("POST", /^\/orders$/)).toBe(1);
+    expect(get(id).status).toBe("shipped");
+  });
+
+  it("right after sending (still in flight), 'send again' waits instead of re-sending", async () => {
+    const id = await approvedGiftCard();
+    fake.failNext(/^POST \/orders$/, "network");
+    await expect(fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON)).rejects.toThrow(/Couldn't reach Tremendous/);
+    await expect(fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON)).rejects.toThrow(/doesn't show this order yet/);
+    expect(posts("POST", /^\/orders$/)).toBe(1);
   });
 });

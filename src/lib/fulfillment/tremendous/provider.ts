@@ -15,6 +15,7 @@ import {
   ProviderDisabledError,
   ProviderOrderError,
   ProviderOrderFinalError,
+  ProviderOrderNotFoundError,
   type Env,
   type FulfillmentOrder,
   type FulfillmentProvider,
@@ -205,7 +206,12 @@ export class TremendousGiftCardProvider implements FulfillmentProvider {
             true,
           );
         }
-        throw new ProviderOrderFinalError(this.id, "Tremendous has no order for this request, so nothing was bought. You can order it again or decline it.");
+        // Not proof that nothing was bought (another account or base URL may have it): it stays
+        // pending. Sending it again can't buy twice here (same external_id).
+        throw new ProviderOrderNotFoundError(
+          this.id,
+          "Tremendous has no order for this request with this API key. If the account is right, use “Send to Tremendous again” (it won't buy it twice for the same request).",
+        );
       }
       throw vendorError(error, r.providerRef);
     }

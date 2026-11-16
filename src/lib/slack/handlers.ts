@@ -33,7 +33,7 @@ export interface SlackHandlerDeps extends KudosDeps {
 export const SLACK_REPLY_BUDGET_MS = 2500;
 
 export const ALREADY_SENT_TEXT = ":white_check_mark: That kudos was already sent, so nothing changed.";
-export const STILL_SENDING_TEXT = ":hourglass_flowing_sand: Sending your kudos… I'll confirm here in a moment.";
+export const STILL_SENDING_TEXT = ":hourglass_flowing_sand: Working on it… I'll reply here in a moment.";
 const SOMETHING_WRONG_TEXT = "Sorry, something went wrong sending your kudos. Please try again.";
 
 const ephemeral = (text: string) => Response.json({ response_type: "ephemeral", text });
@@ -179,22 +179,28 @@ function deferAnnounce(deps: SlackHandlerDeps, prepared: PreparedKudos, kudos: K
 }
 
 /** POST /api/slack/commands (already signature-verified). */
-export async function handleSlashCommand(deps: SlackHandlerDeps, params: URLSearchParams): Promise<Response> {
-  const startedAt = Date.now();
+/** What a slash command answers: ephemeral text (null = nothing, e.g. the form was opened), and a new kudos to announce. */
+interface SlashResult {
+  reply: string | null;
+  sent?: { prepared: PreparedKudos; kudos: SavedKudos };
+}
+
+/** Everything a slash command does, so all of it (reads included) counts toward Slack's reply budget. */
+async function slashWork(deps: SlackHandlerDeps, params: URLSearchParams): Promise<SlashResult> {
   const giverSlackId = params.get("user_id") ?? "";
   const triggerId = params.get("trigger_id") ?? "";
-  const responseUrl = params.get("response_url") ?? "";
   const [values, settings] = await Promise.all([deps.store.listValues(), deps.store.getSettings()]);
   const parsed = parseKudosCommand(params.get("text") ?? "", values, settings.pointOptions);
 
-  if (parsed.kind === "help") return ephemeral(helpText(values, settings.pointsEnabled, await givesPoints(deps, giverSlackId, settings.pointsEnabled)));
-  if (parsed.kind === "balance" || parsed.kind === "prizes") return ephemeral(await pointsReply(deps, giverSlackId, parsed.kind));
+  if (parsed.kind === "help") return { reply: helpText(values, settings.pointsEnabled, await givesPoints(deps, giverSlackId, settings.pointsEnabled)) };
+  if (parsed.kind === "balance" || parsed.kind === "prizes") return { reply: await pointsReply(deps, giverSlackId, parsed.kind) };
 
   if (parsed.unknownValue) {
-    return ephemeral(
-      `I don't know the value \`${escapeMrkdwn(parsed.unknownValue)}\`. Try one of these: ${valuesList(values)}\n` +
+    return {
+      reply:
+        `I don't know the value \`${escapeMrkdwn(parsed.unknownValue)}\`. Try one of these: ${valuesList(values)}\n` +
         `Or leave the value out: \`${SLASH_COMMAND} @teammate your message\``,
-    );
+    };
   }
 
   // Not enough to send yet: open the form with whatever we understood.
@@ -214,14 +220,14 @@ export async function handleSlashCommand(deps: SlackHandlerDeps, params: URLSear
         await modalPoints(deps, giverSlackId),
       ),
     );
-    return ack();
+    return { reply: null };
   }
 
   // A replay of a command we already saved (same trigger id): say so, change nothing.
   const slackRequestKey = triggerId || null;
-  if (slackRequestKey && (await deps.store.findKudosBySlackRequestKey(slackRequestKey))) return ephemeral(ALREADY_SENT_TEXT);
+  if (slackRequestKey && (await deps.store.findKudosBySlackRequestKey(slackRequestKey))) return { reply: ALREADY_SENT_TEXT };
 
-  const work = prepareAndSave(deps, {
+  const outcome = await prepareAndSave(deps, {
     giverSlackId,
     recipientSlackIds: parsed.recipientSlackIds,
     valueId: parsed.valueId,
@@ -231,7 +237,15 @@ export async function handleSlashCommand(deps: SlackHandlerDeps, params: URLSear
     pointsBySlackId: parsed.pointsBySlackId,
     slackRequestKey,
   });
-  const reply = (outcome: SendOutcome) => (!outcome.ok ? outcome.error : outcome.kudos.created ? sentText(outcome.prepared) : ALREADY_SENT_TEXT);
+  if (!outcome.ok) return { reply: outcome.error };
+  if (!outcome.kudos.created) return { reply: ALREADY_SENT_TEXT };
+  return { reply: sentText(outcome.prepared), sent: { prepared: outcome.prepared, kudos: outcome.kudos } };
+}
+
+/** POST /api/slack/commands (already signature-verified). */
+export async function handleSlashCommand(deps: SlackHandlerDeps, params: URLSearchParams): Promise<Response> {
+  const startedAt = Date.now();
+  const responseUrl = params.get("response_url") ?? "";
   const tell = async (text: string) => {
     if (responseUrl) await deps.slack.respond(responseUrl, { text });
   };
@@ -239,18 +253,18 @@ export async function handleSlashCommand(deps: SlackHandlerDeps, params: URLSear
   const answer = await answerInTime(
     deps,
     startedAt,
-    work,
+    slashWork(deps, params),
     // Too slow for Slack: the result follows through response_url.
-    async (outcome) => {
-      await tell(reply(outcome));
-      if (outcome.ok && outcome.kudos.created) await announceAndTell(deps, outcome.prepared, outcome.kudos, tell);
+    async (result) => {
+      if (result.reply) await tell(result.reply);
+      if (result.sent) await announceAndTell(deps, result.sent.prepared, result.sent.kudos, tell);
     },
     () => tell(SOMETHING_WRONG_TEXT),
   );
   if (!answer.inTime) return ephemeral(STILL_SENDING_TEXT);
-  const outcome = answer.result;
-  if (outcome.ok && outcome.kudos.created) deferAnnounce(deps, outcome.prepared, outcome.kudos, tell);
-  return ephemeral(reply(outcome));
+  const result = answer.result;
+  if (result.sent) deferAnnounce(deps, result.sent.prepared, result.sent.kudos, tell);
+  return result.reply === null ? ack() : ephemeral(result.reply);
 }
 
 interface InteractionPayload {
@@ -286,10 +300,10 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
   if (payload.type === "view_submission" && payload.view?.callback_id === KUDOS_MODAL_CALLBACK_ID) {
     // Submitting the same modal again (e.g. after Slack's timeout) keeps its view id: one kudos.
     const slackRequestKey = payload.view.id || null;
-    if (slackRequestKey && (await deps.store.findKudosBySlackRequestKey(slackRequestKey))) return ack();
-
     const view = payload.view;
-    const work = (async (): Promise<SendOutcome> => {
+    // Null: a repeat of a modal already saved (it just closes).
+    const work = (async (): Promise<SendOutcome | null> => {
+      if (slackRequestKey && (await deps.store.findKudosBySlackRequestKey(slackRequestKey))) return null;
       const answers = readKudosModal(view);
       const { contextChannelId, contextMessageTs } = answers.metadata;
       const contextPermalink =
@@ -317,6 +331,7 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
       work,
       // Too slow for Slack: the modal is closed now, and a problem arrives as a DM.
       async (outcome) => {
+        if (!outcome) return;
         if (!outcome.ok) await dm(`Your kudos wasn't sent: ${outcome.error}`);
         else if (outcome.kudos.created) await announceAndTell(deps, outcome.prepared, outcome.kudos, dm);
       },
@@ -324,6 +339,7 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
     );
     if (!answer.inTime) return ack();
     const outcome = answer.result;
+    if (!outcome) return ack();
     if (!outcome.ok) return Response.json({ response_action: "errors", errors: { [outcome.field]: outcome.error } });
     if (outcome.kudos.created) deferAnnounce(deps, outcome.prepared, outcome.kudos, dm);
     // Empty 200 closes the modal; the card shows up in the channel.

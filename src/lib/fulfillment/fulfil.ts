@@ -20,6 +20,7 @@ import {
   ProviderDisabledError,
   ProviderOrderError,
   ProviderOrderFinalError,
+  ProviderOrderNotFoundError,
   type Env,
   type FulfillmentOrder,
   type FulfillmentProvider,
@@ -133,8 +134,18 @@ async function orderWithVendor(store: KudosStore, provider: VendorProvider, orde
   const plan = planTransition(r.status, "ordered");
   if (!plan.ok) throw new PointsRuleError(plan.message);
   // Already sent: look it up instead of ordering again.
-  if (r.provider === provider.id && (r.providerStatus === "pending" || r.providerStatus === "placed")) {
-    return checkWithVendor(store, provider, order, input.actor);
+  if (r.provider === provider.id && r.providerStatus === "placed") return checkWithVendor(store, provider, order, input.actor);
+  const resend = r.provider === provider.id && r.providerStatus === "pending";
+  if (resend) {
+    if (!provider.checkOrder) throw new PointsRuleError(`${vendorName(provider)} orders can't be checked from Kudos`);
+    let found: PlacedOrder | null = null;
+    try {
+      found = await provider.checkOrder(order);
+    } catch (error) {
+      // Only "no such order here" (past the in-flight window) goes on to send it again below.
+      if (!(error instanceof ProviderOrderNotFoundError)) throw await recordFailure(store, provider, r, error, { lookup: true });
+    }
+    if (found) return settle(store, provider, order, found, input.actor);
   }
   // A vendor order that ended failed or canceled answers every repeat itself (same external_id).
   if (r.provider === provider.id && r.providerStatus === "failed" && r.providerRef) {
@@ -144,7 +155,12 @@ async function orderWithVendor(store: KudosStore, provider: VendorProvider, orde
   }
   // Claim it as in flight before calling the vendor (compare-and-set on the status read above),
   // so it can't be declined meanwhile and a second click at the same moment doesn't send it too.
-  await store.claimProviderAttempt({ redemptionId: r.id, provider: provider.id, expectedStatus: r.providerStatus, message: `Sending the order to ${vendorName(provider)}.` });
+  // A pending one the vendor doesn't have is already claimed; sending it again reuses its key.
+  if (resend) {
+    await store.recordProviderAttempt({ redemptionId: r.id, provider: provider.id, status: "pending", providerRef: null, message: `Sending the order to ${vendorName(provider)} again.` });
+  } else {
+    await store.claimProviderAttempt({ redemptionId: r.id, provider: provider.id, expectedStatus: r.providerStatus, message: `Sending the order to ${vendorName(provider)}.` });
+  }
   let placed: PlacedOrder;
   try {
     placed = await provider.placeOrder(order, { providerRef: null });

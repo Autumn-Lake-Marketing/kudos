@@ -85,11 +85,14 @@ into `feat/kudos-phase1`, never `main`.
 - **F2: existing open-access tests now opt in with `KUDOS_ENVIRONMENT=staging`.** Their old setup
   (flag only, on Vercel) is exactly what F2 refuses; the assertions are unchanged, and new tests
   cover each refusal.
-- **F3: a "no such order" looked up by the redemption id, after the 2-minute in-flight window,
-  stays a definite "nothing was bought"** (an existing tested behaviour; Tremendous keys orders by
-  that external id). A 404 for a known Tremendous order id is uncertain (another account or base
-  URL). Every other lookup failure on a pending order keeps it pending; only a successful lookup
-  returning FAILED / CANCELED marks it failed.
+- **F3 (changed in review round 2): every 404 on a pending order is uncertain** (the brief's rule;
+  Codex showed a real case: an order placed in production, then checked after switching to the
+  sandbox, looked "never bought" and could be declined). It stays pending (no decline, no refund).
+  Recovery is "Send to Tremendous again" on the redemption page: it looks the order up first,
+  settles it if found, and otherwise re-sends with the same external_id, which Tremendous never
+  buys twice in one account (and never while the first send may still be in flight). Three
+  existing tests that asserted "404 = nothing was bought" now assert this. Only a successful
+  lookup returning FAILED / CANCELED marks an order failed.
 
 - **F4: claim first, by a conditional update of the existing settings markers** (no new table):
   `update settings set last_… = <week> where last_… is null or last_… <> <week>`; only the run
@@ -186,14 +189,23 @@ Fixed:
 - F11 (Opus R6): no thousands separators (not needed for the cap). Enterprise Grid note (Opus R7).
 
 Declined:
-- Codex R1 (F3, "404 after 2 minutes is still uncertain"): kept as the decision above. The lookup
-  is by external id (the redemption id) in the configured account, which is Tremendous's own
-  idempotency key; the F23 allowlist limits which account that can be. Treating it as uncertain
-  would leave a request that never reached Tremendous pending forever, with no decline and no
-  re-order (the pending guard blocks both). A 404 for a known Tremendous order id is uncertain.
+- Codex R1 (F3 404): declined in round 1, **accepted in round 2** (see the F3 decision above).
 - Codex R2 (refresh every known profile from Slack before authorizing): one `users.info` per
   person per kudos for a one-time upgrade; the required post-deploy sync closes it instead.
 - Opus R5 (streamed CSV pages by offset): acceptable for an export of an append-only ledger.
+
+### Review round 2 (Opus 8 · Codex 8 · Muse Wonder 8 · Grok 8)
+
+Fixed:
+- Admin → Points counted a manual giver's recent gives twice (Muse R5, Grok R4, Opus R9, Codex R7):
+  entries are de-duplicated by id; more than 10 never-reset manual givers read all gives once.
+  The test now asserts the displayed "used" number.
+- A failed `auth.test` (Muse R6, Opus R8/R10): an event still updates someone already in the
+  directory (a new guest is deactivated at once), nobody new is added, and the `/kudos` form
+  still opens without a picker.
+- F1 budget (Codex R4): the whole slash command and the modal's replay check now run inside the
+  raced work, so even reads slower than the whole budget get Slack an answer in time.
+- F3 404 (Codex R1, re-raised): see the F3 decision above.
 
 ## Needs Avi / staging
 

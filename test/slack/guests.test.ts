@@ -112,10 +112,29 @@ describe("F7: guests get a clear answer everywhere in Slack (review round 1)", (
 
   it("if the workspace can't be checked (auth.test fails), nobody new is let in", async () => {
     const { deps, store, slack } = withOutsiders();
+    vi.spyOn(console, "error").mockImplementation(() => {});
     slack.getTeamId = async () => {
       throw new Error("Slack auth.test failed: ratelimited");
     };
-    await expect(giveKudos(deps, draft(["U0OTHER"]))).rejects.toThrow(/auth\.test/);
+    expect(await giveKudos(deps, draft(["U0OTHER"]))).toMatchObject({ ok: false, field: "recipients" });
+    expect(store.people.find((p) => p.slackUserId === "U0OTHER")).toBeUndefined();
+    // The form still opens (without a points picker) instead of failing.
+    await handleSlashCommand(deps, slashParams(""));
+    expect(slack.openedViews).toHaveLength(1);
+  });
+
+  it("an event for someone already here is still saved when auth.test fails (a new guest is deactivated at once)", async () => {
+    const { deps, store, slack, flush } = withOutsiders();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await giveKudos(deps, draft(["U0ALICE"]));
+    slack.getTeamId = async () => {
+      throw new Error("Slack auth.test failed: ratelimited");
+    };
+    const alice = { ...slack.users.find((u) => u.id === "U0ALICE")!, is_restricted: true };
+    await handleEvent(deps, { type: "event_callback", event_id: "Ev0DEMOTE", event: { type: "user_change", user: alice } });
+    await handleEvent(deps, { type: "event_callback", event_id: "Ev0NEWBIE", event: { type: "team_join", user: EXTERNAL } });
+    await flush();
+    expect(store.people.find((p) => p.slackUserId === "U0ALICE")).toMatchObject({ isActive: false, isGuest: true });
     expect(store.people.find((p) => p.slackUserId === "U0OTHER")).toBeUndefined();
   });
 });

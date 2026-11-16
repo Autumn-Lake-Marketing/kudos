@@ -16,6 +16,8 @@ import { adjustPointsAction, bulkAdjustPointsAction, resetAllowancesAction, save
 export const dynamic = "force-dynamic";
 
 const RECENT = 40;
+/** Above this many never-reset manual givers, all gives are read in one query instead. */
+const MAX_OWN_GIVE_READS = 10;
 
 const TABS = [
   { id: "balances", label: "Balances", help: "What everyone has, and the latest points activity." },
@@ -115,19 +117,23 @@ export default async function PointsAdminPage({ searchParams }: { searchParams?:
   const givingById = new Map(active.map((p) => [p.id, effectiveGiving(settings, ownById.get(p.id))]));
   // Gives inside everyone's current allowance window: one query from the earliest windowed start,
   // plus, for anyone on a manual period that was never reset (no start), just their own gives.
+  // When that's more than a few people (e.g. the company default is manual), every give is read
+  // once instead: their whole history counts anyway.
   const windows = active.flatMap((p) => {
     const g = givingById.get(p.id)!;
     return g.canGive ? [{ id: p.id, start: allowanceWindow(now, timeZone, g.period, g.resetAt).start }] : [];
   });
   const since = windows.reduce<Date | undefined>((a, w) => (w.start && (!a || w.start < a) ? w.start : a), undefined);
   const unbounded = windows.filter((w) => !w.start).map((w) => w.id);
+  const readAll = unbounded.length > MAX_OWN_GIVE_READS;
   const redemptionIds = [...new Set(recent.flatMap((e) => (e.redemptionId ? [e.redemptionId] : [])))];
   const [windowed, ownGives, redemptions] = await Promise.all([
-    since ? store.listLedger({ kinds: ["give"], from: since }) : Promise.resolve([]),
-    Promise.all(unbounded.map((giverId) => store.listLedger({ giverId }))),
+    readAll ? store.listLedger({ kinds: ["give"] }) : since ? store.listLedger({ kinds: ["give"], from: since }) : Promise.resolve([]),
+    readAll ? Promise.resolve([]) : Promise.all(unbounded.map((giverId) => store.listLedger({ giverId }))),
     redemptionIds.length > 0 ? store.listRedemptions({ ids: redemptionIds }) : Promise.resolve([]),
   ]);
-  const gives = [...windowed, ...ownGives.flat()];
+  // A manual giver's recent gives are in both lists: count each entry once.
+  const gives = [...new Map([...windowed, ...ownGives.flat()].map((e) => [e.id, e])).values()];
   const redemptionsById = new Map(redemptions.map((r) => [r.id, r]));
   // "used / allowance" only for people who can give.
   const allowanceById = new Map(

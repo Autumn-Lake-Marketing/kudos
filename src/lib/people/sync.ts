@@ -52,10 +52,25 @@ function directoryInput(input: SlackPersonInput, teamId: string | null): { input
   return outsider(input, teamId) ? { input: { ...input, isActive: false, isGuest: true }, create: false } : { input, create: true };
 }
 
-/** Saves a profile from a Slack event (team_join / user_change) under the same rules as a sync. */
+/** The workspace, or undefined when it can't be checked right now (auth.test failed). */
+async function workspaceOrUnknown(slack: SlackClient): Promise<string | null | undefined> {
+  try {
+    return await workspaceTeamId(slack);
+  } catch (error) {
+    console.error("couldn't check the Slack workspace (auth.test)", error instanceof Error ? error.message : typeof error);
+    return undefined;
+  }
+}
+
+/**
+ * Saves a profile from a Slack event (team_join / user_change) under the same rules as a sync.
+ * If the workspace can't be checked, nobody new is added, but someone already in the directory
+ * is still updated (so a member who just became a guest or left is deactivated straight away).
+ */
 export async function savePersonFromEvent(deps: { store: KudosStore; slack: SlackClient }, user: SlackUser): Promise<Person | null> {
-  const saved = directoryInput(slackUserToPerson(user), await workspaceTeamId(deps.slack));
-  return (await deps.store.upsertPersonFromSlack(saved.input, { create: saved.create })).person;
+  const teamId = await workspaceOrUnknown(deps.slack);
+  const saved = directoryInput(slackUserToPerson(user), teamId ?? null);
+  return (await deps.store.upsertPersonFromSlack(saved.input, { create: saved.create && teamId !== undefined })).person;
 }
 
 /**
@@ -72,11 +87,17 @@ export async function ensurePeople(
   const known = await deps.store.getPeopleBySlackIds(unique);
   const bySlackId = new Map(known.map((p) => [p.slackUserId as string, p]));
   let teamId: string | null | undefined;
+  let checked = false;
   for (const id of unique) {
     if (bySlackId.has(id)) continue;
     const user = await deps.slack.getUser(id);
     if (!user) continue;
-    teamId ??= await workspaceTeamId(deps.slack);
+    if (!checked) {
+      teamId = await workspaceOrUnknown(deps.slack);
+      checked = true;
+    }
+    // The workspace can't be checked right now: nobody new is let in (they read as "not found").
+    if (teamId === undefined) continue;
     const saved = directoryInput(slackUserToPerson(user), teamId);
     const { person } = await deps.store.upsertPersonFromSlack(saved.input, { create: saved.create });
     bySlackId.set(id, person ?? { id: "", ...saved.input });
