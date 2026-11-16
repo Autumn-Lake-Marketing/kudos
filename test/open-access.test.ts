@@ -76,6 +76,9 @@ beforeEach(() => {
   vi.stubEnv("KUDOS_DEMO_MODE", "");
   vi.stubEnv("KUDOS_OPEN_ACCESS", "");
   vi.stubEnv("KUDOS_OPEN_ACCESS_EMAIL", "");
+  vi.stubEnv("KUDOS_ENVIRONMENT", "");
+  vi.stubEnv("KUDOS_PRODUCTION_HOSTS", "");
+  vi.stubEnv("NEXT_PUBLIC_SITE_URL", "");
 });
 
 afterEach(() => vi.unstubAllEnvs());
@@ -110,8 +113,11 @@ describe("open access off (the default): sign-in is required", () => {
   });
 });
 
-describe("open access on (KUDOS_OPEN_ACCESS=1) on a Vercel production build", () => {
-  beforeEach(() => vi.stubEnv("KUDOS_OPEN_ACCESS", "1"));
+describe("open access on (KUDOS_OPEN_ACCESS=1, KUDOS_ENVIRONMENT=staging) on a Vercel production build", () => {
+  beforeEach(() => {
+    vi.stubEnv("KUDOS_OPEN_ACCESS", "1");
+    vi.stubEnv("KUDOS_ENVIRONMENT", "staging");
+  });
 
   it("a visitor without a session is the default admin, with a verified email", async () => {
     const user = await getSessionUser();
@@ -169,7 +175,51 @@ describe("demo mode is unchanged", () => {
   it("still never runs on Vercel, so open access there uses real data", async () => {
     vi.stubEnv("VERCEL", "1");
     vi.stubEnv("KUDOS_OPEN_ACCESS", "1");
+    vi.stubEnv("KUDOS_ENVIRONMENT", "staging");
     expect(await getSessionUser()).toMatchObject({ id: "open-access" });
     expect(await storeClientKind()).toBe("service");
+  });
+});
+
+describe("F2: open access is refused outside an explicit staging opt-in (fails closed to sign-in)", () => {
+  beforeEach(() => {
+    vi.stubEnv("KUDOS_OPEN_ACCESS", "1");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  async function expectSignInRequired() {
+    expect(await getSessionUser()).toBeNull();
+    expect(await storeClientKind()).toBe("user");
+    expect(banner()).not.toContain("Staging: open access, no login");
+    await expect(signInWithGoogle(signInForm("/"))).rejects.toThrow("REDIRECT:https://accounts.example.com/oauth");
+  }
+
+  it("KUDOS_ENVIRONMENT=production", async () => {
+    vi.stubEnv("KUDOS_ENVIRONMENT", "production");
+    await expectSignInRequired();
+  });
+
+  it("KUDOS_ENVIRONMENT unset on Vercel (the flag alone is no longer enough)", async () => {
+    await expectSignInRequired();
+  });
+
+  it("the site URL is a configured production host, even when it says staging", async () => {
+    vi.stubEnv("KUDOS_ENVIRONMENT", "staging");
+    vi.stubEnv("KUDOS_PRODUCTION_HOSTS", "kudos.example.com, www.kudos.example.com");
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://KUDOS.example.com/");
+    await expectSignInRequired();
+  });
+
+  it("any other KUDOS_ENVIRONMENT value", async () => {
+    vi.stubEnv("KUDOS_ENVIRONMENT", "prod");
+    await expectSignInRequired();
+  });
+
+  it("a staging site URL that isn't a production host is allowed", async () => {
+    vi.stubEnv("KUDOS_ENVIRONMENT", "staging");
+    vi.stubEnv("KUDOS_PRODUCTION_HOSTS", "kudos.example.com");
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://kudos-staging.example.com");
+    expect(await getSessionUser()).toMatchObject({ id: "open-access" });
   });
 });

@@ -483,3 +483,73 @@ describe("gift card catalog (admin)", () => {
     expect(fake.calls).toHaveLength(0);
   });
 });
+
+describe("F3: no refund while a pending gift card may still go out", () => {
+  /** A $25 request whose Tremendous order is waiting (PENDING APPROVAL): pending at the vendor. */
+  async function pendingAtTremendous(): Promise<string> {
+    fake.newOrderStatus = "PENDING APPROVAL";
+    const id = await approvedGiftCard();
+    await fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON);
+    expect(get(id)).toMatchObject({ status: "approved", providerStatus: "pending" });
+    return id;
+  }
+
+  const check = (id: string, env: Record<string, string> = TREMENDOUS_ON) => checkVendorOrder(ctx.store, { redemptionId: id, actor: ADMIN_EMAIL }, env);
+
+  it.each([
+    ["a refused API key (401)", 401],
+    ["a forbidden answer (403)", 403],
+    ["a rate limit (429)", 429],
+    ["another client error (400)", 400],
+    ["a network error", "network"],
+    ["a timeout", "timeout"],
+  ] as const)("%s while checking keeps it pending: no decline, no points back", async (_label, failure) => {
+    const id = await pendingAtTremendous();
+    fake.failNext(/^GET \/orders\//, failure);
+    await expect(check(id)).rejects.toThrow(/^Not confirmed yet: .*Use “Check Tremendous”/);
+    expect(get(id)).toMatchObject({ status: "approved", providerStatus: "pending" });
+    await expect(fulfil(ctx.store, step(id, "declined"), TREMENDOUS_ON)).rejects.toThrow(/can't be declined yet/);
+    expect(entries(id)).toEqual(["hold"]);
+    // Ordering again only checks (never a second purchase).
+    fake.setStatus(fake.orders[0]!.id, "EXECUTED");
+    await check(id);
+    expect(get(id).status).toBe("shipped");
+    expect(entries(id)).toEqual(["hold", "spend"]);
+    expect(fake.purchases).toBe(1);
+  });
+
+  it("missing settings while checking keep it pending too", async () => {
+    const id = await pendingAtTremendous();
+    const calls = fake.calls.length;
+    await expect(check(id, { KUDOS_TREMENDOUS_ENABLED: "1", KUDOS_TREMENDOUS_FUNDING_SOURCE_ID: "BALANCE" })).rejects.toThrow(/^Not confirmed yet: Tremendous is turned on but not set up/);
+    expect(fake.calls).toHaveLength(calls);
+    expect(get(id)).toMatchObject({ status: "approved", providerStatus: "pending" });
+    await expect(fulfil(ctx.store, step(id, "declined"), TREMENDOUS_ON)).rejects.toThrow(/can't be declined yet/);
+    expect(entries(id)).toEqual(["hold"]);
+  });
+
+  it("an order id Tremendous doesn't know (another account or base URL) keeps it pending", async () => {
+    const id = await pendingAtTremendous();
+    fake.failNext(/^GET \/orders\//, 404);
+    await expect(check(id)).rejects.toThrow(/doesn't know order .* with this API key/);
+    expect(get(id)).toMatchObject({ status: "approved", providerStatus: "pending" });
+    expect(entries(id)).toEqual(["hold"]);
+  });
+
+  it("a definite failure from a successful lookup marks it failed, and then the points can go back", async () => {
+    const id = await pendingAtTremendous();
+    fake.setStatus(fake.orders[0]!.id, "FAILED");
+    await expect(check(id)).rejects.toThrow(/as failed, so no gift card was delivered/);
+    expect(get(id)).toMatchObject({ status: "approved", providerStatus: "failed" });
+    await fulfil(ctx.store, step(id, "declined"), TREMENDOUS_ON);
+    expect(entries(id).sort()).toEqual(["hold", "release"]);
+  });
+
+  it("placing a new order that Tremendous refuses outright (4xx) is still a definite failure", async () => {
+    const id = await approvedGiftCard();
+    fake.failNext(/^POST \/orders$/, 401);
+    await expect(fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON)).rejects.toThrow(/didn't accept the API key/);
+    expect(get(id)).toMatchObject({ providerStatus: "failed" });
+    expect(fake.purchases).toBe(0);
+  });
+});

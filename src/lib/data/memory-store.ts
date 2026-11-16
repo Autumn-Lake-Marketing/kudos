@@ -40,6 +40,7 @@ import {
   type ProviderAttemptInput,
   type RedemptionQuery,
   type RedemptionTransitionInput,
+  type SavedKudos,
   type SlackPersonInput,
   type ValueInput,
 } from "./store";
@@ -88,6 +89,10 @@ export class MemoryStore implements KudosStore {
   giving = new Map<string, PersonGiving>();
   prizes: Prize[] = [];
   redemptions: Redemption[] = [];
+  /** Slack request keys → kudos id (kudos.slack_request_key). */
+  slackRequestKeys = new Map<string, string>();
+  /** Slack Events API event ids already handled (slack_event_receipts). */
+  slackEvents = new Set<string>();
   /** Checkout keys: "personId:key" → redemption id (redemptions.request_key). */
   requestKeys = new Map<string, string>();
   /** Gift-card codes, kept apart from redemptions like the redemption_codes table. */
@@ -188,21 +193,50 @@ export class MemoryStore implements KudosStore {
     }
   }
 
-  async insertKudos(input: NewKudos) {
-    return { ...this.insertKudosNow(input) };
+  async insertKudos(input: NewKudos): Promise<SavedKudos> {
+    const repeat = this.repeatOf(input);
+    if (repeat) return repeat;
+    return { ...this.insertKudosNow(input), created: true };
   }
 
+  /** Mirrors create_kudos_once(): a used Slack request key gives back its kudos, before any check. */
+  private repeatOf(input: NewKudos): SavedKudos | null {
+    const id = input.slackRequestKey ? this.slackRequestKeys.get(input.slackRequestKey) : undefined;
+    const kudos = id ? this.kudos.find((k) => k.id === id) : undefined;
+    if (!kudos) return null;
+    if (kudos.giverId !== input.giverId) throw new Error("duplicate key value violates unique constraint \"kudos_slack_request_key_idx\"");
+    return { ...kudos, recipientIds: [...kudos.recipientIds], created: false };
+  }
+
+  async findKudosBySlackRequestKey(key: string) {
+    const id = this.slackRequestKeys.get(key);
+    const kudos = id ? this.kudos.find((k) => k.id === id) : undefined;
+    return kudos ? { ...kudos, recipientIds: [...kudos.recipientIds] } : null;
+  }
+
+  async claimSlackEvent(eventId: string) {
+    if (this.slackEvents.has(eventId)) return false;
+    this.slackEvents.add(eventId);
+    return true;
+  }
+
+  /** Mirrors create_kudos(): active teammates only, never a bot (F20). */
   private insertKudosNow(input: NewKudos): Kudos {
     if (input.recipientIds.length === 0) throw new Error("At least one recipient is required");
+    const active = (id: string) => this.people.some((p) => p.id === id && p.isActive && !p.isBot);
+    if (!active(input.giverId)) throw new Error("Only active teammates can give kudos");
+    if (!input.recipientIds.every(active)) throw new Error("Kudos can only go to active teammates (not bots)");
+    const { slackRequestKey, ...fields } = input;
     const kudos: Kudos = {
       id: newId(),
-      ...input,
+      ...fields,
       recipientIds: [...new Set(input.recipientIds)],
       slackChannelId: null,
       slackMessageTs: null,
       createdAt: this.now(),
     };
     this.kudos.push(kudos);
+    if (slackRequestKey) this.slackRequestKeys.set(slackRequestKey, kudos.id);
     return kudos;
   }
 
@@ -320,7 +354,9 @@ export class MemoryStore implements KudosStore {
     return balanceOf(this.ledger, personId).available;
   }
 
-  async insertKudosWithPoints(input: NewKudosWithPoints) {
+  async insertKudosWithPoints(input: NewKudosWithPoints): Promise<SavedKudos> {
+    const repeat = this.repeatOf(input);
+    if (repeat) return repeat;
     const { recipientIds, points } = input;
     if (recipientIds.length === 0) throw new PointsRuleError("A kudos needs at least one recipient");
     if (points.length !== recipientIds.length) throw new PointsRuleError("Give a points amount for each recipient");
@@ -349,7 +385,7 @@ export class MemoryStore implements KudosStore {
       const amount = points[i]!;
       if (amount > 0) this.addLedger({ kind: "give", personId, amount, giverId: input.giverId, kudosId: kudos.id });
     });
-    return { ...kudos, recipientIds: [...kudos.recipientIds] };
+    return { ...kudos, recipientIds: [...kudos.recipientIds], created: true };
   }
 
   async adjustPoints(input: PointsAdjustmentInput) {

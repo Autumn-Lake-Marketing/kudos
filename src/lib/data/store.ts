@@ -41,7 +41,15 @@ export interface NewKudos {
   message: string;
   source: KudosSource;
   contextPermalink: string | null;
+  /**
+   * The Slack request that made it (the modal's view id, the slash command's trigger id).
+   * Saving the same key again returns the first kudos and writes nothing (create_kudos_once()).
+   */
+  slackRequestKey?: string | null;
 }
+
+/** A saved kudos, and whether this call made it (false = its Slack request key was already used). */
+export type SavedKudos = Kudos & { created: boolean };
 
 export interface KudosQuery {
   /** Inclusive lower bound. */
@@ -235,8 +243,12 @@ export interface KudosStore {
   createValue(input: ValueInput): Promise<CompanyValue>;
   updateValue(id: string, input: ValueInput): Promise<CompanyValue>;
 
-  /** Saves the kudos and its recipients atomically. */
-  insertKudos(input: NewKudos): Promise<Kudos>;
+  /** Saves the kudos and its recipients atomically (once per Slack request key). */
+  insertKudos(input: NewKudos): Promise<SavedKudos>;
+  /** The kudos a Slack request already made, if any. */
+  findKudosBySlackRequestKey(key: string): Promise<Kudos | null>;
+  /** True the first time a Slack Events API event id is seen (claim_slack_event()); false for a retry. */
+  claimSlackEvent(eventId: string): Promise<boolean>;
   setKudosSlackMessage(kudosId: string, channelId: string, ts: string): Promise<void>;
   /** Newest first. */
   listKudos(query?: KudosQuery): Promise<Kudos[]>;
@@ -255,8 +267,8 @@ export interface KudosStore {
   listLedger(query?: LedgerQuery): Promise<LedgerEntry[]>;
   /** Points received in kudos per person (totals only), most first. */
   pointsLeaderboard(query: { from?: Date; to?: Date; limit: number }): Promise<LeaderboardRow[]>;
-  /** Saves the kudos, its recipients and the give entries atomically, within the allowance. */
-  insertKudosWithPoints(input: NewKudosWithPoints): Promise<Kudos>;
+  /** Saves the kudos, its recipients and the give entries atomically, within the allowance (once per Slack request key). */
+  insertKudosWithPoints(input: NewKudosWithPoints): Promise<SavedKudos>;
   adjustPoints(input: PointsAdjustmentInput): Promise<LedgerEntry>;
   /** One adjust entry per person, in one transaction; throws PointsRuleError and writes nothing if anyone fails. */
   adjustPointsBulk(input: BulkAdjustmentInput): Promise<LedgerEntry[]>;

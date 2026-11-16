@@ -9,7 +9,7 @@ into `feat/kudos-phase1`, never `main`.
 ## Steps
 - [x] 1. Setup: worktree, branch and base confirmed; this checklist; `vercel.json` `git.deploymentEnabled["feat/kudos-review-fixes"] = false`
 - [x] 2. Cherry-pick `409b433` (PR #7) as `a2f8a93` and verify K1 / K2 (both tests fail on `5998e83` code, pass after); pinned the clock in the Analytics page tests (one failed on `5998e83` from Nov 16 on, because the 12-month window follows the real date)
-- [ ] 3. High: F1, F2, F3
+- [x] 3. High: F1, F2, F3 (migration `20261116000100_slack_idempotency.sql`; F20 SQL checks and the F8 lock change landed in the same function rewrite)
 - [ ] 4. Medium data/concurrency: F4, F5, F6, F8, F11, F12, F13, F15, F16, F17
 - [ ] 5. Medium auth/integration: F7, F9, F10, F14
 - [ ] 6. Low: F18–F29
@@ -21,9 +21,9 @@ into `feat/kudos-phase1`, never `main`.
 ## Findings (commit · test)
 - [x] K1 linked gift-card amount removal · `a2f8a93` (cherry-pick of `409b433`) · `src/lib/points/prize-form.test.ts`
 - [x] K2 repeated `?range=` / `?weeks=` · `a2f8a93` · `test/analytics-ranges.test.ts`
-- [ ] F1 Slack kudos idempotency
-- [ ] F2 open access production guard
-- [ ] F3 no refund on uncertain Tremendous lookup
+- [x] F1 Slack kudos idempotency · STEP3 · `test/db/kudos-idempotency.test.ts`, `test/slack/idempotency.test.ts`
+- [x] F2 open access production guard · STEP3 · `test/open-access.test.ts`, `src/lib/open-access.test.ts`
+- [x] F3 no refund on uncertain Tremendous lookup · STEP3 · `test/tremendous-fulfil.test.ts` ("F3: …")
 - [ ] F4 recap / celebration double posts
 - [ ] F5 home received-kudos query
 - [ ] F6 1000-row truncation + `getPerson`
@@ -40,7 +40,7 @@ into `feat/kudos-phase1`, never `main`.
 - [ ] F17 unbounded loads
 - [ ] F18 `points_config()` guard
 - [ ] F19 concurrent Mark ordered
-- [ ] F20 SQL active / not-bot checks
+- [x] F20 SQL active / not-bot checks · STEP3 · `test/db/kudos-idempotency.test.ts` ("F20: …"); MemoryStore mirrors it
 - [ ] F21 Google provider only
 - [ ] F22 email linking only for placeholders
 - [ ] F23 Tremendous host allowlist
@@ -60,6 +60,36 @@ into `feat/kudos-phase1`, never `main`.
 - **Pinned the clock in the Analytics page tests.** One test (12-month chart dates) read the real
   clock and started failing on Nov 16 2026, independent of any change here. The block now fakes
   `Date` at the file's existing `NOW` (Sunday Nov 15 2026); every assertion is unchanged.
+
+- **F1: the key check lives in a new `create_kudos_once()`, not in new arguments.** The brief
+  suggested a new argument on `create_kudos_with_points()`. Changing that signature means dropping
+  and recreating it, and the existing "safe to run twice" tests re-apply the giving-controls
+  migration, which would bring back the old signature beside the new one (ambiguous calls). So
+  `create_kudos()` / `create_kudos_with_points()` keep their signatures, and the new service-role
+  `create_kudos_once(key, …)` takes an advisory lock on the key, returns the existing kudos with
+  `created: false` (before any allowance check, no ledger rows), or calls the right function and
+  stamps `slack_request_key` on the new kudos, all in one transaction; a unique index backs it up.
+  It returns `{created, kudos}` like `request_redemption_once()`, so the card and DMs go out once.
+- **F1: "ack within 3 s" by a time budget, not by always deferring.** The slash command and the
+  modal wait up to 2.5 s for prepare + save. In time (the normal case) they answer exactly as
+  before (the reply text, or the modal's inline errors). Past that, Slack is answered right away
+  ("Sending your kudos…" / modal closed) and the save finishes in `after()`; the result follows
+  through `response_url` (slash) or a DM (modal: "Your kudos wasn't sent: …"). Always deferring
+  would have lost the modal's inline errors and changed every reply. A replayed request (its key
+  already saved) is answered "already sent" / closes the modal without touching anything.
+- **F1: every Events API event id is claimed** (`claim_slack_event()`, new
+  `slack_event_receipts` table, rows pruned after 7 days), not only those with
+  `X-Slack-Retry-Num`: the first delivery has to be recorded for a retry to be recognised.
+- **F1 test fixture:** `slashParams()` now gives each command its own `trigger_id`, as Slack
+  does (it reused one fixed id, which the new key check correctly treats as a replay).
+- **F2: existing open-access tests now opt in with `KUDOS_ENVIRONMENT=staging`.** Their old setup
+  (flag only, on Vercel) is exactly what F2 refuses; the assertions are unchanged, and new tests
+  cover each refusal.
+- **F3: a "no such order" looked up by the redemption id, after the 2-minute in-flight window,
+  stays a definite "nothing was bought"** (an existing tested behaviour; Tremendous keys orders by
+  that external id). A 404 for a known Tremendous order id is uncertain (another account or base
+  URL). Every other lookup failure on a pending order keeps it pending; only a successful lookup
+  returning FAILED / CANCELED marks it failed.
 
 ## Needs Avi / staging
 

@@ -91,6 +91,19 @@ export class ProviderOrderError extends Error {
   }
 }
 
+/**
+ * The vendor's final word on an order: it ended failed or canceled, or (looked up by the
+ * redemption id once it can't still be on its way) it never existed. Only this may turn an order
+ * that was pending at the vendor into a failure, which unlocks a decline (points back); any other
+ * error while checking a pending order leaves it pending (the gift card may still go out).
+ */
+export class ProviderOrderFinalError extends ProviderOrderError {
+  constructor(provider: FulfillmentProviderId, message: string, providerRef: string | null = null) {
+    super(provider, message, providerRef, false, false);
+    this.name = "ProviderOrderFinalError";
+  }
+}
+
 /** A vendor adapter is only a stub in this phase. Nothing was ordered. */
 export class ProviderNotImplementedError extends Error {
   constructor(readonly provider: FulfillmentProviderId) {

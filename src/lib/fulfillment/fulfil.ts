@@ -19,6 +19,7 @@ import {
   ProviderConfigError,
   ProviderDisabledError,
   ProviderOrderError,
+  ProviderOrderFinalError,
   type Env,
   type FulfillmentOrder,
   type FulfillmentProvider,
@@ -60,14 +61,22 @@ function safeMessage(error: unknown, provider: VendorProvider): string {
  * Saves a failed vendor call on the redemption and returns the error to throw. An uncertain
  * failure (the order may exist anyway) stays "pending", so nobody can decline or re-order it by
  * hand until it's been checked; a definite one is "failed", which allows a retry or a decline.
+ * Checking an order that's already pending at the vendor is stricter: only the vendor's final
+ * word (failed, canceled, never existed) makes it "failed". A refused key (401/403), a rate limit
+ * (429), any other lookup error or missing settings keep it pending, because the gift card may
+ * still go out and a decline would hand the points back too.
  * Once the vendor has completed the order ("placed", or already marked ordered) it stays placed:
  * a hiccup fetching the link doesn't undo the purchase.
  */
-async function recordFailure(store: KudosStore, provider: VendorProvider, r: Redemption, error: unknown): Promise<Error> {
+async function recordFailure(store: KudosStore, provider: VendorProvider, r: Redemption, error: unknown, options: { lookup?: boolean } = {}): Promise<Error> {
   // Nothing learned (e.g. it was only just sent): keep the saved attempt and its time as they are.
   if (error instanceof ProviderOrderError && error.nothingNew) return new PointsRuleError(error.message);
   const known = error instanceof ProviderOrderError || error instanceof ProviderConfigError;
-  const uncertain = !known || (error instanceof ProviderOrderError && error.uncertain);
+  const pendingAtVendor = r.provider === provider.id && r.providerStatus === "pending";
+  const uncertain =
+    !known ||
+    (error instanceof ProviderOrderError && error.uncertain) ||
+    (options.lookup === true && pendingAtVendor && !(error instanceof ProviderOrderFinalError));
   const status = r.status === "ordered" || r.providerStatus === "placed" ? "placed" : uncertain ? "pending" : "failed";
   const base = safeMessage(error, provider);
   const message = uncertain && status === "pending" ? `Not confirmed yet: ${base} Use “Check ${vendorName(provider)}” to see where it stands.` : base;
@@ -150,7 +159,7 @@ async function checkWithVendor(store: KudosStore, provider: VendorProvider, orde
   try {
     placed = await provider.checkOrder(order);
   } catch (error) {
-    throw await recordFailure(store, provider, order.redemption, error);
+    throw await recordFailure(store, provider, order.redemption, error, { lookup: true });
   }
   return settle(store, provider, order, placed, actor);
 }

@@ -4,13 +4,58 @@ import type { SessionUser } from "@/lib/auth/authorize";
 /**
  * Staging open access lets anyone use the app without signing in: a visitor with no real
  * session is treated as KUDOS_OPEN_ACCESS_EMAIL (an admin by default) on the real Supabase
- * data. Unlike demo mode it works on Vercel, so it must never be turned on for production.
+ * data. Unlike demo mode it works on Vercel (kudos-staging is itself a Vercel *production*
+ * deployment, so VERCEL_ENV can't tell staging apart). It needs an explicit opt-in:
+ * KUDOS_OPEN_ACCESS=1 *and* KUDOS_ENVIRONMENT=staging. It is refused, loudly and fail-closed
+ * (normal Google sign-in), when KUDOS_ENVIRONMENT is "production", when KUDOS_ENVIRONMENT is
+ * unset on Vercel, or when NEXT_PUBLIC_SITE_URL's host is one of KUDOS_PRODUCTION_HOSTS.
  */
 export function isOpenAccess(): boolean {
-  return process.env.KUDOS_OPEN_ACCESS === "1";
+  const decision = openAccessDecision();
+  if (decision.refused && !warned) {
+    warned = true;
+    console.error(`KUDOS_OPEN_ACCESS=1 is set but open access is OFF: ${decision.refused}. Everyone signs in with Google as usual.`);
+  }
+  return decision.on;
 }
 
-/** Avi's work email, the first admin; taken from the allowlist so it stays in one place. */
+let warned = false;
+
+type Env = Record<string, string | undefined>;
+
+/** Whether open access is on, and why not when the flag is set but refused. */
+export function openAccessDecision(env: Env = process.env): { on: boolean; refused: string | null } {
+  if (env.KUDOS_OPEN_ACCESS !== "1") return { on: false, refused: null };
+  const environment = env.KUDOS_ENVIRONMENT?.trim().toLowerCase() || "";
+  const refuse = (refused: string) => ({ on: false, refused });
+  if (environment === "production") return refuse("KUDOS_ENVIRONMENT is production");
+  if (!environment && env.VERCEL) return refuse("KUDOS_ENVIRONMENT is not set on Vercel (set it to staging on kudos-staging)");
+  const host = siteHost(env.NEXT_PUBLIC_SITE_URL);
+  if (host && productionHosts(env).includes(host)) return refuse(`${host} is a production host (KUDOS_PRODUCTION_HOSTS)`);
+  if (environment !== "staging") return refuse("KUDOS_ENVIRONMENT must be staging");
+  return { on: true, refused: null };
+}
+
+function siteHost(url: string | undefined): string | null {
+  if (!url?.trim()) return null;
+  try {
+    return new URL(url.trim()).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+function productionHosts(env: Env): string[] {
+  return (env.KUDOS_PRODUCTION_HOSTS ?? "")
+    .split(",")
+    .map((h) => h.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+/**
+ * Avi's work email, the first admin; taken from the allowlist so it stays in one place. Only
+ * ever used behind the staging guard above (openAccessUser() is reached only when it's on).
+ */
 export const DEFAULT_OPEN_ACCESS_EMAIL = ADMIN_EMAILS[0]!;
 
 export const OPEN_ACCESS_BANNER = "Staging: open access, no login";

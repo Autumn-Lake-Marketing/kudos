@@ -15,6 +15,7 @@ import {
   ProviderConfigError,
   ProviderDisabledError,
   ProviderOrderError,
+  ProviderOrderFinalError,
   type Env,
   type FulfillmentOrder,
   type FulfillmentProvider,
@@ -138,7 +139,7 @@ export class TremendousGiftCardProvider implements FulfillmentProvider {
     if (DEAD.has(order.status)) {
       // Tremendous answers every later request with the same external_id with this same order,
       // so it can't be re-sent for this redemption.
-      throw new ProviderOrderError(
+      throw new ProviderOrderFinalError(
         this.id,
         `Tremendous marked order ${order.id} as ${order.status.toLowerCase()}, so no gift card was delivered. Tremendous won't take a second order for the same request: decline it (the points go back) so they can request it again, or turn Tremendous off and buy it by hand.`,
         order.id,
@@ -187,7 +188,17 @@ export class TremendousGiftCardProvider implements FulfillmentProvider {
         if (sentAt && Date.now() - sentAt.getTime() < IN_FLIGHT_MS) {
           throw new ProviderOrderError(this.id, "Tremendous doesn't show this order yet; it was sent moments ago. Wait a couple of minutes, then check again.", null, true, true);
         }
-        throw new ProviderOrderError(this.id, "Tremendous has no order for this request, so nothing was bought. You can order it again or decline it.");
+        // A Tremendous order id it doesn't know means a different account or base URL, not "never
+        // bought": that one stays uncertain.
+        if (ref !== r.id) {
+          throw new ProviderOrderError(
+            this.id,
+            `Tremendous doesn't know order ${ref} with this API key. Check the account and KUDOS_TREMENDOUS_BASE_URL before doing anything else.`,
+            r.providerRef,
+            true,
+          );
+        }
+        throw new ProviderOrderFinalError(this.id, "Tremendous has no order for this request, so nothing was bought. You can order it again or decline it.");
       }
       throw vendorError(error, r.providerRef);
     }

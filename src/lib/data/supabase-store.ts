@@ -42,6 +42,7 @@ import {
   type ProviderAttemptInput,
   type RedemptionQuery,
   type RedemptionTransitionInput,
+  type SavedKudos,
   type SlackPersonInput,
   type ValueInput,
 } from "./store";
@@ -542,7 +543,40 @@ export class SupabaseStore implements KudosStore {
     );
   }
 
-  async insertKudos(input: NewKudos) {
+  /** Slack saves go through create_kudos_once(): one kudos per request key, and whether this call made it. */
+  private async saveOnce(input: NewKudos & { slackRequestKey: string }, points: number[] | null, timeZone: string | null): Promise<SavedKudos> {
+    const saved = rpcResult<{ created: boolean; kudos: KudosRow }>(
+      await this.db.rpc("create_kudos_once", {
+        p_slack_request_key: input.slackRequestKey,
+        p_giver_id: input.giverId,
+        p_recipient_ids: input.recipientIds,
+        p_points: points,
+        p_value_id: input.valueId,
+        p_message: input.message,
+        p_source: input.source,
+        p_context_permalink: input.contextPermalink,
+        p_timezone: timeZone,
+      }),
+      "create kudos",
+    );
+    if (!saved.created) return { ...((await this.findKudosBySlackRequestKey(input.slackRequestKey)) ?? toKudos(saved.kudos)), created: false };
+    return { ...toKudos({ ...saved.kudos, kudos_recipients: [...new Set(input.recipientIds)].map((person_id) => ({ person_id })) }), created: true };
+  }
+
+  async findKudosBySlackRequestKey(key: string) {
+    const res = await this.db.from("kudos").select("*, kudos_recipients(person_id)").eq("slack_request_key", key).maybeSingle();
+    if (res.error) throw new Error(`find kudos: ${res.error.message}`);
+    return res.data ? toKudos(res.data as KudosRow) : null;
+  }
+
+  async claimSlackEvent(eventId: string) {
+    const res = await this.db.rpc("claim_slack_event", { p_event_id: eventId });
+    if (res.error) throw new Error(`claim event: ${res.error.message}`);
+    return res.data === true;
+  }
+
+  async insertKudos(input: NewKudos): Promise<SavedKudos> {
+    if (input.slackRequestKey) return this.saveOnce({ ...input, slackRequestKey: input.slackRequestKey }, null, null);
     const row = check(
       await this.db
         .rpc("create_kudos", {
@@ -556,7 +590,7 @@ export class SupabaseStore implements KudosStore {
         .single(),
       "create kudos",
     ) as KudosRow;
-    return toKudos({ ...row, kudos_recipients: [...new Set(input.recipientIds)].map((person_id) => ({ person_id })) });
+    return { ...toKudos({ ...row, kudos_recipients: [...new Set(input.recipientIds)].map((person_id) => ({ person_id })) }), created: true };
   }
 
   async setKudosSlackMessage(kudosId: string, channelId: string, ts: string) {
@@ -719,7 +753,8 @@ export class SupabaseStore implements KudosStore {
     return rows.map((r) => ({ personId: r.person_id, earned: r.earned, givers: r.givers }));
   }
 
-  async insertKudosWithPoints(input: NewKudosWithPoints) {
+  async insertKudosWithPoints(input: NewKudosWithPoints): Promise<SavedKudos> {
+    if (input.slackRequestKey) return this.saveOnce({ ...input, slackRequestKey: input.slackRequestKey }, input.points, input.timeZone);
     const row = rpcResult<KudosRow>(
       await this.db
         .rpc("create_kudos_with_points", {
@@ -735,7 +770,7 @@ export class SupabaseStore implements KudosStore {
         .single(),
       "create kudos with points",
     );
-    return toKudos({ ...row, kudos_recipients: input.recipientIds.map((person_id) => ({ person_id })) });
+    return { ...toKudos({ ...row, kudos_recipients: input.recipientIds.map((person_id) => ({ person_id })) }), created: true };
   }
 
   async adjustPoints(input: PointsAdjustmentInput) {
