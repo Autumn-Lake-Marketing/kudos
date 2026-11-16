@@ -12,7 +12,7 @@ into `feat/kudos-phase1`, never `main`.
 - [x] 3. High: F1, F2, F3 (migration `20261116000100_slack_idempotency.sql`; F20 SQL checks and the F8 lock change landed in the same function rewrite)
 - [x] 4. Medium data/concurrency: F4, F5, F6, F8, F11, F12, F13, F15, F17 (`7288656`, `79c17c5`; migrations `…0200_bounded_reads`, `…0300_points_safety`, `…0400_save_prize`). F16 moved to step 5 (same SQL function as F7 / F22)
 - [x] 5. Medium auth/integration: F7, F9, F10, F14, plus F16 and F22 (`9b95b49`; migrations `…0500_people_sync`, `…0600_vendor_orders`)
-- [ ] 6. Low: F18–F29
+- [x] 6. Low: F18–F29 (`f01797e`; F20 / F22 landed earlier; migrations `…0600_vendor_orders` (F19 part), `…0700_auth_guards`, `…0800_gift_code_encryption`)
 - [ ] 7. Migrations reviewed and listed; README / CLAUDE.md updated
 - [ ] 8. lint, typecheck, test, build green locally
 - [ ] 9. Push; ONE PR into `feat/kudos-phase1`; CI green
@@ -38,18 +38,18 @@ into `feat/kudos-phase1`, never `main`.
 - [x] F15 multi-connection Postgres suite + CI service · `79c17c5` · `test/db-pg/concurrency.test.ts` (allowance, checkout, stock, reciprocal gifts, F1, F12); `.github/workflows/ci.yml` `postgres:16` service
 - [x] F16 person upsert race · `9b95b49` · `test/db-pg/concurrency.test.ts` ("F16: …", 6 at once → one row), `test/db/people-sync.test.ts`
 - [x] F17 unbounded loads · `7288656` · `test/bounded-pages.test.ts` (home, Admin > Points, streamed ledger CSV), `test/db/bounded-reads.test.ts`
-- [ ] F18 `points_config()` guard
-- [ ] F19 concurrent Mark ordered
+- [x] F18 `points_config()` guard · `f01797e` · `test/db/auth-guards.test.ts`, `test/supabase-store.test.ts` ("F18: …")
+- [x] F19 concurrent Mark ordered · `f01797e` · `test/tremendous-fulfil.test.ts` ("F19: …"), `test/db/vendor-orders.test.ts`
 - [x] F20 SQL active / not-bot checks · `e5fe299` · `test/db/kudos-idempotency.test.ts` ("F20: …"); MemoryStore mirrors it
-- [ ] F21 Google provider only
+- [x] F21 Google provider only · `f01797e` · `test/db/auth-guards.test.ts`, `src/lib/auth/authorize.test.ts`, `test/open-access.test.ts` ("F21: …")
 - [x] F22 email linking only for placeholders · `9b95b49` · `test/db/people-sync.test.ts` ("F22: …")
-- [ ] F23 Tremendous host allowlist
-- [ ] F24 apparel stays manual
-- [ ] F25 security headers
-- [ ] F26 CSV without street / phone
-- [ ] F27 site URL in deployed envs
-- [ ] F28 escape value names / emoji
-- [ ] F29 gift-card codes encrypted at rest
+- [x] F23 Tremendous host allowlist · `f01797e` · `test/tremendous.test.ts` ("F23: …")
+- [x] F24 apparel stays manual · `f01797e` · `test/fulfillment.test.ts` ("F24: …")
+- [x] F25 security headers · `f01797e` · `test/security-headers.test.ts`
+- [x] F26 CSV without street / phone · `f01797e` · `test/admin-points.test.ts` ("F26: …")
+- [x] F27 site URL in deployed envs · `f01797e` · `test/open-access.test.ts` ("F27: …")
+- [x] F28 escape value names / emoji · `f01797e` · `test/slack/value-escaping.test.ts`
+- [x] F29 gift-card codes encrypted at rest · `f01797e` · `test/gift-codes.test.ts`, `test/shop.test.ts` ("F29: …"), `test/db/vendor-orders.test.ts` ("F29: …")
 
 ## Decisions
 
@@ -141,6 +141,30 @@ into `feat/kudos-phase1`, never `main`.
   profile whose email belongs to a row with history (or another Slack id) gets its own row with
   no email, so it can't inherit points; an admin can merge them by hand if they really are the
   same person (e.g. a re-created Slack account).
+
+- **F18: a non-member gets no `points_config()` row, and the app reads that as "points off"**
+  instead of sending them to `/not-allowed`: that page says "Admins only", and the home page
+  already shows a non-member the clearer "your email isn't in the team directory" notice. The
+  service role is recognised by the role PostgREST switched to (or its JWT claim).
+- **F19: a new `claim_redemption_provider()`** (compare-and-set on the vendor status read before
+  ordering) instead of an extra argument on `record_redemption_provider()`, same "safe to run
+  twice" reason as F1.
+- **F21:** "Google" = `raw_app_meta_data.provider = 'google'` or `'google'` in `providers` (a
+  linked identity). The demo and staging stand-ins carry no sign-in method and are unaffected.
+- **F23:** the allowed hosts are taken from the existing sandbox / production URL constants;
+  another host needs `KUDOS_TREMENDOUS_ALLOW_CUSTOM_HOST=1` (still https only).
+- **F24 changes three existing tests**: they asserted the old routing (flag on → Printful stub →
+  refused). They now assert apparel stays manual with the flag on (and can be ordered by hand,
+  one spend), and a separate test keeps the stub's own refusals covered.
+- **F26:** the CSV keeps name, city and country; street (both lines), region, postal code and
+  phone are left out.
+- **F27:** on Vercel without `NEXT_PUBLIC_SITE_URL` sign-in stops with "the site address is
+  missing" (`/login?error=site_url`). The open-access test fixture, which models a deployed build,
+  now sets a site URL as a real deployment does.
+- **F29:** keys are `KUDOS_GIFT_CODE_KEY` (writes + reads) and an optional
+  `KUDOS_GIFT_CODE_PREVIOUS_KEY` (reads only, for rotation). The stored code may now be up to
+  2,000 characters (ciphertext), typed codes are still capped at 500. Both stores encrypt, so the
+  demo store follows the same rules.
 
 ## Needs Avi / staging
 
