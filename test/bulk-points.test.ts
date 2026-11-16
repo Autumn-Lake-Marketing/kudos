@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
@@ -34,11 +35,13 @@ const MEMBER: SessionUser = { id: "u-maya", email: "maya.cohen@example.com", ema
 
 const active = () => ctx.store.people.filter((p) => p.isActive && !p.isBot);
 const available = (id: string) => balanceOf(ctx.store.ledger, id).available;
-const form = (personIds: string[], amount: string, reason = "Launch week thank-you") => {
+/** The form as the page sends it: every render carries its own one-time key. */
+const form = (personIds: string[], amount: string, reason = "Launch week thank-you", requestKey: string = randomUUID()) => {
   const fd = new FormData();
   for (const id of personIds) fd.append("personId", id);
   fd.set("amount", amount);
   fd.set("reason", reason);
+  fd.set("requestKey", requestKey);
   return fd;
 };
 const page = async (tab?: string) => renderToStaticMarkup(await PointsAdminPage({ searchParams: Promise.resolve(tab ? { tab } : {}) }));
@@ -134,5 +137,60 @@ describe("Admin > Points page", () => {
     expect(html).toMatch(/<div id="who" class="tab-panel">/);
     expect(html).toContain("Who can give points");
     expect(html).toContain('name="canGive"');
+  });
+});
+
+describe("F12: one Admin > Points form, one set of entries", () => {
+  const adjusts = () => ctx.store.ledger.filter((e) => e.kind === "adjust").length;
+
+  it("bulk: the same form sent twice gives the points once", async () => {
+    const two = active().slice(0, 2).map((p) => p.id);
+    const before = adjusts();
+    const key = randomUUID();
+    expect(await bulkAdjustPointsAction(null, form(two, "+25", "Launch week thank-you", key))).toEqual({ ok: true, message: "Added 25 points to 2 people." });
+    expect(await bulkAdjustPointsAction(null, form(two, "+25", "Launch week thank-you", key))).toEqual({
+      ok: true,
+      message: "Already recorded: this form was sent before, so nothing changed.",
+    });
+    expect(adjusts()).toBe(before + 2);
+    // A new form (new key) is a new adjustment.
+    await bulkAdjustPointsAction(null, form(two, "+25"));
+    expect(adjusts()).toBe(before + 4);
+  });
+
+  it("single: the same form sent twice adjusts once", async () => {
+    const { adjustPointsAction } = await import("@/app/admin/points-actions");
+    const person = active()[0]!;
+    const before = adjusts();
+    const fd = () => {
+      const f = new FormData();
+      f.set("personId", person.id);
+      f.set("amount", "+40");
+      f.set("reason", "Prize never arrived");
+      f.set("requestKey", "aaaaaaaa-bbbb-4ccc-8ddd-000000000001");
+      return f;
+    };
+    expect(await adjustPointsAction(null, fd())).toEqual({ ok: true, message: "Added 40 points." });
+    expect((await adjustPointsAction(null, fd()))?.message).toMatch(/^Already recorded/);
+    expect(adjusts()).toBe(before + 1);
+  });
+
+  it("a form without its one-time key (an old page) is refused before anything is written", async () => {
+    const { adjustPointsAction } = await import("@/app/admin/points-actions");
+    const before = adjusts();
+    const f = form([active()[0]!.id], "+25");
+    f.delete("requestKey");
+    expect(await bulkAdjustPointsAction(null, f)).toEqual({ ok: false, message: "This form is out of date. Reload the page and try again." });
+    f.set("amount", "25");
+    expect(await adjustPointsAction(null, f)).toMatchObject({ ok: false, message: expect.stringMatching(/out of date/) });
+    expect(adjusts()).toBe(before);
+  });
+
+  it("the page renders a fresh key into both forms", async () => {
+    const html = await page("give");
+    const keys = [...html.matchAll(/name="requestKey" value="([^"]+)"/g)].map((m) => m[1]);
+    expect(keys).toHaveLength(2);
+    expect(new Set(keys).size).toBe(2);
+    expect(html !== (await page("give"))).toBe(true);
   });
 });

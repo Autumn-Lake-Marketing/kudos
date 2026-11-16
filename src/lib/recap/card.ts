@@ -1,6 +1,6 @@
 import type { CompanyValue } from "@/lib/domain/types";
 import type { Block } from "@/lib/slack/client";
-import { joinNames, mention } from "@/lib/slack/mrkdwn";
+import { escapeMrkdwn, joinNames, mention } from "@/lib/slack/mrkdwn";
 import { formatCalendarDate } from "@/lib/time/zoned";
 import type { PeopleById, WeeklyRecap } from "./recap";
 import type { WeekWindow } from "./week";
@@ -66,7 +66,8 @@ export function weeklyRecapCard(
     const byId = new Map(values.map((v) => [v.id, v]));
     const lines = recap.topValues.map((t) => {
       const v = byId.get(t.valueId);
-      return `${v?.emoji ?? "•"} *${v?.name ?? "A value"}* · ${t.count}`;
+      // Admin-entered: escaped so a value named "<!channel>" can't ping everyone every week.
+      return `${v ? escapeMrkdwn(v.emoji) : "•"} *${v ? escapeMrkdwn(v.name) : "A value"}* · ${t.count}`;
     });
     blocks.push({ type: "section", text: { type: "mrkdwn", text: `*Top values*\n${lines.join("\n")}` } });
   }

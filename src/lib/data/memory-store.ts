@@ -15,6 +15,7 @@ import type {
   Settings,
 } from "@/lib/domain/types";
 import { formatDenomination, variantLabel } from "@/lib/points/catalogue";
+import { openGiftCode, sealGiftCode } from "@/lib/points/gift-codes";
 import { allowanceWindow, effectiveGiving, periodPhrase } from "@/lib/points/giving";
 import { allowanceUsed, balanceOf, leaderboard } from "@/lib/points/math";
 import { planTransition, redeemsInOneStep, STATUS_TIMESTAMP } from "@/lib/points/redemptions";
@@ -23,7 +24,9 @@ import { denominationKey, stockToSave, syncChildren, variantKey } from "./prize-
 import {
   BULK_ADJUST_MAX,
   DUPLICATE_REQUEST_MESSAGE,
+  MAX_DENOMINATION_CENTS,
   DUPLICATE_REQUEST_WINDOW_MS,
+  POINTS_REQUEST_KEY,
   PointsRuleError,
   type BulkAdjustmentInput,
   type KudosQuery,
@@ -40,6 +43,9 @@ import {
   type ProviderAttemptInput,
   type RedemptionQuery,
   type RedemptionTransitionInput,
+  type RunMarker,
+  type SavePrizeOptions,
+  type SavedKudos,
   type SlackPersonInput,
   type ValueInput,
 } from "./store";
@@ -88,6 +94,12 @@ export class MemoryStore implements KudosStore {
   giving = new Map<string, PersonGiving>();
   prizes: Prize[] = [];
   redemptions: Redemption[] = [];
+  /** Slack request keys → kudos id (kudos.slack_request_key). */
+  slackRequestKeys = new Map<string, string>();
+  /** Slack Events API event ids already handled (slack_event_receipts). */
+  slackEvents = new Set<string>();
+  /** Admin > Points form keys → the ledger entries they made (points_requests). */
+  pointsRequests = new Map<string, string[]>();
   /** Checkout keys: "personId:key" → redemption id (redemptions.request_key). */
   requestKeys = new Map<string, string>();
   /** Gift-card codes, kept apart from redemptions like the redemption_codes table. */
@@ -139,6 +151,11 @@ export class MemoryStore implements KudosStore {
     return [...this.people].sort((a, b) => a.displayName.localeCompare(b.displayName));
   }
 
+  async getPerson(id: string) {
+    const person = this.people.find((p) => p.id === id);
+    return person ? { ...person } : null;
+  }
+
   async getPeopleBySlackIds(slackUserIds: string[]) {
     return this.people.filter((p) => p.slackUserId && slackUserIds.includes(p.slackUserId));
   }
@@ -148,15 +165,25 @@ export class MemoryStore implements KudosStore {
     return this.people.find((p) => p.email?.toLowerCase() === e) ?? null;
   }
 
-  async upsertPersonFromSlack(input: SlackPersonInput) {
+  /** Mirrors upsert_person_from_slack(): by Slack id, else a history-free placeholder with the email. */
+  async upsertPersonFromSlack(input: SlackPersonInput, options: { create?: boolean } = {}) {
+    const email = input.email?.trim().toLowerCase() || null;
+    const blank = (id: string) =>
+      !this.ledger.some((e) => e.personId === id || e.giverId === id) &&
+      !this.kudos.some((k) => k.giverId === id || k.recipientIds.includes(id)) &&
+      !this.redemptions.some((r) => r.personId === id);
     const existing =
       this.people.find((p) => p.slackUserId === input.slackUserId) ??
-      (input.email ? this.people.find((p) => !p.slackUserId && p.email?.toLowerCase() === input.email?.toLowerCase()) : undefined);
+      (email ? this.people.find((p) => !p.slackUserId && p.email?.toLowerCase() === email && blank(p.id)) : undefined);
+    // The email belongs to someone else: this profile doesn't take it over (an existing row keeps its own).
+    const taken = email !== null && this.people.some((p) => p !== existing && p.email?.toLowerCase() === email);
+    const fields = { ...input, email: taken ? null : email, isGuest: input.isGuest ?? false, slackTeamId: input.slackTeamId ?? null };
     if (existing) {
-      Object.assign(existing, input);
+      Object.assign(existing, fields, { email: fields.email ?? (taken || existing.slackUserId === input.slackUserId ? existing.email : null) });
       return { person: { ...existing }, created: false };
     }
-    const person: Person = { id: newId(), ...input };
+    if (options.create === false) return { person: null, created: false };
+    const person: Person = { id: newId(), ...fields };
     this.people.push(person);
     return { person: { ...person }, created: true };
   }
@@ -188,21 +215,50 @@ export class MemoryStore implements KudosStore {
     }
   }
 
-  async insertKudos(input: NewKudos) {
-    return { ...this.insertKudosNow(input) };
+  async insertKudos(input: NewKudos): Promise<SavedKudos> {
+    const repeat = this.repeatOf(input);
+    if (repeat) return repeat;
+    return { ...this.insertKudosNow(input), created: true };
   }
 
+  /** Mirrors create_kudos_once(): a used Slack request key gives back its kudos, before any check. */
+  private repeatOf(input: NewKudos): SavedKudos | null {
+    const id = input.slackRequestKey ? this.slackRequestKeys.get(input.slackRequestKey) : undefined;
+    const kudos = id ? this.kudos.find((k) => k.id === id) : undefined;
+    if (!kudos) return null;
+    if (kudos.giverId !== input.giverId) throw new Error("duplicate key value violates unique constraint \"kudos_slack_request_key_idx\"");
+    return { ...kudos, recipientIds: [...kudos.recipientIds], created: false };
+  }
+
+  async findKudosBySlackRequestKey(key: string) {
+    const id = this.slackRequestKeys.get(key);
+    const kudos = id ? this.kudos.find((k) => k.id === id) : undefined;
+    return kudos ? { ...kudos, recipientIds: [...kudos.recipientIds] } : null;
+  }
+
+  async claimSlackEvent(eventId: string) {
+    if (this.slackEvents.has(eventId)) return false;
+    this.slackEvents.add(eventId);
+    return true;
+  }
+
+  /** Mirrors create_kudos(): active teammates only, never a bot (F20). */
   private insertKudosNow(input: NewKudos): Kudos {
     if (input.recipientIds.length === 0) throw new Error("At least one recipient is required");
+    const active = (id: string) => this.people.some((p) => p.id === id && p.isActive && !p.isBot);
+    if (!active(input.giverId)) throw new Error("Only active teammates can give kudos");
+    if (!input.recipientIds.every(active)) throw new Error("Kudos can only go to active teammates (not bots)");
+    const { slackRequestKey, ...fields } = input;
     const kudos: Kudos = {
       id: newId(),
-      ...input,
+      ...fields,
       recipientIds: [...new Set(input.recipientIds)],
       slackChannelId: null,
       slackMessageTs: null,
       createdAt: this.now(),
     };
     this.kudos.push(kudos);
+    if (slackRequestKey) this.slackRequestKeys.set(slackRequestKey, kudos.id);
     return kudos;
   }
 
@@ -216,8 +272,19 @@ export class MemoryStore implements KudosStore {
       .filter((k) => !query.from || k.createdAt >= query.from)
       .filter((k) => !query.to || k.createdAt < query.to)
       .filter((k) => !query.personId || k.giverId === query.personId || k.recipientIds.includes(query.personId))
+      .filter((k) => !query.receivedBy || k.recipientIds.includes(query.receivedBy))
+      .filter((k) => !query.givenBy || k.giverId === query.givenBy)
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
     return (query.limit ? rows.slice(0, query.limit) : rows).map((k) => ({ ...k, recipientIds: [...k.recipientIds] }));
+  }
+
+  async kudosCounts(personId: string) {
+    const received = this.kudos.filter((k) => k.recipientIds.includes(personId));
+    return {
+      received: received.length,
+      given: this.kudos.filter((k) => k.giverId === personId).length,
+      givers: new Set(received.map((k) => k.giverId)).size,
+    };
   }
 
   async listCelebrations() {
@@ -228,6 +295,13 @@ export class MemoryStore implements KudosStore {
     const existing = this.celebrations.find((c) => c.personId === input.personId && c.kind === input.kind);
     if (existing) Object.assign(existing, input);
     else this.celebrations.push({ ...input });
+  }
+
+  /** Mirrors the single upsert: every row checked first, then all saved (or none). */
+  async setCelebrations(inputs: CelebrationDate[]) {
+    const bad = inputs.find((c) => !this.people.some((p) => p.id === c.personId) || c.month < 1 || c.month > 12 || c.day < 1 || c.day > 31);
+    if (bad) throw new Error(`insert or update on table "celebrations" violates a constraint (person ${bad.personId})`);
+    for (const input of inputs) await this.setCelebration(input);
   }
 
   async clearCelebration(personId: string, kind: CelebrationKind) {
@@ -241,6 +315,17 @@ export class MemoryStore implements KudosStore {
   async updateSettings(patch: Partial<Settings>) {
     this.settings = { ...this.settings, ...patch };
     return { ...this.settings };
+  }
+
+  /** Mirrors the conditional update: checked and set with no await in between. */
+  async claimRunMarker(marker: RunMarker, key: string) {
+    if (this.settings[marker] === key) return false;
+    this.settings = { ...this.settings, [marker]: key };
+    return true;
+  }
+
+  async releaseRunMarker(marker: RunMarker, key: string, previous: string | null) {
+    if (this.settings[marker] === key) this.settings = { ...this.settings, [marker]: previous };
   }
 
   // ---------------------------------------------------------------------------
@@ -284,14 +369,19 @@ export class MemoryStore implements KudosStore {
   }
 
   async listLedger(query: LedgerQuery = {}) {
-    return this.ledger
+    const rows = this.ledger
       .filter((e) => !query.personId || e.personId === query.personId)
       .filter((e) => !query.giverId || (e.kind === "give" && e.giverId === query.giverId))
       .filter((e) => !query.kinds || query.kinds.includes(e.kind))
       .filter((e) => !query.from || e.createdAt >= query.from)
       .filter((e) => !query.to || e.createdAt < query.to)
-      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
-      .map((e) => ({ ...e }));
+      .sort((a, b) => (a.createdAt.getTime() - b.createdAt.getTime()) * (query.newestFirst ? -1 : 1));
+    const start = query.offset ?? 0;
+    return rows.slice(start, query.limit === undefined ? undefined : start + query.limit).map((e) => ({ ...e }));
+  }
+
+  async pointsBalances() {
+    return [...new Set(this.ledger.map((e) => e.personId))].map((personId) => ({ personId, ...balanceOf(this.ledger, personId) }));
   }
 
   async pointsLeaderboard(query: { from?: Date; to?: Date; limit: number }) {
@@ -320,7 +410,9 @@ export class MemoryStore implements KudosStore {
     return balanceOf(this.ledger, personId).available;
   }
 
-  async insertKudosWithPoints(input: NewKudosWithPoints) {
+  async insertKudosWithPoints(input: NewKudosWithPoints): Promise<SavedKudos> {
+    const repeat = this.repeatOf(input);
+    if (repeat) return repeat;
     const { recipientIds, points } = input;
     if (recipientIds.length === 0) throw new PointsRuleError("A kudos needs at least one recipient");
     if (points.length !== recipientIds.length) throw new PointsRuleError("Give a points amount for each recipient");
@@ -349,7 +441,7 @@ export class MemoryStore implements KudosStore {
       const amount = points[i]!;
       if (amount > 0) this.addLedger({ kind: "give", personId, amount, giverId: input.giverId, kudosId: kudos.id });
     });
-    return { ...kudos, recipientIds: [...kudos.recipientIds] };
+    return { ...kudos, recipientIds: [...kudos.recipientIds], created: true };
   }
 
   async adjustPoints(input: PointsAdjustmentInput) {
@@ -359,6 +451,30 @@ export class MemoryStore implements KudosStore {
     const available = this.available(input.personId);
     if (available + input.amount < 0) throw new PointsRuleError(`That would take the balance below zero (${available} available)`);
     return { ...this.addLedger({ kind: "adjust", personId: input.personId, amount: input.amount, reason: input.reason.trim(), createdBy: input.actor }) };
+  }
+
+  /** Mirrors adjust_points_once(). */
+  async adjustPointsOnce(input: PointsAdjustmentInput & { requestKey: string }) {
+    const seen = this.requestEntries(input.requestKey);
+    if (seen) return { created: false, entry: seen[0]! };
+    const entry = await this.adjustPoints(input);
+    this.pointsRequests.set(input.requestKey, [entry.id]);
+    return { created: true, entry };
+  }
+
+  /** Mirrors adjust_points_bulk_once(). */
+  async adjustPointsBulkOnce(input: BulkAdjustmentInput & { requestKey: string }) {
+    const seen = this.requestEntries(input.requestKey);
+    if (seen) return { created: false, entries: seen };
+    const entries = await this.adjustPointsBulk(input);
+    this.pointsRequests.set(input.requestKey, entries.map((e) => e.id));
+    return { created: true, entries };
+  }
+
+  private requestEntries(key: string): LedgerEntry[] | null {
+    if (!POINTS_REQUEST_KEY.test(key)) throw new PointsRuleError("This form is out of date. Reload the page and try again");
+    const ids = this.pointsRequests.get(key);
+    return ids ? this.ledger.filter((e) => ids.includes(e.id)).map((e) => ({ ...e })) : null;
   }
 
   /** Mirrors adjust_points_bulk(): every check for everyone first, then all the rows. */
@@ -397,10 +513,14 @@ export class MemoryStore implements KudosStore {
     return prize ? clone(prize) : null;
   }
 
-  async savePrize(id: string | null, input: PrizeInput) {
+  /** Mirrors save_prize(): checked first, then applied with no await in between (all or nothing). */
+  async savePrize(id: string | null, input: PrizeInput, options: SavePrizeOptions = {}) {
     const existing = id ? this.prizes.find((p) => p.id === id) : undefined;
     if (id && !existing) throw new Error("Prize not found");
-    const prizeId = existing?.id ?? newId();
+    // The table checks (prize_denominations.value_cents 1..100,000,000).
+    const bad = input.denominations.find((d) => !Number.isInteger(d.valueCents) || d.valueCents < 1 || d.valueCents > MAX_DENOMINATION_CENTS);
+    if (bad) throw new Error(`new row for relation "prize_denominations" violates check constraint (value_cents ${bad.valueCents})`);
+    const prizeId = existing?.id ?? options.newId ?? newId();
     const denominations = (existing?.denominations ?? []).map((d) => ({ ...d }));
     const denomPlan = syncChildren(denominations, input.denominations, denominationKey, denominationKey);
     for (const id of denomPlan.deactivate) denominations.find((d) => d.id === id)!.isActive = false;
@@ -441,7 +561,10 @@ export class MemoryStore implements KudosStore {
       sortOrder: input.sortOrder,
       denominations,
       variants,
-      images: existing?.images ?? [],
+      images: [
+        ...(existing?.images ?? []),
+        ...(options.images ?? []).map((image, i) => ({ id: newId(), prizeId, ...image, sortOrder: (existing?.images.length ?? 0) + i })),
+      ],
       createdAt: existing?.createdAt ?? this.now(),
     };
     if (existing) Object.assign(existing, prize);
@@ -491,6 +614,7 @@ export class MemoryStore implements KudosStore {
 
   async listRedemptions(query: RedemptionQuery = {}) {
     const rows = this.redemptions
+      .filter((r) => !query.ids || query.ids.includes(r.id))
       .filter((r) => !query.personId || r.personId === query.personId)
       .filter((r) => !query.statuses || query.statuses.includes(r.status))
       .filter((r) => !query.from || r.requestedAt >= query.from)
@@ -522,6 +646,7 @@ export class MemoryStore implements KudosStore {
 
     let cost: number;
     let label: string | null = null;
+    let snapshot: Pick<Redemption, "tremendousProductId" | "valueCents"> = { tremendousProductId: null, valueCents: null };
     let reserve: (() => void) | null = null;
     let shipping = null;
     if (prize.type === "gift_card") {
@@ -530,6 +655,7 @@ export class MemoryStore implements KudosStore {
       if (!denom) throw new PointsRuleError("Pick one of the gift card amounts");
       cost = denom.pointCost;
       label = formatDenomination(denom.valueCents);
+      snapshot = { tremendousProductId: denom.tremendousProductId ?? null, valueCents: denom.valueCents };
     } else if (prize.type === "apparel") {
       if (input.denominationId) throw new PointsRuleError("Apparel has sizes and colors, not amounts");
       const variant = prize.variants.find((v) => v.id === input.variantId && v.isActive);
@@ -607,6 +733,7 @@ export class MemoryStore implements KudosStore {
       deliveredAt: null,
       declinedAt: null,
       requestKey: input.requestKey ?? null,
+      ...snapshot,
     };
     this.redemptions.push(redemption);
     if (key) this.requestKeys.set(key, redemption.id);
@@ -636,7 +763,7 @@ export class MemoryStore implements KudosStore {
     if (!r) throw new PointsRuleError("Redemption not found");
     const plan = planTransition(r.status, input.to);
     if (!plan.ok) throw new PointsRuleError(plan.message);
-    const vendorBlock = vendorGuard(r, input.to);
+    const vendorBlock = vendorGuard(r, input.to, input.providerRef);
     if (vendorBlock) throw new PointsRuleError(vendorBlock);
     const prize = this.prizes.find((p) => p.id === r.prizeId);
     const code = input.giftCardCode?.trim() || null;
@@ -648,7 +775,7 @@ export class MemoryStore implements KudosStore {
       if (variant) variant.stock += 1;
       else if (prize.stock !== null) prize.stock += 1;
     }
-    if (code) this.giftCardCodes.set(r.id, code);
+    if (code) this.giftCardCodes.set(r.id, sealGiftCode(code));
     r.status = input.to;
     r[STATUS_TIMESTAMP[input.to]] = this.now();
     r.trackingUrl = input.trackingUrl?.trim() || r.trackingUrl;
@@ -659,6 +786,10 @@ export class MemoryStore implements KudosStore {
 
   /** Mirrors record_redemption_provider(). */
   async recordProviderAttempt(input: ProviderAttemptInput) {
+    return this.recordProviderAttemptNow(input);
+  }
+
+  private recordProviderAttemptNow(input: ProviderAttemptInput) {
     const r = this.redemptions.find((x) => x.id === input.redemptionId);
     if (!r) throw new PointsRuleError("Redemption not found");
     if (r.status !== "approved" && r.status !== "ordered") {
@@ -675,19 +806,34 @@ export class MemoryStore implements KudosStore {
     return clone(r);
   }
 
+  /** Mirrors claim_redemption_provider(): checked and set with no await in between. */
+  async claimProviderAttempt(input: { redemptionId: string; provider: ProviderAttemptInput["provider"]; expectedStatus: Redemption["providerStatus"]; message: string }) {
+    const r = this.redemptions.find((x) => x.id === input.redemptionId);
+    if (!r) throw new PointsRuleError("Redemption not found");
+    if (r.providerStatus !== input.expectedStatus) {
+      const vendor = (r.provider === "manual" ? input.provider : r.provider).replace(/^./, (c) => c.toUpperCase());
+      throw new PointsRuleError(`This request is already being ordered from ${vendor}. Refresh in a moment to see where it stands`);
+    }
+    return this.recordProviderAttemptNow({ redemptionId: r.id, provider: input.provider, status: "pending", providerRef: null, message: input.message });
+  }
+
   async getGiftCardCode(redemptionId: string) {
-    return this.giftCardCodes.get(redemptionId) ?? null;
+    const stored = this.giftCardCodes.get(redemptionId);
+    return stored ? openGiftCode(stored) : null;
   }
 }
 
 /** Mirrors the redemptions_vendor_guard trigger: no decline or hand-placed order while a vendor order is open. */
-function vendorGuard(r: Redemption, to: Redemption["status"]): string | null {
+function vendorGuard(r: Redemption, to: Redemption["status"], providerRef?: string | null): string | null {
   const vendor = r.provider.charAt(0).toUpperCase() + r.provider.slice(1);
   if (r.status === "approved" && to === "declined" && (r.providerStatus === "pending" || r.providerStatus === "placed")) {
     return `A ${vendor} order is open for this redemption, so it can't be declined yet. Check its status first`;
   }
   if (r.status === "approved" && to === "ordered" && r.providerStatus === "pending") {
     return `A ${vendor} order is still pending for this redemption. Check its status instead of ordering it again`;
+  }
+  if (r.provider !== "manual" && r.providerRef && providerRef?.trim() && providerRef.trim() !== r.providerRef) {
+    return `This redemption already has ${vendor} order ${r.providerRef}, so its reference can't be replaced`;
   }
   return null;
 }

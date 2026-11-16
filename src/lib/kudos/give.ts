@@ -1,7 +1,7 @@
 import { appTimezone } from "@/lib/config";
-import { PointsRuleError, type KudosStore } from "@/lib/data/store";
+import { PointsRuleError, type KudosStore, type SavedKudos } from "@/lib/data/store";
 import type { CompanyValue, Kudos, KudosSource, Person } from "@/lib/domain/types";
-import { ensurePeople } from "@/lib/people/sync";
+import { ensurePeople, outsider, workspaceOrUnknown } from "@/lib/people/sync";
 import type { AllowancePeriod } from "@/lib/domain/types";
 import { effectiveGiving } from "@/lib/points/giving";
 import { checkGive } from "@/lib/points/math";
@@ -25,6 +25,8 @@ export interface KudosDraft {
   contextPermalink: string | null;
   /** Points per recipient Slack id (missing = 0). Optional; plain kudos have none. */
   pointsBySlackId?: Record<string, number>;
+  /** The Slack request this came from (view id / trigger id): saving it twice makes one kudos. */
+  slackRequestKey?: string | null;
 }
 
 export type DraftField = "recipients" | "value" | "message" | "points";
@@ -47,6 +49,15 @@ export interface PreparedKudos {
    * kudos. The database would refuse them anyway.
    */
   pointsDropped: boolean;
+}
+
+export const GIVER_OUTSIDER_MESSAGE =
+  "Kudos are for teammates in this workspace, so guests and people from other organizations can't send them here.";
+
+export function recipientOutsiderMessage(person: Pick<Person, "displayName">, why: "guest" | "external"): string {
+  return why === "guest"
+    ? `${person.displayName} is a guest in this workspace, so they can't receive kudos. Pick a teammate instead.`
+    : `${person.displayName} is from another organization, so they can't receive kudos here. Pick a teammate instead.`;
 }
 
 export type PrepareResult = ({ ok: true } & PreparedKudos) | { ok: false; field: DraftField; error: string };
@@ -86,12 +97,17 @@ export async function prepareKudos(deps: KudosDeps, draft: KudosDraft): Promise<
   const people = await ensurePeople(deps, [draft.giverSlackId, ...recipientSlackIds]);
   const giver = people.get(draft.giverSlackId);
   if (!giver) return fail("recipients", "We couldn't find your Slack profile. Please try again.");
+  // Guests and people from other organizations (Slack Connect) aren't part of Kudos.
+  // Unknown right now (auth.test failed): people already in the directory keep their saved guest flag.
+  const teamId = [giver, ...recipientSlackIds.map((id) => people.get(id))].some((p) => p?.slackTeamId) ? ((await workspaceOrUnknown(deps.slack)) ?? null) : null;
+  if (outsider(giver, teamId)) return fail("recipients", GIVER_OUTSIDER_MESSAGE);
 
   const recipients: Person[] = [];
   for (const id of recipientSlackIds) {
     const person = people.get(id);
     if (!person) return fail("recipients", "We couldn't find one of those teammates in Slack.");
     if (person.isBot) return fail("recipients", "Bots can't receive kudos. Pick a teammate instead.");
+    if (outsider(person, teamId)) return fail("recipients", recipientOutsiderMessage(person, outsider(person, teamId)!));
     if (!person.isActive) return fail("recipients", `${person.displayName} is no longer active in Slack.`);
     recipients.push(person);
   }
@@ -140,7 +156,8 @@ export async function prepareKudos(deps: KudosDeps, draft: KudosDraft): Promise<
  * (which re-checks the allowance under a lock), otherwise exactly as in Phase 1. Throws
  * PointsRuleError if a points rule refuses it (e.g. the allowance ran out in the meantime).
  */
-export async function saveKudos(deps: KudosDeps, prepared: PreparedKudos): Promise<Kudos> {
+export async function saveKudos(deps: KudosDeps, prepared: PreparedKudos): Promise<SavedKudos> {
+  const slackRequestKey = prepared.draft.slackRequestKey ?? null;
   if (prepared.totalPoints > 0) {
     return deps.store.insertKudosWithPoints({
       giverId: prepared.giver.id,
@@ -151,6 +168,7 @@ export async function saveKudos(deps: KudosDeps, prepared: PreparedKudos): Promi
       contextPermalink: prepared.draft.contextPermalink,
       points: prepared.points,
       timeZone: appTimezone(),
+      slackRequestKey,
     });
   }
   return deps.store.insertKudos({
@@ -160,6 +178,7 @@ export async function saveKudos(deps: KudosDeps, prepared: PreparedKudos): Promi
     message: prepared.draft.message,
     source: prepared.draft.source,
     contextPermalink: prepared.draft.contextPermalink,
+    slackRequestKey,
   });
 }
 

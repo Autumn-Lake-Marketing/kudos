@@ -13,7 +13,12 @@ export interface SlackUser {
   real_name?: string;
   deleted?: boolean;
   is_bot?: boolean;
+  /** Multi-channel guest. */
   is_restricted?: boolean;
+  /** Single-channel guest. */
+  is_ultra_restricted?: boolean;
+  /** The workspace the user belongs to (another one for Slack Connect people). */
+  team_id?: string;
   profile?: {
     email?: string;
     display_name?: string;
@@ -38,6 +43,8 @@ export interface SlackClient {
   listPublicChannels(): Promise<SlackChannel[]>;
   /** Reply through a slash command's response_url (ephemeral by default). */
   respond(responseUrl: string, message: { text: string; blocks?: Block[]; response_type?: "ephemeral" | "in_channel" }): Promise<void>;
+  /** This app's own workspace (auth.test). Throws if Slack can't say (the fake may return null: no check). */
+  getTeamId(): Promise<string | null>;
 }
 
 export class SlackApiError extends Error {
@@ -53,10 +60,24 @@ export class SlackApiError extends Error {
 const SLACK_API = "https://slack.com/api";
 
 export class WebSlackClient implements SlackClient {
+  private teamId: Promise<string | null> | null = null;
+
   constructor(
     private readonly token: string,
     private readonly fetchImpl: typeof fetch = fetch,
   ) {}
+
+  /** auth.test once per client. Fails closed: an error (or no team in the answer) throws, and isn't cached. */
+  getTeamId() {
+    this.teamId ??= this.call<{ team_id?: string }>("auth.test", {}).then((res) => {
+      if (!res.team_id) throw new SlackApiError("auth.test", "no_team_id");
+      return res.team_id;
+    });
+    this.teamId.catch(() => {
+      this.teamId = null;
+    });
+    return this.teamId;
+  }
 
   private async call<T>(method: string, body: Record<string, unknown>): Promise<T> {
     const res = await this.fetchImpl(`${SLACK_API}/${method}`, {

@@ -32,11 +32,15 @@ export function rangeById(id: RangeId): AnalyticsRange {
  * that still covers N weeks (4 → 4w, 8 and 12 → 3m, 26 → 6m, more → 12m), so an old link never
  * shows less than it used to. Null when neither is usable.
  */
-export function parseRange(params: { range?: string | null; weeks?: string | null }): RangeId | null {
-  const byId = RANGES.find((r) => r.id === params.range?.trim().toLowerCase());
+export function parseRange(params: { range?: string | string[] | null; weeks?: string | string[] | null }): RangeId | null {
+  // A repeated param (?range=6m&range=3m) arrives as an array: the first one counts.
+  const first = (value: string | string[] | null | undefined) => (Array.isArray(value) ? value[0] : value) ?? "";
+  const range = first(params.range).trim().toLowerCase();
+  const byId = RANGES.find((r) => r.id === range);
   if (byId) return byId.id;
-  const weeks = Number(params.weeks);
-  if (!params.weeks || !Number.isInteger(weeks) || weeks <= 0) return null;
+  const weeksText = first(params.weeks).trim();
+  const weeks = Number(weeksText);
+  if (!weeksText || !Number.isInteger(weeks) || weeks <= 0) return null;
   if (weeks <= 4) return "4w";
   if (weeks <= 13) return "3m";
   if (weeks <= 26) return "6m";

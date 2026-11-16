@@ -55,6 +55,18 @@ export function RedemptionActions({ r, prize, vendor, linkBlocker }: { r: Redemp
       <input type="hidden" name="to" value={to} />
     </>
   );
+  // The vendor was turned off with its order still open: nothing to do here but turn it back on.
+  if (!vendor && r.status === "approved" && r.provider !== "manual" && (r.providerStatus === "pending" || r.providerStatus === "placed")) {
+    const name = r.provider.charAt(0).toUpperCase() + r.provider.slice(1);
+    return (
+      <div className="fulfil-actions">
+        <p className="notice small">
+          This request has a {name} order, but {name} is turned off. Turn it back on and use “Check {name}” to settle it; don&apos;t buy
+          it again by hand or decline it.
+        </p>
+      </div>
+    );
+  }
   if (vendor && vendorOpen) {
     return (
       <div className="fulfil-actions">
@@ -65,6 +77,17 @@ export function RedemptionActions({ r, prize, vendor, linkBlocker }: { r: Redemp
           A {vendor.name} order is open, so this can&apos;t be declined or ordered again until it&apos;s checked. Checking never buys
           anything; once {vendor.name} completes it, it&apos;s marked ordered and the link is sent.
         </p>
+        {r.providerStatus === "pending" ? (
+          <>
+            <ActionForm action={transitionRedemptionAction} submitLabel={`Send to ${vendor.name} again`} variant="secondary" className="inline-form">
+              {hidden("ordered")}
+            </ActionForm>
+            <p className="muted small">
+              If {vendor.name} says it has no order for this request: sending it again looks it up first and won&apos;t buy it twice in the same{" "}
+              {vendor.name} account. Check that the API key and base URL are the account it was sent to before you do.
+            </p>
+          </>
+        ) : null}
       </div>
     );
   }
@@ -119,7 +142,7 @@ export function RedemptionActions({ r, prize, vendor, linkBlocker }: { r: Redemp
   }
   return (
     <div className="fulfil-actions">
-      {vendor && r.status === "approved" && denom && !denom.tremendousProductId ? (
+      {vendor && r.status === "approved" && denom && !(r.tremendousProductId ?? denom.tremendousProductId) ? (
         <p className="notice small">
           The {formatDenomination(denom.valueCents)} amount isn&apos;t linked to a {vendor.name} product yet.{" "}
           {prize ? <Link href={`/admin/prizes/${prize.id}`}>Pick its gift card from the catalog</Link> : null} before ordering.

@@ -6,7 +6,7 @@
  * quickSizes / quickColors / quickStock to fill a size × color grid in one go.
  */
 import type { Prize, PrizeCategory, PrizeType } from "@/lib/domain/types";
-import type { DenominationInput, PrizeInput, VariantInput } from "@/lib/data/store";
+import { MAX_DENOMINATION_CENTS, type DenominationInput, type PrizeInput, type VariantInput } from "@/lib/data/store";
 import { normalizeProductId, TREMENDOUS_ID } from "@/lib/fulfillment/tremendous/config";
 import { CATEGORIES, categoryForType, PRIZE_TYPES } from "./catalogue";
 
@@ -45,12 +45,18 @@ function wholeNumber(text: string, min: number, max: number): number | null {
   return n >= min && n <= max ? n : null;
 }
 
-/** "$25", "25", "12.50" → cents. */
+/** "$25", "25", "12.50" → cents, up to the database's $1,000,000 cap (MAX_DENOMINATION_CENTS). */
 export function parseDollars(text: string): number | null {
   const m = /^\$?\s*(\d{1,7})(?:\.(\d{1,2}))?$/.exec(text.trim());
   if (!m) return null;
   const cents = Number(m[1]) * 100 + Number((m[2] ?? "").padEnd(2, "0"));
-  return cents > 0 ? cents : null;
+  return cents > 0 && cents <= MAX_DENOMINATION_CENTS ? cents : null;
+}
+
+/** Whether a typed amount is a dollar value, just over the cap (for a clearer message). */
+function overCap(text: string): boolean {
+  const m = /^\$?\s*(\d+)(?:\.\d{1,2})?$/.exec(text.trim());
+  return Boolean(m && Number(m[1]) * 100 > MAX_DENOMINATION_CENTS);
 }
 
 /** Points a dollar amount is worth at the budget rate (a suggestion shown next to the field). */
@@ -112,7 +118,11 @@ export function parsePrizeForm(type: PrizeType, read: FormReader): PrizeFormResu
       const points = read(`denom.${i}.points`).trim();
       const product = normalizeProductId(read(`denom.${i}.product`));
       if (!amount && !points && !product) continue;
+      // A saved amount whose amount and points were cleared is being retired: its product ID
+      // (pre-filled under "Advanced", out of sight) doesn't keep it.
+      if (!amount && !points && read(`denom.${i}.id`).trim()) continue;
       const valueCents = parseDollars(amount);
+      if (valueCents === null && overCap(amount)) return { ok: false, message: `Amount ${i + 1}: gift card amounts go up to $1,000,000.` };
       if (valueCents === null) return { ok: false, message: `Amount ${i + 1}: enter a dollar value like 25 or 12.50.` };
       const pointCostN = wholeNumber(points, 1, MAX_POINT_COST);
       if (pointCostN === null) return { ok: false, message: `Amount ${i + 1}: set its point cost (a whole number).` };

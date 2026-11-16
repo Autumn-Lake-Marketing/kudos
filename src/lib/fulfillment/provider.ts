@@ -91,6 +91,33 @@ export class ProviderOrderError extends Error {
   }
 }
 
+/**
+ * The vendor's final word on an order: a successful lookup says it ended failed or canceled.
+ * Only this may turn an order
+ * that was pending at the vendor into a failure, which unlocks a decline (points back); any other
+ * error while checking a pending order leaves it pending (the gift card may still go out).
+ */
+export class ProviderOrderFinalError extends ProviderOrderError {
+  constructor(provider: FulfillmentProviderId, message: string, providerRef: string | null = null) {
+    super(provider, message, providerRef, false, false);
+    this.name = "ProviderOrderFinalError";
+  }
+}
+
+/**
+ * The vendor has no order for this request with the current account (looked up by the
+ * redemption id, once it can't still be on its way). Uncertain: the order may exist in another
+ * account or environment, so it stays pending (no decline, no refund). Sending it again is safe:
+ * the vendor keys orders by the redemption id, so it never buys twice in one account.
+ */
+export class ProviderOrderNotFoundError extends ProviderOrderError {
+  constructor(provider: FulfillmentProviderId, message: string) {
+    // Nothing new: the saved attempt and its time stay (so the in-flight wait isn't restarted).
+    super(provider, message, null, true, true);
+    this.name = "ProviderOrderNotFoundError";
+  }
+}
+
 /** A vendor adapter is only a stub in this phase. Nothing was ordered. */
 export class ProviderNotImplementedError extends Error {
   constructor(readonly provider: FulfillmentProviderId) {

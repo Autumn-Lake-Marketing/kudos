@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import Link from "next/link";
 import { ActionForm } from "@/components/ActionForm";
 import { BulkPointsForm } from "@/components/admin/BulkPointsForm";
@@ -7,14 +8,16 @@ import { appTimezone } from "@/lib/config";
 import { getUserStore } from "@/lib/data";
 import type { LedgerEntry, Person, Redemption } from "@/lib/domain/types";
 import { formatDateTime } from "@/lib/format";
-import { ALLOWANCE_PERIODS, effectiveGiving, PERIOD_NAMES, periodPhrase, type EffectiveGiving } from "@/lib/points/giving";
-import { allowanceSummary, balanceOf, formatUsd, monthWindow, spendEstimate, totalOf, type AllowanceSummary } from "@/lib/points/math";
+import { ALLOWANCE_PERIODS, allowanceWindow, effectiveGiving, PERIOD_NAMES, periodPhrase, type EffectiveGiving } from "@/lib/points/giving";
+import { allowanceSummary, formatUsd, monthWindow, spendEstimate, totalOf, type AllowanceSummary } from "@/lib/points/math";
 import { formatCalendarDate } from "@/lib/time/zoned";
 import { adjustPointsAction, bulkAdjustPointsAction, resetAllowancesAction, savePersonGivingAction } from "../points-actions";
 
 export const dynamic = "force-dynamic";
 
 const RECENT = 40;
+/** Above this many never-reset manual givers, all gives are read in one query instead. */
+const MAX_OWN_GIVE_READS = 10;
 
 const TABS = [
   { id: "balances", label: "Balances", help: "What everyone has, and the latest points activity." },
@@ -95,37 +98,62 @@ export default async function PointsAdminPage({ searchParams }: { searchParams?:
   const requested = (await searchParams)?.tab;
   const tab: Tab = TABS.some((t) => t.id === requested) ? (requested as Tab) : "balances";
   const store = await getUserStore();
-  const [ledger, people, redemptions, settings, overrides] = await Promise.all([
-    store.listLedger(),
-    store.listPeople(),
-    store.listRedemptions(),
-    store.getSettings(),
-    store.listPersonGiving(),
-  ]);
   const timeZone = appTimezone();
   const now = new Date();
   const month = monthWindow(now, timeZone);
+  // Bounded reads: balances are added up in the database, and only this month's activity, the
+  // gives inside current allowance windows and the latest entries are loaded (never the whole ledger).
+  const [balanceRows, people, settings, overrides, recent, monthEntries] = await Promise.all([
+    store.pointsBalances(),
+    store.listPeople(),
+    store.getSettings(),
+    store.listPersonGiving(),
+    store.listLedger({ newestFirst: true, limit: RECENT }),
+    store.listLedger({ kinds: ["give", "spend"], from: month.start, to: month.end }),
+  ]);
   const active = people.filter((p) => p.isActive && !p.isBot);
   const peopleById = new Map(people.map((p) => [p.id, p]));
-  const redemptionsById = new Map(redemptions.map((r) => [r.id, r]));
   const ownById = new Map(overrides.map((o) => [o.personId, o]));
   const givingById = new Map(active.map((p) => [p.id, effectiveGiving(settings, ownById.get(p.id))]));
+  // Gives inside everyone's current allowance window: one query from the earliest windowed start,
+  // plus, for anyone on a manual period that was never reset (no start), just their own gives.
+  // When that's more than a few people (e.g. the company default is manual), every give is read
+  // once instead: their whole history counts anyway.
+  const windows = active.flatMap((p) => {
+    const g = givingById.get(p.id)!;
+    return g.canGive ? [{ id: p.id, start: allowanceWindow(now, timeZone, g.period, g.resetAt).start }] : [];
+  });
+  const since = windows.reduce<Date | undefined>((a, w) => (w.start && (!a || w.start < a) ? w.start : a), undefined);
+  const unbounded = windows.filter((w) => !w.start).map((w) => w.id);
+  const readAll = unbounded.length > MAX_OWN_GIVE_READS;
+  const redemptionIds = [...new Set(recent.flatMap((e) => (e.redemptionId ? [e.redemptionId] : [])))];
+  const [windowed, ownGives, redemptions] = await Promise.all([
+    readAll ? store.listLedger({ kinds: ["give"] }) : since ? store.listLedger({ kinds: ["give"], from: since }) : Promise.resolve([]),
+    readAll ? Promise.resolve([]) : Promise.all(unbounded.map((giverId) => store.listLedger({ giverId }))),
+    redemptionIds.length > 0 ? store.listRedemptions({ ids: redemptionIds }) : Promise.resolve([]),
+  ]);
+  // A manual giver's recent gives are in both lists: count each entry once.
+  const gives = [...new Map([...windowed, ...ownGives.flat()].map((e) => [e.id, e])).values()];
+  const redemptionsById = new Map(redemptions.map((r) => [r.id, r]));
   // "used / allowance" only for people who can give.
   const allowanceById = new Map(
     active.map((p) => {
       const giving = givingById.get(p.id)!;
-      return [p.id, giving.canGive ? allowanceSummary(ledger, p.id, giving, now, timeZone) : null];
+      return [p.id, giving.canGive ? allowanceSummary(gives, p.id, giving, now, timeZone) : null];
     }),
   );
+  const balanceById = new Map(balanceRows.map((b) => [b.personId, b]));
   const balances = active
-    .map((p) => ({ person: p, ...balanceOf(ledger, p.id), allowance: allowanceById.get(p.id) ?? null }))
+    .map((p) => {
+      const { earned = 0, held = 0, spent = 0, available = 0 } = balanceById.get(p.id) ?? {};
+      return { person: p, earned, held, spent, available, allowance: allowanceById.get(p.id) ?? null };
+    })
     .sort((a, b) => b.available - a.available || a.person.displayName.localeCompare(b.person.displayName));
   const availableById = new Map(balances.map((b) => [b.person.id, b.available]));
   const byName = [...active].sort((a, b) => (a.realName ?? a.displayName).localeCompare(b.realName ?? b.displayName));
   const defaults = { amount: settings.monthlyAllowance, period: PERIOD_NAMES[settings.allowancePeriod] };
-  const estimate = spendEstimate(ledger, month, settings.dollarsPerPoint);
+  const estimate = spendEstimate(monthEntries, month, settings.dollarsPerPoint);
   const outstanding = balances.reduce((n, b) => n + b.available + b.held, 0);
-  const recent = [...ledger].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()).slice(0, RECENT);
 
   return (
     <main>
@@ -154,7 +182,7 @@ export default async function PointsAdminPage({ searchParams }: { searchParams?:
       {/* Every section is in the page; only the chosen one shows (links work without JavaScript). */}
       <div id="balances" className="tab-panel" hidden={tab !== "balances"}>
         <div className="stat-row">
-          <StatTile label="Given this month" value={totalOf(ledger, "give", month).toLocaleString("en-US")} note="points, with kudos" />
+          <StatTile label="Given this month" value={totalOf(monthEntries, "give", month).toLocaleString("en-US")} note="points, with kudos" />
           <StatTile label="Redeemed this month" value={estimate.points.toLocaleString("en-US")} note="points spent on placed orders" />
           <StatTile label="Spend estimate this month" value={formatUsd(estimate.dollars)} note={`at ${formatUsd(settings.dollarsPerPoint)} a point`} />
           <StatTile label="Unspent balances" value={outstanding.toLocaleString("en-US")} note={`≈ ${formatUsd(outstanding * settings.dollarsPerPoint)} if all redeemed`} />
@@ -224,6 +252,7 @@ export default async function PointsAdminPage({ searchParams }: { searchParams?:
           <p className="muted small">Same amount and reason for everyone you pick. One ledger entry each; all of them or none.</p>
           <BulkPointsForm
             action={bulkAdjustPointsAction}
+            requestKey={randomUUID()}
             people={byName.map((p) => ({ id: p.id, name: p.realName ?? p.displayName, email: p.email, available: availableById.get(p.id) ?? 0 }))}
           />
         </section>
@@ -231,7 +260,7 @@ export default async function PointsAdminPage({ searchParams }: { searchParams?:
         <section className="card">
           <h2>One person</h2>
           <p className="muted small">Quick fix for one balance. A negative number takes points away (never below zero); the reason is kept.</p>
-          <ActionForm action={adjustPointsAction} submitLabel="Record adjustment" className="inline-form" resetOnSuccess>
+          <ActionForm action={adjustPointsAction} submitLabel="Record adjustment" className="inline-form" resetOnSuccess requestKey={randomUUID()}>
             <label className="field">
               <span>Person</span>
               <select name="personId" required defaultValue="">

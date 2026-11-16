@@ -23,6 +23,7 @@ import type {
   RedemptionStatus,
   Settings,
 } from "@/lib/domain/types";
+import { openGiftCode, sealGiftCode } from "@/lib/points/gift-codes";
 import { isAllowancePeriod } from "@/lib/points/giving";
 import { denominationKey, stockToSave, syncChildren, variantKey } from "./prize-sync";
 import {
@@ -42,6 +43,9 @@ import {
   type ProviderAttemptInput,
   type RedemptionQuery,
   type RedemptionTransitionInput,
+  type RunMarker,
+  type SavePrizeOptions,
+  type SavedKudos,
   type SlackPersonInput,
   type ValueInput,
 } from "./store";
@@ -56,6 +60,8 @@ interface PersonRow {
   title: string | null;
   is_active: boolean;
   is_bot: boolean;
+  is_guest?: boolean;
+  slack_team_id?: string | null;
 }
 
 interface ValueRow {
@@ -221,9 +227,22 @@ interface RedemptionRow {
   delivered_at: string | null;
   declined_at: string | null;
   request_key?: string | null;
+  tremendous_product_id?: string | null;
+  value_cents?: number | null;
 }
 
 const PAGE_SIZE = 1000;
+/** What a non-member sees: points off, nothing else. */
+const NO_POINTS_CONFIG: PointsConfig = {
+  pointsEnabled: false,
+  monthlyAllowance: 0,
+  pointOptions: [],
+  leaderboardEnabled: false,
+  givingEnabledDefault: false,
+  allowancePeriod: "monthly",
+  allowanceResetAt: null,
+};
+const RUN_MARKER_COLUMNS = { lastRecapWeekStart: "last_recap_week_start", lastCelebrationsDate: "last_celebrations_date" } as const;
 const PRIZE_SELECT = "*, prize_denominations(*), prize_variants(*), prize_images(*)";
 /** Signed prize image URLs last an hour (pages are rendered per request). */
 const SIGNED_URL_SECONDS = 3600;
@@ -339,6 +358,8 @@ function toRedemption(r: RedemptionRow): Redemption {
     deliveredAt: date(r.delivered_at),
     declinedAt: date(r.declined_at),
     requestKey: r.request_key ?? null,
+    tremendousProductId: r.tremendous_product_id ?? null,
+    valueCents: r.value_cents ?? null,
   };
 }
 
@@ -392,6 +413,8 @@ function toPerson(r: PersonRow): Person {
     title: r.title,
     isActive: r.is_active,
     isBot: r.is_bot,
+    isGuest: r.is_guest ?? false,
+    slackTeamId: r.slack_team_id ?? null,
   };
 }
 
@@ -405,6 +428,8 @@ function personColumns(p: SlackPersonInput) {
     title: p.title,
     is_active: p.isActive,
     is_bot: p.isBot,
+    is_guest: p.isGuest ?? false,
+    slack_team_id: p.slackTeamId ?? null,
   };
 }
 
@@ -479,6 +504,22 @@ function check(result: { data: unknown; error: { message: string } | null }, wha
   return result.data;
 }
 
+type Ranged = { range(from: number, to: number): PromiseLike<{ data: unknown; error: { message: string } | null }> };
+
+/**
+ * Every row of a list query, a page at a time: PostgREST answers at most max_rows (1000) rows per
+ * request and silently drops the rest. `build` must order by a unique key so pages don't overlap.
+ */
+async function allRows<T>(what: string, build: () => Ranged): Promise<T[]> {
+  const out: T[] = [];
+  for (let offset = 0; ; offset += PAGE_SIZE) {
+    const rows = check(await build().range(offset, offset + PAGE_SIZE - 1), what) as T[];
+    out.push(...rows);
+    if (rows.length < PAGE_SIZE) break;
+  }
+  return out;
+}
+
 /**
  * Supabase-backed store. With a user-session client, RLS decides what is visible; with the
  * service-role client (Slack + cron), everything is.
@@ -487,8 +528,14 @@ export class SupabaseStore implements KudosStore {
   constructor(private readonly db: SupabaseClient) {}
 
   async listPeople() {
-    const rows = check(await this.db.from("people").select("*").order("display_name"), "list people");
-    return (rows as PersonRow[]).map(toPerson);
+    const rows = await allRows<PersonRow>("list people", () => this.db.from("people").select("*").order("display_name").order("id"));
+    return rows.map(toPerson);
+  }
+
+  async getPerson(id: string) {
+    const res = await this.db.from("people").select("*").eq("id", id).maybeSingle();
+    if (res.error) throw new Error(`get person: ${res.error.message}`);
+    return res.data ? toPerson(res.data as PersonRow) : null;
   }
 
   async getPeopleBySlackIds(slackUserIds: string[]) {
@@ -503,33 +550,22 @@ export class SupabaseStore implements KudosStore {
     return res.data ? toPerson(res.data as PersonRow) : null;
   }
 
-  async upsertPersonFromSlack(input: SlackPersonInput) {
-    const columns = personColumns(input);
-    const bySlack = await this.db.from("people").select("id").eq("slack_user_id", input.slackUserId).maybeSingle();
-    if (bySlack.error) throw new Error(`find person: ${bySlack.error.message}`);
-    let existingId = (bySlack.data as { id: string } | null)?.id;
-    if (!existingId && columns.email) {
-      const byEmail = await this.db
-        .from("people")
-        .select("id")
-        .eq("email", columns.email)
-        .is("slack_user_id", null)
-        .maybeSingle();
-      if (byEmail.error) throw new Error(`find person: ${byEmail.error.message}`);
-      existingId = (byEmail.data as { id: string } | null)?.id;
-    }
-    if (existingId) {
-      const row = check(await this.db.from("people").update(columns).eq("id", existingId).select("*").single(), "update person");
-      return { person: toPerson(row as PersonRow), created: false };
-    }
-    const row = check(await this.db.from("people").insert(columns).select("*").single(), "insert person");
-    return { person: toPerson(row as PersonRow), created: true };
+  async upsertPersonFromSlack(input: SlackPersonInput, options: { create?: boolean } = {}) {
+    // One locked step in the database, so concurrent saves of the same Slack user can't collide
+    // on the unique Slack id / email (and an email only links a placeholder row with no history).
+    const saved = rpcResult<{ created: boolean; person: PersonRow | null }>(
+      await this.db.rpc("upsert_person_from_slack", { p: personColumns(input), p_create: options.create ?? true }),
+      "save person",
+    );
+    return { person: saved.person ? toPerson(saved.person) : null, created: saved.created };
   }
 
   async listValues(options: { includeInactive?: boolean } = {}) {
-    let q = this.db.from("values").select("*").order("sort_order").order("name");
-    if (!options.includeInactive) q = q.eq("is_active", true);
-    return (check(await q, "list values") as ValueRow[]).map(toValue);
+    const rows = await allRows<ValueRow>("list values", () => {
+      const q = this.db.from("values").select("*").order("sort_order").order("name").order("id");
+      return options.includeInactive ? q : q.eq("is_active", true);
+    });
+    return rows.map(toValue);
   }
 
   async createValue(input: ValueInput) {
@@ -542,7 +578,40 @@ export class SupabaseStore implements KudosStore {
     );
   }
 
-  async insertKudos(input: NewKudos) {
+  /** Slack saves go through create_kudos_once(): one kudos per request key, and whether this call made it. */
+  private async saveOnce(input: NewKudos & { slackRequestKey: string }, points: number[] | null, timeZone: string | null): Promise<SavedKudos> {
+    const saved = rpcResult<{ created: boolean; kudos: KudosRow }>(
+      await this.db.rpc("create_kudos_once", {
+        p_slack_request_key: input.slackRequestKey,
+        p_giver_id: input.giverId,
+        p_recipient_ids: input.recipientIds,
+        p_points: points,
+        p_value_id: input.valueId,
+        p_message: input.message,
+        p_source: input.source,
+        p_context_permalink: input.contextPermalink,
+        p_timezone: timeZone,
+      }),
+      "create kudos",
+    );
+    if (!saved.created) return { ...((await this.findKudosBySlackRequestKey(input.slackRequestKey)) ?? toKudos(saved.kudos)), created: false };
+    return { ...toKudos({ ...saved.kudos, kudos_recipients: [...new Set(input.recipientIds)].map((person_id) => ({ person_id })) }), created: true };
+  }
+
+  async findKudosBySlackRequestKey(key: string) {
+    const res = await this.db.from("kudos").select("*, kudos_recipients(person_id)").eq("slack_request_key", key).maybeSingle();
+    if (res.error) throw new Error(`find kudos: ${res.error.message}`);
+    return res.data ? toKudos(res.data as KudosRow) : null;
+  }
+
+  async claimSlackEvent(eventId: string) {
+    const res = await this.db.rpc("claim_slack_event", { p_event_id: eventId });
+    if (res.error) throw new Error(`claim event: ${res.error.message}`);
+    return res.data === true;
+  }
+
+  async insertKudos(input: NewKudos): Promise<SavedKudos> {
+    if (input.slackRequestKey) return this.saveOnce({ ...input, slackRequestKey: input.slackRequestKey }, null, null);
     const row = check(
       await this.db
         .rpc("create_kudos", {
@@ -556,7 +625,7 @@ export class SupabaseStore implements KudosStore {
         .single(),
       "create kudos",
     ) as KudosRow;
-    return toKudos({ ...row, kudos_recipients: [...new Set(input.recipientIds)].map((person_id) => ({ person_id })) });
+    return { ...toKudos({ ...row, kudos_recipients: [...new Set(input.recipientIds)].map((person_id) => ({ person_id })) }), created: true };
   }
 
   async setKudosSlackMessage(kudosId: string, channelId: string, ts: string) {
@@ -564,28 +633,27 @@ export class SupabaseStore implements KudosStore {
     if (res.error) throw new Error(`update kudos: ${res.error.message}`);
   }
 
-  async listKudos(query: KudosQuery = {}) {
-    let ids: string[] | null = null;
+  async listKudos(query: KudosQuery = {}): Promise<Kudos[]> {
+    // Given or received: the two bounded lists, merged (never a list of ids in the URL).
     if (query.personId) {
-      const received = check(
-        await this.db.from("kudos_recipients").select("kudos_id").eq("person_id", query.personId),
-        "list received",
-      ) as { kudos_id: string }[];
-      ids = received.map((r) => r.kudos_id);
+      const { personId, ...rest } = query;
+      const [received, given] = await Promise.all([this.listKudos({ ...rest, receivedBy: personId }), this.listKudos({ ...rest, givenBy: personId })]);
+      const merged = [...new Map([...received, ...given].map((k) => [k.id, k])).values()].sort(
+        (a, b) => b.createdAt.getTime() - a.createdAt.getTime() || a.id.localeCompare(b.id),
+      );
+      return query.limit ? merged.slice(0, query.limit) : merged;
     }
 
     const out: Kudos[] = [];
     for (let offset = 0; ; offset += PAGE_SIZE) {
-      let q = this.db
-        .from("kudos")
-        .select("*, kudos_recipients(person_id)")
-        .order("created_at", { ascending: false })
-        .order("id");
+      // Received: received_kudos() joins the recipients in the database, so only one page is read.
+      let q = query.receivedBy
+        ? this.db.rpc("received_kudos", { p_person_id: query.receivedBy }).select("*, kudos_recipients(person_id)")
+        : this.db.from("kudos").select("*, kudos_recipients(person_id)");
+      q = q.order("created_at", { ascending: false }).order("id");
       if (query.from) q = q.gte("created_at", query.from.toISOString());
       if (query.to) q = q.lt("created_at", query.to.toISOString());
-      if (query.personId) {
-        q = ids && ids.length > 0 ? q.or(`giver_id.eq.${query.personId},id.in.(${ids.join(",")})`) : q.eq("giver_id", query.personId);
-      }
+      if (query.givenBy) q = q.eq("giver_id", query.givenBy);
       const pageSize = query.limit ? Math.min(PAGE_SIZE, query.limit - out.length) : PAGE_SIZE;
       const rows = check(await q.range(offset, offset + pageSize - 1), "list kudos") as KudosRow[];
       out.push(...rows.map(toKudos));
@@ -594,9 +662,20 @@ export class SupabaseStore implements KudosStore {
     return out;
   }
 
+  async kudosCounts(personId: string) {
+    const row = check(await this.db.rpc("person_kudos_counts", { p_person_id: personId }).single(), "count kudos") as {
+      received: number;
+      given: number;
+      givers: number;
+    };
+    return { received: row.received, given: row.given, givers: row.givers };
+  }
+
   async listCelebrations() {
-    const rows = check(await this.db.from("celebrations").select("person_id, kind, month, day, year"), "list celebrations");
-    return (rows as CelebrationRow[]).map((r) => ({ personId: r.person_id, kind: r.kind, month: r.month, day: r.day, year: r.year }));
+    const rows = await allRows<CelebrationRow>("list celebrations", () =>
+      this.db.from("celebrations").select("person_id, kind, month, day, year").order("person_id").order("kind"),
+    );
+    return rows.map((r) => ({ personId: r.person_id, kind: r.kind, month: r.month, day: r.day, year: r.year }));
   }
 
   async setCelebration(input: CelebrationDate) {
@@ -607,6 +686,16 @@ export class SupabaseStore implements KudosStore {
         { onConflict: "person_id,kind" },
       );
     if (res.error) throw new Error(`save celebration: ${res.error.message}`);
+  }
+
+  async setCelebrations(inputs: CelebrationDate[]) {
+    if (inputs.length === 0) return;
+    // One upsert statement is one transaction: the whole import saves, or none of it.
+    const res = await this.db.from("celebrations").upsert(
+      inputs.map((c) => ({ person_id: c.personId, kind: c.kind, month: c.month, day: c.day, year: c.year })),
+      { onConflict: "person_id,kind" },
+    );
+    if (res.error) throw new Error(`save celebrations: ${res.error.message}`);
   }
 
   async clearCelebration(personId: string, kind: CelebrationKind) {
@@ -627,13 +716,39 @@ export class SupabaseStore implements KudosStore {
     );
   }
 
+  async claimRunMarker(marker: RunMarker, key: string) {
+    const column = RUN_MARKER_COLUMNS[marker];
+    // One statement: only the run that actually moves the marker gets a row back.
+    const res = await this.db
+      .from("settings")
+      .update({ [column]: key })
+      .eq("id", true)
+      .or(`${column}.is.null,${column}.neq.${key}`)
+      .select("id");
+    if (res.error) throw new Error(`claim ${column}: ${res.error.message}`);
+    return (res.data ?? []).length === 1;
+  }
+
+  async releaseRunMarker(marker: RunMarker, key: string, previous: string | null) {
+    const column = RUN_MARKER_COLUMNS[marker];
+    const res = await this.db.from("settings").update({ [column]: previous }).eq("id", true).eq(column, key);
+    if (res.error) throw new Error(`release ${column}: ${res.error.message}`);
+  }
+
   // ---------------------------------------------------------------------------
   // Points
   // ---------------------------------------------------------------------------
 
   async getPointsConfig(): Promise<PointsConfig> {
-    const row = check(await this.db.rpc("points_config").single(), "points config") as Partial<PointsConfigRow> &
-      Pick<PointsConfigRow, "points_enabled" | "monthly_allowance" | "point_options" | "leaderboard_enabled">;
+    const res = await this.db.rpc("points_config").single();
+    // PGRST116: no row (see below).
+    if (res.error && (res.error as { code?: string }).code !== "PGRST116") throw new Error(`points config: ${res.error.message}`);
+    const row = (res.error ? null : res.data) as
+      | (Partial<PointsConfigRow> & Pick<PointsConfigRow, "points_enabled" | "monthly_allowance" | "point_options" | "leaderboard_enabled">)
+      | null;
+    // No row: someone signed in who isn't a member (points_config() answers members only). They see
+    // points as off, which is the Phase 1 page with its "not in the team directory" notice.
+    if (!row) return { ...NO_POINTS_CONFIG };
     // The giving columns arrived with the giving-controls migration. If they're missing (a
     // points_config() from before it), giving keeps the defaults that reproduce the old
     // behavior (on, monthly) instead of reading as "off" for everyone.
@@ -655,7 +770,8 @@ export class SupabaseStore implements KudosStore {
   }
 
   async listPersonGiving() {
-    return (check(await this.db.from("people_giving_settings").select("*"), "list giving settings") as PersonGivingRow[]).map(toPersonGiving);
+    const rows = await allRows<PersonGivingRow>("list giving settings", () => this.db.from("people_giving_settings").select("*").order("person_id"));
+    return rows.map(toPersonGiving);
   }
 
   async savePersonGiving(input: PersonGivingInput) {
@@ -693,18 +809,32 @@ export class SupabaseStore implements KudosStore {
 
   async listLedger(query: LedgerQuery = {}) {
     const out: LedgerEntry[] = [];
-    for (let offset = 0; ; offset += PAGE_SIZE) {
-      let q = this.db.from("points_ledger").select("*").order("created_at").order("id");
+    const start = query.offset ?? 0;
+    for (let offset = start; ; offset += PAGE_SIZE) {
+      let q = this.db
+        .from("points_ledger")
+        .select("*")
+        .order("created_at", { ascending: !query.newestFirst })
+        .order("id", { ascending: !query.newestFirst });
       if (query.personId) q = q.eq("person_id", query.personId);
       if (query.giverId) q = q.eq("kind", "give").eq("giver_id", query.giverId);
       if (query.kinds) q = q.in("kind", query.kinds);
       if (query.from) q = q.gte("created_at", query.from.toISOString());
       if (query.to) q = q.lt("created_at", query.to.toISOString());
-      const rows = check(await q.range(offset, offset + PAGE_SIZE - 1), "list ledger") as LedgerRow[];
+      const pageSize = query.limit !== undefined ? Math.min(PAGE_SIZE, query.limit - out.length) : PAGE_SIZE;
+      if (pageSize <= 0) break;
+      const rows = check(await q.range(offset, offset + pageSize - 1), "list ledger") as LedgerRow[];
       out.push(...rows.map(toLedger));
-      if (rows.length < PAGE_SIZE) break;
+      if (rows.length < pageSize || (query.limit !== undefined && out.length >= query.limit)) break;
     }
     return out;
+  }
+
+  async pointsBalances() {
+    const rows = await allRows<{ person_id: string; earned: number; held: number; spent: number; available: number }>("points balances", () =>
+      this.db.rpc("points_balances").select("*").order("person_id"),
+    );
+    return rows.map((r) => ({ personId: r.person_id, earned: r.earned, held: r.held, spent: r.spent, available: r.available }));
   }
 
   async pointsLeaderboard(query: { from?: Date; to?: Date; limit: number }) {
@@ -719,7 +849,8 @@ export class SupabaseStore implements KudosStore {
     return rows.map((r) => ({ personId: r.person_id, earned: r.earned, givers: r.givers }));
   }
 
-  async insertKudosWithPoints(input: NewKudosWithPoints) {
+  async insertKudosWithPoints(input: NewKudosWithPoints): Promise<SavedKudos> {
+    if (input.slackRequestKey) return this.saveOnce({ ...input, slackRequestKey: input.slackRequestKey }, input.points, input.timeZone);
     const row = rpcResult<KudosRow>(
       await this.db
         .rpc("create_kudos_with_points", {
@@ -735,7 +866,7 @@ export class SupabaseStore implements KudosStore {
         .single(),
       "create kudos with points",
     );
-    return toKudos({ ...row, kudos_recipients: input.recipientIds.map((person_id) => ({ person_id })) });
+    return { ...toKudos({ ...row, kudos_recipients: input.recipientIds.map((person_id) => ({ person_id })) }), created: true };
   }
 
   async adjustPoints(input: PointsAdjustmentInput) {
@@ -747,6 +878,34 @@ export class SupabaseStore implements KudosStore {
         "adjust points",
       ),
     );
+  }
+
+  async adjustPointsOnce(input: PointsAdjustmentInput & { requestKey: string }) {
+    const done = rpcResult<{ created: boolean; entries: LedgerRow[] }>(
+      await this.db.rpc("adjust_points_once", {
+        p_request_key: input.requestKey,
+        p_person_id: input.personId,
+        p_amount: input.amount,
+        p_reason: input.reason,
+        p_actor: input.actor,
+      }),
+      "adjust points",
+    );
+    return { created: done.created, entry: toLedger(done.entries[0]!) };
+  }
+
+  async adjustPointsBulkOnce(input: BulkAdjustmentInput & { requestKey: string }) {
+    const done = rpcResult<{ created: boolean; entries: LedgerRow[] }>(
+      await this.db.rpc("adjust_points_bulk_once", {
+        p_request_key: input.requestKey,
+        p_person_ids: input.personIds,
+        p_amount: input.amount,
+        p_reason: input.reason,
+        p_actor: input.actor,
+      }),
+      "adjust points",
+    );
+    return { created: done.created, entries: done.entries.map(toLedger) };
   }
 
   async adjustPointsBulk(input: BulkAdjustmentInput) {
@@ -762,9 +921,11 @@ export class SupabaseStore implements KudosStore {
   // ---------------------------------------------------------------------------
 
   async listPrizes(query: PrizeQuery = {}) {
-    let q = this.db.from("prizes").select(PRIZE_SELECT).order("sort_order").order("name");
-    if (!query.includeHidden) q = q.eq("is_published", true).eq("is_archived", false);
-    return (check(await q, "list prizes") as PrizeRow[]).map(toPrize);
+    const rows = await allRows<PrizeRow>("list prizes", () => {
+      const q = this.db.from("prizes").select(PRIZE_SELECT).order("sort_order").order("name").order("id");
+      return query.includeHidden ? q : q.eq("is_published", true).eq("is_archived", false);
+    });
+    return rows.map(toPrize);
   }
 
   async getPrize(id: string) {
@@ -773,71 +934,50 @@ export class SupabaseStore implements KudosStore {
     return res.data ? toPrize(res.data as PrizeRow) : null;
   }
 
-  async savePrize(id: string | null, input: PrizeInput) {
-    let prizeId = id;
-    if (prizeId) {
-      const columns: Partial<ReturnType<typeof prizeColumns>> = prizeColumns(input);
-      // Unchanged stock field: keep the current value (requests may have reserved units since).
-      if (input.stockWas !== undefined && input.stock === input.stockWas) delete columns.stock;
-      check(await this.db.from("prizes").update(columns).eq("id", prizeId).select("id").single(), "update prize");
-    } else {
-      prizeId = (check(await this.db.from("prizes").insert(prizeColumns(input)).select("id").single(), "create prize") as { id: string }).id;
-    }
-    const existing = (await this.getPrize(prizeId))!;
+  async savePrize(id: string | null, input: PrizeInput, options: SavePrizeOptions = {}) {
+    // The change is worked out here (as before) and applied by save_prize() in one transaction.
+    const existing = id ? await this.getPrize(id) : null;
+    if (id && !existing) throw new Error("That prize doesn't exist anymore");
+    const prizeId = id ?? options.newId ?? crypto.randomUUID();
+    const prize: Record<string, unknown> = prizeColumns(input);
+    // Unchanged stock field: keep the current value (requests may have reserved units since).
+    if (existing && input.stockWas !== undefined && input.stock === input.stockWas) delete prize.stock;
 
-    const denoms = syncChildren(existing.denominations, input.denominations, denominationKey, denominationKey);
-    for (const u of denoms.update) {
-      const patch: Record<string, unknown> = { point_cost: u.input.pointCost, is_active: u.input.isActive, sort_order: u.sortOrder };
-      // Left out = keep the saved product mapping.
-      if (u.input.tremendousProductId !== undefined) patch.tremendous_product_id = u.input.tremendousProductId;
-      const res = await this.db.from("prize_denominations").update(patch).eq("id", u.id);
-      if (res.error) throw new Error(`save amount: ${res.error.message}`);
-    }
-    if (denoms.insert.length > 0) {
-      const res = await this.db.from("prize_denominations").insert(
-        denoms.insert.map((i) => ({
-          prize_id: prizeId,
+    const denoms = syncChildren(existing?.denominations ?? [], input.denominations, denominationKey, denominationKey);
+    const variants = syncChildren(existing?.variants ?? [], input.variants, variantKey, variantKey);
+    const plan = {
+      prize,
+      denominations: {
+        update: denoms.update.map((u) => ({
+          id: u.id,
+          point_cost: u.input.pointCost,
+          is_active: u.input.isActive,
+          sort_order: u.sortOrder,
+          // Left out = keep the saved product mapping.
+          ...(u.input.tremendousProductId !== undefined ? { tremendous_product_id: u.input.tremendousProductId } : {}),
+        })),
+        insert: denoms.insert.map((i) => ({
           value_cents: i.input.valueCents,
           point_cost: i.input.pointCost,
           is_active: i.input.isActive,
           sort_order: i.sortOrder,
           tremendous_product_id: i.input.tremendousProductId ?? null,
         })),
-      );
-      if (res.error) throw new Error(`add amount: ${res.error.message}`);
-    }
-    if (denoms.deactivate.length > 0) {
-      const res = await this.db.from("prize_denominations").update({ is_active: false }).in("id", denoms.deactivate);
-      if (res.error) throw new Error(`retire amount: ${res.error.message}`);
-    }
-
-    const variants = syncChildren(existing.variants, input.variants, variantKey, variantKey);
-    for (const u of variants.update) {
-      // The size and color are the row's key and never change; only stock, order and status do.
-      const keep = stockToSave(u.input, u.input.id === u.id, Number.NaN);
-      const patch: Record<string, unknown> = { is_active: u.input.isActive, sort_order: u.sortOrder };
-      if (!Number.isNaN(keep)) patch.stock = keep;
-      const res = await this.db.from("prize_variants").update(patch).eq("id", u.id);
-      if (res.error) throw new Error(`save variant: ${res.error.message}`);
-    }
-    if (variants.insert.length > 0) {
-      const res = await this.db.from("prize_variants").insert(
-        variants.insert.map((i) => ({
-          prize_id: prizeId,
-          size: i.input.size.trim(),
-          color: i.input.color.trim(),
-          stock: i.input.stock,
-          is_active: i.input.isActive,
-          sort_order: i.sortOrder,
-        })),
-      );
-      if (res.error) throw new Error(`add variant: ${res.error.message}`);
-    }
-    if (variants.deactivate.length > 0) {
-      const res = await this.db.from("prize_variants").update({ is_active: false }).in("id", variants.deactivate);
-      if (res.error) throw new Error(`retire variant: ${res.error.message}`);
-    }
-
+        deactivate: denoms.deactivate,
+      },
+      variants: {
+        update: variants.update.map((u) => {
+          // The size and color are the row's key and never change; only stock, order and status do.
+          const keep = stockToSave(u.input, u.input.id === u.id, Number.NaN);
+          return { id: u.id, is_active: u.input.isActive, sort_order: u.sortOrder, ...(Number.isNaN(keep) ? {} : { stock: keep }) };
+        }),
+        insert: variants.insert.map((i) => ({ size: i.input.size.trim(), color: i.input.color.trim(), stock: i.input.stock, is_active: i.input.isActive, sort_order: i.sortOrder })),
+        deactivate: variants.deactivate,
+      },
+      images: (options.images ?? []).map((i) => ({ storage_path: i.storagePath, url: i.url, alt: i.alt })),
+    };
+    const res = await this.db.rpc("save_prize", { p_prize_id: prizeId, p_is_new: !existing, p_plan: plan });
+    if (res.error) throw new Error(`save prize: ${res.error.message}`);
     return (await this.getPrize(prizeId))!;
   }
 
@@ -898,6 +1038,7 @@ export class SupabaseStore implements KudosStore {
     const out: Redemption[] = [];
     for (let offset = 0; ; offset += PAGE_SIZE) {
       let q = this.db.from("redemptions").select("*").order("requested_at", { ascending: false }).order("id");
+      if (query.ids) q = q.in("id", query.ids);
       if (query.personId) q = q.eq("person_id", query.personId);
       if (query.statuses) q = q.in("status", query.statuses);
       if (query.from) q = q.gte("requested_at", query.from.toISOString());
@@ -939,7 +1080,8 @@ export class SupabaseStore implements KudosStore {
             p_actor: input.actor,
             p_note: input.note ?? null,
             p_tracking_url: input.trackingUrl ?? null,
-            p_gift_card_code: input.giftCardCode ?? null,
+            // Encrypted before it leaves the server (F29); never logged.
+            p_gift_card_code: input.giftCardCode?.trim() ? sealGiftCode(input.giftCardCode.trim()) : null,
             p_provider_ref: input.providerRef ?? null,
           })
           .single(),
@@ -973,9 +1115,27 @@ export class SupabaseStore implements KudosStore {
     );
   }
 
+  async claimProviderAttempt(input: { redemptionId: string; provider: ProviderAttemptInput["provider"]; expectedStatus: ProviderOrderStatus | null; message: string }) {
+    return toRedemption(
+      rpcResult<RedemptionRow>(
+        await this.db
+          .rpc("claim_redemption_provider", {
+            p_redemption_id: input.redemptionId,
+            p_provider: input.provider,
+            p_expected_status: input.expectedStatus,
+            p_message: input.message,
+          })
+          .single(),
+        "claim fulfillment attempt",
+      ),
+    );
+  }
+
   async getGiftCardCode(redemptionId: string) {
     const res = await this.db.from("redemption_codes").select("code").eq("redemption_id", redemptionId).maybeSingle();
     if (res.error) throw new Error(`get code: ${res.error.message}`);
-    return (res.data as { code: string } | null)?.code ?? null;
+    const stored = (res.data as { code: string } | null)?.code ?? null;
+    // Plain text from before encryption still reads; a code no key opens throws (nothing shown).
+    return stored ? openGiftCode(stored) : null;
   }
 }

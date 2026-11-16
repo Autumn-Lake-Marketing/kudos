@@ -1,4 +1,7 @@
-/** CSV exports of the points ledger and redemptions (admins only). Gift-card codes are never included. */
+/**
+ * CSV exports of the points ledger and redemptions (admins only). Gift-card codes are never
+ * included, and neither are street addresses, postal codes or phone numbers.
+ */
 import type { LedgerEntry, Person, Redemption } from "@/lib/domain/types";
 import { dollarsFor } from "@/lib/points/math";
 import { toIsoDate, zonedDate } from "@/lib/time/zoned";
@@ -34,14 +37,11 @@ export const REDEMPTION_COLUMNS = [
   "shipped_at_utc",
   "delivered_at_utc",
   "declined_at_utc",
+  // Shipping: who and where to, roughly (like the admin list). The street, postal code and phone
+  // stay on the redemption's page only, never in a file that gets passed around.
   "ship_name",
-  "ship_line1",
-  "ship_line2",
   "ship_city",
-  "ship_region",
-  "ship_postal_code",
   "ship_country",
-  "ship_phone",
   "tracking_url",
   "admin_note",
   "provider",
@@ -60,11 +60,46 @@ const iso = (d: Date | null) => (d ? d.toISOString() : "");
 const rows = (lines: (string | number | null)[][]) => `${lines.map((l) => l.map(csvCell).join(",")).join("\r\n")}\r\n`;
 
 export function ledgerToCsv(ledger: LedgerEntry[], people: Person[], timeZone: string): string {
-  const { name, email } = names(people);
   const sorted = [...ledger].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id));
-  return rows([
-    [...LEDGER_COLUMNS],
-    ...sorted.map((e) => [
+  return rows([[...LEDGER_COLUMNS]]) + ledgerCsvRows(sorted, people, timeZone);
+}
+
+/** Entries / page size for the streamed ledger export. */
+export const LEDGER_EXPORT_PAGE = 1000;
+
+/**
+ * The ledger CSV a page at a time (oldest first), so a long history is never held in memory or
+ * built into one string. Same columns and rows as ledgerToCsv().
+ */
+export function ledgerCsvStream(
+  readPage: (offset: number, limit: number) => Promise<LedgerEntry[]>,
+  people: Person[],
+  timeZone: string,
+  pageSize = LEDGER_EXPORT_PAGE,
+): ReadableStream<Uint8Array> {
+  const encoder = new TextEncoder();
+  let offset = 0;
+  let started = false;
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      if (!started) {
+        started = true;
+        controller.enqueue(encoder.encode(rows([[...LEDGER_COLUMNS]])));
+        return;
+      }
+      const page = await readPage(offset, pageSize);
+      offset += page.length;
+      if (page.length > 0) controller.enqueue(encoder.encode(ledgerCsvRows(page, people, timeZone)));
+      if (page.length < pageSize) controller.close();
+    },
+  });
+}
+
+function ledgerCsvRows(entries: LedgerEntry[], people: Person[], timeZone: string): string {
+  if (entries.length === 0) return "";
+  const { name, email } = names(people);
+  return rows(
+    entries.map((e) => [
       e.createdAt.toISOString(),
       toIsoDate(zonedDate(e.createdAt, timeZone)),
       e.kind,
@@ -78,7 +113,7 @@ export function ledgerToCsv(ledger: LedgerEntry[], people: Person[], timeZone: s
       e.reason,
       e.createdBy,
     ]),
-  ]);
+  );
 }
 
 export function redemptionsToCsv(redemptions: Redemption[], people: Person[], dollarsPerPoint: number, timeZone: string): string {
@@ -104,13 +139,8 @@ export function redemptionsToCsv(redemptions: Redemption[], people: Person[], do
         iso(r.deliveredAt),
         iso(r.declinedAt),
         s?.name ?? null,
-        s?.line1 ?? null,
-        s?.line2 ?? null,
         s?.city ?? null,
-        s?.region ?? null,
-        s?.postalCode ?? null,
         s?.country ?? null,
-        s?.phone ?? null,
         r.trackingUrl,
         r.adminNote,
         r.provider,

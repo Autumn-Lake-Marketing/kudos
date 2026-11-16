@@ -88,9 +88,12 @@ export function primaryAction(r: Redemption, ctx: QueueContext): PrimaryAction |
       if (ctx.vendor) {
         if (r.providerStatus === "failed" && r.providerRef) return null;
         const denom = ctx.prize?.denominations.find((d) => d.id === ctx.denominationId);
-        if (denom && !denom.tremendousProductId) return null;
+        // The product it was asked for (F13 snapshot), else the amount's current mapping.
+        if (denom && !(r.tremendousProductId ?? denom.tremendousProductId)) return null;
         return { kind: "transition", to: "ordered", label: r.providerStatus === "failed" ? `Retry with ${ctx.vendor}` : `Order with ${ctx.vendor}` };
       }
+      // Tremendous was turned off with its order still open: settle it there, never buy it again by hand.
+      if (vendorOrderOpen(r)) return null;
       // A gift card bought by hand (Tremendous off) gets the same reminder; apparel is unchanged.
       return giftCard ? { kind: "transition", to: "ordered", label: "Mark ordered", note: MANUAL_NOTE } : { kind: "transition", to: "ordered", label: "Mark ordered" };
     }
@@ -109,6 +112,10 @@ export function primaryAction(r: Redemption, ctx: QueueContext): PrimaryAction |
 export function needsAttention(r: Redemption, ctx: QueueContext): string | null {
   if (primaryAction(r, ctx) !== null || queueStage(r) === "done") return null;
   if (r.status === "approved" && r.providerStatus === "failed") return `${ctx.vendor ?? "The vendor"} order didn't go through`;
+  if (r.status === "approved" && vendorOrderOpen(r)) {
+    const name = r.provider.charAt(0).toUpperCase() + r.provider.slice(1);
+    return `Has a ${name} order: turn ${name} back on and check it (don't buy it by hand)`;
+  }
   if (r.status === "approved") return "Needs its gift card picked before ordering";
   if (r.status === "ordered") return ctx.prize?.type === "apparel" ? "Add the tracking link" : "Add the gift card code";
   return null;

@@ -9,12 +9,13 @@
  * The reward link comes back to Kudos, which saves it like a gift-card code and DMs it to the
  * requester; Tremendous never emails anyone.
  */
-import type { PrizeDenomination } from "@/lib/domain/types";
 import { formatDenomination } from "@/lib/points/catalogue";
 import {
   ProviderConfigError,
   ProviderDisabledError,
   ProviderOrderError,
+  ProviderOrderFinalError,
+  ProviderOrderNotFoundError,
   type Env,
   type FulfillmentOrder,
   type FulfillmentProvider,
@@ -101,16 +102,24 @@ export class TremendousGiftCardProvider implements FulfillmentProvider {
     return new TremendousClient(config.config, this.fetchImpl);
   }
 
-  private denomination(order: FulfillmentOrder): PrizeDenomination & { tremendousProductId: string } {
-    const denom = order.prize.denominations.find((d) => d.id === order.redemption.denominationId);
-    if (!denom) throw new ProviderConfigError(this.id, "This request has no gift card amount, so it can't be ordered from Tremendous. Nothing was ordered.");
-    if (!denom.tremendousProductId || !TREMENDOUS_ID.test(denom.tremendousProductId)) {
+  /**
+   * The product and face value to buy: the snapshot taken when it was requested (review F13), so
+   * re-mapping the amount afterwards can't change what this request gets. A request made before
+   * the amount was mapped (or before snapshots existed) uses the amount's current mapping.
+   */
+  private denomination(order: FulfillmentOrder): { productId: string; valueCents: number } {
+    const r = order.redemption;
+    const denom = order.prize.denominations.find((d) => d.id === r.denominationId);
+    if (!denom && !r.valueCents) throw new ProviderConfigError(this.id, "This request has no gift card amount, so it can't be ordered from Tremendous. Nothing was ordered.");
+    const valueCents = r.valueCents ?? denom!.valueCents;
+    const productId = r.tremendousProductId ?? denom?.tremendousProductId ?? null;
+    if (!productId || !TREMENDOUS_ID.test(productId)) {
       throw new ProviderConfigError(
         this.id,
-        `The ${formatDenomination(denom.valueCents)} amount of “${order.prize.name}” isn't linked to a Tremendous product yet. Pick its gift card from the catalog on the prize's edit page, then retry. Nothing was ordered.`,
+        `The ${formatDenomination(valueCents)} amount of “${order.prize.name}” isn't linked to a Tremendous product yet. Pick its gift card from the catalog on the prize's edit page, then retry. Nothing was ordered.`,
       );
     }
-    return denom as PrizeDenomination & { tremendousProductId: string };
+    return { productId, valueCents };
   }
 
   /**
@@ -138,7 +147,7 @@ export class TremendousGiftCardProvider implements FulfillmentProvider {
     if (DEAD.has(order.status)) {
       // Tremendous answers every later request with the same external_id with this same order,
       // so it can't be re-sent for this redemption.
-      throw new ProviderOrderError(
+      throw new ProviderOrderFinalError(
         this.id,
         `Tremendous marked order ${order.id} as ${order.status.toLowerCase()}, so no gift card was delivered. Tremendous won't take a second order for the same request: decline it (the points go back) so they can request it again, or turn Tremendous off and buy it by hand.`,
         order.id,
@@ -160,7 +169,7 @@ export class TremendousGiftCardProvider implements FulfillmentProvider {
       placed = (
         await client.createOrder({
           externalId: order.redemption.id,
-          productId: denom.tremendousProductId,
+          productId: denom.productId,
           denomination: denom.valueCents / 100,
           currencyCode: CURRENCY,
           recipient: { name: order.person.realName ?? order.person.displayName, email: order.person.email },
@@ -187,7 +196,22 @@ export class TremendousGiftCardProvider implements FulfillmentProvider {
         if (sentAt && Date.now() - sentAt.getTime() < IN_FLIGHT_MS) {
           throw new ProviderOrderError(this.id, "Tremendous doesn't show this order yet; it was sent moments ago. Wait a couple of minutes, then check again.", null, true, true);
         }
-        throw new ProviderOrderError(this.id, "Tremendous has no order for this request, so nothing was bought. You can order it again or decline it.");
+        // A Tremendous order id it doesn't know means a different account or base URL, not "never
+        // bought": that one stays uncertain.
+        if (ref !== r.id) {
+          throw new ProviderOrderError(
+            this.id,
+            `Tremendous doesn't know order ${ref} with this API key. Check the account and KUDOS_TREMENDOUS_BASE_URL before doing anything else.`,
+            r.providerRef,
+            true,
+          );
+        }
+        // Not proof that nothing was bought (another account or base URL may have it): it stays
+        // pending. Sending it again can't buy twice here (same external_id).
+        throw new ProviderOrderNotFoundError(
+          this.id,
+          "Tremendous has no order for this request with this API key. Check the API key and KUDOS_TREMENDOUS_BASE_URL first; if they're the account it was sent to, use “Send to Tremendous again” (it won't buy it twice in the same Tremendous account).",
+        );
       }
       throw vendorError(error, r.providerRef);
     }

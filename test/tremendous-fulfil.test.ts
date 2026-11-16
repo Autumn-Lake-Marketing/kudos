@@ -258,8 +258,10 @@ describe("Tremendous on: failures stay approved, keep the hold, and retry safely
   });
 
   it("an amount with no product mapped fails clearly with no HTTP call, then works once it's mapped", async () => {
+    // Unmapped when requested (a request keeps the product it was asked for, review F13).
+    const amount = coffee.denominations.find((d) => d.valueCents === 2500)!;
+    amount.tremendousProductId = null;
     const id = await approvedGiftCard();
-    coffee.denominations.find((d) => d.id === get(id).denominationId)!.tremendousProductId = null;
     await expect(fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON)).rejects.toThrow(/isn't linked to a Tremendous product yet/);
     expect(get(id)).toMatchObject({ status: "approved", providerStatus: "failed", providerMessage: expect.stringMatching(/isn't linked/) });
     expect(fake.calls).toHaveLength(0);
@@ -292,7 +294,7 @@ describe("Tremendous on: failures stay approved, keep the hold, and retry safely
     expect(ctx.slack.posted).toHaveLength(1);
   });
 
-  it("checking an unconfirmed order that never reached Tremendous unblocks a retry or a decline (once it can't still be on its way)", async () => {
+  it("an unconfirmed order that never reached Tremendous can be sent again (never a decline: it may exist elsewhere)", async () => {
     const id = await approvedGiftCard();
     fake.failNext(/^POST \/orders$/, "network");
     await expect(fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON)).rejects.toThrow(/Couldn't reach Tremendous/);
@@ -304,11 +306,17 @@ describe("Tremendous on: failures stay approved, keep the hold, and retry safely
     expect(get(id)).toMatchObject({ providerStatus: "pending", providerUpdatedAt: sentAt, providerMessage: expect.stringMatching(/^Not confirmed yet: Couldn't reach Tremendous/) });
     await expect(fulfil(ctx.store, step(id, "declined"), TREMENDOUS_ON)).rejects.toThrow(/can't be declined yet/);
     get(id).providerUpdatedAt = new Date(Date.now() - 3 * 60_000);
-    await expect(checkVendorOrder(ctx.store, { redemptionId: id, actor: ADMIN_EMAIL }, TREMENDOUS_ON)).rejects.toThrow(/Tremendous has no order for this request, so nothing was bought/);
-    expect(get(id)).toMatchObject({ status: "approved", providerStatus: "failed" });
+    // F3: "no such order" isn't proof nothing was bought (another account or base URL may have
+    // it), so it stays pending: no decline, no points back.
+    await expect(checkVendorOrder(ctx.store, { redemptionId: id, actor: ADMIN_EMAIL }, TREMENDOUS_ON)).rejects.toThrow(/has no order for this request with this API key/);
+    expect(get(id)).toMatchObject({ status: "approved", providerStatus: "pending" });
+    await expect(fulfil(ctx.store, step(id, "declined"), TREMENDOUS_ON)).rejects.toThrow(/can't be declined yet/);
+    expect(entries(id)).toEqual(["hold"]);
+    // Sending it again is safe (same external_id): it's bought once and delivered.
     await fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON);
     expect(get(id).status).toBe("shipped");
     expect(fake.purchases).toBe(1);
+    expect(entries(id)).toEqual(["hold", "spend"]);
   });
 });
 
@@ -481,5 +489,230 @@ describe("gift card catalog (admin)", () => {
     await expect(actions.refreshTremendousCatalogAction(null, form({}))).rejects.toThrow();
     await expect(actions.checkVendorOrderAction(null, form({ id: "x" }))).rejects.toThrow();
     expect(fake.calls).toHaveLength(0);
+  });
+});
+
+describe("F3: no refund while a pending gift card may still go out", () => {
+  /** A $25 request whose Tremendous order is waiting (PENDING APPROVAL): pending at the vendor. */
+  async function pendingAtTremendous(): Promise<string> {
+    fake.newOrderStatus = "PENDING APPROVAL";
+    const id = await approvedGiftCard();
+    await fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON);
+    expect(get(id)).toMatchObject({ status: "approved", providerStatus: "pending" });
+    return id;
+  }
+
+  const check = (id: string, env: Record<string, string> = TREMENDOUS_ON) => checkVendorOrder(ctx.store, { redemptionId: id, actor: ADMIN_EMAIL }, env);
+
+  it.each([
+    ["a refused API key (401)", 401],
+    ["a forbidden answer (403)", 403],
+    ["a rate limit (429)", 429],
+    ["another client error (400)", 400],
+    ["a network error", "network"],
+    ["a timeout", "timeout"],
+  ] as const)("%s while checking keeps it pending: no decline, no points back", async (_label, failure) => {
+    const id = await pendingAtTremendous();
+    fake.failNext(/^GET \/orders\//, failure);
+    await expect(check(id)).rejects.toThrow(/^Not confirmed yet: .*Use “Check Tremendous”/);
+    expect(get(id)).toMatchObject({ status: "approved", providerStatus: "pending" });
+    await expect(fulfil(ctx.store, step(id, "declined"), TREMENDOUS_ON)).rejects.toThrow(/can't be declined yet/);
+    expect(entries(id)).toEqual(["hold"]);
+    // Ordering again only checks (never a second purchase).
+    fake.setStatus(fake.orders[0]!.id, "EXECUTED");
+    await check(id);
+    expect(get(id).status).toBe("shipped");
+    expect(entries(id)).toEqual(["hold", "spend"]);
+    expect(fake.purchases).toBe(1);
+  });
+
+  it("missing settings while checking keep it pending too", async () => {
+    const id = await pendingAtTremendous();
+    const calls = fake.calls.length;
+    await expect(check(id, { KUDOS_TREMENDOUS_ENABLED: "1", KUDOS_TREMENDOUS_FUNDING_SOURCE_ID: "BALANCE" })).rejects.toThrow(/^Not confirmed yet: Tremendous is turned on but not set up/);
+    expect(fake.calls).toHaveLength(calls);
+    expect(get(id)).toMatchObject({ status: "approved", providerStatus: "pending" });
+    await expect(fulfil(ctx.store, step(id, "declined"), TREMENDOUS_ON)).rejects.toThrow(/can't be declined yet/);
+    expect(entries(id)).toEqual(["hold"]);
+  });
+
+  it("an order id Tremendous doesn't know (another account or base URL) keeps it pending", async () => {
+    const id = await pendingAtTremendous();
+    fake.failNext(/^GET \/orders\//, 404);
+    await expect(check(id)).rejects.toThrow(/doesn't know order .* with this API key/);
+    expect(get(id)).toMatchObject({ status: "approved", providerStatus: "pending" });
+    expect(entries(id)).toEqual(["hold"]);
+  });
+
+  it("a definite failure from a successful lookup marks it failed, and then the points can go back", async () => {
+    const id = await pendingAtTremendous();
+    fake.setStatus(fake.orders[0]!.id, "FAILED");
+    await expect(check(id)).rejects.toThrow(/as failed, so no gift card was delivered/);
+    expect(get(id)).toMatchObject({ status: "approved", providerStatus: "failed" });
+    await fulfil(ctx.store, step(id, "declined"), TREMENDOUS_ON);
+    expect(entries(id).sort()).toEqual(["hold", "release"]);
+  });
+
+  it("placing a new order that Tremendous refuses outright (4xx) is still a definite failure", async () => {
+    const id = await approvedGiftCard();
+    fake.failNext(/^POST \/orders$/, 401);
+    await expect(fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON)).rejects.toThrow(/didn't accept the API key/);
+    expect(get(id)).toMatchObject({ providerStatus: "failed" });
+    expect(fake.purchases).toBe(0);
+  });
+});
+
+describe("F13: a request buys the gift card it was asked for", () => {
+  it("re-mapping the amount after checkout still orders the product snapshotted at request time", async () => {
+    const id = await approvedGiftCard();
+    expect(get(id)).toMatchObject({ tremendousProductId: "FAKECOFFEE1", valueCents: 2500 });
+    // The admin re-maps the $25 amount to another (fake) product and changes nothing else.
+    const amount = coffee.denominations.find((d) => d.id === get(id).denominationId)!;
+    const other = fake.products.find((p) => p.id !== "FAKECOFFEE1")!;
+    amount.tremendousProductId = other.id;
+    await fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON);
+    const sent = JSON.parse(fake.orders[0]!.payload) as { reward: { products: string[]; value: { denomination: number } } };
+    expect(sent.reward.products).toEqual(["FAKECOFFEE1"]);
+    expect(sent.reward.value.denomination).toBe(25);
+    // A new request (a minute later) takes the new mapping.
+    ctx.store.now = () => new Date(Date.now() + 2 * 60_000);
+    const next = await ctx.store.requestRedemption({ personId: requesterId, prizeId: coffee.id, denominationId: amount.id, variantId: null, shipping: null });
+    expect(next.tremendousProductId).toBe(other.id);
+  });
+});
+
+describe("F10: a vendor order stays with its vendor", () => {
+  /** Bought at Tremendous, but saving "ordered" failed: approved with a placed order. */
+  async function placedButApproved(): Promise<string> {
+    const id = await approvedGiftCard();
+    const real = ctx.store.transitionRedemption.bind(ctx.store);
+    const spy = vi.spyOn(ctx.store, "transitionRedemption").mockImplementationOnce(async () => {
+      throw new Error("update redemption: connection reset");
+    });
+    await expect(fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON)).rejects.toThrow(/couldn't save it/);
+    spy.mockImplementation(real);
+    expect(get(id)).toMatchObject({ status: "approved", provider: "tremendous", providerStatus: "placed" });
+    return id;
+  }
+
+  it("with Tremendous turned off, it isn't handed to the manual path (no second purchase), and keeps its reference", async () => {
+    const id = await placedButApproved();
+    const ref = get(id).providerRef;
+    expect(ref).toMatch(/^ORD/);
+    await expect(fulfil(ctx.store, step(id, "ordered", { providerRef: "BY-HAND-1" }), OFF)).rejects.toThrow(
+      `This request already has a Tremendous order (${ref}). Turn Tremendous back on and use “Check Tremendous” to settle it, instead of buying it again by hand`,
+    );
+    expect(get(id)).toMatchObject({ status: "approved", providerRef: ref });
+    expect(entries(id)).toEqual(["hold"]);
+    // Settled where it was bought: one spend, the same order, no second purchase.
+    await checkVendorOrder(ctx.store, { redemptionId: id, actor: ADMIN_EMAIL }, TREMENDOUS_ON);
+    expect(get(id)).toMatchObject({ status: "shipped", providerRef: ref });
+    expect(entries(id)).toEqual(["hold", "spend"]);
+    expect(fake.purchases).toBe(1);
+  });
+
+  it("the queue says to settle it in Tremendous instead of offering Mark ordered", async () => {
+    const { primaryAction, needsAttention } = await import("@/lib/redemptions/queue");
+    const id = await placedButApproved();
+    const ctxOff = { vendor: null, prize: coffee, denominationId: get(id).denominationId };
+    expect(primaryAction(get(id), ctxOff)).toBeNull();
+    expect(needsAttention(get(id), ctxOff)).toBe("Has a Tremendous order: turn Tremendous back on and check it (don't buy it by hand)");
+    expect(primaryAction(get(id), { ...ctxOff, vendor: "Tremendous" })).toEqual({ kind: "check-vendor", label: "Check Tremendous" });
+  });
+
+  it("a dead vendor order bought again by hand keeps the vendor's reference; the hand one goes in the note", async () => {
+    fake.newOrderStatus = "PENDING APPROVAL";
+    const id = await approvedGiftCard();
+    await fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON);
+    const ref = fake.orders[0]!.id;
+    fake.setStatus(ref, "CANCELED");
+    await expect(checkVendorOrder(ctx.store, { redemptionId: id, actor: ADMIN_EMAIL }, TREMENDOUS_ON)).rejects.toThrow(/canceled/);
+    await fulfil(ctx.store, step(id, "ordered", { providerRef: "RECEIPT-99" }), OFF);
+    expect(get(id)).toMatchObject({ status: "ordered", providerRef: ref, adminNote: expect.stringContaining("Bought by hand: RECEIPT-99") });
+  });
+
+  it("the store refuses to replace a vendor's reference (mirrors the database guard)", async () => {
+    const id = await placedButApproved();
+    await expect(ctx.store.transitionRedemption({ redemptionId: id, to: "ordered", actor: ADMIN_EMAIL, providerRef: "OTHER-REF" })).rejects.toThrow(/its reference can't be replaced/);
+  });
+});
+
+describe("F19: two Mark ordered clicks at once", () => {
+  it("only one reaches Tremendous; the other is told it's already in progress", async () => {
+    const id = await approvedGiftCard();
+    const results = await Promise.allSettled([fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON), fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON)]);
+    expect(posts("POST", /^\/orders$/)).toBe(1);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const loser = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
+    expect(String(loser.reason.message)).toBe("This request is already being ordered from Tremendous. Refresh in a moment to see where it stands");
+    expect(get(id).status).toBe("shipped");
+    expect(entries(id)).toEqual(["hold", "spend"]);
+  });
+
+  it("a retry after a definite failure claims it from 'failed'", async () => {
+    const id = await approvedGiftCard();
+    fake.failNext(/^POST \/orders$/, 402);
+    await expect(fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON)).rejects.toThrow();
+    expect(get(id).providerStatus).toBe("failed");
+    await fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON);
+    expect(get(id).status).toBe("shipped");
+  });
+});
+
+describe("review round 1: the queue and detail page follow the snapshot and held orders", () => {
+  it("an amount un-mapped after checkout still offers Order with Tremendous (the snapshot is used)", async () => {
+    const { primaryAction } = await import("@/lib/redemptions/queue");
+    const id = await approvedGiftCard();
+    coffee.denominations.find((d) => d.id === get(id).denominationId)!.tremendousProductId = null;
+    expect(primaryAction(get(id), { vendor: "Tremendous", prize: coffee, denominationId: get(id).denominationId })).toEqual({
+      kind: "transition",
+      to: "ordered",
+      label: "Order with Tremendous",
+    });
+  });
+
+  it("with Tremendous off and its order completed, the detail page offers no hand steps", async () => {
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { createElement } = await import("react");
+    const { RedemptionActions } = await import("@/components/admin/RedemptionActions");
+    const id = await approvedGiftCard();
+    await ctx.store.recordProviderAttempt({ redemptionId: id, provider: "tremendous", status: "placed", providerRef: "ORD000123", message: null });
+    const html = renderToStaticMarkup(createElement(RedemptionActions, { r: get(id), prize: coffee, vendor: null, linkBlocker: null }));
+    expect(html).toContain("This request has a Tremendous order, but Tremendous is turned off.");
+    expect(html).not.toMatch(/Mark ordered|Decline \(return points\)/);
+  });
+});
+
+describe("F3 (review round 2): sending a pending order again never buys twice", () => {
+  it("if Tremendous does have it, 'send again' only finds and settles it (no second POST)", async () => {
+    fake.newOrderStatus = "PENDING APPROVAL";
+    const id = await approvedGiftCard();
+    await fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON);
+    fake.setStatus(fake.orders[0]!.id, "EXECUTED");
+    await fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON);
+    expect(posts("POST", /^\/orders$/)).toBe(1);
+    expect(get(id).status).toBe("shipped");
+  });
+
+  it("right after sending (still in flight), 'send again' waits instead of re-sending", async () => {
+    const id = await approvedGiftCard();
+    fake.failNext(/^POST \/orders$/, "network");
+    await expect(fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON)).rejects.toThrow(/Couldn't reach Tremendous/);
+    await expect(fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON)).rejects.toThrow(/doesn't show this order yet/);
+    expect(posts("POST", /^\/orders$/)).toBe(1);
+  });
+});
+
+describe("F3 (review round 3): a refused resend never unlocks a refund", () => {
+  it("the first send may have bought it: a 401 on the resend keeps it pending", async () => {
+    const id = await approvedGiftCard();
+    fake.failNext(/^POST \/orders$/, "timeout");
+    await expect(fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON)).rejects.toThrow();
+    get(id).providerUpdatedAt = new Date(Date.now() - 3 * 60_000);
+    fake.failNext(/^POST \/orders$/, 401);
+    await expect(fulfil(ctx.store, step(id, "ordered"), TREMENDOUS_ON)).rejects.toThrow(/^Not confirmed yet/);
+    expect(get(id)).toMatchObject({ status: "approved", providerStatus: "pending" });
+    await expect(fulfil(ctx.store, step(id, "declined"), TREMENDOUS_ON)).rejects.toThrow(/can't be declined yet/);
+    expect(entries(id)).toEqual(["hold"]);
   });
 });

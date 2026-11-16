@@ -1,9 +1,18 @@
 import { appTimezone } from "@/lib/config";
-import { PointsRuleError } from "@/lib/data/store";
+import { PointsRuleError, type SavedKudos } from "@/lib/data/store";
 import type { CompanyValue, Kudos } from "@/lib/domain/types";
-import { announceKudos, friendlyPointsError, prepareKudos, saveKudos, type KudosDeps, type PreparedKudos } from "@/lib/kudos/give";
+import {
+  announceKudos,
+  friendlyPointsError,
+  prepareKudos,
+  saveKudos,
+  type DraftField,
+  type KudosDeps,
+  type KudosDraft,
+  type PreparedKudos,
+} from "@/lib/kudos/give";
 import { parseKudosCommand, valueTag } from "@/lib/kudos/parse";
-import { ensurePeople, slackUserToPerson } from "@/lib/people/sync";
+import { ensurePeople, savePersonFromEvent, slackUserToPerson } from "@/lib/people/sync";
 import { effectiveGiving, periodPhrase } from "@/lib/points/giving";
 import { pointsPhrase } from "@/lib/points/math";
 import { givingAllowance, givingFor } from "@/lib/points/service";
@@ -16,13 +25,22 @@ import { kudosModal, readKudosModal, type ModalPoints } from "./views";
 export interface SlackHandlerDeps extends KudosDeps {
   /** Run work after Slack has been answered (Slack expects a reply within 3 seconds). */
   defer(task: () => Promise<void>): void;
+  /** How long a kudos save may take before Slack is answered and it finishes in the background. */
+  replyBudgetMs?: number;
 }
+
+/** Slack gives up after 3 seconds; past this we answer and finish the save in the background. */
+export const SLACK_REPLY_BUDGET_MS = 2500;
+
+export const ALREADY_SENT_TEXT = ":white_check_mark: That kudos was already sent, so nothing changed.";
+export const STILL_SENDING_TEXT = ":hourglass_flowing_sand: Working on it…";
+const SOMETHING_WRONG_TEXT = "Sorry, something went wrong sending your kudos. Please try again.";
 
 const ephemeral = (text: string) => Response.json({ response_type: "ephemeral", text });
 const ack = () => new Response(null, { status: 200 });
 
 function valuesList(values: CompanyValue[]): string {
-  return values.map((v) => `${v.emoji} \`${valueTag(v.name)}\``).join("  ");
+  return values.map((v) => `${escapeMrkdwn(v.emoji)} \`${escapeMrkdwn(valueTag(v.name))}\``).join("  ");
 }
 
 /** `canGivePoints`: giving is on for this person (when off they can still check their balance). */
@@ -63,7 +81,8 @@ async function modalPoints(deps: SlackHandlerDeps, giverSlackId: string): Promis
   const settings = await deps.store.getSettings();
   if (!settings.pointsEnabled) return null;
   const giver = (await ensurePeople(deps, [giverSlackId])).get(giverSlackId);
-  if (!giver) return null;
+  // No picker for a guest or someone from another organization (sending is refused with a reason).
+  if (!giver || !giver.id || giver.isGuest) return null;
   const giving = await givingFor(deps.store, giver.id, settings);
   if (!giving.canGive) return null;
   const allowance = await givingAllowance(deps.store, giver.id, giving, new Date(), appTimezone());
@@ -87,7 +106,7 @@ async function givesPoints(deps: SlackHandlerDeps, slackUserId: string, pointsEn
 }
 
 /** Save, turning a points refusal from the database into a message for the giver. */
-async function trySave(deps: SlackHandlerDeps, prepared: PreparedKudos): Promise<{ ok: true; kudos: Kudos } | { ok: false; error: string }> {
+async function trySave(deps: SlackHandlerDeps, prepared: PreparedKudos): Promise<{ ok: true; kudos: SavedKudos } | { ok: false; error: string }> {
   try {
     return { ok: true, kudos: await saveKudos(deps, prepared) };
   } catch (error) {
@@ -96,35 +115,92 @@ async function trySave(deps: SlackHandlerDeps, prepared: PreparedKudos): Promise
   }
 }
 
-/** Announce in the background; tell the giver if the card couldn't be posted. */
-function deferAnnounce(deps: SlackHandlerDeps, prepared: PreparedKudos, kudos: Awaited<ReturnType<typeof saveKudos>>, notify: (text: string) => Promise<void>) {
-  deps.defer(async () => {
-    const result = await announceKudos(deps, prepared, kudos);
-    if (result.errors.length > 0) console.error("kudos announce errors", kudos.id, result.errors);
-    if (result.cardTs === null) {
-      await notify(
-        `Your kudos was saved, but we couldn't post it in <#${prepared.channelId}>. If the channel is private, invite the Kudos app to it.`,
-      );
-    }
+type SendOutcome = { ok: true; prepared: PreparedKudos; kudos: SavedKudos } | { ok: false; field: DraftField; error: string };
+
+/** Validate and save (once per Slack request key). Nothing is posted. */
+async function prepareAndSave(deps: SlackHandlerDeps, draft: KudosDraft): Promise<SendOutcome> {
+  const prepared = await prepareKudos(deps, draft);
+  if (!prepared.ok) return prepared;
+  const saved = await trySave(deps, prepared);
+  if (!saved.ok) return { ok: false, field: "points", error: saved.error };
+  return { ok: true, prepared, kudos: saved.kudos };
+}
+
+/**
+ * Waits for `work` up to the reply budget. In time: its result. Late: Slack is answered now and
+ * `late` runs with the result once it's ready (after the response, like defer()).
+ */
+async function answerInTime<T>(
+  deps: SlackHandlerDeps,
+  startedAt: number,
+  work: Promise<T>,
+  late: (result: T) => Promise<void>,
+  lateFailed: () => Promise<void>,
+): Promise<{ inTime: true; result: T } | { inTime: false }> {
+  // The budget counts from when the request arrived, so the reads before the save count too.
+  const left = Math.max(0, (deps.replyBudgetMs ?? SLACK_REPLY_BUDGET_MS) - (Date.now() - startedAt));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<"late">((resolve) => {
+    timer = setTimeout(() => resolve("late"), left);
   });
+  try {
+    const first = await Promise.race([work.then((result) => ({ result })), timeout]);
+    if (first !== "late") return { inTime: true, result: first.result };
+  } finally {
+    clearTimeout(timer);
+  }
+  deps.defer(async () => {
+    let result: T;
+    try {
+      result = await work;
+    } catch (error) {
+      await lateFailed();
+      throw error;
+    }
+    await late(result);
+  });
+  return { inTime: false };
+}
+
+/** Post the card and DMs; tell the giver if the card couldn't be posted. */
+async function announceAndTell(deps: SlackHandlerDeps, prepared: PreparedKudos, kudos: Kudos, notify: (text: string) => Promise<void>) {
+  const result = await announceKudos(deps, prepared, kudos);
+  if (result.errors.length > 0) console.error("kudos announce errors", kudos.id, result.errors);
+  if (result.cardTs === null) {
+    await notify(
+      `Your kudos was saved, but we couldn't post it in <#${prepared.channelId}>. If the channel is private, invite the Kudos app to it.`,
+    );
+  }
+}
+
+/** Announce in the background; tell the giver if the card couldn't be posted. */
+function deferAnnounce(deps: SlackHandlerDeps, prepared: PreparedKudos, kudos: Kudos, notify: (text: string) => Promise<void>) {
+  deps.defer(() => announceAndTell(deps, prepared, kudos, notify));
 }
 
 /** POST /api/slack/commands (already signature-verified). */
-export async function handleSlashCommand(deps: SlackHandlerDeps, params: URLSearchParams): Promise<Response> {
+/** What a slash command answers: ephemeral text (null = nothing, e.g. the form was opened), and a new kudos to announce. */
+interface SlashResult {
+  reply: string | null;
+  sent?: { prepared: PreparedKudos; kudos: SavedKudos };
+}
+
+/** Everything a slash command does, so all of it (reads included) counts toward Slack's reply budget. */
+async function slashWork(deps: SlackHandlerDeps, params: URLSearchParams): Promise<SlashResult> {
   const giverSlackId = params.get("user_id") ?? "";
   const triggerId = params.get("trigger_id") ?? "";
-  const responseUrl = params.get("response_url") ?? "";
   const [values, settings] = await Promise.all([deps.store.listValues(), deps.store.getSettings()]);
   const parsed = parseKudosCommand(params.get("text") ?? "", values, settings.pointOptions);
 
-  if (parsed.kind === "help") return ephemeral(helpText(values, settings.pointsEnabled, await givesPoints(deps, giverSlackId, settings.pointsEnabled)));
-  if (parsed.kind === "balance" || parsed.kind === "prizes") return ephemeral(await pointsReply(deps, giverSlackId, parsed.kind));
+  if (parsed.kind === "help") return { reply: helpText(values, settings.pointsEnabled, await givesPoints(deps, giverSlackId, settings.pointsEnabled)) };
+  if (parsed.kind === "balance" || parsed.kind === "prizes") return { reply: await pointsReply(deps, giverSlackId, parsed.kind) };
 
   if (parsed.unknownValue) {
-    return ephemeral(
-      `I don't know the value \`${escapeMrkdwn(parsed.unknownValue)}\`. Try one of these: ${valuesList(values)}\n` +
+    return {
+      reply:
+        `I don't know the value \`${escapeMrkdwn(parsed.unknownValue)}\`. Try one of these: ${valuesList(values)}\n` +
         `Or leave the value out: \`${SLASH_COMMAND} @teammate your message\``,
-    );
+    };
   }
 
   // Not enough to send yet: open the form with whatever we understood.
@@ -144,10 +220,14 @@ export async function handleSlashCommand(deps: SlackHandlerDeps, params: URLSear
         await modalPoints(deps, giverSlackId),
       ),
     );
-    return ack();
+    return { reply: null };
   }
 
-  const prepared = await prepareKudos(deps, {
+  // A replay of a command we already saved (same trigger id): say so, change nothing.
+  const slackRequestKey = triggerId || null;
+  if (slackRequestKey && (await deps.store.findKudosBySlackRequestKey(slackRequestKey))) return { reply: ALREADY_SENT_TEXT };
+
+  const outcome = await prepareAndSave(deps, {
     giverSlackId,
     recipientSlackIds: parsed.recipientSlackIds,
     valueId: parsed.valueId,
@@ -155,16 +235,36 @@ export async function handleSlashCommand(deps: SlackHandlerDeps, params: URLSear
     source: "slash_command",
     contextPermalink: null,
     pointsBySlackId: parsed.pointsBySlackId,
+    slackRequestKey,
   });
-  if (!prepared.ok) return ephemeral(prepared.error);
+  if (!outcome.ok) return { reply: outcome.error };
+  if (!outcome.kudos.created) return { reply: ALREADY_SENT_TEXT };
+  return { reply: sentText(outcome.prepared), sent: { prepared: outcome.prepared, kudos: outcome.kudos } };
+}
 
-  const saved = await trySave(deps, prepared);
-  if (!saved.ok) return ephemeral(saved.error);
-  const kudos = saved.kudos;
-  deferAnnounce(deps, prepared, kudos, async (text) => {
+/** POST /api/slack/commands (already signature-verified). */
+export async function handleSlashCommand(deps: SlackHandlerDeps, params: URLSearchParams): Promise<Response> {
+  const startedAt = Date.now();
+  const responseUrl = params.get("response_url") ?? "";
+  const tell = async (text: string) => {
     if (responseUrl) await deps.slack.respond(responseUrl, { text });
-  });
-  return ephemeral(sentText(prepared));
+  };
+
+  const answer = await answerInTime(
+    deps,
+    startedAt,
+    slashWork(deps, params),
+    // Too slow for Slack: the result follows through response_url.
+    async (result) => {
+      if (result.reply) await tell(result.reply);
+      if (result.sent) await announceAndTell(deps, result.sent.prepared, result.sent.kudos, tell);
+    },
+    () => tell("Sorry, something went wrong. Please try again."),
+  );
+  if (!answer.inTime) return ephemeral(STILL_SENDING_TEXT);
+  const result = answer.result;
+  if (result.sent) deferAnnounce(deps, result.sent.prepared, result.sent.kudos, tell);
+  return result.reply === null ? ack() : ephemeral(result.reply);
 }
 
 interface InteractionPayload {
@@ -174,11 +274,12 @@ interface InteractionPayload {
   user?: { id: string };
   channel?: { id: string };
   message?: { user?: string; ts?: string };
-  view?: Parameters<typeof readKudosModal>[0] & { callback_id?: string };
+  view?: Parameters<typeof readKudosModal>[0] & { id?: string; callback_id?: string };
 }
 
 /** POST /api/slack/interactions (already signature-verified). */
 export async function handleInteraction(deps: SlackHandlerDeps, payload: InteractionPayload): Promise<Response> {
+  const startedAt = Date.now();
   const userId = payload.user?.id ?? "";
 
   if (payload.type === "message_action" && payload.callback_id === MESSAGE_SHORTCUT_CALLBACK_ID) {
@@ -197,32 +298,50 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
   }
 
   if (payload.type === "view_submission" && payload.view?.callback_id === KUDOS_MODAL_CALLBACK_ID) {
-    const answers = readKudosModal(payload.view);
-    const { contextChannelId, contextMessageTs } = answers.metadata;
-    const contextPermalink =
-      contextChannelId && contextMessageTs ? await deps.slack.getPermalink(contextChannelId, contextMessageTs) : null;
-
-    const prepared = await prepareKudos(deps, {
-      giverSlackId: userId,
-      recipientSlackIds: answers.recipientSlackIds,
-      valueId: answers.valueId,
-      // Modal text is plain text; make it Slack-safe before storing/posting.
-      message: escapeMrkdwn(answers.message),
-      source: answers.metadata.source,
-      contextPermalink,
-      // The modal's picker is "points for each person".
-      pointsBySlackId: Object.fromEntries(answers.recipientSlackIds.map((id) => [id, answers.points])),
-    });
-    if (!prepared.ok) {
-      return Response.json({ response_action: "errors", errors: { [prepared.field]: prepared.error } });
-    }
-
-    const saved = await trySave(deps, prepared);
-    if (!saved.ok) return Response.json({ response_action: "errors", errors: { points: saved.error } });
-    const kudos = saved.kudos;
-    deferAnnounce(deps, prepared, kudos, async (text) => {
+    // Submitting the same modal again (e.g. after Slack's timeout) keeps its view id: one kudos.
+    const slackRequestKey = payload.view.id || null;
+    const view = payload.view;
+    // Null: a repeat of a modal already saved (it just closes).
+    const work = (async (): Promise<SendOutcome | null> => {
+      if (slackRequestKey && (await deps.store.findKudosBySlackRequestKey(slackRequestKey))) return null;
+      const answers = readKudosModal(view);
+      const { contextChannelId, contextMessageTs } = answers.metadata;
+      const contextPermalink =
+        contextChannelId && contextMessageTs ? await deps.slack.getPermalink(contextChannelId, contextMessageTs) : null;
+      return prepareAndSave(deps, {
+        giverSlackId: userId,
+        recipientSlackIds: answers.recipientSlackIds,
+        valueId: answers.valueId,
+        // Modal text is plain text; make it Slack-safe before storing/posting.
+        message: escapeMrkdwn(answers.message),
+        source: answers.metadata.source,
+        contextPermalink,
+        // The modal's picker is "points for each person".
+        pointsBySlackId: Object.fromEntries(answers.recipientSlackIds.map((id) => [id, answers.points])),
+        slackRequestKey,
+      });
+    })();
+    const dm = async (text: string) => {
       await deps.slack.postMessage({ channel: userId, text });
-    });
+    };
+
+    const answer = await answerInTime(
+      deps,
+      startedAt,
+      work,
+      // Too slow for Slack: the modal is closed now, and a problem arrives as a DM.
+      async (outcome) => {
+        if (!outcome) return;
+        if (!outcome.ok) await dm(`Your kudos wasn't sent: ${outcome.error}`);
+        else if (outcome.kudos.created) await announceAndTell(deps, outcome.prepared, outcome.kudos, dm);
+      },
+      () => dm(SOMETHING_WRONG_TEXT),
+    );
+    if (!answer.inTime) return ack();
+    const outcome = answer.result;
+    if (!outcome) return ack();
+    if (!outcome.ok) return Response.json({ response_action: "errors", errors: { [outcome.field]: outcome.error } });
+    if (outcome.kudos.created) deferAnnounce(deps, outcome.prepared, outcome.kudos, dm);
     // Empty 200 closes the modal; the card shows up in the channel.
     return ack();
   }
@@ -232,17 +351,24 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
 
 interface EventPayload {
   type?: string;
+  event_id?: string;
   event?: { type?: string; user?: SlackUser };
 }
 
-/** Keeps people in sync when someone joins or changes their profile. */
+/**
+ * Keeps people in sync when someone joins or changes their profile. Each event id is handled
+ * once: Slack retries a delivery it thinks we missed (X-Slack-Retry-Num), and a retry of one we
+ * already took is skipped.
+ */
 export async function handleEvent(deps: SlackHandlerDeps, body: EventPayload): Promise<void> {
   const event = body.event;
   if (body.type !== "event_callback" || !event?.user) return;
   if (event.type !== "team_join" && event.type !== "user_change") return;
-  const person = slackUserToPerson(event.user);
-  if (person.isBot) return;
+  if (body.event_id && !(await deps.store.claimSlackEvent(body.event_id))) return;
+  const user = event.user;
+  if (slackUserToPerson(user).isBot) return;
   deps.defer(async () => {
-    await deps.store.upsertPersonFromSlack(person);
+    // Guests and other organizations are never added (one already here is deactivated).
+    await savePersonFromEvent(deps, user);
   });
 }

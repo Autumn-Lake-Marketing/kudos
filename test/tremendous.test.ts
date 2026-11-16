@@ -245,7 +245,7 @@ describe("placing an order", () => {
   });
 
   it("checking finds the order by redemption id when no order id was saved, and says so when there's none", async () => {
-    await expect(adapter().checkOrder(order())).rejects.toThrow("Tremendous has no order for this request, so nothing was bought. You can order it again or decline it.");
+    await expect(adapter().checkOrder(order())).rejects.toThrow(/^Tremendous has no order for this request with this API key\. Check the API key and KUDOS_TREMENDOUS_BASE_URL first; .*“Send to Tremendous again”/);
     fake.failNext(/^POST \/orders$/, "network", { afterHandling: true });
     await expect(adapter().placeOrder(order(), { providerRef: null })).rejects.toThrow(/Couldn't reach Tremendous/);
     await expect(adapter().checkOrder(order())).resolves.toMatchObject({ providerRef: fake.orders[0]!.id, giftCardCode: expect.any(String) });
@@ -294,8 +294,9 @@ describe("placing an order", () => {
     const definite = (await adapter()
       .checkOrder(order(longAgo))
       .catch((e: unknown) => e)) as ProviderOrderError;
-    expect(definite.uncertain).toBe(false);
-    expect(definite.message).toMatch(/has no order for this request, so nothing was bought/);
+    // F3 (review round 2): still not proof (another account or base URL may have it): uncertain.
+    expect(definite.uncertain).toBe(true);
+    expect(definite.message).toMatch(/has no order for this request with this API key/);
   });
 
   it("gets a fresh link for an order already completed (e.g. saving it was interrupted)", async () => {
@@ -377,5 +378,30 @@ describe("admin helpers", () => {
     expect(await adapter().balance()).toMatchObject({ amount: 12.34, currency: "USD" });
     await expect(adapter({ ...TREMENDOUS_ON, KUDOS_TREMENDOUS_FUNDING_SOURCE_ID: "MISSING001" }).balance()).rejects.toThrow(/doesn't list the funding source/);
     expect(fake.calls.every((c) => c.method === "GET" && c.path === "/funding_sources")).toBe(true);
+  });
+});
+
+describe("F23: the API key only goes to Tremendous's own hosts", () => {
+  const base = { KUDOS_TREMENDOUS_API_KEY: FAKE_KEY, KUDOS_TREMENDOUS_FUNDING_SOURCE_ID: FAKE_FUNDING_SOURCE };
+
+  it("the sandbox and production URLs are allowed", () => {
+    expect(tremendousConfig({ ...base }).ok).toBe(true);
+    expect(tremendousConfig({ ...base, KUDOS_TREMENDOUS_BASE_URL: TREMENDOUS_SANDBOX_URL }).ok).toBe(true);
+    expect(tremendousConfig({ ...base, KUDOS_TREMENDOUS_BASE_URL: TREMENDOUS_PRODUCTION_URL }).ok).toBe(true);
+  });
+
+  it.each(["https://tremendous.example.com/api/v2", "https://api.tremendous.com.evil.example/api/v2", "https://testflight.tremendous.co/api/v2"])(
+    "any other host (%s) is refused before any HTTP call, without printing the key",
+    (url) => {
+      const result = tremendousConfig({ ...base, KUDOS_TREMENDOUS_BASE_URL: url });
+      expect(result).toEqual({ ok: false, problems: [expect.stringMatching(/must be the Tremendous sandbox or production API/)] });
+      expect(JSON.stringify(result)).not.toContain(FAKE_KEY);
+    },
+  );
+
+  it("another host works only with KUDOS_TREMENDOUS_ALLOW_CUSTOM_HOST=1, and still only over https", () => {
+    expect(tremendousConfig({ ...base, KUDOS_TREMENDOUS_BASE_URL: "https://proxy.example.com/api/v2", KUDOS_TREMENDOUS_ALLOW_CUSTOM_HOST: "1" }).ok).toBe(true);
+    expect(tremendousConfig({ ...base, KUDOS_TREMENDOUS_BASE_URL: "https://proxy.example.com/api/v2", KUDOS_TREMENDOUS_ALLOW_CUSTOM_HOST: "true" }).ok).toBe(false);
+    expect(tremendousConfig({ ...base, KUDOS_TREMENDOUS_BASE_URL: "http://proxy.example.com/api/v2", KUDOS_TREMENDOUS_ALLOW_CUSTOM_HOST: "1" }).ok).toBe(false);
   });
 });

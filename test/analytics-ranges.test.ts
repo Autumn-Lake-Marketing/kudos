@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
 import { MemoryStore } from "@/lib/data/memory-store";
@@ -50,6 +50,12 @@ describe("parseRange", () => {
     expect(parseRange({ weeks: "26" })).toBe("6m");
     expect(parseRange({ weeks: "52" })).toBe("12m");
     expect(parseRange({ weeks: "1" })).toBe("4w");
+  });
+
+  it("a repeated param (an array from Next) uses the first value instead of crashing", () => {
+    expect(parseRange({ range: ["6m", "3m"] })).toBe("6m");
+    expect(parseRange({ range: [], weeks: ["26", "4"] })).toBe("6m");
+    expect(parseRange({ range: ["bogus"] })).toBeNull();
   });
 
   it("prefers ?range= and ignores junk", () => {
@@ -185,6 +191,15 @@ describe("chartSummary", () => {
 });
 
 describe("Admin > Analytics page", () => {
+  // The page reads the real clock; pin it to NOW so the 12-month window's start doesn't move
+  // with the calendar (it shifted a week when the date rolled past Nov 15 2026).
+  beforeEach(() => {
+    vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   const page = async (params: Record<string, string> = {}) => renderToStaticMarkup(await AnalyticsPage({ searchParams: Promise.resolve(params) }));
 
   it("offers the four ranges as links and marks the selected one", async () => {
@@ -194,6 +209,11 @@ describe("Admin > Analytics page", () => {
     expect(html).toContain('href="/admin/export?range=6m"');
     expect(html).toMatch(/Export CSV \((<!-- -->)?last 6 months(<!-- -->)?\)/);
     expect(html).toContain("Last 6 months");
+  });
+
+  it("a repeated ?range= still renders (the first one wins)", async () => {
+    const html = renderToStaticMarkup(await AnalyticsPage({ searchParams: Promise.resolve({ range: ["12m", "3m"] }) }));
+    expect(html).toMatch(/✓ (<!-- -->)?Last 12 months/);
   });
 
   it("defaults to 3 months and keeps old ?weeks= links working", async () => {

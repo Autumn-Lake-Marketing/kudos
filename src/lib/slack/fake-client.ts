@@ -7,6 +7,8 @@ export class FakeSlackClient implements SlackClient {
   readonly responses: { responseUrl: string; message: { text: string; blocks?: Block[] } }[] = [];
   /** Channels/users whose chat.postMessage should fail, to test partial failures. */
   failPostsTo = new Set<string>();
+  /** What auth.test says this app's workspace is. */
+  teamId: string | null = "T0KUDOS";
   private counter = 0;
 
   constructor(
@@ -44,6 +46,10 @@ export class FakeSlackClient implements SlackClient {
 
   async respond(responseUrl: string, message: { text: string; blocks?: Block[] }) {
     this.responses.push({ responseUrl, message });
+  }
+
+  async getTeamId() {
+    return this.teamId;
   }
 
   /** Messages posted to a channel (C...) vs. DMs to users (U...). */

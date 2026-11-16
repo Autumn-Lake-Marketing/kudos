@@ -29,12 +29,15 @@ export function setup(settings: Partial<Settings> = { kudosChannelId: KUDOS_CHAN
   return { store, slack, deps, flush };
 }
 
-export function slashParams(text: string, userId = "U0GIVER") {
+let triggerCounter = 0;
+
+/** A slash command as Slack sends it. Every command gets its own trigger id, as in Slack. */
+export function slashParams(text: string, userId = "U0GIVER", triggerId = `trigger-${(triggerCounter += 1)}`) {
   return new URLSearchParams({
     command: "/kudos",
     text,
     user_id: userId,
-    trigger_id: "trigger-123",
+    trigger_id: triggerId,
     response_url: "https://hooks.slack.com/commands/T0FAKE/1/fake",
   });
 }

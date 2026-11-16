@@ -43,12 +43,20 @@ export function getNotificationSlack(): SlackClient | null {
 
 /**
  * For admin server actions (call assertAdmin() first): the admin's own store (see
- * getUserStore) plus the Slack bot client for test-mode runs and user sync.
+ * getUserStore) plus the Slack bot client for test-mode runs and user sync. The Slack client is
+ * made only when something reads `slack`, so saving values, settings, prizes or giving works on a
+ * fresh setup without SLACK_BOT_TOKEN; only the Slack actions (sync, test mode, the channel list)
+ * then say the token is missing.
  */
-export async function getAdminDeps(): Promise<{ store: KudosStore; slack: SlackClient }> {
+export async function getAdminDeps(): Promise<{ store: KudosStore; readonly slack: SlackClient }> {
   if (isDemoMode()) return demoDeps();
+  const store = await getUserStore();
+  let slack: SlackClient | null = null;
   return {
-    store: await getUserStore(),
-    slack: new WebSlackClient(requireEnv("SLACK_BOT_TOKEN", process.env.SLACK_BOT_TOKEN)),
+    store,
+    get slack() {
+      slack ??= new WebSlackClient(requireEnv("SLACK_BOT_TOKEN", process.env.SLACK_BOT_TOKEN));
+      return slack;
+    },
   };
 }

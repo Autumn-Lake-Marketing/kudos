@@ -28,9 +28,10 @@ export async function assertAdmin() {
   return decision.user;
 }
 
-/** For any signed-in page. */
+/** For any signed-in page. A sign-in that isn't Google (never offered here) goes to /not-allowed. */
 export async function requireUserPage(next = "/") {
   const user = await getSessionUser();
   if (!user) redirect(`/login?next=${encodeURIComponent(next)}`);
+  if (user.signInMethod === "other") redirect("/not-allowed");
   return user;
 }

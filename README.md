@@ -175,10 +175,17 @@ Not ready for Google yet? You can skip this step for now and use
 Until Google sign-in is set up (step 3), you can let staging skip sign-in completely:
 
 1. In Vercel, open the project → **Settings → Environment Variables** and add
-   `KUDOS_OPEN_ACCESS` with the value `1`.
+   `KUDOS_OPEN_ACCESS` with the value `1` **and** `KUDOS_ENVIRONMENT` with the value `staging`.
+   Both are needed: kudos-staging is itself a Vercel "production" deployment, so the app can't
+   tell staging apart on its own.
 2. Optional: add `KUDOS_OPEN_ACCESS_EMAIL` to choose who every visitor counts as. If you leave
    it out, it's `avweinreb@autumnlakemarketing.com`, which is already an admin.
 3. Redeploy.
+
+Open access is refused (everyone signs in with Google as usual, and the log says why once) when
+`KUDOS_ENVIRONMENT` is `production`, when it isn't set on Vercel, or when the host in
+`NEXT_PUBLIC_SITE_URL` is listed in `KUDOS_PRODUCTION_HOSTS` (comma-separated, e.g. the real
+site's domain). So switching it on by mistake on the real site does nothing.
 
 Now anyone who opens the staging address skips sign-in, is treated as that email, and can
 use **Admin**. The pages show the real staging data from Supabase (not the fake demo data),
@@ -186,7 +193,7 @@ and a yellow strip at the top of every page says "Staging: open access, no login
 sign-in page just sends you to the home page. If someone does have a real Google sign-in,
 Kudos uses that instead.
 
-**Never turn this on for production.** Anyone with the link gets full admin access,
+**Never turn this on for production** (the guard above refuses it, but don't rely on that). Anyone with the link gets full admin access,
 including changing settings and posting to Slack from Test mode. To go back to normal
 Google sign-in, delete `KUDOS_OPEN_ACCESS` (or set it to anything other than `1`) and
 redeploy.
@@ -443,6 +450,9 @@ deciding the budget guardrails (who approves, spending caps).
 
 ### Printful later (plain English)
 
+Until a real adapter exists, apparel is always fulfilled by hand: `KUDOS_PRINTFUL_ENABLED=1` is
+ignored (the log says so once), so requests never get stuck on the stub.
+
 1. **A Printful store**, set up by Avi, with the products, sizes and colors that match the
    Apparel prizes.
 2. **Sandbox or test orders first**, never live keys, until orders look right end to end.
@@ -521,6 +531,70 @@ Nothing here has been applied or deployed. `vercel.json` turns off automatic Ver
 
 No new environment variables are needed.
 
+## Turning on the review fixes for staging (Avi)
+
+Fixes for everything the whole-project review found (F1–F29) plus the two round 3 follow-ups.
+Nothing here has been applied or deployed. `vercel.json` turns off automatic Vercel builds for
+`feat/kudos-review-fixes`, because the code calls new database functions.
+
+1. **Environment first (required).** In Vercel → kudos-staging → Settings → Environment
+   Variables:
+   - `KUDOS_ENVIRONMENT` = `staging`. **Without it, open access turns off** after this deploys
+     and everyone has to sign in with Google.
+   - `NEXT_PUBLIC_SITE_URL` must be set (it already is if Google sign-in was set up): on Vercel,
+     sign-in now always uses it and never the request's address.
+   - Optional: `KUDOS_GIFT_CODE_KEY` (see "Gift card codes are encrypted" below),
+     `KUDOS_SLACK_TEAM_ID` (the workspace id; empty = the bot's own workspace), and
+     `KUDOS_PRODUCTION_HOSTS` (the real site's domain, so open access can never run there).
+2. **Database next.** In the staging Supabase **SQL Editor**, run these in order (after the
+   round 3 migration). Each one only touches Kudos tables, keeps every row and is safe to run
+   twice; the current app keeps working on top of them.
+   1. `20261116000100_slack_idempotency.sql`: one Slack request makes one kudos
+      (`kudos.slack_request_key`, `create_kudos_once()`), Slack event receipts, active
+      teammates only in `create_kudos()`, and a giver lock that can't deadlock.
+   2. `20261116000200_bounded_reads.sql`: read-only functions so the home page and
+      Admin → Points never load the whole history.
+   3. `20261116000300_points_safety.sql`: the same deadlock-free lock for checkout and
+      adjustments, one-time keys for Admin → Points forms (`points_requests`), and each gift
+      card request remembers the product it was asked for.
+   4. `20261116000400_save_prize.sql`: a prize saves all at once (`save_prize()`).
+   5. `20261116000500_people_sync.sql`: Slack guests and other organizations are never members;
+      saving a Slack profile can't collide or take over someone else's history.
+   6. `20261116000600_vendor_orders.sql`: a vendor's order reference is never replaced, and two
+      clicks at once send one order.
+   7. `20261116000700_auth_guards.sql`: Google sign-ins only, and the points settings only for
+      members.
+   8. `20261116000800_gift_code_encryption.sql`: room for encrypted gift card codes.
+3. **Then the code:** merge this branch into the Phase 1 branch so staging redeploys with it.
+4. **Then sync Slack once (required):** **Admin → People → Sync Slack users now**. Rows saved
+   before this change don't know who's a guest or from another organization yet; the sync marks
+   them (inactive, guest) so they can't sign in, give or receive kudos. Until then they keep the
+   access they had.
+5. **Try it** (with open access you're Avi, an admin):
+   - Send a kudos with points from the modal and press **Send** twice quickly: one kudos, one
+     set of points.
+   - **Admin → Points → Give points**: submit, then refresh and submit again: "Already recorded".
+   - Slack-guest teammates (if any) can't be picked or thanked; the message says why.
+   - Admin pages without the Slack bot token still save values, settings, prizes and giving.
+
+### Gift card codes are encrypted
+
+With `KUDOS_GIFT_CODE_KEY` set, gift card codes and reward links are stored encrypted
+(AES-256-GCM); only the app can read them, so a database leak doesn't expose them. Without it,
+codes are stored as before and the log says so once.
+
+- **Set it up:** run `openssl rand -base64 32` on your own computer and paste the result into
+  Vercel as `KUDOS_GIFT_CODE_KEY` (server-only; never in the repo or `.env.example`). Codes saved
+  from then on are encrypted; older ones keep working.
+- **Rotate it** (only when you need to, e.g. the key may have leaked): move the current value to
+  `KUDOS_GIFT_CODE_PREVIOUS_KEY`, put a new one in `KUDOS_GIFT_CODE_KEY`, and redeploy. New codes
+  use the new key and older ones still read. **Keep the previous key**: a delivered gift card can
+  sit unredeemed for months and its page still needs it. Only one previous key is read, so a
+  second rotation makes codes saved two keys ago unreadable; before rotating again, re-issue (or
+  check with the vendor) any of those that people still need.
+- **If a key is lost or wrong**, codes saved with it can't be shown or sent (nothing leaks):
+  the redemption page tells admins why. Re-issue those gift cards from the vendor.
+
 ## Trying Phase 2 on staging (later)
 
 Nothing from Phase 2 has been applied to the staging database or deployed. The Phase 2 branch
@@ -553,7 +627,10 @@ empty until you turn on Tremendous (see
 Same steps as staging, with **new** projects: a separate Supabase project (run the migrations
 but **not** `seed.sql`), a separate Vercel project or environment, and the Slack app installed
 to the real workspace (create a second app from the same manifest with the production URLs).
-Don't set `KUDOS_OPEN_ACCESS` on production: everyone must sign in with Google.
+Don't set `KUDOS_OPEN_ACCESS` on production: everyone must sign in with Google. Set
+`KUDOS_ENVIRONMENT=production` and list the production domain in `KUDOS_PRODUCTION_HOSTS` (on
+staging too), so open access is refused there even if the flag is set by mistake. Set
+`NEXT_PUBLIC_SITE_URL` and a `KUDOS_GIFT_CODE_KEY` of its own.
 
 ---
 
@@ -574,6 +651,11 @@ npm run build && npm run lint && npm run typecheck && npm test
 - **Local Supabase** (needs Docker): `npx supabase start` then `npx supabase db reset` applies
   the migrations and the seed. Google sign-in locally needs `SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID`
   and `SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET`. See [`supabase/README.md`](supabase/README.md).
+- **Concurrency tests** (`test/db-pg`) need a real, multi-connection Postgres: set
+  `KUDOS_TEST_DATABASE_URL` to a throwaway server (e.g.
+  `postgres://postgres:postgres@localhost:5432/postgres`); each run makes its own database,
+  applies every migration and drops it. Without it they're skipped. CI runs them against a
+  `postgres:16` service.
 - **Seed:** `npm run seed:generate` regenerates `supabase/seed.sql` from
   `src/lib/seed/fake-data.ts` (a test fails if they drift).
 - **Tests** cover the recap and Kudos MVP, week and timezone edges, celebrations (including

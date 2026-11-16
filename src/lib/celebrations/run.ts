@@ -7,8 +7,9 @@ import { celebrationsOn } from "./match";
 
 /**
  * Posts today's birthdays and work anniversaries (today in the configured timezone). Posts
- * nothing on a day with no celebrations. Cron runs post at most once per day; `force` (admin
- * test mode) skips the enabled/already-posted checks.
+ * nothing on a day with no celebrations. Cron runs post at most once per day: the day is claimed
+ * first (a conditional update), and given back if there's nothing to post or posting fails.
+ * `force` (admin test mode) skips the enabled/already-posted checks and never touches the marker.
  */
 export async function runDailyCelebrations(
   deps: { store: KudosStore; slack: SlackClient },
@@ -21,16 +22,26 @@ export async function runDailyCelebrations(
 
   const today = zonedDate(options.now, options.timeZone);
   const key = toIsoDate(today);
-  if (settings.lastCelebrationsDate === key && !options.force) {
-    return { status: "skipped", detail: `Celebrations for ${key} were already posted.` };
+  const already = { status: "skipped", detail: `Celebrations for ${key} were already posted.` } as const;
+  if (settings.lastCelebrationsDate === key && !options.force) return already;
+  if (!options.force && !(await deps.store.claimRunMarker("lastCelebrationsDate", key))) return already;
+  const release = () => (options.force ? Promise.resolve() : deps.store.releaseRunMarker("lastCelebrationsDate", key, settings.lastCelebrationsDate));
+
+  let card: ReturnType<typeof celebrationsCard>;
+  let posted: { channel: string; ts: string };
+  try {
+    const [dates, people] = await Promise.all([deps.store.listCelebrations(), deps.store.listPeople()]);
+    const active = new Map(people.filter((p) => p.isActive && !p.isBot).map((p) => [p.id, p]));
+    card = celebrationsCard(celebrationsOn(today, dates), active);
+    if (!card) {
+      // Nothing to post today: give the day back (as before, a later run may still post).
+      await release();
+      return { status: "skipped", detail: `Nothing to celebrate on ${key}.` };
+    }
+    posted = await deps.slack.postMessage({ channel, ...card });
+  } catch (error) {
+    await release();
+    throw error;
   }
-
-  const [dates, people] = await Promise.all([deps.store.listCelebrations(), deps.store.listPeople()]);
-  const active = new Map(people.filter((p) => p.isActive && !p.isBot).map((p) => [p.id, p]));
-  const card = celebrationsCard(celebrationsOn(today, dates), active);
-  if (!card) return { status: "skipped", detail: `Nothing to celebrate on ${key}.` };
-
-  const posted = await deps.slack.postMessage({ channel, ...card });
-  if (!options.force) await deps.store.updateSettings({ lastCelebrationsDate: key });
   return { status: "posted", detail: `Posted celebrations for ${key}.`, channel: posted.channel, ts: posted.ts, message: card };
 }

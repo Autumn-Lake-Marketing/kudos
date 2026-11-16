@@ -9,6 +9,9 @@ export const TREMENDOUS_FLAG = "KUDOS_TREMENDOUS_ENABLED";
 export const TREMENDOUS_SANDBOX_URL = "https://testflight.tremendous.com/api/v2";
 export const TREMENDOUS_PRODUCTION_URL = "https://api.tremendous.com/api/v2";
 
+/** The only hosts the API key is sent to (unless KUDOS_TREMENDOUS_ALLOW_CUSTOM_HOST is "1"). */
+export const TREMENDOUS_HOSTS: readonly string[] = [new URL(TREMENDOUS_SANDBOX_URL).hostname, new URL(TREMENDOUS_PRODUCTION_URL).hostname];
+
 /** Tremendous ids (products, orders, rewards, funding sources): 4-20 capital letters and digits. */
 export const TREMENDOUS_ID = /^[A-Z0-9]{4,20}$/;
 
@@ -58,6 +61,11 @@ export function tremendousConfig(env: Env): { ok: true; config: TremendousConfig
     url = null;
   }
   if (!url || url.protocol !== "https:") problems.push("KUDOS_TREMENDOUS_BASE_URL must be an https:// URL");
+  // The API key (and recipients' names and emails) go to this host: only Tremendous's own, unless
+  // another one is allowed on purpose (e.g. a recording proxy in a test setup).
+  else if (!TREMENDOUS_HOSTS.includes(url.hostname) && env.KUDOS_TREMENDOUS_ALLOW_CUSTOM_HOST !== "1") {
+    problems.push("KUDOS_TREMENDOUS_BASE_URL must be the Tremendous sandbox or production API (set KUDOS_TREMENDOUS_ALLOW_CUSTOM_HOST=1 to use another host)");
+  }
   if (problems.length > 0) return { ok: false, problems };
   return { ok: true, config: { apiKey, fundingSourceId, baseUrl } };
 }

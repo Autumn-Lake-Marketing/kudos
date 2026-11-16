@@ -43,7 +43,7 @@ export async function deliverGiftCardLink(
   env: Env = providerEnv(),
 ): Promise<DeliveryResult> {
   if (!awaitsLinkDelivery(r)) return { redemption: r, sent: false, problem: null };
-  const requester = (await deps.store.listPeople()).find((p) => p.id === r.personId);
+  const requester = (await deps.store.getPerson(r.personId)) ?? undefined;
   const blocker = linkDeliveryBlocker(deps.slack !== null, requester);
   if (blocker || !deps.slack) return { redemption: r, sent: false, problem: blocker };
 

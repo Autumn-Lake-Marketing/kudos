@@ -10,6 +10,10 @@ export interface Person {
   title: string | null;
   isActive: boolean;
   isBot: boolean;
+  /** A Slack guest (restricted / ultra-restricted): never a member, never active. */
+  isGuest?: boolean;
+  /** The Slack workspace the profile belongs to, when Slack said. */
+  slackTeamId?: string | null;
 }
 
 export interface CompanyValue {
@@ -253,4 +257,7 @@ export interface Redemption {
   declinedAt: Date | null;
   /** The checkout page's one-time key (null for older requests and seeds). */
   requestKey?: string | null;
+  /** Gift cards: the Tremendous product and face value when it was requested (the order buys these). */
+  tremendousProductId?: string | null;
+  valueCents?: number | null;
 }

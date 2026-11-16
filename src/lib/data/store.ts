@@ -32,6 +32,10 @@ export interface SlackPersonInput {
   title: string | null;
   isActive: boolean;
   isBot: boolean;
+  /** Restricted / ultra-restricted (guest) in Slack. */
+  isGuest?: boolean;
+  /** The user's Slack workspace (team_id). */
+  slackTeamId?: string | null;
 }
 
 export interface NewKudos {
@@ -41,7 +45,15 @@ export interface NewKudos {
   message: string;
   source: KudosSource;
   contextPermalink: string | null;
+  /**
+   * The Slack request that made it (the modal's view id, the slash command's trigger id).
+   * Saving the same key again returns the first kudos and writes nothing (create_kudos_once()).
+   */
+  slackRequestKey?: string | null;
 }
+
+/** A saved kudos, and whether this call made it (false = its Slack request key was already used). */
+export type SavedKudos = Kudos & { created: boolean };
 
 export interface KudosQuery {
   /** Inclusive lower bound. */
@@ -50,8 +62,23 @@ export interface KudosQuery {
   to?: Date;
   /** Kudos given or received by this person. */
   personId?: string;
+  /** Kudos this person received. */
+  receivedBy?: string;
+  /** Kudos this person gave. */
+  givenBy?: string;
   limit?: number;
 }
+
+/** One person's kudos totals (person_kudos_counts()). */
+export interface KudosCounts {
+  received: number;
+  given: number;
+  /** Different people who gave them kudos. */
+  givers: number;
+}
+
+/** The settings columns that say a cron already posted (week start / day, as YYYY-MM-DD). */
+export type RunMarker = "lastRecapWeekStart" | "lastCelebrationsDate";
 
 export type ValueInput = Pick<CompanyValue, "name" | "emoji" | "description" | "sortOrder" | "isActive">;
 
@@ -80,6 +107,20 @@ export interface LedgerQuery {
   from?: Date;
   /** Exclusive. */
   to?: Date;
+  /** Newest first instead of oldest first (with `limit`: the latest entries). */
+  newestFirst?: boolean;
+  limit?: number;
+  /** Skip this many (for exports read page by page). */
+  offset?: number;
+}
+
+/** A person's balance, added up from the ledger (points_balances(); mirrors balanceOf()). */
+export interface PointsBalanceRow {
+  personId: string;
+  earned: number;
+  held: number;
+  spent: number;
+  available: number;
 }
 
 export interface NewKudosWithPoints extends NewKudos {
@@ -108,6 +149,11 @@ export interface BulkAdjustmentInput {
 }
 
 export const BULK_ADJUST_MAX = 1000;
+
+/** An Admin > Points form's one-time key (a UUID made when the form renders). */
+export const POINTS_REQUEST_KEY = /^[A-Za-z0-9-]{16,64}$/;
+export const POINTS_FORM_OUT_OF_DATE = "This form is out of date. Reload the page and try again.";
+export const POINTS_ALREADY_RECORDED = "Already recorded: this form was sent before, so nothing changed.";
 
 export interface PointsAdjustmentInput {
   personId: string;
@@ -168,7 +214,18 @@ export interface PrizeImageInput {
   alt: string;
 }
 
+export interface SavePrizeOptions {
+  newId?: string;
+  /** Photos to add after the existing ones, in the same transaction. */
+  images?: PrizeImageInput[];
+}
+
+/** The database's cap on a gift-card amount (prize_denominations.value_cents): $1,000,000. */
+export const MAX_DENOMINATION_CENTS = 100_000_000;
+
 export interface RedemptionQuery {
+  /** Only these redemptions. */
+  ids?: string[];
   personId?: string;
   statuses?: RedemptionStatus[];
   /** Requested at or after. */
@@ -225,41 +282,69 @@ export interface ProviderAttemptInput {
  * MemoryStore (tests and local demo mode).
  */
 export interface KudosStore {
+  /** Everyone in the directory (all pages). */
   listPeople(): Promise<Person[]>;
+  /** One person by id (use this instead of searching listPeople()). */
+  getPerson(id: string): Promise<Person | null>;
   getPeopleBySlackIds(slackUserIds: string[]): Promise<Person[]>;
   getPersonByEmail(email: string): Promise<Person | null>;
-  /** Insert or update by Slack id; links an existing person with the same email. */
-  upsertPersonFromSlack(input: SlackPersonInput): Promise<{ person: Person; created: boolean }>;
+  /**
+   * Insert or update by Slack id, in one locked step (upsert_person_from_slack()). Links an
+   * existing row with the same email only if it's a placeholder with no history. `create: false`
+   * only updates someone already there (person null when there's no one).
+   */
+  upsertPersonFromSlack(input: SlackPersonInput, options?: { create?: boolean }): Promise<{ person: Person | null; created: boolean }>;
 
   listValues(options?: { includeInactive?: boolean }): Promise<CompanyValue[]>;
   createValue(input: ValueInput): Promise<CompanyValue>;
   updateValue(id: string, input: ValueInput): Promise<CompanyValue>;
 
-  /** Saves the kudos and its recipients atomically. */
-  insertKudos(input: NewKudos): Promise<Kudos>;
+  /** Saves the kudos and its recipients atomically (once per Slack request key). */
+  insertKudos(input: NewKudos): Promise<SavedKudos>;
+  /** The kudos a Slack request already made, if any. */
+  findKudosBySlackRequestKey(key: string): Promise<Kudos | null>;
+  /** True the first time a Slack Events API event id is seen (claim_slack_event()); false for a retry. */
+  claimSlackEvent(eventId: string): Promise<boolean>;
   setKudosSlackMessage(kudosId: string, channelId: string, ts: string): Promise<void>;
   /** Newest first. */
   listKudos(query?: KudosQuery): Promise<Kudos[]>;
+  /** How many kudos a person received and gave (without loading them). */
+  kudosCounts(personId: string): Promise<KudosCounts>;
 
   listCelebrations(): Promise<CelebrationDate[]>;
   setCelebration(input: CelebrationDate): Promise<void>;
+  /** Saves many dates in one statement: all of them or none (the CSV import). */
+  setCelebrations(inputs: CelebrationDate[]): Promise<void>;
   clearCelebration(personId: string, kind: CelebrationKind): Promise<void>;
 
   getSettings(): Promise<Settings>;
   updateSettings(patch: Partial<Settings>): Promise<Settings>;
+  /**
+   * Claims a cron run before it posts (a conditional update of the marker): true for the one run
+   * that moved the marker to `key`, false if it was already there (another run has it).
+   */
+  claimRunMarker(marker: RunMarker, key: string): Promise<boolean>;
+  /** Gives a claim back when posting failed: the marker returns to `previous`, if it's still `key`. */
+  releaseRunMarker(marker: RunMarker, key: string, previous: string | null): Promise<void>;
 
   // Points. Writes go through the service-role Postgres functions (transactional).
   /** Points settings any signed-in teammate may read. */
   getPointsConfig(): Promise<PointsConfig>;
   /** Oldest first. With a member's session, RLS limits this to their own entries. */
   listLedger(query?: LedgerQuery): Promise<LedgerEntry[]>;
+  /** Every person's balance, added up in the database. With a member's session, RLS limits it to their own. */
+  pointsBalances(): Promise<PointsBalanceRow[]>;
   /** Points received in kudos per person (totals only), most first. */
   pointsLeaderboard(query: { from?: Date; to?: Date; limit: number }): Promise<LeaderboardRow[]>;
-  /** Saves the kudos, its recipients and the give entries atomically, within the allowance. */
-  insertKudosWithPoints(input: NewKudosWithPoints): Promise<Kudos>;
+  /** Saves the kudos, its recipients and the give entries atomically, within the allowance (once per Slack request key). */
+  insertKudosWithPoints(input: NewKudosWithPoints): Promise<SavedKudos>;
   adjustPoints(input: PointsAdjustmentInput): Promise<LedgerEntry>;
+  /** "Adjust points" once per form (adjust_points_once()): a repeat of the key returns the first entry, created = false. */
+  adjustPointsOnce(input: PointsAdjustmentInput & { requestKey: string }): Promise<{ created: boolean; entry: LedgerEntry }>;
   /** One adjust entry per person, in one transaction; throws PointsRuleError and writes nothing if anyone fails. */
   adjustPointsBulk(input: BulkAdjustmentInput): Promise<LedgerEntry[]>;
+  /** "Give points" (bulk) once per form (adjust_points_bulk_once()): a repeat returns the first entries, created = false. */
+  adjustPointsBulkOnce(input: BulkAdjustmentInput & { requestKey: string }): Promise<{ created: boolean; entries: LedgerEntry[] }>;
   /** A person's own giving settings (null = all defaults). With a member's session, RLS allows their own only. */
   getPersonGiving(personId: string): Promise<PersonGiving | null>;
   /** Everyone's own giving settings (admins). */
@@ -273,8 +358,12 @@ export interface KudosStore {
   /** Shop order (sort order, then name). Published, unarchived prizes unless includeHidden. */
   listPrizes(query?: PrizeQuery): Promise<Prize[]>;
   getPrize(id: string): Promise<Prize | null>;
-  /** Creates (id null) or updates a prize with its denominations and variants. */
-  savePrize(id: string | null, input: PrizeInput): Promise<Prize>;
+  /**
+   * Creates (id null) or updates a prize with its denominations, variants and any new photos, all
+   * in one transaction (save_prize(); service role only). `newId` picks a new prize's id (so its
+   * photos can be uploaded under it first).
+   */
+  savePrize(id: string | null, input: PrizeInput, options?: SavePrizeOptions): Promise<Prize>;
   setPrizeFlags(id: string, flags: { isPublished?: boolean; isArchived?: boolean }): Promise<void>;
   addPrizeImage(prizeId: string, image: PrizeImageInput): Promise<PrizeImage>;
   removePrizeImage(imageId: string): Promise<void>;
@@ -304,6 +393,12 @@ export interface KudosStore {
   redeemRedemption(input: { redemptionId: string; actor: string; providerRef?: string | null }): Promise<{ redeemed: boolean; redemption: Redemption }>;
   /** Saves a vendor attempt (pending / placed / failed) without touching points or status. */
   recordProviderAttempt(input: ProviderAttemptInput): Promise<Redemption>;
+  /**
+   * Marks a vendor attempt as in flight, only if the vendor status is still `expectedStatus`
+   * (claim_redemption_provider(), compare-and-set): of two clicks at once, one wins and the
+   * other gets a PointsRuleError saying it's already in progress.
+   */
+  claimProviderAttempt(input: { redemptionId: string; provider: ProviderAttemptInput["provider"]; expectedStatus: ProviderOrderStatus | null; message: string }): Promise<Redemption>;
   /** The requester and admins only (RLS). */
   getGiftCardCode(redemptionId: string): Promise<string | null>;
 }
