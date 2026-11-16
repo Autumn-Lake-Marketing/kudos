@@ -3,7 +3,7 @@ import { BarList } from "@/components/charts/BarList";
 import { ColumnChart } from "@/components/charts/ColumnChart";
 import { Meter } from "@/components/charts/Meter";
 import { StatTile } from "@/components/StatTile";
-import { kudosByPerson, kudosByValue, kudosPerWeek, participation } from "@/lib/analytics/analytics";
+import { anyTemplateUsed, kudosByPerson, kudosByTemplate, kudosPerWeek, participation } from "@/lib/analytics/analytics";
 import { weekAxis } from "@/lib/analytics/axis";
 import { DEFAULT_RANGE, parseRange, rangeById, RANGES, rangeWeeks } from "@/lib/analytics/ranges";
 import { requireAdminPage } from "@/lib/auth/guards";
@@ -26,7 +26,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   const store = await getUserStore();
   const range = { start: weeks[0]!.start, end: weeks[weeks.length - 1]!.end };
   const month = monthWindow(new Date(), timeZone);
-  const [kudos, people, values, settings] = await Promise.all([
+  const [kudos, people, templates, settings] = await Promise.all([
     store.listKudos({ from: range.start, to: range.end }),
     store.listPeople(),
     store.listTemplates({ includeInactive: true }),
@@ -38,7 +38,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
     : null;
 
   const perWeek = kudosPerWeek(kudos, weeks);
-  const byValue = kudosByValue(kudos, values);
+  const byTemplate = kudosByTemplate(kudos, templates);
   const byPerson = kudosByPerson(kudos, people);
   const part = participation(kudos, people);
   const recognized = byPerson.filter((p) => p.received > 0).length;
@@ -129,18 +129,21 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
       </section>
 
       <div className="columns">
-        <section className="card column">
-          <h2>By value</h2>
-          <BarList
-            valueLabel="kudos"
-            rows={byValue.map((r) => ({
-              key: r.value?.id ?? "none",
-              label: r.value ? r.value.name : "No value picked",
-              icon: r.value?.emoji,
-              value: r.count,
-            }))}
-          />
-        </section>
+        {anyTemplateUsed(byTemplate) ? (
+          <section className="card column">
+            <h2>Templates used</h2>
+            <p className="muted small">Kudos that started from a message template (the last one clicked), {period}.</p>
+            <BarList
+              valueLabel="kudos"
+              rows={byTemplate.map((r) => ({
+                key: r.template?.id ?? "scratch",
+                label: r.template ? r.template.name : "Written from scratch",
+                icon: r.template?.emoji,
+                value: r.count,
+              }))}
+            />
+          </section>
+        ) : null}
         <section className="card column">
           <h2>Participation</h2>
           <Meter label="Gave at least one kudos" rate={part.givingRate} detail={`${part.givers} of ${part.activePeople} active teammates`} />

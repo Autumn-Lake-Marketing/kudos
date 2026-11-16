@@ -4,10 +4,11 @@
 # https://YOUR-APP.vercel.app with your staging URL (Vercel project domain).
 display_information:
   name: Kudos
-  description: Recognize teammates for living our values.
+  description: Thank and recognize your teammates.
   background_color: "#3b2a6b"
   long_description: >-
-    Kudos lets anyone thank a teammate with /kudos or the "Give kudos" message shortcut.
+    Kudos lets anyone thank a teammate with /kudos or the "Give kudos" message shortcut. The
+    form offers message templates to start from, which you can edit.
     Each kudos is posted as a card in the kudos channel and sent to the people recognized.
     Kudos can carry points from a monthly allowance, which teammates spend in the prize shop
     (/kudos balance and /kudos prizes). It also posts a weekly recognition recap and celebrates
@@ -24,7 +25,7 @@ features:
     - command: /kudos
       url: https://YOUR-APP.vercel.app/api/slack/commands
       description: Give kudos (and points) to teammates, or check your points
-      usage_hint: "@person [+points] [#value] your message | balance | prizes | help"
+      usage_hint: "@person [+points] your message | balance | prizes | help"
       should_escape: true
   shortcuts:
     - name: Give kudos

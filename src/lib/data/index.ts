@@ -44,7 +44,7 @@ export function getNotificationSlack(): SlackClient | null {
 /**
  * For admin server actions (call assertAdmin() first): the admin's own store (see
  * getUserStore) plus the Slack bot client for test-mode runs and user sync. The Slack client is
- * made only when something reads `slack`, so saving values, settings, prizes or giving works on a
+ * made only when something reads `slack`, so saving templates, settings, prizes or giving works on a
  * fresh setup without SLACK_BOT_TOKEN; only the Slack actions (sync, test mode, the channel list)
  * then say the token is missing.
  */

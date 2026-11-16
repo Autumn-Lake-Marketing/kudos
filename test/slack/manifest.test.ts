@@ -26,6 +26,11 @@ describe("slack/manifest.yml", () => {
     }
   });
 
+  it("no longer mentions values (template buttons use the existing interactivity URL, no new scopes)", () => {
+    expect(manifest).not.toMatch(/#value|\bvalues?\b/i);
+    expect(manifest).toMatch(/usage_hint: "@person \[\+points\] your message \| balance \| prizes \| help"/);
+  });
+
   it("enables interactivity and requests the bot scopes Kudos uses", () => {
     expect(manifest).toMatch(/interactivity:\n\s+is_enabled: true/);
     for (const scope of ["commands", "chat:write", "chat:write.public", "im:write", "users:read", "users:read.email", "channels:read"]) {

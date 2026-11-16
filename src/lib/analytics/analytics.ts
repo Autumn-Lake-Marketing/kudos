@@ -21,23 +21,31 @@ export function kudosPerWeek(kudos: Kudos[], weeks: WeekWindow[]): WeekCount[] {
   }));
 }
 
-export interface ValueCount {
-  /** null = kudos given without a value. */
-  value: MessageTemplate | null;
+export interface TemplateCount {
+  /** null = written from scratch (no template clicked, or the template was deleted since). */
+  template: MessageTemplate | null;
   count: number;
 }
 
-/** Kudos per value, most first; values with no kudos are included so admins see the gap. */
-export function kudosByValue(kudos: Kudos[], values: MessageTemplate[]): ValueCount[] {
+/**
+ * Kudos per message template, most first. Active templates nobody used are included so admins
+ * see the gap; "written from scratch" is one row at the end of its count.
+ */
+export function kudosByTemplate(kudos: Kudos[], templates: MessageTemplate[]): TemplateCount[] {
   const counts = new Map<string | null, number>();
   for (const k of kudos) counts.set(k.templateId, (counts.get(k.templateId) ?? 0) + 1);
-  const rows: ValueCount[] = values
-    .filter((v) => v.isActive || counts.has(v.id))
-    .map((v) => ({ value: v, count: counts.get(v.id) ?? 0 }));
-  const known = new Set(values.map((v) => v.id));
-  const unvalued = [...counts.entries()].filter(([id]) => id === null || !known.has(id)).reduce((n, [, c]) => n + c, 0);
-  if (unvalued > 0) rows.push({ value: null, count: unvalued });
-  return rows.sort((a, b) => b.count - a.count || (a.value?.sortOrder ?? 999) - (b.value?.sortOrder ?? 999));
+  const rows: TemplateCount[] = templates
+    .filter((t) => t.isActive || counts.has(t.id))
+    .map((t) => ({ template: t, count: counts.get(t.id) ?? 0 }));
+  const known = new Set(templates.map((t) => t.id));
+  const scratch = [...counts.entries()].filter(([id]) => id === null || !known.has(id)).reduce((n, [, c]) => n + c, 0);
+  if (scratch > 0) rows.push({ template: null, count: scratch });
+  return rows.sort((a, b) => b.count - a.count || (a.template?.sortOrder ?? 999) - (b.template?.sortOrder ?? 999));
+}
+
+/** Show "Templates used" only when some kudos in range started from a template. */
+export function anyTemplateUsed(rows: TemplateCount[]): boolean {
+  return rows.some((r) => r.template !== null && r.count > 0);
 }
 
 export interface PersonStats {

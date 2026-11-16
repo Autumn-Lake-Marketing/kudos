@@ -1,3 +1,4 @@
+import type { TemplateInput } from "@/lib/data/store";
 import type { MessageTemplate } from "@/lib/domain/types";
 
 /** The longest kudos message the form takes (Slack's plain_text_input max_length). */
@@ -45,4 +46,48 @@ export function applyTemplate({ current, lastInserted, template }: { current: st
 /** Templates that can be offered: on, with some text to put in the box. Keeps the store's order. */
 export function offeredTemplates(templates: MessageTemplate[]): MessageTemplate[] {
   return templates.filter((t) => t.isActive && t.templateText.trim() !== "");
+}
+
+/** The admin page's help text (Admin > Message templates). */
+export const TEMPLATES_HELP = "These appear as buttons when someone gives kudos. Clicking one fills in the message, which they can edit.";
+
+/** What the admin "Message templates" form sends, before it's checked. */
+export interface TemplateForm {
+  name: string;
+  emoji: string;
+  templateText: string;
+  sortOrder: string;
+  isActive: boolean;
+}
+
+export type TemplateCheck = { ok: true; input: TemplateInput } | { ok: false; message: string };
+
+/** Characters as people count them (an emoji is one), like Postgres char_length(). */
+const characters = (text: string) => [...text].length;
+
+/**
+ * Checks a template from the admin page. Label: the button text, 1–40 characters. Emoji:
+ * optional. Message: 1–1000 (it has to fit Slack's message box, so this counts like Slack's
+ * limit); line breaks are kept, the ends trimmed. Order: a whole number from 0 to 999.
+ */
+export function checkTemplateForm(form: TemplateForm): TemplateCheck {
+  const name = form.name.trim();
+  const emoji = form.emoji.trim();
+  const templateText = form.templateText.replace(/\r\n?/g, "\n").trim();
+  const order = form.sortOrder.trim();
+  if (!name) return { ok: false, message: "Give the template a label (it's the button text)." };
+  if (characters(name) > MAX_TEMPLATE_LABEL_LENGTH) return { ok: false, message: `Keep the label to ${MAX_TEMPLATE_LABEL_LENGTH} characters or fewer.` };
+  if (characters(emoji) > MAX_TEMPLATE_EMOJI_LENGTH) return { ok: false, message: "Use a single emoji." };
+  if (!templateText) return { ok: false, message: "Write the message the button fills in." };
+  if (templateText.length > MAX_TEMPLATE_TEXT_LENGTH) return { ok: false, message: "Keep the message to 1,000 characters or fewer." };
+  const sortOrder = order === "" ? 0 : Number(order);
+  if (!Number.isInteger(sortOrder) || sortOrder < 0 || sortOrder > 999) return { ok: false, message: "Use an order number from 0 to 999." };
+  return { ok: true, input: { name, emoji, templateText, sortOrder, isActive: form.isActive } };
+}
+
+/** A save the database refused, in plain words (a label used twice is the likely one). */
+export function templateSaveError(error: unknown, name: string): string {
+  const message = error instanceof Error ? error.message : String(error);
+  if (/values_name_lower_key|already exists|duplicate key/i.test(message)) return `There's already a template called “${name}”. Pick another label.`;
+  return `Couldn't save: ${message}`;
 }
