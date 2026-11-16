@@ -11,7 +11,7 @@ into `feat/kudos-phase1`, never `main`.
 - [x] 2. Cherry-pick `409b433` (PR #7) as `a2f8a93` and verify K1 / K2 (both tests fail on `5998e83` code, pass after); pinned the clock in the Analytics page tests (one failed on `5998e83` from Nov 16 on, because the 12-month window follows the real date)
 - [x] 3. High: F1, F2, F3 (migration `20261116000100_slack_idempotency.sql`; F20 SQL checks and the F8 lock change landed in the same function rewrite)
 - [x] 4. Medium data/concurrency: F4, F5, F6, F8, F11, F12, F13, F15, F17 (`7288656`, `79c17c5`; migrations `…0200_bounded_reads`, `…0300_points_safety`, `…0400_save_prize`). F16 moved to step 5 (same SQL function as F7 / F22)
-- [ ] 5. Medium auth/integration: F7, F9, F10, F14
+- [x] 5. Medium auth/integration: F7, F9, F10, F14, plus F16 and F22 (`9b95b49`; migrations `…0500_people_sync`, `…0600_vendor_orders`)
 - [ ] 6. Low: F18–F29
 - [ ] 7. Migrations reviewed and listed; README / CLAUDE.md updated
 - [ ] 8. lint, typecheck, test, build green locally
@@ -27,22 +27,22 @@ into `feat/kudos-phase1`, never `main`.
 - [x] F4 recap / celebration double posts · `79c17c5` · `test/cron-claims.test.ts`
 - [x] F5 home received-kudos query · `7288656` · `test/db/bounded-reads.test.ts` (1,200 received, PGlite), `test/bounded-pages.test.ts`
 - [x] F6 1000-row truncation + `getPerson` · `7288656` · `test/supabase-store.test.ts` (fake PostgREST capped at 1000 rows)
-- [ ] F7 Slack guests / external users
+- [x] F7 Slack guests / external users · `9b95b49` · `test/slack/guests.test.ts`, `test/db/people-sync.test.ts` (`is_member()` false for a guest)
 - [x] F8 reciprocal-gift deadlock · `e5fe299` (kudos) + `79c17c5` (checkout, adjustments) · `test/db-pg/concurrency.test.ts` (fails with the old `for update`), `test/db/points-safety.test.ts` (static)
-- [ ] F9 open redirect
-- [ ] F10 vendor order stays with vendor
+- [x] F9 open redirect · `9b95b49` · `src/lib/auth/authorize.test.ts` ("safeNextPath")
+- [x] F10 vendor order stays with vendor · `9b95b49` · `test/tremendous-fulfil.test.ts` ("F10: …"), `test/db/vendor-orders.test.ts`
 - [x] F11 prize save atomicity + limits · `79c17c5` · `test/db/save-prize.test.ts`, `test/prize-save.test.ts`
 - [x] F12 idempotent admin point adjustments · `79c17c5` · `test/db/points-safety.test.ts`, `test/bulk-points.test.ts` ("F12: …"), `test/action-form.test.ts`, `test/db-pg/concurrency.test.ts`
 - [x] F13 snapshot Tremendous product at request time · `79c17c5` · `test/db/points-safety.test.ts`, `test/tremendous-fulfil.test.ts` ("F13: …")
-- [ ] F14 admin actions without Slack
+- [x] F14 admin actions without Slack · `9b95b49` · `test/admin-without-slack.test.ts`
 - [x] F15 multi-connection Postgres suite + CI service · `79c17c5` · `test/db-pg/concurrency.test.ts` (allowance, checkout, stock, reciprocal gifts, F1, F12); `.github/workflows/ci.yml` `postgres:16` service
-- [ ] F16 person upsert race
+- [x] F16 person upsert race · `9b95b49` · `test/db-pg/concurrency.test.ts` ("F16: …", 6 at once → one row), `test/db/people-sync.test.ts`
 - [x] F17 unbounded loads · `7288656` · `test/bounded-pages.test.ts` (home, Admin > Points, streamed ledger CSV), `test/db/bounded-reads.test.ts`
 - [ ] F18 `points_config()` guard
 - [ ] F19 concurrent Mark ordered
 - [x] F20 SQL active / not-bot checks · `e5fe299` · `test/db/kudos-idempotency.test.ts` ("F20: …"); MemoryStore mirrors it
 - [ ] F21 Google provider only
-- [ ] F22 email linking only for placeholders
+- [x] F22 email linking only for placeholders · `9b95b49` · `test/db/people-sync.test.ts` ("F22: …")
 - [ ] F23 Tremendous host allowlist
 - [ ] F24 apparel stays manual
 - [ ] F25 security headers
@@ -119,6 +119,28 @@ into `feat/kudos-phase1`, never `main`.
 - **F15: local runs.** The suite skips without `KUDOS_TEST_DATABASE_URL`. I ran it against a
   throwaway Postgres 17 in my scratchpad (not part of the repo); CI uses the `postgres:16` service.
 - **New dev dependency:** `pg` / `@types/pg` 8.23.1 (tests only).
+
+- **F7: "outsider" = Slack guest (`is_restricted` / `is_ultra_restricted`) or a profile whose
+  `team_id` isn't the workspace's** (`KUDOS_SLACK_TEAM_ID`, else the bot's own from `auth.test`;
+  a profile without a team id counts as a teammate, as Slack only leaves it out for the app's own
+  workspace in tests). Outsiders are never added; one already in the directory is saved as
+  inactive + `is_guest`. `is_member()` also refuses `is_guest` rows. The admin Slack sync now
+  saves through the service role (the new upsert function is service-role only), after
+  `assertAdmin()`.
+- **F9:** control characters, any whitespace and backslashes are refused outright; the rest must
+  resolve to the same origin, and only path + query + hash are returned. An encoded `%0a` stays
+  as text (it can't change the host).
+- **F10:** only a *completed* (`placed`) vendor order that isn't marked ordered is held by the app
+  guard (a pending one was already refused by the database with its own tested message). The
+  queue shows "Has a Tremendous order: turn Tremendous back on and check it" instead of "Mark
+  ordered" for any open vendor order. A database guard makes a vendor's order reference
+  permanent; a hand reference for a dead vendor order goes into the admin note.
+- **F14:** `getAdminDeps().slack` is a lazy getter; the Settings page asks for it only for the
+  channel list. Redemption notifications already skip without a token.
+- **F16 / F22 in one function** (`upsert_person_from_slack()`, advisory lock per Slack id). A
+  profile whose email belongs to a row with history (or another Slack id) gets its own row with
+  no email, so it can't inherit points; an admin can merge them by hand if they really are the
+  same person (e.g. a re-created Slack account).
 
 ## Needs Avi / staging
 
