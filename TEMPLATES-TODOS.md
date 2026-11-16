@@ -85,6 +85,12 @@ The PR goes into `feat/kudos-phase1`, never `main`.
 - **The home page hint doesn't mention templates** (it can't know whether any are on without an
   extra read); `/kudos help` does, only when some are offered.
 
+- **CI flake fixed in the Postgres test harness (after the review passed; test-only).** CI on
+  `168d4fd` passed all 1,112 tests but reported 2 unhandled `57P01` errors: `pool.end()` resolves
+  before its clients hang up, and the forced `drop database` cut them. `test/db-pg/harness.ts`
+  `close()` now waits for every client to end first. Reproduced with a slowed `client.end()`
+  (old teardown: unhandled `57P01`; new: none). No app code or test check changed.
+
 ## Needs Avi / staging
 
 - **Apply the migration on staging:** `supabase/migrations/20261117000100_message_templates.sql`

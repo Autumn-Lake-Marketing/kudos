@@ -62,7 +62,19 @@ export async function createTestDatabase(): Promise<TestDatabase> {
       }
     },
     close: async () => {
+      // pool.end() resolves before its clients have hung up. Wait for every one ('remove' fires
+      // once a client has ended), so the forced drop below never cuts a live session: that
+      // FATAL 57P01 would come back through the pool as an unhandled error (seen on CI).
+      const open = pool.totalCount;
+      let removed = 0;
+      const allGone = new Promise<void>((resolve) => {
+        if (open === 0) resolve();
+        pool.on("remove", () => {
+          if ((removed += 1) >= open) resolve();
+        });
+      });
       await pool.end();
+      await allGone;
       const drop = new pg.Client({ connectionString: TEST_DATABASE_URL! });
       await drop.connect();
       await drop.query(`drop database if exists ${name} with (force)`);
