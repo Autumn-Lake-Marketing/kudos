@@ -113,17 +113,21 @@ export default async function PointsAdminPage({ searchParams }: { searchParams?:
   const peopleById = new Map(people.map((p) => [p.id, p]));
   const ownById = new Map(overrides.map((o) => [o.personId, o]));
   const givingById = new Map(active.map((p) => [p.id, effectiveGiving(settings, ownById.get(p.id))]));
-  // The earliest window anyone's allowance counts from (null: a manual period never reset, so all of it).
-  const starts = active.flatMap((p) => {
+  // Gives inside everyone's current allowance window: one query from the earliest windowed start,
+  // plus, for anyone on a manual period that was never reset (no start), just their own gives.
+  const windows = active.flatMap((p) => {
     const g = givingById.get(p.id)!;
-    return g.canGive ? [allowanceWindow(now, timeZone, g.period, g.resetAt).start] : [];
+    return g.canGive ? [{ id: p.id, start: allowanceWindow(now, timeZone, g.period, g.resetAt).start }] : [];
   });
-  const since = starts.includes(null) ? undefined : (starts as Date[]).reduce<Date | undefined>((a, b) => (!a || b < a ? b : a), undefined);
+  const since = windows.reduce<Date | undefined>((a, w) => (w.start && (!a || w.start < a) ? w.start : a), undefined);
+  const unbounded = windows.filter((w) => !w.start).map((w) => w.id);
   const redemptionIds = [...new Set(recent.flatMap((e) => (e.redemptionId ? [e.redemptionId] : [])))];
-  const [gives, redemptions] = await Promise.all([
-    starts.length > 0 ? store.listLedger({ kinds: ["give"], from: since }) : Promise.resolve([]),
+  const [windowed, ownGives, redemptions] = await Promise.all([
+    since ? store.listLedger({ kinds: ["give"], from: since }) : Promise.resolve([]),
+    Promise.all(unbounded.map((giverId) => store.listLedger({ giverId }))),
     redemptionIds.length > 0 ? store.listRedemptions({ ids: redemptionIds }) : Promise.resolve([]),
   ]);
+  const gives = [...windowed, ...ownGives.flat()];
   const redemptionsById = new Map(redemptions.map((r) => [r.id, r]));
   // "used / allowance" only for people who can give.
   const allowanceById = new Map(

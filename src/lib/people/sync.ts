@@ -27,7 +27,10 @@ export function slackUserToPerson(user: SlackUser): SlackPersonInput {
   };
 }
 
-/** The workspace kudos belong to: KUDOS_SLACK_TEAM_ID, or the bot's own (auth.test). Null = unknown (no check). */
+/**
+ * The workspace kudos belong to: KUDOS_SLACK_TEAM_ID, or the bot's own (auth.test). If auth.test
+ * fails this throws, so nobody new is let in unchecked (the caller's save fails instead).
+ */
 export async function workspaceTeamId(slack: SlackClient): Promise<string | null> {
   return process.env.KUDOS_SLACK_TEAM_ID?.trim() || (await slack.getTeamId());
 }
@@ -36,14 +39,17 @@ export type Outsider = "guest" | "external";
 
 /** Slack guests and people from another organization (Slack Connect) are never teammates here. */
 export function outsider(person: { isGuest?: boolean; slackTeamId?: string | null }, teamId: string | null): Outsider | null {
-  if (person.isGuest) return "guest";
   if (teamId && person.slackTeamId && person.slackTeamId !== teamId) return "external";
+  if (person.isGuest) return "guest";
   return null;
 }
 
-/** What gets saved for a Slack profile: an outsider is never active, and is only updated, never added. */
+/**
+ * What gets saved for a Slack profile: an outsider is never active, is marked `isGuest` (so
+ * `is_member()` refuses them whatever else happens), and is only updated, never added.
+ */
 function directoryInput(input: SlackPersonInput, teamId: string | null): { input: SlackPersonInput; create: boolean } {
-  return outsider(input, teamId) ? { input: { ...input, isActive: false }, create: false } : { input, create: true };
+  return outsider(input, teamId) ? { input: { ...input, isActive: false, isGuest: true }, create: false } : { input, create: true };
 }
 
 /** Saves a profile from a Slack event (team_join / user_change) under the same rules as a sync. */

@@ -652,3 +652,27 @@ describe("F19: two Mark ordered clicks at once", () => {
     expect(get(id).status).toBe("shipped");
   });
 });
+
+describe("review round 1: the queue and detail page follow the snapshot and held orders", () => {
+  it("an amount un-mapped after checkout still offers Order with Tremendous (the snapshot is used)", async () => {
+    const { primaryAction } = await import("@/lib/redemptions/queue");
+    const id = await approvedGiftCard();
+    coffee.denominations.find((d) => d.id === get(id).denominationId)!.tremendousProductId = null;
+    expect(primaryAction(get(id), { vendor: "Tremendous", prize: coffee, denominationId: get(id).denominationId })).toEqual({
+      kind: "transition",
+      to: "ordered",
+      label: "Order with Tremendous",
+    });
+  });
+
+  it("with Tremendous off and its order completed, the detail page offers no hand steps", async () => {
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { createElement } = await import("react");
+    const { RedemptionActions } = await import("@/components/admin/RedemptionActions");
+    const id = await approvedGiftCard();
+    await ctx.store.recordProviderAttempt({ redemptionId: id, provider: "tremendous", status: "placed", providerRef: "ORD000123", message: null });
+    const html = renderToStaticMarkup(createElement(RedemptionActions, { r: get(id), prize: coffee, vendor: null, linkBlocker: null }));
+    expect(html).toContain("This request has a Tremendous order, but Tremendous is turned off.");
+    expect(html).not.toMatch(/Mark ordered|Decline \(return points\)/);
+  });
+});

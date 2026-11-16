@@ -175,11 +175,11 @@ export class MemoryStore implements KudosStore {
     const existing =
       this.people.find((p) => p.slackUserId === input.slackUserId) ??
       (email ? this.people.find((p) => !p.slackUserId && p.email?.toLowerCase() === email && blank(p.id)) : undefined);
-    // The email belongs to someone else: this profile doesn't take it over.
+    // The email belongs to someone else: this profile doesn't take it over (an existing row keeps its own).
     const taken = email !== null && this.people.some((p) => p !== existing && p.email?.toLowerCase() === email);
     const fields = { ...input, email: taken ? null : email, isGuest: input.isGuest ?? false, slackTeamId: input.slackTeamId ?? null };
     if (existing) {
-      Object.assign(existing, fields, { email: fields.email ?? (existing.slackUserId === input.slackUserId ? existing.email : null) });
+      Object.assign(existing, fields, { email: fields.email ?? (taken || existing.slackUserId === input.slackUserId ? existing.email : null) });
       return { person: { ...existing }, created: false };
     }
     if (options.create === false) return { person: null, created: false };

@@ -85,8 +85,13 @@ describe("safeNextPath", () => {
     },
   );
 
+  it("rejects dot segments that collapse into //host", () => {
+    for (const next of ["/.//evil.com", "/%2e%2e//evil.com", "/a/..//evil.com", "/%2E//evil.com"]) expect(safeNextPath(next), next).toBe("/");
+    expect(safeNextPath("/a/../admin")).toBe("/admin");
+  });
+
   it("whatever it returns stays on this site", () => {
-    for (const next of ["/\n/evil.example", "/\t/evil.example", "/%0a/evil", "/%2F%2Fevil.example", "/./%2e/evil", "/admin?x=//evil#//evil"]) {
+    for (const next of ["/\n/evil.example", "/\t/evil.example", "/%0a/evil", "/%2F%2Fevil.example", "/./%2e/evil", "/admin?x=//evil#//evil", "/.//evil.com", "/%2e%2e//evil.com"]) {
       const out = safeNextPath(next);
       expect(new URL(out, "https://kudos.example.com").origin, JSON.stringify(next)).toBe("https://kudos.example.com");
     }

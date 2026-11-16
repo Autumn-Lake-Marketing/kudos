@@ -45,18 +45,18 @@ function wholeNumber(text: string, min: number, max: number): number | null {
   return n >= min && n <= max ? n : null;
 }
 
-/** "$25", "25", "12.50", "1,000" → cents, up to the database's $1,000,000 cap (MAX_DENOMINATION_CENTS). */
+/** "$25", "25", "12.50" → cents, up to the database's $1,000,000 cap (MAX_DENOMINATION_CENTS). */
 export function parseDollars(text: string): number | null {
-  const m = /^\$?\s*(\d{1,7}|\d{1,3}(?:,\d{3}){1,2})(?:\.(\d{1,2}))?$/.exec(text.trim());
+  const m = /^\$?\s*(\d{1,7})(?:\.(\d{1,2}))?$/.exec(text.trim());
   if (!m) return null;
-  const cents = Number(m[1]!.replace(/,/g, "")) * 100 + Number((m[2] ?? "").padEnd(2, "0"));
+  const cents = Number(m[1]) * 100 + Number((m[2] ?? "").padEnd(2, "0"));
   return cents > 0 && cents <= MAX_DENOMINATION_CENTS ? cents : null;
 }
 
 /** Whether a typed amount is a dollar value, just over the cap (for a clearer message). */
 function overCap(text: string): boolean {
-  const m = /^\$?\s*([\d,]+)(?:\.\d{1,2})?$/.exec(text.trim());
-  return Boolean(m && Number(m[1]!.replace(/,/g, "")) * 100 > MAX_DENOMINATION_CENTS);
+  const m = /^\$?\s*(\d+)(?:\.\d{1,2})?$/.exec(text.trim());
+  return Boolean(m && Number(m[1]) * 100 > MAX_DENOMINATION_CENTS);
 }
 
 /** Points a dollar amount is worth at the budget rate (a suggestion shown next to the field). */

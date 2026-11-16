@@ -76,6 +76,18 @@ describe("F17: Admin > Points reads bounded windows", () => {
     expect(html).toContain("Recent ledger entries");
   });
 
+  it("a manual-period giver who was never reset only adds their own gives, not everyone's", async () => {
+    ctx.user = ADMIN;
+    const maya = ctx.store.people.find((p) => p.email === MAYA)!;
+    await ctx.store.savePersonGiving({ personId: maya.id, canGive: true, allowance: 100, resetPeriod: "manual" });
+    const listLedger = vi.spyOn(ctx.store, "listLedger");
+    await PointsAdminPage({ searchParams: Promise.resolve({}) });
+    for (const [q] of listLedger.mock.calls as [LedgerQuery | undefined][]) {
+      expect(q!.limit !== undefined || q!.from !== undefined || q!.giverId === maya.id, JSON.stringify(q)).toBe(true);
+    }
+    expect(listLedger.mock.calls.some(([q]) => (q as LedgerQuery).giverId === maya.id)).toBe(true);
+  });
+
   it("shows the same balances as adding up the whole ledger did", async () => {
     ctx.user = ADMIN;
     const html = renderToStaticMarkup(await PointsAdminPage({ searchParams: Promise.resolve({}) }));

@@ -68,6 +68,16 @@ describe("people from Slack (PGlite)", () => {
     expect((await upsert(profile("U0HIST2", "kudos.history@example.com"))).person!.id).not.toBe(P(4));
   });
 
+  it("F16/F22: a known Slack user whose email changes to someone else's keeps their own (no unique-index failure)", async () => {
+    await actAsSuperuser(db);
+    await db.query("insert into public.people (id, email, display_name) values ($1, 'taken.email@example.com', 'Taken')", [P(5)]);
+    const first = await upsert(profile("U0MOVER", "mover.before@example.com"));
+    const moved = await upsert(profile("U0MOVER", "Taken.Email@example.com"));
+    expect(moved).toMatchObject({ created: false, person: { id: first.person!.id, email: "mover.before@example.com" } });
+    await actAsSuperuser(db);
+    expect((await db.query("select email from public.people where id = $1", [P(5)])).rows[0]).toEqual({ email: "taken.email@example.com" });
+  });
+
   it("create = false only updates someone already there", async () => {
     expect(await upsert(profile("U0NOBODY", "nobody@example.com", { is_guest: true, is_active: false }), false)).toEqual({ created: false, person: null });
     expect(await count("select count(*)::int as n from public.people where slack_user_id = 'U0NOBODY'")).toBe(0);

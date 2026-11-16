@@ -166,6 +166,35 @@ into `feat/kudos-phase1`, never `main`.
   2,000 characters (ciphertext), typed codes are still capped at 500. Both stores encrypt, so the
   demo store follows the same rules.
 
+### Review round 1 (Opus 8 · Codex 7.5 · Muse Wonder 8 · Grok 7)
+
+Fixed:
+- F9 dot segments (Grok R1, blocker): `/.//evil.com` and `/%2e%2e//evil.com` normalized to
+  `//evil.com`; a result starting with `//` is now refused.
+- People sync (Muse R1, Grok R3): a known Slack user whose email changes to someone else's keeps
+  their own email instead of failing the unique index.
+- F7 (Grok R2, Opus R2, Codex R2/R3): every outsider (guest *or* other organization) is saved
+  `is_guest`; the workspace check fails closed when `auth.test` fails; `/kudos balance` / `prizes`
+  and the form's picker answer a guest clearly (Opus R1); README / Needs Avi: run **Sync Slack
+  users** once after deploy to mark rows saved before this change.
+- F13 in the queue and detail page (Muse R2, Opus R3): they use the request's snapshot product.
+- F10 detail page (Muse R4): with the vendor off and its order open, no hand steps are offered.
+- F29 (Muse R3, Opus R4): a malformed key never 500s; plain-text codes still read and encrypted
+  ones show the notice. Rotation docs (Codex R6): keep the previous key; one previous key only.
+- F1 budget (Codex R4): counts from when the request arrived.
+- F17 (Codex R5): a manual-period giver never reset adds only their own gives.
+- F11 (Opus R6): no thousands separators (not needed for the cap). Enterprise Grid note (Opus R7).
+
+Declined:
+- Codex R1 (F3, "404 after 2 minutes is still uncertain"): kept as the decision above. The lookup
+  is by external id (the redemption id) in the configured account, which is Tremendous's own
+  idempotency key; the F23 allowlist limits which account that can be. Treating it as uncertain
+  would leave a request that never reached Tremendous pending forever, with no decline and no
+  re-order (the pending guard blocks both). A 404 for a known Tremendous order id is uncertain.
+- Codex R2 (refresh every known profile from Slack before authorizing): one `users.info` per
+  person per kudos for a one-time upgrade; the required post-deploy sync closes it instead.
+- Opus R5 (streamed CSV pages by offset): acceptable for an export of an append-only ledger.
+
 ## Needs Avi / staging
 
 - **Required before this deploys to kudos-staging:** set `KUDOS_ENVIRONMENT=staging` (or open
@@ -183,4 +212,7 @@ into `feat/kudos-phase1`, never `main`.
   6. `20261116000600_vendor_orders.sql`
   7. `20261116000700_auth_guards.sql`
   8. `20261116000800_gift_code_encryption.sql`
+- **After the code deploys, run Admin → People → Sync Slack users now once** (F7): rows saved
+  before this change don't know who's a guest or from another organization until a sync (or a
+  `user_change` event) marks them.
 - Close PR #7 (this PR includes `409b433`).

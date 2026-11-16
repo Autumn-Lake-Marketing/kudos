@@ -13,6 +13,8 @@ import { escapeMrkdwn } from "./mrkdwn";
 
 export const PRIZES_LISTED = 5;
 
+export const OUTSIDER_POINTS_TEXT = "Points and prizes are for teammates in this workspace, so guests and people from other organizations don't have a balance here.";
+
 export const POINTS_OFF_TEXT = `Points and prizes are turned off right now. You can still give kudos with \`${SLASH_COMMAND} @teammate your message\`.`;
 
 function shopLine(): string {
@@ -30,6 +32,8 @@ export async function pointsReply(
   if (!settings.pointsEnabled) return POINTS_OFF_TEXT;
   const me = (await ensurePeople(deps, [slackUserId])).get(slackUserId);
   if (!me) return "We couldn't find your Slack profile. Please try again.";
+  // A guest or someone from another organization (never saved, or saved as a guest).
+  if (!me.id || me.isGuest) return OUTSIDER_POINTS_TEXT;
 
   const { allowance, balance, received } = await pointsSnapshot(deps.store, me.id, now, appTimezone(), settings);
   const lines = ["*Your points* :gem:"];

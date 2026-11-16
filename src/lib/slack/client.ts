@@ -43,7 +43,7 @@ export interface SlackClient {
   listPublicChannels(): Promise<SlackChannel[]>;
   /** Reply through a slash command's response_url (ephemeral by default). */
   respond(responseUrl: string, message: { text: string; blocks?: Block[]; response_type?: "ephemeral" | "in_channel" }): Promise<void>;
-  /** This app's own workspace (auth.test), or null if Slack won't say. */
+  /** This app's own workspace (auth.test). Throws if Slack can't say (the fake may return null: no check). */
   getTeamId(): Promise<string | null>;
 }
 
@@ -67,15 +67,15 @@ export class WebSlackClient implements SlackClient {
     private readonly fetchImpl: typeof fetch = fetch,
   ) {}
 
-  /** auth.test once per client. */
+  /** auth.test once per client. Fails closed: an error (or no team in the answer) throws, and isn't cached. */
   getTeamId() {
-    this.teamId ??= this.call<{ team_id?: string }>("auth.test", {}).then(
-      (res) => res.team_id ?? null,
-      () => {
-        this.teamId = null;
-        return null;
-      },
-    );
+    this.teamId ??= this.call<{ team_id?: string }>("auth.test", {}).then((res) => {
+      if (!res.team_id) throw new SlackApiError("auth.test", "no_team_id");
+      return res.team_id;
+    });
+    this.teamId.catch(() => {
+      this.teamId = null;
+    });
     return this.teamId;
   }
 

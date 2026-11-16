@@ -81,7 +81,8 @@ async function modalPoints(deps: SlackHandlerDeps, giverSlackId: string): Promis
   const settings = await deps.store.getSettings();
   if (!settings.pointsEnabled) return null;
   const giver = (await ensurePeople(deps, [giverSlackId])).get(giverSlackId);
-  if (!giver) return null;
+  // No picker for a guest or someone from another organization (sending is refused with a reason).
+  if (!giver || !giver.id || giver.isGuest) return null;
   const giving = await givingFor(deps.store, giver.id, settings);
   if (!giving.canGive) return null;
   const allowance = await givingAllowance(deps.store, giver.id, giving, new Date(), appTimezone());
@@ -131,13 +132,16 @@ async function prepareAndSave(deps: SlackHandlerDeps, draft: KudosDraft): Promis
  */
 async function answerInTime<T>(
   deps: SlackHandlerDeps,
+  startedAt: number,
   work: Promise<T>,
   late: (result: T) => Promise<void>,
   lateFailed: () => Promise<void>,
 ): Promise<{ inTime: true; result: T } | { inTime: false }> {
+  // The budget counts from when the request arrived, so the reads before the save count too.
+  const left = Math.max(0, (deps.replyBudgetMs ?? SLACK_REPLY_BUDGET_MS) - (Date.now() - startedAt));
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<"late">((resolve) => {
-    timer = setTimeout(() => resolve("late"), deps.replyBudgetMs ?? SLACK_REPLY_BUDGET_MS);
+    timer = setTimeout(() => resolve("late"), left);
   });
   try {
     const first = await Promise.race([work.then((result) => ({ result })), timeout]);
@@ -176,6 +180,7 @@ function deferAnnounce(deps: SlackHandlerDeps, prepared: PreparedKudos, kudos: K
 
 /** POST /api/slack/commands (already signature-verified). */
 export async function handleSlashCommand(deps: SlackHandlerDeps, params: URLSearchParams): Promise<Response> {
+  const startedAt = Date.now();
   const giverSlackId = params.get("user_id") ?? "";
   const triggerId = params.get("trigger_id") ?? "";
   const responseUrl = params.get("response_url") ?? "";
@@ -233,6 +238,7 @@ export async function handleSlashCommand(deps: SlackHandlerDeps, params: URLSear
 
   const answer = await answerInTime(
     deps,
+    startedAt,
     work,
     // Too slow for Slack: the result follows through response_url.
     async (outcome) => {
@@ -259,6 +265,7 @@ interface InteractionPayload {
 
 /** POST /api/slack/interactions (already signature-verified). */
 export async function handleInteraction(deps: SlackHandlerDeps, payload: InteractionPayload): Promise<Response> {
+  const startedAt = Date.now();
   const userId = payload.user?.id ?? "";
 
   if (payload.type === "message_action" && payload.callback_id === MESSAGE_SHORTCUT_CALLBACK_ID) {
@@ -306,6 +313,7 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
 
     const answer = await answerInTime(
       deps,
+      startedAt,
       work,
       // Too slow for Slack: the modal is closed now, and a problem arrives as a DM.
       async (outcome) => {

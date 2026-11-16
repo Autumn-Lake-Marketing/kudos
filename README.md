@@ -566,7 +566,11 @@ Nothing here has been applied or deployed. `vercel.json` turns off automatic Ver
       members.
    8. `20261116000800_gift_code_encryption.sql`: room for encrypted gift card codes.
 3. **Then the code:** merge this branch into the Phase 1 branch so staging redeploys with it.
-4. **Try it** (with open access you're Avi, an admin):
+4. **Then sync Slack once (required):** **Admin → People → Sync Slack users now**. Rows saved
+   before this change don't know who's a guest or from another organization yet; the sync marks
+   them (inactive, guest) so they can't sign in, give or receive kudos. Until then they keep the
+   access they had.
+5. **Try it** (with open access you're Avi, an admin):
    - Send a kudos with points from the modal and press **Send** twice quickly: one kudos, one
      set of points.
    - **Admin → Points → Give points**: submit, then refresh and submit again: "Already recorded".
@@ -582,9 +586,12 @@ codes are stored as before and the log says so once.
 - **Set it up:** run `openssl rand -base64 32` on your own computer and paste the result into
   Vercel as `KUDOS_GIFT_CODE_KEY` (server-only; never in the repo or `.env.example`). Codes saved
   from then on are encrypted; older ones keep working.
-- **Rotate it:** move the current value to `KUDOS_GIFT_CODE_PREVIOUS_KEY`, put a new one in
-  `KUDOS_GIFT_CODE_KEY`, and redeploy. New codes use the new key and older ones still read.
-  Remove the previous key once every code saved with it has been delivered.
+- **Rotate it** (only when you need to, e.g. the key may have leaked): move the current value to
+  `KUDOS_GIFT_CODE_PREVIOUS_KEY`, put a new one in `KUDOS_GIFT_CODE_KEY`, and redeploy. New codes
+  use the new key and older ones still read. **Keep the previous key**: a delivered gift card can
+  sit unredeemed for months and its page still needs it. Only one previous key is read, so a
+  second rotation makes codes saved two keys ago unreadable; before rotating again, re-issue (or
+  check with the vendor) any of those that people still need.
 - **If a key is lost or wrong**, codes saved with it can't be shown or sent (nothing leaks):
   the redemption page tells admins why. Re-issue those gift cards from the vendor.
 

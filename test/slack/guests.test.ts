@@ -84,3 +84,38 @@ describe("F7: Slack guests and other organizations aren't teammates", () => {
     expect(await giveKudos(deps, draft(["U0ALICE"]))).toMatchObject({ ok: true });
   });
 });
+
+describe("F7: guests get a clear answer everywhere in Slack (review round 1)", () => {
+  it("/kudos balance and /kudos prizes say why instead of failing", async () => {
+    const { deps } = withOutsiders();
+    for (const text of ["balance", "prizes"]) {
+      const reply = (await (await handleSlashCommand(deps, slashParams(text, "U0GUEST"))).json()) as { text: string };
+      expect(reply.text).toBe("Points and prizes are for teammates in this workspace, so guests and people from other organizations don't have a balance here.");
+    }
+  });
+
+  it("the /kudos form opens without a points picker for a guest (and never looks up an empty id)", async () => {
+    const { deps, store, slack } = withOutsiders();
+    const giving = vi.spyOn(store, "getPersonGiving");
+    await handleSlashCommand(deps, slashParams("", "U0OTHER"));
+    const blocks = (slack.openedViews[0]!.view as { blocks: { block_id?: string }[] }).blocks;
+    expect(blocks.some((b) => b.block_id === "points")).toBe(false);
+    expect(giving).not.toHaveBeenCalledWith("");
+  });
+
+  it("someone from another organization is saved as a guest when they're already in the directory", async () => {
+    const { deps, store } = withOutsiders();
+    store.people.push({ id: "p-partner", slackUserId: "U0OTHER", email: "partner.person@example.com", displayName: "Pat Partner", realName: null, avatarUrl: null, title: null, isActive: true, isBot: false });
+    await syncSlackUsers(deps);
+    expect(store.people.find((p) => p.id === "p-partner")).toMatchObject({ isActive: false, isGuest: true, slackTeamId: "T0PARTNER" });
+  });
+
+  it("if the workspace can't be checked (auth.test fails), nobody new is let in", async () => {
+    const { deps, store, slack } = withOutsiders();
+    slack.getTeamId = async () => {
+      throw new Error("Slack auth.test failed: ratelimited");
+    };
+    await expect(giveKudos(deps, draft(["U0OTHER"]))).rejects.toThrow(/auth\.test/);
+    expect(store.people.find((p) => p.slackUserId === "U0OTHER")).toBeUndefined();
+  });
+});

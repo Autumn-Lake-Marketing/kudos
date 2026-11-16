@@ -206,3 +206,21 @@ describe("F1: Events API retries", () => {
     expect(upsert).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("F1 (review round 1): the reply budget counts from when the request arrived", () => {
+  it("slow reads before the save count too: Slack is still answered within the budget", async () => {
+    const { deps, store, flush } = setup();
+    deps.replyBudgetMs = 60;
+    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    const getSettings = store.getSettings.bind(store);
+    vi.spyOn(store, "getSettings").mockImplementation(async () => (await wait(25), getSettings()));
+    const insert = store.insertKudos.bind(store);
+    vi.spyOn(store, "insertKudos").mockImplementation(async (input) => (await wait(40), insert(input)));
+    const started = Date.now();
+    const reply = (await (await handleSlashCommand(deps, slashParams("<@U0ALICE> thanks!"))).json()) as Ephemeral;
+    expect(Date.now() - started).toBeLessThan(100);
+    expect(reply.text).toBe(STILL_SENDING_TEXT);
+    await flush();
+    expect(store.kudos).toHaveLength(1);
+  });
+});

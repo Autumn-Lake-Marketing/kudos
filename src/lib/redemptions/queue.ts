@@ -88,7 +88,8 @@ export function primaryAction(r: Redemption, ctx: QueueContext): PrimaryAction |
       if (ctx.vendor) {
         if (r.providerStatus === "failed" && r.providerRef) return null;
         const denom = ctx.prize?.denominations.find((d) => d.id === ctx.denominationId);
-        if (denom && !denom.tremendousProductId) return null;
+        // The product it was asked for (F13 snapshot), else the amount's current mapping.
+        if (denom && !(r.tremendousProductId ?? denom.tremendousProductId)) return null;
         return { kind: "transition", to: "ordered", label: r.providerStatus === "failed" ? `Retry with ${ctx.vendor}` : `Order with ${ctx.vendor}` };
       }
       // Tremendous was turned off with its order still open: settle it there, never buy it again by hand.

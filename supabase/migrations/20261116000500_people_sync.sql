@@ -17,7 +17,7 @@ alter table public.people
   add column if not exists is_guest boolean not null default false;
 
 comment on column public.people.slack_team_id is 'The Slack workspace (team) the profile belongs to, when Slack said.';
-comment on column public.people.is_guest is 'A Slack guest (restricted or ultra-restricted): never a member.';
+comment on column public.people.is_guest is 'Not a full member of this workspace (a Slack guest, or someone from another organization): never a member.';
 
 -- A member is an admin, or an active, non-guest person in the directory with the same email.
 create or replace function public.is_member()
@@ -72,10 +72,12 @@ begin
       and not exists (select 1 from public.kudos_recipients r where r.person_id = x.id)
       and not exists (select 1 from public.redemptions d where d.person_id = x.id)
     for update;
-    -- The email belongs to someone else (with history, or another Slack id): don't take it over.
-    if found_id is null and exists (select 1 from public.people x where lower(x.email) = mail) then
-      mail := null;
-    end if;
+  end if;
+
+  -- An email that's already someone else's row is never written onto this one (the unique
+  -- email index would refuse it): the row keeps the email it had.
+  if mail is not null and exists (select 1 from public.people x where lower(x.email) = mail and x.id is distinct from found_id) then
+    mail := null;
   end if;
 
   if found_id is not null then

@@ -12,8 +12,7 @@ const reader = (fields: Record<string, string>) => (name: string) => fields[name
 describe("F11: gift-card amounts stop at the database's $1,000,000 cap", () => {
   it("parseDollars accepts up to $1,000,000 and refuses more", () => {
     expect(parseDollars("1000000")).toBe(100_000_000);
-    expect(parseDollars("$1,000,000.00")).toBe(100_000_000);
-    expect(parseDollars("1,000")).toBe(100_000);
+    expect(parseDollars("$1000000.00")).toBe(100_000_000);
     expect(parseDollars("1000000.01")).toBeNull();
     expect(parseDollars("1000001")).toBeNull();
     expect(parseDollars("9999999.99")).toBeNull();

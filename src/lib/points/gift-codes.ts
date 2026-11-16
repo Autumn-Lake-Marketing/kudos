@@ -82,8 +82,16 @@ function tryOpen(stored: string, key: Buffer): string | null {
 }
 
 /** The code as typed. Plain text (saved before encryption) reads as is; throws GiftCodeUnreadableError otherwise. */
-export function openGiftCode(stored: string, keys: GiftCodeKeys = giftCodeKeys()): string {
+export function openGiftCode(stored: string, given?: GiftCodeKeys): string {
   if (!stored.startsWith(GIFT_CODE_PREFIX)) return stored;
+  let keys: GiftCodeKeys;
+  try {
+    keys = given ?? giftCodeKeys();
+  } catch (error) {
+    // A malformed key setting: fail closed with the same kind of notice, never a crash.
+    if (error instanceof GiftCodeKeyError) throw new GiftCodeUnreadableError(`This gift card code can't be read: ${error.message}`);
+    throw error;
+  }
   if (!keys.current && !keys.previous) {
     throw new GiftCodeUnreadableError("This gift card code is encrypted, but KUDOS_GIFT_CODE_KEY isn't set, so it can't be shown or sent. Set the key it was saved with.");
   }

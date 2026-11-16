@@ -37,7 +37,11 @@ describe("F29: gift card codes are encrypted at rest", () => {
     expect(() => openGiftCode(sealed, keys(OTHER))).toThrow(GiftCodeUnreadableError);
     expect(() => openGiftCode(sealed, keys(OTHER))).toThrow(/can't be read with the current KUDOS_GIFT_CODE_KEY/);
     expect(() => openGiftCode(sealed, keys(undefined))).toThrow(/encrypted, but KUDOS_GIFT_CODE_KEY isn't set/);
-    const tampered = sealed.slice(0, -2) + (sealed.endsWith("A") ? "BB" : "AA");
+    // Flip one byte of the ciphertext: the auth tag no longer matches.
+    const [prefix, version, iv, ct, tag] = sealed.split(":");
+    const bytes = Buffer.from(ct!, "base64url");
+    bytes[0] = bytes[0]! ^ 0xff;
+    const tampered = [prefix, version, iv, bytes.toString("base64url"), tag].join(":");
     expect(() => openGiftCode(tampered, keys(KEY))).toThrow(GiftCodeUnreadableError);
     try {
       openGiftCode(sealed, keys(OTHER));
@@ -97,5 +101,17 @@ describe("F29: gift card codes are encrypted at rest", () => {
       expect(slack.posted).toHaveLength(0);
       expect(JSON.stringify(result.errors)).not.toContain(CODE);
     });
+  });
+});
+
+describe("F29 (review round 1): a malformed key setting never crashes a read", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("plain-text codes still read, and encrypted ones fail closed with a notice", async () => {
+    const sealed = sealGiftCode(CODE, keys(KEY));
+    vi.stubEnv("KUDOS_GIFT_CODE_KEY", "not-a-real-key");
+    expect(openGiftCode("LEGACY-PLAIN-CODE")).toBe("LEGACY-PLAIN-CODE");
+    expect(() => openGiftCode(sealed)).toThrow(GiftCodeUnreadableError);
+    expect(() => openGiftCode(sealed)).toThrow(/KUDOS_GIFT_CODE_KEY must be 32 random bytes/);
   });
 });
