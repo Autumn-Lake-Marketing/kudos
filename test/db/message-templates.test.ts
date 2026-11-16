@@ -33,8 +33,9 @@ async function templateTexts(db: PGlite): Promise<Map<string, string>> {
 describe("message templates migration (static)", () => {
   const sql = stripComments(MIGRATION.sql);
 
-  it("is the last migration, so it runs after every earlier one", () => {
-    expect(MIGRATIONS.at(-1)!.file).toBe("20261117000100_message_templates.sql");
+  it("runs after the review-fix migrations (filename order)", () => {
+    const files = MIGRATIONS.map((m) => m.file);
+    expect(files.indexOf("20261117000100_message_templates.sql")).toBeGreaterThan(files.indexOf("20261116000800_gift_code_encryption.sql"));
   });
 
   it("is additive and safe to run twice: guarded column, constraint dropped before it's added, nothing dropped or deleted", () => {
@@ -138,6 +139,22 @@ describe("message templates migration (PGlite)", () => {
     await actAs(fresh, ADMIN);
     expect((await fresh.query(`update public."values" set template_text = 'Thanks for ___!' where id = $1`, [V(10)])).affectedRows).toBe(1);
     expect((await fresh.query(`delete from public."values" where id = $1`, [V(12)])).affectedRows).toBe(1);
+  });
+
+  it("saving a kudos with a template deleted meanwhile fails on kudos_value_id_fkey (the app then saves it without the link)", async () => {
+    await actAsSuperuser(fresh);
+    const [giver, recipient] = (await fresh.query<{ id: string }>("select id from public.people where is_active and not is_bot order by id limit 2")).rows.map((r) => r.id);
+    await fresh.exec("set role service_role");
+    const save = (valueId: string | null, key: string) =>
+      fresh.query(
+        "select public.create_kudos_once($1, $2, $3::uuid[], null, $4::uuid, 'Thanks!', 'modal', null, null) as r",
+        [key, giver, `{${recipient}}`, valueId],
+      );
+    await expect(save(V(99), "race-1")).rejects.toThrow(/kudos_value_id_fkey/);
+    // Nothing was written, so the same request key saves cleanly without the template.
+    await save(null, "race-1");
+    await actAsSuperuser(fresh);
+    expect((await fresh.query<{ n: number }>("select count(*)::int as n from public.kudos where slack_request_key = 'race-1'")).rows[0]!.n).toBe(1);
   });
 
   it("deleting a template keeps the kudos sent from it (they just lose the link)", async () => {

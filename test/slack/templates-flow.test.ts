@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_TEMPLATES } from "@/lib/domain/default-templates";
 import type { MessageTemplate } from "@/lib/domain/types";
+import { prepareKudos, saveKudos } from "@/lib/kudos/give";
 import { handleInteraction, handleSlashCommand } from "@/lib/slack/handlers";
 import { KUDOS_MODAL_CALLBACK_ID, MESSAGE_SHORTCUT_CALLBACK_ID } from "@/lib/slack/ids";
 import {
@@ -270,6 +271,20 @@ describe("clicking a template (block_actions → views.update)", () => {
     expect(slack.updatedViews).toHaveLength(1);
   });
 
+  it("the last clicked template was turned off meanwhile: its unedited text is still replaced, not kept as their words", async () => {
+    const { deps, store, slack, flush } = setup();
+    store.values[0]!.isActive = false;
+    await handleInteraction(
+      deps,
+      click(button(growth!), { message: teamwork!.templateText, messageBlock: "message_1" }, { source: "modal", templateId: teamwork!.id, rev: 1 }),
+    );
+    await flush();
+    const view = slack.updatedViews[0]!.view;
+    expect(block(view, "message_2")!.element!.initial_value).toBe(growth!.templateText);
+    // A turned-off template is still never offered as a button.
+    expect(block(view, "templates")!.elements!.some((e) => e.value === teamwork!.id)).toBe(false);
+  });
+
   it("the points field is rebuilt from the server: giving off means no points field and no giving line", async () => {
     const { deps, store, slack, flush } = setup();
     // Gil is in the directory once a kudos syncs him.
@@ -426,6 +441,29 @@ describe("sending the form after a template click", () => {
     await handleInteraction(deps, submit("Thanks!", { source: "modal", templateId: teamwork!.id, rev: 1 }));
     await flush();
     expect(store.kudos[0]).toMatchObject({ templateId: null, message: "Thanks!" });
+  });
+
+  it("the template is deleted between the checks and the save: the kudos is saved without it (with or without points)", async () => {
+    for (const points of [0, 25]) {
+      const { deps, store } = setup();
+      const prepared = await prepareKudos(deps, {
+        giverSlackId: "U0GIVER",
+        recipientSlackIds: ["U0ALICE"],
+        templateId: teamwork!.id,
+        message: "Thanks!",
+        source: "modal",
+        contextPermalink: null,
+        pointsBySlackId: { U0ALICE: points },
+        slackRequestKey: `V0RACE-${points}`,
+      });
+      if (!prepared.ok) throw new Error(prepared.error);
+      expect(prepared.templateId).toBe(teamwork!.id);
+      await store.deleteTemplate(teamwork!.id);
+      const saved = await saveKudos(deps, prepared);
+      expect(saved).toMatchObject({ created: true, templateId: null, message: "Thanks!" });
+      expect(store.kudos).toHaveLength(1);
+      expect(store.ledger.filter((e) => e.kind === "give").reduce((n, e) => n + e.amount, 0)).toBe(points);
+    }
   });
 
   it("sending the same form twice still makes one kudos (create_kudos_once, keyed by the view id)", async () => {

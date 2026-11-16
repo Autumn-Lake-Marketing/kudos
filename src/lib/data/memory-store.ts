@@ -271,6 +271,10 @@ export class MemoryStore implements KudosStore {
     const active = (id: string) => this.people.some((p) => p.id === id && p.isActive && !p.isBot);
     if (!active(input.giverId)) throw new Error("Only active teammates can give kudos");
     if (!input.recipientIds.every(active)) throw new Error("Kudos can only go to active teammates (not bots)");
+    // kudos.value_id references values(id): a deleted template fails the insert, as in Postgres.
+    if (input.templateId && !this.values.some((v) => v.id === input.templateId)) {
+      throw new Error('insert or update on table "kudos" violates foreign key constraint "kudos_value_id_fkey"');
+    }
     const { slackRequestKey, ...fields } = input;
     const kudos: Kudos = {
       id: newId(),

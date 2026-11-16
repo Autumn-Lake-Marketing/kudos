@@ -61,8 +61,8 @@ export default async function HomePage({ searchParams }: { searchParams?: Promis
         <section className="hero">
           <h1>{me ? `Hi ${me.displayName} 👋` : "Welcome to Kudos"}</h1>
           <p className="muted">
-            Give kudos in Slack with <code>/kudos @teammate your message</code>, or type <code>/kudos</code> on its own for a
-            form with message templates to start from. You can also pick <em>Give kudos</em> from any message&apos;s ⋯ menu.
+            Give kudos in Slack with <code>/kudos @teammate your message</code>, or type <code>/kudos</code> on its own to open
+            the form. You can also pick <em>Give kudos</em> from any message&apos;s ⋯ menu.
           </p>
         </section>
 

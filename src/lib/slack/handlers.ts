@@ -282,7 +282,8 @@ interface InteractionPayload {
  * the meantime (hash_conflict), this update is dropped.
  */
 async function updateFormForTemplate(deps: SlackHandlerDeps, userId: string, view: KudosModalView & { id: string }, templateId: string) {
-  const templates = await deps.store.listTemplates();
+  // Turned-off ones too, so the last clicked one's text is still known (only active ones are offered).
+  const templates = await deps.store.listTemplates({ includeInactive: true });
   const updated = kudosModalAfterTemplate(view, templates, templateId, await modalPoints(deps, userId));
   if (!updated) return;
   try {

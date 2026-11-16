@@ -31,7 +31,8 @@ const same = (a: string, b: string) => a.replace(/\r\n/g, "\n").trim() === b.rep
  * - The box is empty, or still holds the last template unedited: it's replaced by the new one.
  * - They wrote their own words: those are never thrown away; the template goes after them,
  *   separated by a blank line.
- * - The template they clicked is already in the box, unchanged: nothing changes.
+ * - The template they clicked is already in the box, unchanged (the whole box, or added after
+ *   their words): nothing changes.
  *
  * The result never goes past MAX_MESSAGE_LENGTH (and never splits an emoji).
  */
@@ -39,7 +40,10 @@ export function applyTemplate({ current, lastInserted, template }: { current: st
   const text = template.trim();
   if (!text) return current;
   if (current.trim() === "" || (lastInserted !== null && same(current, lastInserted))) return capText(text);
-  if (current.replace(/\r\n/g, "\n").trimEnd().endsWith(text.replace(/\r\n/g, "\n"))) return current;
+  // Already there, unchanged: the whole box, or added after their words (after a blank line).
+  const box = current.replace(/\r\n/g, "\n").trimEnd();
+  const added = text.replace(/\r\n/g, "\n");
+  if (same(box, added) || box.endsWith(`\n\n${added}`)) return current;
   return capText(`${current.trimEnd()}\n\n${text}`);
 }
 

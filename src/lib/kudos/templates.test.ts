@@ -34,6 +34,13 @@ describe("applyTemplate (the prefill rule)", () => {
     expect(applyTemplate({ current: appended, lastInserted: TEAMWORK, template: TEAMWORK })).toBe(appended);
   });
 
+  it("their own words that merely end like a short template still get it added (only a whole or blank-line-added copy counts)", () => {
+    expect(applyTemplate({ current: "Alice, thanks!", lastInserted: null, template: "thanks!" })).toBe("Alice, thanks!\n\nthanks!");
+    expect(applyTemplate({ current: "Great work, thanks!", lastInserted: null, template: "Thanks!" })).toBe("Great work, thanks!\n\nThanks!");
+    // Their words, a blank line, then the template unchanged: already there.
+    expect(applyTemplate({ current: "Alice,\n\nthanks!", lastInserted: null, template: "thanks!" })).toBe("Alice,\n\nthanks!");
+  });
+
   it("caps the result at the message limit without splitting an emoji", () => {
     const long = "a".repeat(MAX_MESSAGE_LENGTH - 5);
     const result = applyTemplate({ current: long, lastInserted: null, template: GROWTH });

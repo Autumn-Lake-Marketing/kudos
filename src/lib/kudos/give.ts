@@ -153,18 +153,32 @@ export async function prepareKudos(deps: KudosDeps, draft: KudosDraft): Promise<
   };
 }
 
+/** The template was deleted after prepareKudos() looked it up (kudos.value_id's foreign key refused it). */
+const TEMPLATE_GONE = /kudos_value_id_fkey/;
+
 /**
  * Saves the kudos: with points through the transactional create_kudos_with_points function
  * (which re-checks the allowance under a lock), otherwise exactly as in Phase 1. Throws
  * PointsRuleError if a points rule refuses it (e.g. the allowance ran out in the meantime).
+ * A template deleted in the meantime never stops a kudos: the save (which wrote nothing) is
+ * done again without the link, with the same request key.
  */
 export async function saveKudos(deps: KudosDeps, prepared: PreparedKudos): Promise<SavedKudos> {
+  try {
+    return await saveWithTemplate(deps, prepared, prepared.templateId);
+  } catch (error) {
+    if (prepared.templateId && error instanceof Error && TEMPLATE_GONE.test(error.message)) return saveWithTemplate(deps, prepared, null);
+    throw error;
+  }
+}
+
+async function saveWithTemplate(deps: KudosDeps, prepared: PreparedKudos, templateId: string | null): Promise<SavedKudos> {
   const slackRequestKey = prepared.draft.slackRequestKey ?? null;
   if (prepared.totalPoints > 0) {
     return deps.store.insertKudosWithPoints({
       giverId: prepared.giver.id,
       recipientIds: prepared.recipients.map((r) => r.id),
-      templateId: prepared.templateId,
+      templateId,
       message: prepared.draft.message,
       source: prepared.draft.source,
       contextPermalink: prepared.draft.contextPermalink,
@@ -176,7 +190,7 @@ export async function saveKudos(deps: KudosDeps, prepared: PreparedKudos): Promi
   return deps.store.insertKudos({
     giverId: prepared.giver.id,
     recipientIds: prepared.recipients.map((r) => r.id),
-    templateId: prepared.templateId,
+    templateId,
     message: prepared.draft.message,
     source: prepared.draft.source,
     contextPermalink: prepared.draft.contextPermalink,

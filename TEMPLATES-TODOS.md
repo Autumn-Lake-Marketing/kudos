@@ -12,8 +12,9 @@ The PR goes into `feat/kudos-phase1`, never `main`.
 - [x] 4. Slack modal: template buttons row (≤10 + "More templates…" select), `block_actions` → `views.update` (fast ack, hash, `message_<rev>`, recipients / points from state, points re-read), `readKudosModal`, submit stores the optional template id; slash `#words` are plain text; value line dropped on cards / DMs / feed / recap · `bafdc17` · `test/slack/templates-flow.test.ts`, `test/slack/routes-flow.test.ts`, `test/slack/kudos-flow.test.ts`, `test/slack/value-escaping.test.ts`, `src/lib/kudos/parse.test.ts`, `src/lib/recap/recap.test.ts`, `src/lib/slack/client.test.ts`
 - [x] 5. Admin "Message templates" page at `/admin/templates` (label, emoji, message, order, on/off, add / edit / delete) + `/admin/values` redirect; nav tab; analytics "Templates used" (hidden when unused); CSV `template` column; copy grep (home hint, manifest hint / description, comments); no web give form (checked) · `84fb81d` · `test/admin-templates.test.ts`, `test/admin-actions.test.ts`, `test/admin-without-slack.test.ts`, `test/active-nav.test.ts`, `src/lib/analytics/analytics.test.ts`, `test/slack/manifest.test.ts`
 - [x] 6. README (prefill rule, Slack table, staging steps), `supabase/README.md` (migration order), CLAUDE.md (convention) updated · `5da3660` · `test/docs.test.ts`, `test/db-pg/message-templates.test.ts`. Local: `npm run lint` ✓, `npm run typecheck` ✓, `npm test` ✓ (1,108 incl. the multi-connection suite against a local Postgres 17), `npm run build` ✓; diff scanned for secrets (none) and Matter copy (none)
-- [ ] 7. Pushed; ONE PR into `feat/kudos-phase1`; CI `checks` green
+- [x] 7. Pushed; ONE PR into `feat/kudos-phase1`: https://github.com/AutumnAvi/kudos/pull/9; CI `checks` green on `638f2e3` (run 43954268681, 87 test files incl. the Postgres suite on `postgres:16`)
 - [ ] 8. Review stack (3 rounds max); table in the PR; stop at ready-to-merge (never merged)
+  - Round 1 (`638f2e3`): Opus 9 · Codex 8 · Gemini Argon 10 · Grok 8. Fixed: the "already in the box" check matched any suffix (Grok F1 / Codex F1); a template deleted between the checks and the save refused the kudos (Codex F2, blocker); the redraw lost a turned-off last template's text (Opus F2 / Codex F3 / Grok F2); home hint mentioned templates even with none on (Grok F3); the migration-order test pinned "last file" (Opus F1). Declined with reasons under Decisions: Opus F3 (select state), Opus F4 (now fixed by Codex F2).
 
 ## Decisions
 
@@ -70,6 +71,18 @@ The PR goes into `feat/kudos-phase1`, never `main`.
 - **The repo's `slack/manifest.yml` copy was updated** (usage hint without `[#value]`, description
   without "values"). Nothing else in the manifest changed: template buttons use the existing
   interactivity URL and need no new scope.
+
+- **A template deleted between the checks and the save** (a foreign-key refusal on
+  `kudos_value_id_fkey`) makes `saveKudos()` save again without the link, with the same request
+  key (the failed attempt wrote nothing). `create_kudos_once()` is unchanged.
+- **"Already in the box unchanged" means the whole box, or the template added after a blank
+  line** (review round 1): their own sentence that merely ends with a short template's words
+  still gets the template added.
+- **The "More templates…" select keeps `action_id: "template_more"`** (as the brief says). Slack
+  may keep showing an earlier pick after a button click, and picking the same option twice sends
+  nothing (it was already applied). Cosmetic; worth a look on staging.
+- **The home page hint doesn't mention templates** (it can't know whether any are on without an
+  extra read); `/kudos help` does, only when some are offered.
 
 ## Needs Avi / staging
 
