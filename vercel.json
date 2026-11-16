@@ -11,7 +11,8 @@
       "feat/kudos-giving-controls": false,
       "feat/kudos-admin-polish": false,
       "feat/kudos-round3-polish": false,
-      "feat/kudos-review-fixes": false
+      "feat/kudos-review-fixes": false,
+      "feat/kudos-message-templates": false
     }
   }
 }
