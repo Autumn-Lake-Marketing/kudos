@@ -14,7 +14,7 @@ into `feat/kudos-phase1`, never `main`.
 - [x] 5. Medium auth/integration: F7, F9, F10, F14, plus F16 and F22 (`9b95b49`; migrations `…0500_people_sync`, `…0600_vendor_orders`)
 - [x] 6. Low: F18–F29 (`f01797e`; F20 / F22 landed earlier; migrations `…0600_vendor_orders` (F19 part), `…0700_auth_guards`, `…0800_gift_code_encryption`)
 - [x] 7. Migrations reviewed (each additive, keeps rows, safe to run twice, old signatures kept; run in order on PGlite and on Postgres 17 locally) and listed in `supabase/README.md`; README ("Turning on the review fixes for staging", open-access guard, gift-code key setup / rotation, concurrency tests, production notes), CLAUDE.md conventions and `.env.example` updated
-- [ ] 8. lint, typecheck, test, build green locally
+- [x] 8. lint, typecheck, test (1,008 incl. the multi-connection suite against a local Postgres 17), build green locally; diff scanned for secrets (only empty `.env.example` placeholders)
 - [ ] 9. Push; ONE PR into `feat/kudos-phase1`; CI green
 - [ ] 10. Review stack (cap 5 rounds); verdict recorded in the PR
 
