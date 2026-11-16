@@ -7,7 +7,7 @@ The PR goes into `feat/kudos-phase1`, never `main`.
 
 ## Steps
 - [x] 1. Setup: worktree, branch and base confirmed (`19ec707` = `origin/feat/kudos-phase1`); this checklist; `vercel.json` `git.deploymentEnabled["feat/kudos-message-templates"] = false`
-- [ ] 2. Migration: `template_text` column + backfill (brief texts); types, stores, defaults updated; PGlite test
+- [x] 2. Migration `20261117000100_message_templates.sql`: `template_text` column (≤1000) + backfill (brief texts; others description, else name; only where empty); `MessageTemplate` type (`templateText`), `DEFAULT_TEMPLATES`, both stores (`listTemplates` / `createTemplate` / `updateTemplate` / new `deleteTemplate`), seed · `fb27179` · `test/db/message-templates.test.ts`, `test/supabase-store.test.ts` ("message templates in the stores")
 - [ ] 3. Shared `applyTemplate` prefill rule + tests
 - [ ] 4. Slack modal: template buttons row (≤10 + "More templates…" select), `block_actions` → `views.update`, `readKudosModal`, submit stores optional template id; slash `#words` become plain text; value badges dropped on cards / feed / recap; tests
 - [ ] 5. Admin "Message templates" page at `/admin/templates` + `/admin/values` redirect; nav; analytics "Templates used"; CSV `template` column; copy grep; web give form check
@@ -21,6 +21,14 @@ The PR goes into `feat/kudos-phase1`, never `main`.
 
 - **No auto-deploy for this branch** (`vercel.json` `git.deploymentEnabled`), like the earlier
   feature branches.
+- **TS names follow the new idea, the database keeps its names.** `CompanyValue` → `MessageTemplate`,
+  `Kudos.valueId` → `templateId`, `listValues` → `listTemplates` (and create / update, plus a new
+  `deleteTemplate`); the table stays `public."values"` and the column `kudos.value_id`.
+- **The old `description` stays in the table but is no longer shown or edited.** The template
+  form never writes it, so nothing is lost; the backfill used it as starter text for values an
+  admin had added.
+- **A template with empty text (only possible through raw SQL) isn't offered as a button.** The
+  database allows empty text so existing inserts keep working; the app requires 1–1000 characters.
 
 ## Needs Avi / staging
 
