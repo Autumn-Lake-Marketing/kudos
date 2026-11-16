@@ -9,7 +9,7 @@ The PR goes into `feat/kudos-phase1`, never `main`.
 - [x] 1. Setup: worktree, branch and base confirmed (`19ec707` = `origin/feat/kudos-phase1`); this checklist; `vercel.json` `git.deploymentEnabled["feat/kudos-message-templates"] = false`
 - [x] 2. Migration `20261117000100_message_templates.sql`: `template_text` column (≤1000) + backfill (brief texts; others description, else name; only where empty); `MessageTemplate` type (`templateText`), `DEFAULT_TEMPLATES`, both stores (`listTemplates` / `createTemplate` / `updateTemplate` / new `deleteTemplate`), seed · `fb27179` · `test/db/message-templates.test.ts`, `test/supabase-store.test.ts` ("message templates in the stores")
 - [x] 3. Shared `applyTemplate()` prefill rule in `src/lib/kudos/templates.ts` (plus `capText()`, `offeredTemplates()`, `MAX_MESSAGE_LENGTH`) · `967cfe0` · `src/lib/kudos/templates.test.ts`
-- [ ] 4. Slack modal: template buttons row (≤10 + "More templates…" select), `block_actions` → `views.update`, `readKudosModal`, submit stores optional template id; slash `#words` become plain text; value badges dropped on cards / feed / recap; tests
+- [x] 4. Slack modal: template buttons row (≤10 + "More templates…" select), `block_actions` → `views.update` (fast ack, hash, `message_<rev>`, recipients / points from state, points re-read), `readKudosModal`, submit stores the optional template id; slash `#words` are plain text; value line dropped on cards / DMs / feed / recap · `bafdc17` · `test/slack/templates-flow.test.ts`, `test/slack/routes-flow.test.ts`, `test/slack/kudos-flow.test.ts`, `test/slack/value-escaping.test.ts`, `src/lib/kudos/parse.test.ts`, `src/lib/recap/recap.test.ts`, `src/lib/slack/client.test.ts`
 - [ ] 5. Admin "Message templates" page at `/admin/templates` + `/admin/values` redirect; nav; analytics "Templates used"; CSV `template` column; copy grep; web give form check
 - [ ] 6. README / CLAUDE.md updated (prefill rule, migration order); lint, typecheck, test, build green locally
 - [ ] 7. Pushed; ONE PR into `feat/kudos-phase1`; CI `checks` green
@@ -41,6 +41,21 @@ The PR goes into `feat/kudos-phase1`, never `main`.
   admin had added.
 - **A template with empty text (only possible through raw SQL) isn't offered as a button.** The
   database allows empty text so existing inserts keep working; the app requires 1–1000 characters.
+
+- **The form's first message box keeps the block id `message`.** Only a template click moves it to
+  `message_1`, `message_2`, …, so forms opened before the deploy still submit.
+- **Template clicks are answered at once and the form is redrawn after the response**
+  (`deps.defer()`, Next's `after()`), like the PR #8 fast-ack pattern. A `hash_conflict` is
+  dropped; other Slack errors are logged by the deferred-task wrapper.
+- **A click that changes nothing (the same template, unedited) sends no `views.update` at all.**
+  A click that only moves the highlight keeps the message block id, so nothing typed is lost.
+- **A template turned off or deleted after the form opened** does nothing when clicked; on send
+  the id is kept if the template still exists (off still counts in analytics) and dropped if it
+  was deleted. A missing template never stops a kudos.
+- **`+N` points must follow the people** (`@a +25 thanks`). With no value tags, `@a #teamwork +25`
+  keeps `#teamwork +25` as message text, like any other words.
+- **The weekly recap's "Top values" section is gone** (the brief: no value line in the recap);
+  template use is in Admin > Analytics only.
 
 ## Needs Avi / staging
 
