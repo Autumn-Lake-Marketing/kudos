@@ -10,7 +10,7 @@ The PR goes into `feat/kudos-phase1`, never `main`.
 - [x] 2. Migration `20261117000100_message_templates.sql`: `template_text` column (≤1000) + backfill (brief texts; others description, else name; only where empty); `MessageTemplate` type (`templateText`), `DEFAULT_TEMPLATES`, both stores (`listTemplates` / `createTemplate` / `updateTemplate` / new `deleteTemplate`), seed · `fb27179` · `test/db/message-templates.test.ts`, `test/supabase-store.test.ts` ("message templates in the stores")
 - [x] 3. Shared `applyTemplate()` prefill rule in `src/lib/kudos/templates.ts` (plus `capText()`, `offeredTemplates()`, `MAX_MESSAGE_LENGTH`) · `967cfe0` · `src/lib/kudos/templates.test.ts`
 - [x] 4. Slack modal: template buttons row (≤10 + "More templates…" select), `block_actions` → `views.update` (fast ack, hash, `message_<rev>`, recipients / points from state, points re-read), `readKudosModal`, submit stores the optional template id; slash `#words` are plain text; value line dropped on cards / DMs / feed / recap · `bafdc17` · `test/slack/templates-flow.test.ts`, `test/slack/routes-flow.test.ts`, `test/slack/kudos-flow.test.ts`, `test/slack/value-escaping.test.ts`, `src/lib/kudos/parse.test.ts`, `src/lib/recap/recap.test.ts`, `src/lib/slack/client.test.ts`
-- [ ] 5. Admin "Message templates" page at `/admin/templates` + `/admin/values` redirect; nav; analytics "Templates used"; CSV `template` column; copy grep; web give form check
+- [x] 5. Admin "Message templates" page at `/admin/templates` (label, emoji, message, order, on/off, add / edit / delete) + `/admin/values` redirect; nav tab; analytics "Templates used" (hidden when unused); CSV `template` column; copy grep (home hint, manifest hint / description, comments); no web give form (checked) · `84fb81d` · `test/admin-templates.test.ts`, `test/admin-actions.test.ts`, `test/admin-without-slack.test.ts`, `test/active-nav.test.ts`, `src/lib/analytics/analytics.test.ts`, `test/slack/manifest.test.ts`
 - [ ] 6. README / CLAUDE.md updated (prefill rule, migration order); lint, typecheck, test, build green locally
 - [ ] 7. Pushed; ONE PR into `feat/kudos-phase1`; CI `checks` green
 - [ ] 8. Review stack (3 rounds max); table in the PR; stop at ready-to-merge (never merged)
@@ -57,6 +57,24 @@ The PR goes into `feat/kudos-phase1`, never `main`.
 - **The weekly recap's "Top values" section is gone** (the brief: no value line in the recap);
   template use is in Admin > Analytics only.
 
+- **No website give-kudos form exists** (checked with a grep of `src/app` and `src/components`:
+  giving is Slack-only), so none was built; `applyTemplate()` is ready if one is added later.
+- **Reorder stays a sort number** (what the page had); lower first.
+- **Delete is tucked behind "Delete…"** (a `<details>` with what happens to old kudos) instead of
+  a JavaScript confirm. Kudos sent from a deleted template stay and count as "Written from scratch".
+- **"Templates used" keeps active templates with 0 kudos** (so unused ones show) and a turned-off
+  one only if it was used; the card is hidden when no kudos in the range used any template.
+- **Message limit counts like Slack's box** (UTF-16 units, so the whole template always fits the
+  1000-character input); the label limit counts characters as people do (an emoji is one).
+- **Template text keeps its line breaks** (the browser's `\r\n` becomes `\n`); only the ends are trimmed.
+- **The repo's `slack/manifest.yml` copy was updated** (usage hint without `[#value]`, description
+  without "values"). Nothing else in the manifest changed: template buttons use the existing
+  interactivity URL and need no new scope.
+
 ## Needs Avi / staging
 
-- Nothing yet.
+- **Apply the migration on staging:** `supabase/migrations/20261117000100_message_templates.sql`
+  (additive; safe to run twice). Never applied live from here.
+- **Optional, cosmetic:** in the Slack app config, update the `/kudos` usage hint to
+  `@person [+points] your message | balance | prizes | help` and the short description, to match
+  `slack/manifest.yml`. No new scopes or URLs.
