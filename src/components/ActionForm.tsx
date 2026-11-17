@@ -31,6 +31,7 @@ export function ActionForm({
   id,
   requestKey,
   confirmText,
+  confirmByField,
 }: {
   action: (prev: ActionResult, formData: FormData) => Promise<ActionResult>;
   submitLabel: string;
@@ -48,6 +49,12 @@ export function ActionForm({
   requestKey?: string;
   /** Asks first ("OK" / "Cancel"); Cancel sends nothing. For changes like who is a super admin. */
   confirmText?: string;
+  /**
+   * Like confirmText, but the question depends on what was picked: the text for the value of
+   * field `name` (e.g. the role chosen in a select). A value without a text (e.g. the one already
+   * saved) sends without asking.
+   */
+  confirmByField?: { name: string; texts: Record<string, string> };
 }) {
   // Only for a submit before the page is interactive: the form still posts to the server action
   // (never a GET that would put the fields, e.g. a gift card code, in the URL).
@@ -59,7 +66,9 @@ export function ActionForm({
 
   async function submit(form: HTMLFormElement) {
     if (running.current) return;
-    if (confirmText && !window.confirm(confirmText)) return;
+    const picked = confirmByField ? String(new FormData(form).get(confirmByField.name) ?? "") : "";
+    const question = confirmText ?? (confirmByField && Object.hasOwn(confirmByField.texts, picked) ? confirmByField.texts[picked] : undefined);
+    if (question && !window.confirm(question)) return;
     running.current = true;
     setPending(true);
     try {

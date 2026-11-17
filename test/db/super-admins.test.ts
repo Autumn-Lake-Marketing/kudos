@@ -23,6 +23,12 @@ const AVI_PERSON_ID = "e2a58517-a314-4602-ad30-4b0d23ee8029";
 
 const MIGRATIONS = readMigrations();
 const MIGRATION = MIGRATIONS.find((m) => m.file.includes("kudos_super_admins"))!;
+/**
+ * The roles migration moves the flag into people_giving_settings.role (and drops the column), so
+ * the suites below run on the database as it was before it: this migration on its own.
+ * test/db/roles.test.ts covers the same rules after the roles migration.
+ */
+const ROLES_MIGRATION = MIGRATIONS.find((m) => m.file.includes("kudos_roles_and_giving_mode"))!;
 
 describe("super admins migration (static)", () => {
   const sql = stripComments(MIGRATION.sql);
@@ -118,7 +124,7 @@ describe("super admins in Postgres (PGlite)", () => {
   };
 
   beforeAll(async () => {
-    db = await createDatabase();
+    db = await createDatabase({ before: ROLES_MIGRATION.file });
     await db.query(
       `insert into public.people (id, email, display_name, is_active, is_guest) values
         ($1, $7, 'Sam', true, false), ($2, $8, 'Pat', true, false),

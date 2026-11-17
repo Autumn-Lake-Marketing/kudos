@@ -7,9 +7,11 @@
  * Effective setting = the person's own value ?? the company default. A window starts at the
  * latest of: the start of the current reset period (in the company time zone), the person's
  * last "reset now", and the company-wide "reset allowances now". Unused points never roll over.
- * A super admin (their row's flag) gives without any allowance or window.
+ * A super admin (their row's role) gives without any allowance or window. With "Admin-only point
+ * giving" (the company giving mode) a member can't give points at all; admins keep their own
+ * rules and super admins stay unlimited.
  */
-import type { AllowancePeriod, Person, PersonGiving, Settings } from "@/lib/domain/types";
+import type { AllowancePeriod, GivingMode, KudosRole, Person, PersonGiving, Settings } from "@/lib/domain/types";
 import { weekContaining } from "@/lib/recap/week";
 import { addDays, formatCalendarDate, startOfZonedDay, zonedDate, type CalendarDate } from "@/lib/time/zoned";
 
@@ -56,16 +58,23 @@ export function isAllowancePeriod(value: unknown): value is AllowancePeriod {
   return typeof value === "string" && (ALLOWANCE_PERIODS as readonly string[]).includes(value);
 }
 
-export type GivingDefaults = Pick<Settings, "givingEnabledDefault" | "monthlyAllowance" | "allowancePeriod" | "allowanceResetAt">;
+export type GivingDefaults = Pick<Settings, "givingEnabledDefault" | "monthlyAllowance" | "allowancePeriod" | "allowanceResetAt"> & {
+  /** The company giving mode; missing = "everyone" (today's behavior). */
+  givingMode?: GivingMode;
+};
 
 export interface EffectiveGiving {
-  /** Always true for a super admin. */
+  /** Always true for a super admin; false for a member while admin-only point giving is on. */
   canGive: boolean;
   /**
    * A super admin: any number of points, no allowance and no reset period. `allowance` and
-   * `period` below are what applies again if the flag is turned off.
+   * `period` below are what applies again if their role changes.
    */
   unlimited: boolean;
+  /** Their role as it counts (countedRole(): member for someone who left, a guest or a bot). */
+  role: KudosRole;
+  /** Admin-only point giving is on and they're a member: that's why they can't give points. */
+  adminsOnly: boolean;
   /** Points per period. */
   allowance: number;
   period: AllowancePeriod;
@@ -88,10 +97,15 @@ const later = (a: Date | null | undefined, b: Date | null | undefined): Date | n
  * return the giving columns) turned giving off for everyone without a row.
  */
 export function effectiveGiving(defaults: GivingDefaults, override: PersonGiving | null | undefined): EffectiveGiving {
-  const unlimited = override?.isSuperAdmin === true;
+  const role: KudosRole = isKudosRole(override?.role) ? override.role : "member";
+  const unlimited = role === "super_admin";
+  // Admin-only point giving takes giving away from members only; admins keep their own rules.
+  const adminsOnly = defaults.givingMode === "admins_only" && role === "member";
   return {
-    canGive: unlimited || (override?.canGive ?? defaults.givingEnabledDefault !== false),
+    canGive: unlimited || (!adminsOnly && (override?.canGive ?? defaults.givingEnabledDefault !== false)),
     unlimited,
+    role,
+    adminsOnly,
     allowance: override?.allowance ?? defaults.monthlyAllowance,
     period: override?.resetPeriod ?? (isAllowancePeriod(defaults.allowancePeriod) ? defaults.allowancePeriod : "monthly"),
     resetAt: later(override?.manualResetAt, defaults.allowanceResetAt),
@@ -105,38 +119,113 @@ export function effectiveGiving(defaults: GivingDefaults, override: PersonGiving
 
 /** The company defaults as an "effective" setting (Phase 2 callers that pass a plain amount). */
 export function monthlyGiving(allowance: number): EffectiveGiving {
-  return { canGive: true, unlimited: false, allowance, period: "monthly", resetAt: null, own: { canGive: false, allowance: false, period: false } };
+  return {
+    canGive: true,
+    unlimited: false,
+    role: "member",
+    adminsOnly: false,
+    allowance,
+    period: "monthly",
+    resetAt: null,
+    own: { canGive: false, allowance: false, period: false },
+  };
 }
 
 /** The giving line for a super admin, everywhere it's shown (Slack form and balance, the site). */
 export const UNLIMITED_GIVING_TEXT = "Unlimited points to give";
 
-/** The help line next to the Super admin switch and on their Admin > Points row. */
+/** The help line for a super admin's unlimited giving (Admin > People and their Admin > Points row). */
 export const SUPER_ADMIN_HELP = "Can give any number of points. No allowance or reset period applies.";
 
+// ---------------------------------------------------------------------------
+// Roles and the company giving mode
+// ---------------------------------------------------------------------------
+
+export const KUDOS_ROLES: readonly KudosRole[] = ["member", "admin", "super_admin"];
+
+export const ROLE_LABELS: Readonly<Record<KudosRole, string>> = { member: "Member", admin: "Admin", super_admin: "Super admin" };
+
+/** One line per role, for Admin > People. */
+export const ROLE_HELP: Readonly<Record<KudosRole, string>> = {
+  member: "Sends kudos, and gives points within their limit when everyone can give points.",
+  admin: "Uses Kudos admin and gives points within the limit a super admin sets, in both giving modes.",
+  super_admin: `Everything an admin can do. ${SUPER_ADMIN_HELP} Only super admins change point limits, roles and the giving mode.`,
+};
+
+export function isKudosRole(value: unknown): value is KudosRole {
+  return typeof value === "string" && (KUDOS_ROLES as readonly string[]).includes(value);
+}
+
+/** Admin-only first, as the toggle shows them. */
+export const GIVING_MODES: readonly GivingMode[] = ["admins_only", "everyone"];
+
+export const GIVING_MODE_LABELS: Readonly<Record<GivingMode, string>> = {
+  admins_only: "Admin-only point giving",
+  everyone: "Everyone point giving",
+};
+
+export const GIVING_MODE_HELP: Readonly<Record<GivingMode, string>> = {
+  admins_only: "Only admins and super admins can give points. Everyone can still send kudos without points.",
+  everyone: "Everyone can give points within their limit.",
+};
+
+export function isGivingMode(value: unknown): value is GivingMode {
+  return typeof value === "string" && (GIVING_MODES as readonly string[]).includes(value);
+}
+
+/** Shown to regular admins next to read-only limit controls. */
+export const ONLY_SUPER_ADMINS_LIMITS_TEXT = "Only super admins can change point limits.";
+
 /**
- * Whether someone's super admin flag counts: it's on and they're an active teammate, not a guest
- * or a bot. Mirrors is_admin() and create_kudos_with_points() in Postgres.
+ * Someone's role as it counts: their row's role while they're an active teammate who isn't a
+ * guest or a bot, otherwise "member". Mirrors is_admin(), is_super_admin_user() and
+ * create_kudos_with_points() in Postgres.
  */
+export function countedRole(
+  person: Pick<Person, "isActive" | "isBot" | "isGuest"> | null | undefined,
+  giving: Pick<PersonGiving, "role"> | null | undefined,
+): KudosRole {
+  if (!person || !person.isActive || person.isBot || person.isGuest) return "member";
+  return isKudosRole(giving?.role) ? giving.role : "member";
+}
+
+/** Whether someone's super admin role counts (countedRole()). */
 export function isSuperAdmin(
   person: Pick<Person, "isActive" | "isBot" | "isGuest"> | null | undefined,
-  giving: Pick<PersonGiving, "isSuperAdmin"> | null | undefined,
+  giving: Pick<PersonGiving, "role"> | null | undefined,
 ): boolean {
-  return Boolean(person && giving?.isSuperAdmin === true && person.isActive && !person.isBot && !person.isGuest);
+  return countedRole(person, giving) === "super_admin";
+}
+
+/** Admin or super admin: Kudos admin, and points in both giving modes. */
+export function hasAdminRole(role: KudosRole): boolean {
+  return role === "admin" || role === "super_admin";
 }
 
 /**
- * Their giving row with the super admin flag read as off when it doesn't count (isSuperAdmin():
- * they left, or are a guest or a bot), as the database does. Use it before effectiveGiving()
- * wherever the person is known, so "Unlimited" is never shown to someone the database holds to
- * the normal rules.
+ * The brief's guard against locking everyone out: changing `personId` to `role` would leave no
+ * super admin while there's no owner (allowlisted email). Owners can always manage giving, so
+ * with any owner (today, always) this never refuses and a plain confirm is enough.
+ * `superAdminIds`: the people whose super admin role counts now (isSuperAdmin()).
+ */
+export function leavesNoSuperAdmin(input: { ownerCount: number; superAdminIds: readonly string[]; personId: string; role: KudosRole }): boolean {
+  if (input.ownerCount > 0 || input.role === "super_admin") return false;
+  return input.superAdminIds.length > 0 && input.superAdminIds.every((id) => id === input.personId);
+}
+
+/**
+ * Their giving row with the role read as "member" when it doesn't count (countedRole(): they
+ * left, or are a guest or a bot), as the database does. Use it before effectiveGiving() wherever
+ * the person is known, so "Unlimited" (or admin giving in admin-only mode) is never shown to
+ * someone the database holds to the member rules.
  */
 export function countedGiving(
   person: Pick<Person, "isActive" | "isBot" | "isGuest"> | null | undefined,
   own: PersonGiving | null | undefined,
 ): PersonGiving | null {
   if (!own) return null;
-  return own.isSuperAdmin && !isSuperAdmin(person, own) ? { ...own, isSuperAdmin: false } : own;
+  const role = countedRole(person, own);
+  return role === (isKudosRole(own.role) ? own.role : "member") ? own : { ...own, role };
 }
 
 function daysFrom(from: CalendarDate, to: CalendarDate): number {

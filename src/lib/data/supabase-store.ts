@@ -11,6 +11,7 @@ import type {
   LedgerEntry,
   LedgerKind,
   GiftCardApproval,
+  KudosRole,
   Person,
   PersonGiving,
   PointsConfig,
@@ -24,7 +25,7 @@ import type {
   Settings,
 } from "@/lib/domain/types";
 import { openGiftCode, sealGiftCode } from "@/lib/points/gift-codes";
-import { isAllowancePeriod } from "@/lib/points/giving";
+import { isAllowancePeriod, isGivingMode, isKudosRole } from "@/lib/points/giving";
 import { denominationKey, stockToSave, syncChildren, variantKey } from "./prize-sync";
 import {
   PointsRuleError,
@@ -103,6 +104,8 @@ interface SettingsRow {
   last_recap_week_start: string | null;
   last_celebrations_date: string | null;
   points_enabled: boolean;
+  /** Missing before the roles migration: "everyone". */
+  giving_mode?: string | null;
   giving_enabled_default: boolean;
   monthly_allowance: number;
   allowance_period: AllowancePeriod;
@@ -121,7 +124,9 @@ interface PersonGivingRow {
   allowance: number | null;
   reset_period: AllowancePeriod | null;
   manual_reset_at: string | null;
-  /** Missing before the super admins migration (select * still works): off. */
+  /** Missing before the roles migration (select * still works): then the old flag decides. */
+  role?: string | null;
+  /** Before the roles migration only (it becomes role = 'super_admin'). */
   is_super_admin?: boolean | null;
 }
 
@@ -134,6 +139,7 @@ interface PointsConfigRow {
   giving_enabled_default: boolean;
   allowance_period: AllowancePeriod;
   allowance_reset_at: string | null;
+  giving_mode: string;
 }
 
 interface LedgerRow {
@@ -244,6 +250,7 @@ const NO_POINTS_CONFIG: PointsConfig = {
   givingEnabledDefault: false,
   allowancePeriod: "monthly",
   allowanceResetAt: null,
+  givingMode: "everyone",
 };
 const RUN_MARKER_COLUMNS = { lastRecapWeekStart: "last_recap_week_start", lastCelebrationsDate: "last_celebrations_date" } as const;
 const PRIZE_SELECT = "*, prize_denominations(*), prize_variants(*), prize_images(*)";
@@ -275,7 +282,7 @@ function toPersonGiving(r: PersonGivingRow): PersonGiving {
     allowance: r.allowance,
     resetPeriod: r.reset_period,
     manualResetAt: date(r.manual_reset_at),
-    isSuperAdmin: r.is_super_admin === true,
+    role: isKudosRole(r.role) ? r.role : r.is_super_admin === true ? "super_admin" : "member",
   };
 }
 
@@ -478,6 +485,7 @@ function toSettings(r: SettingsRow): Settings {
     lastRecapWeekStart: r.last_recap_week_start,
     lastCelebrationsDate: r.last_celebrations_date,
     pointsEnabled: r.points_enabled,
+    givingMode: isGivingMode(r.giving_mode) ? r.giving_mode : "everyone",
     givingEnabledDefault: r.giving_enabled_default,
     monthlyAllowance: r.monthly_allowance,
     allowancePeriod: r.allowance_period,
@@ -499,6 +507,7 @@ function settingsColumns(s: Partial<Settings>): Partial<SettingsRow> {
   if (s.lastRecapWeekStart !== undefined) out.last_recap_week_start = s.lastRecapWeekStart;
   if (s.lastCelebrationsDate !== undefined) out.last_celebrations_date = s.lastCelebrationsDate;
   if (s.pointsEnabled !== undefined) out.points_enabled = s.pointsEnabled;
+  if (s.givingMode !== undefined) out.giving_mode = s.givingMode;
   if (s.givingEnabledDefault !== undefined) out.giving_enabled_default = s.givingEnabledDefault;
   if (s.monthlyAllowance !== undefined) out.monthly_allowance = s.monthlyAllowance;
   if (s.allowancePeriod !== undefined) out.allowance_period = s.allowancePeriod;
@@ -779,6 +788,8 @@ export class SupabaseStore implements KudosStore {
       givingEnabledDefault: row.giving_enabled_default ?? true,
       allowancePeriod: isAllowancePeriod(row.allowance_period) ? row.allowance_period : "monthly",
       allowanceResetAt: date(row.allowance_reset_at ?? null),
+      // Before the roles migration: everyone gives (today's behavior).
+      givingMode: isGivingMode(row.giving_mode) ? row.giving_mode : "everyone",
     };
   }
 
@@ -809,16 +820,16 @@ export class SupabaseStore implements KudosStore {
     return toPersonGiving(row);
   }
 
-  async setSuperAdmin(personId: string, on: boolean) {
-    // Only the flag is sent, so an existing row keeps its switch, amount, period and last reset
-    // (a new row leaves them null = the defaults). RLS: admins only.
+  async setRole(personId: string, role: KudosRole) {
+    // Only the role is sent, so an existing row keeps its switch, amount, period and last reset
+    // (a new row leaves them null = the defaults). RLS: super admins and owners only.
     const row = check(
       await this.db
         .from("people_giving_settings")
-        .upsert({ person_id: personId, is_super_admin: on }, { onConflict: "person_id" })
+        .upsert({ person_id: personId, role }, { onConflict: "person_id" })
         .select("*")
         .single(),
-      "save super admin",
+      "save role",
     ) as PersonGivingRow;
     return toPersonGiving(row);
   }

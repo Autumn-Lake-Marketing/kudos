@@ -3,6 +3,8 @@ import { readMigrations } from "../db/migrations";
 import { createTestDatabase, SKIP_MESSAGE, TEST_DATABASE_URL, type TestDatabase } from "./harness";
 
 const MIGRATION = readMigrations().find((m) => m.file.includes("kudos_super_admins"))!;
+/** The flag moves into people_giving_settings.role there, so this suite runs on the database before it (test/db-pg/roles.test.ts covers after). */
+const ROLES_MIGRATION = readMigrations().find((m) => m.file.includes("kudos_roles_and_giving_mode"))!;
 const P = (n: number) => `7d000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
 const TZ = "Asia/Hebron";
 
@@ -26,7 +28,7 @@ describe.skipIf(!TEST_DATABASE_URL)("super admins (Postgres, many connections)",
   const reasons = (results: PromiseSettledResult<unknown>[]) => results.flatMap((r) => (r.status === "rejected" ? [String((r.reason as Error).message)] : []));
 
   beforeAll(async () => {
-    db = await createTestDatabase();
+    db = await createTestDatabase({ before: ROLES_MIGRATION.file });
     await db.service("update public.settings set points_enabled = true, monthly_allowance = 100, point_options = '{0,10,25,50}'");
   }, 120_000);
   afterAll(async () => db?.close());

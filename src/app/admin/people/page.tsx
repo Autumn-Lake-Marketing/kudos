@@ -1,12 +1,14 @@
 import { ActionForm } from "@/components/ActionForm";
-import { SuperAdminControl } from "@/components/admin/SuperAdminControl";
+import { RoleControl } from "@/components/admin/RoleControl";
 import { Avatar } from "@/components/Avatar";
 import { normalizeEmail } from "@/lib/auth/allowlist";
+import { canManageGiving } from "@/lib/auth/authorize";
 import { requireAdminPage } from "@/lib/auth/guards";
 import { formatBirthday, formatStartDate } from "@/lib/celebrations/dates";
 import { CSV_TEMPLATE } from "@/lib/celebrations/import";
 import { getUserStore } from "@/lib/data";
-import { SUPER_ADMIN_HELP } from "@/lib/points/giving";
+import type { KudosRole } from "@/lib/domain/types";
+import { countedRole, isKudosRole, KUDOS_ROLES, ROLE_HELP, ROLE_LABELS } from "@/lib/points/giving";
 import { importCelebrationsAction, savePersonDatesAction, syncSlackUsersAction } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -15,7 +17,9 @@ export default async function PeoplePage() {
   const admin = await requireAdminPage("/admin/people");
   const store = await getUserStore();
   const [people, celebrations, giving] = await Promise.all([store.listPeople(), store.listCelebrations(), store.listPersonGiving()]);
-  const superAdmins = new Set(giving.filter((g) => g.isSuperAdmin).map((g) => g.personId));
+  // Saved roles (what the picker shows); a role counts only for an active teammate (countedRole()).
+  const roles = new Map<string, KudosRole>(giving.flatMap((g) => (isKudosRole(g.role) && g.role !== "member" ? [[g.personId, g.role] as const] : [])));
+  const canChangeRoles = canManageGiving(admin);
   const myEmail = normalizeEmail(admin.email);
   const birthday = new Map(celebrations.filter((c) => c.kind === "birthday").map((c) => [c.personId, formatBirthday(c)]));
   const start = new Map(celebrations.filter((c) => c.kind === "work_anniversary").map((c) => [c.personId, formatStartDate(c)]));
@@ -51,9 +55,14 @@ export default async function PeoplePage() {
       <section className="card">
         <h2>Team ({visible.filter((p) => p.isActive).length} active)</h2>
         <p className="muted small">Birthdays are celebrated on Feb 28 in years without a Feb 29. Leave a field empty to remove it.</p>
-        <p className="muted small">
-          <strong>Super admin:</strong> {SUPER_ADMIN_HELP} Super admins can also use Kudos admin, including this page.
-        </p>
+        <ul className="muted small role-legend">
+          {KUDOS_ROLES.map((r) => (
+            <li key={r}>
+              <strong>{ROLE_LABELS[r]}:</strong> {ROLE_HELP[r]}
+            </li>
+          ))}
+        </ul>
+        {canChangeRoles ? null : <p className="muted small">Only super admins can change roles.</p>}
         {visible.length === 0 ? (
           <p className="muted empty">No people yet. Run the Slack user sync.</p>
         ) : (
@@ -64,14 +73,15 @@ export default async function PeoplePage() {
                   <Avatar person={p} />
                   <div>
                     <strong>{p.realName ?? p.displayName}</strong>
-                    {superAdmins.has(p.id) ? <span className="pill super-admin">Super admin</span> : null}
+                    {roles.get(p.id) === "super_admin" ? <span className="pill super-admin">Super admin</span> : null}
+                    {roles.get(p.id) === "admin" ? <span className="pill admin">Admin</span> : null}
                     {p.isActive ? null : <span className="pill">Inactive</span>}
                     <p className="muted small">
                       {p.email ?? "no email"} · {p.slackUserId ? `Slack ${p.slackUserId}` : "not linked to Slack"}
                     </p>
-                    {superAdmins.has(p.id) ? (
+                    {roles.has(p.id) ? (
                       <p className="muted small">
-                        {p.isActive && !p.isGuest ? SUPER_ADMIN_HELP : "Has no effect while they're inactive or a guest."}
+                        {countedRole(p, { role: roles.get(p.id) }) !== "member" ? ROLE_HELP[roles.get(p.id)!] : "Has no effect while they're inactive or a guest."}
                       </p>
                     ) : null}
                   </div>
@@ -87,7 +97,9 @@ export default async function PeoplePage() {
                     <input name="workStartDate" type="date" defaultValue={start.get(p.id) ?? ""} />
                   </label>
                 </ActionForm>
-                <SuperAdminControl person={p} on={superAdmins.has(p.id)} isMe={Boolean(p.email && normalizeEmail(p.email) === myEmail)} />
+                {canChangeRoles ? (
+                  <RoleControl person={p} role={roles.get(p.id) ?? "member"} isMe={Boolean(p.email && normalizeEmail(p.email) === myEmail)} />
+                ) : null}
               </li>
             ))}
           </ul>

@@ -69,11 +69,13 @@ function pointsSummary(prepared: PreparedKudos): string {
 }
 
 export const POINTS_LEFT_OFF_TEXT = "Points aren't turned on for you, so it went without points.";
+/** A member's points while admin-only point giving is on. */
+export const ADMINS_ONLY_POINTS_LEFT_OFF_TEXT = "Only admins can give points right now, so it went without points.";
 
 function sentText(prepared: PreparedKudos): string {
   const left =
     prepared.remainingAfter === null ? "" : ` You have ${pointsPhrase(prepared.remainingAfter)} left to give ${periodPhrase(prepared.period)}.`;
-  const dropped = prepared.pointsDropped ? ` ${POINTS_LEFT_OFF_TEXT}` : "";
+  const dropped = prepared.pointsDropped ? ` ${prepared.pointsDroppedAdminsOnly ? ADMINS_ONLY_POINTS_LEFT_OFF_TEXT : POINTS_LEFT_OFF_TEXT}` : "";
   return `:tada: Kudos sent to ${joinNames(prepared.recipients.map(mention))}${pointsSummary(prepared)}! It's posted in <#${prepared.channelId}>.${left}${dropped}`;
 }
 

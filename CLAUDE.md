@@ -120,14 +120,32 @@ lists, nothing from its "Out of scope".
   `rev`), points are re-read from the store. No "value" in user-facing copy: slash `#words` are
   message text; cards, DMs, feed and recap show no template line. Migrations apply in filename
   order (`20261117000100_message_templates.sql` after the review fixes).
-- Super admins: `people_giving_settings.is_super_admin` (set in Admin > People by
-  `setSuperAdminAction`, admins only). It counts only for an active, non-guest, non-bot teammate
-  (`isSuperAdmin()` in `src/lib/points/giving.ts`; `is_admin()` and `create_kudos_with_points()` in
-  `20261117000200_kudos_super_admins.sql`). They give unlimited points (`EffectiveGiving.unlimited`,
-  `AllowanceSummary.unlimited`; show `UNLIMITED_GIVING_TEXT`, never the numbers) and are admins:
-  pages and actions check `requireAdminPage()` / `assertAdmin()` (allowlist, then the flag through
-  the caller's own store, fail closed); never call `isAdminEmail()` alone for access, use
-  `isAdminUser()`. `savePersonGiving()` never writes the flag and `setSuperAdmin()` writes only it.
+- Roles: `people_giving_settings.role` (`member` / `admin` / `super_admin`; it replaced the
+  PR #10 `is_super_admin` flag in `20261117000300_kudos_roles_and_giving_mode.sql`), set in
+  Admin > People by `setRoleAction` (`assertSuperAdmin()`). A role counts only for an active,
+  non-guest, non-bot teammate (`countedRole()` / `countedGiving()` in `src/lib/points/giving.ts`;
+  `is_admin()`, `is_super_admin_user()` and `create_kudos_with_points()` in SQL). Owners =
+  `ADMIN_EMAILS` / `admin_allowlist`: super admin permissions (`AdminUser.access === "owner"`),
+  but their giving follows their own row's role. Admin and super admin get Kudos admin
+  (`requireAdminPage()` / `assertAdmin()`: allowlist, then the role through the caller's own
+  store, fail closed; never `isAdminEmail()` alone, use `isAdminUser()`). Super admins give
+  unlimited points (`EffectiveGiving.unlimited`, `AllowanceSummary.unlimited`; show
+  `UNLIMITED_GIVING_TEXT`, never the numbers). Only owners and super admins change limits, per-
+  person giving, resets, roles, the giving mode and points by hand (`adjustPointsAction`,
+  `bulkAdjustPointsAction`): actions call `assertSuperAdmin()` (pages use
+  `canManageGiving(user)` and show regular admins read-only with `ONLY_SUPER_ADMINS_LIMITS_TEXT`);
+  the database checks `is_super_admin_user()` (RLS on `people_giving_settings` and on `people`
+  writes, since roles are matched through the people row; the
+  `settings_giving_guard` trigger on the settings row's giving columns). `savePersonGiving()` never
+  writes the role and `setRole()` writes only it.
+- Giving mode: `settings.giving_mode` (`everyone` default / `admins_only`; labels
+  `GIVING_MODE_LABELS`, exactly "Admin-only point giving" / "Everyone point giving"). It goes into
+  `effectiveGiving()` through the defaults (`GivingDefaults.givingMode`, from the settings row or
+  `points_config()`), so the Slack form, `/kudos balance`, help, the home card and Admin > Points
+  agree: in admin-only mode a member can't give (`EffectiveGiving.adminsOnly`), admins keep their
+  own rules, super admins stay unlimited. A member's slash points go without points with
+  `ADMINS_ONLY_POINTS_LEFT_OFF_TEXT` (the giving-off behavior); `create_kudos_with_points()` refuses
+  them too.
 - Gift card codes are sealed with `sealGiftCode()` / read with `openGiftCode()`
   (`src/lib/points/gift-codes.ts`, `KUDOS_GIFT_CODE_KEY`); an unreadable one is never shown or
   sent. CSV exports never include street, postal code or phone.

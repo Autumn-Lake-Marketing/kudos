@@ -52,6 +52,8 @@ export interface PreparedKudos {
    * kudos. The database would refuse them anyway.
    */
   pointsDropped: boolean;
+  /** Why: admin-only point giving is on and they're a member (otherwise their switch is off). */
+  pointsDroppedAdminsOnly: boolean;
 }
 
 export const GIVER_OUTSIDER_MESSAGE =
@@ -117,9 +119,12 @@ export async function prepareKudos(deps: KudosDeps, draft: KudosDraft): Promise<
   // Plain kudos never touch points, so with points off (or 0 points) this is the Phase 1 path.
   let remainingAfter: number | null = null;
   let pointsDropped = false;
+  // The company giving mode is in `settings`: in admin-only mode a member can't give points.
   const giving = effectiveGiving(settings, totalPoints > 0 ? countedGiving(giver, await deps.store.getPersonGiving(giver.id)) : null);
+  const pointsDroppedAdminsOnly = totalPoints > 0 && !giving.canGive && giving.adminsOnly;
   if (totalPoints > 0 && !giving.canGive) {
-    // Giving is off for them: send it as a plain kudos and say so, rather than refusing it.
+    // Giving is off for them (their switch, or admin-only point giving): send it as a plain
+    // kudos and say so, rather than refusing it.
     requestedPoints = requestedPoints.map(() => 0);
     totalPoints = 0;
     pointsDropped = true;
@@ -152,6 +157,7 @@ export async function prepareKudos(deps: KudosDeps, draft: KudosDraft): Promise<
     remainingAfter,
     period: giving.period,
     pointsDropped,
+    pointsDroppedAdminsOnly,
   };
 }
 

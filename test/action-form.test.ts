@@ -55,7 +55,7 @@ let root: Root;
 
 function render(
   action: (prev: ActionResult, formData: FormData) => Promise<ActionResult>,
-  extra: { resetOnSuccess?: boolean; requestKey?: string; confirmText?: string } = {},
+  extra: { resetOnSuccess?: boolean; requestKey?: string; confirmText?: string; confirmByField?: { name: string; texts: Record<string, string> } } = {},
   fields: ReactNode[] = [createElement("input", { key: "a", name: "amount", defaultValue: "50" }), createElement("input", { key: "r", name: "reason", defaultValue: "Prize never arrived" })],
 ) {
   act(() => {
@@ -145,6 +145,50 @@ describe("ActionForm", () => {
       expect(calls).toBe(1);
       expect(status()).toBe("Saved.");
       expect(asked).toEqual(["Make Maya a super admin?", "Make Maya a super admin?"]);
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+
+  it("with confirmByField it asks the question for the value picked (Cancel sends nothing); the saved value sends without asking", async () => {
+    const sent: string[] = [];
+    const answers = [false, true];
+    const asked: string[] = [];
+    const confirm = vi.spyOn(window, "confirm").mockImplementation((text?: string) => {
+      asked.push(String(text));
+      return answers.shift() ?? false;
+    });
+    try {
+      render(
+        async (_prev, formData) => {
+          sent.push(String(formData.get("role")));
+          return { ok: true, message: "Saved." };
+        },
+        { confirmByField: { name: "role", texts: { admin: "Make Maya an admin?", super_admin: "Make Maya a super admin?" } } },
+        [
+          createElement(
+            "select",
+            { key: "role", name: "role", defaultValue: "member" },
+            ...["member", "admin", "super_admin", "constructor"].map((v) => createElement("option", { key: v, value: v }, v)),
+          ),
+        ],
+      );
+      const select = () => container.querySelector<HTMLSelectElement>('select[name="role"]')!;
+      // The saved value (no text): no question.
+      await submit();
+      expect(asked).toEqual([]);
+      expect(sent).toEqual(["member"]);
+      select().value = "super_admin";
+      await submit();
+      expect(sent).toEqual(["member"]);
+      await submit();
+      expect(asked).toEqual(["Make Maya a super admin?", "Make Maya a super admin?"]);
+      expect(sent).toEqual(["member", "super_admin"]);
+      // A value that only looks like a key (inherited from Object) never asks with junk.
+      select().value = "constructor";
+      await submit();
+      expect(asked).toHaveLength(2);
+      expect(sent.at(-1)).toBe("constructor");
     } finally {
       confirm.mockRestore();
     }

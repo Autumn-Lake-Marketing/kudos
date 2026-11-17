@@ -261,32 +261,74 @@ celebrated on Feb 28 in other years. Admins can turn either job off in Settings.
 
 ## Admins
 
-Admin access is limited to the three emails above, plus any [super admins](#super-admins). The
-list lives in one place, [`src/lib/auth/allowlist.ts`](src/lib/auth/allowlist.ts), and the
-database gets the same list from a migration (a test checks they match). To change admins, edit
-both in one pull request.
+Admin access is limited to the three emails above (the **owners**), plus anyone given the
+[Admin or Super admin role](#roles-member-admin-super-admin). The owners list lives in one place,
+[`src/lib/auth/allowlist.ts`](src/lib/auth/allowlist.ts), and the database gets the same list
+from a migration (a test checks they match). To change owners, edit both in one pull request.
 Everyone else who signs in with Google and is in the team directory (synced from Slack) sees
 their own kudos and the team feed.
 
+### Roles: Member, Admin, Super admin
+
+Every active teammate has a role, picked in **Admin → People** (the **Role** list on their row,
+then **Save role** and OK):
+
+- **Member** (the default): sends kudos, and gives points within their limit when everyone can
+  give points.
+- **Admin** (a department head): uses Kudos admin (prizes, redemptions, templates, people,
+  analytics) and gives points within the limit a super admin sets for them, in both giving modes.
+- **Super admin** (the boss): everything an admin can do, plus unlimited points to give (see
+  [Super admins](#super-admins)). **Only super admins change** anyone's giving limits, reset
+  periods and per-person giving on/off, reset allowances, the company giving mode, roles, and
+  add or take away points by hand (Admin → Points → Give points), and only they edit people rows
+  directly in the database (a role is matched to a sign-in through that row).
+- **Owners** (the allowlist above) can do everything a super admin can, so nobody is ever locked
+  out and the first super admin can be named. They give points by their own row's role like
+  everyone else (no unlimited giving unless their row is Super admin).
+
+Regular admins see the limits read-only, with "Only super admins can change point limits.", roles
+without the picker, and no Give points forms. A role counts only for an active teammate who isn't a guest or a bot,
+signed in with Google under the same email; guests, bots and people who left can only be
+members. The role is `people_giving_settings.role`; the database checks the same rules
+(`is_admin()`, `is_super_admin_user()`, row level security and a settings trigger), so the
+server actions and the database both refuse a regular admin.
+
+### Who can give points (Admin → Settings → Point giving)
+
+A two-option toggle, super admins and owners only:
+
+- **Admin-only point giving**: "Only admins and super admins can give points. Everyone can still
+  send kudos without points." Members get no points field in the Slack form, `/kudos balance`
+  shows what they can spend and have received (no "left to give"), and `/kudos @x +10` from a
+  member goes without points with "Only admins can give points right now, so it went without
+  points." Admins keep their own allowance and reset period; super admins stay unlimited. The
+  database refuses a member's points too, so nothing is ever posted half-way.
+- **Everyone point giving** (the default): "Everyone can give points within their limit."
+  Exactly the behavior before roles: per-person switches, limits, super admins unlimited.
+
 ### Super admins
 
-An admin can make any active teammate a **super admin** in **Admin → People** (**Make super
-admin**, then OK; **Remove super admin** to undo, yourself included). A super admin:
+A super admin or owner can make any active teammate a **super admin** in **Admin → People**
+(pick **Super admin** in their Role list, **Save role**, then OK; pick **Member** or **Admin**
+to undo, yourself included). A super admin:
 
 - **Can give any number of points.** No allowance or reset period applies, and their own giving
   switch and the company default don't either. Every other rule stays: points must be on, each
   amount must be one of the point options, never to yourself, guests can't take part, and a
   repeated Slack request still saves once. Their points go into the ledger like anyone's.
-- **Has admin access** to the website, like the allowlist (the flag counts only while they're an
-  active teammate, not a guest or a bot, signed in with Google under the same email).
+- **Has admin access** to the website, like the allowlist, and is one of the only people who can
+  change limits, roles and the giving mode (the role counts only while they're an active
+  teammate, not a guest or a bot, signed in with Google under the same email).
 - Sees **"Unlimited points to give"** in the Slack form and in `/kudos balance`, and **Left to
   give: Unlimited** on the home page. Admin → People shows a **Super admin** badge; their row in
   Admin → Points → Who can give has no allowance fields (it says "Unlimited points to give");
   the Balances table says **Unlimited**.
 
-The flag is `people_giving_settings.is_super_admin` (migration
-`20261117000200_kudos_super_admins.sql`); only admins can change it (row level security and the
-server action both check). Turning it off brings back the person's own allowance settings.
+It started as the flag `people_giving_settings.is_super_admin` (migration
+`20261117000200_kudos_super_admins.sql`); the roles migration
+(`20261117000300_kudos_roles_and_giving_mode.sql`) turns that flag into the role. Only super
+admins and owners can change it (row level security and the server action both check). Changing
+the role back brings back the person's own allowance settings.
 
 ## Points and the prize shop
 
@@ -358,7 +400,11 @@ in **Admin → Points**.
   - **Who can give:** one row per person: a **Giving on** switch and, while it's on, their own
     amount and reset period; leave them blank for the company default; **Save** per row, **Reset
     now** gives them a fresh allowance. A [super admin](#super-admins)'s row just says
-    "Unlimited points to give" (change it in Admin → People).
+    "Unlimited points to give" (roles are set in Admin → People). Only super admins and owners
+    can change these; regular admins see them read-only. With admin-only point giving, a
+    member's row says so (their own settings apply again with everyone point giving).
+- **Admin → Settings → Point giving:** [who can give points](#who-can-give-points-admin--settings--point-giving)
+  (super admins and owners).
 - **Admin → Settings → Points & prizes:** turn points on or off; the giving defaults for anyone
   without their own setting (giving on or off, the allowance amount, and how often it resets:
   weekly, every two weeks, monthly, quarterly, or manual); the point options, the leaderboard,
@@ -680,6 +726,38 @@ for `feat/kudos-super-admins`.
 
 No new environment variables or Slack settings are needed.
 
+## Turning on roles and admin-only point giving for staging (Avi)
+
+Nothing here has been applied or deployed, and `vercel.json` turns off automatic Vercel builds
+for `feat/kudos-giving-mode`.
+
+1. **Database first.** In the staging Supabase **SQL Editor**, run
+   `20261117000300_kudos_roles_and_giving_mode.sql` (after
+   `20261117000200_kudos_super_admins.sql`; its live name is `kudos_roles_and_giving_mode`). It
+   adds `people_giving_settings.role` (anyone you made a super admin stays one; everyone else is
+   a member), turns the old `is_super_admin` flag into that role and drops the flag, adds
+   `settings.giving_mode` (starts as **Everyone point giving**, today's behavior), lets only super
+   admins and owners change limits, roles and the mode, and makes `create_kudos_with_points()`
+   follow the mode. It keeps every row and is safe to run twice. Deploy the code right after:
+   until then the old site shows super admins without their badge (the database already treats
+   them as super admins).
+2. **Then the code:** merge this branch into the Phase 1 branch so staging redeploys with it.
+3. **Try it** (with open access you're an owner, so everything is available):
+   - **Admin → People:** make a test teammate **Admin** and another **Super admin** (Save role,
+     OK). Their badges show.
+   - **Admin → Settings → Point giving:** pick **Admin-only point giving**, **Save point giving**,
+     OK.
+   - In Slack as a **member**: the Give kudos form has no points field, `/kudos balance` has no
+     "left to give", and `/kudos @someone +10 thanks` goes without points and says why.
+   - As the **admin**: the form offers points up to their allowance; past it, it's refused. As the
+     **super admin**: "Unlimited points to give".
+   - Sign in as the admin (a Google account with their email): Admin → Settings and Admin →
+     Points show the limits read-only with "Only super admins can change point limits.", and
+     Admin → People has no role picker.
+   - Switch back to **Everyone point giving**: everything is as before.
+
+No new environment variables or Slack settings are needed.
+
 ## Trying Phase 2 on staging (later)
 
 Nothing from Phase 2 has been applied to the staging database or deployed. The Phase 2 branch
@@ -773,5 +851,5 @@ npm run build && npm run lint && npm run typecheck && npm test
 | Prize shop and redemptions | `src/app/{prizes,redemptions,leaderboard}`, `src/app/admin/{prizes,redemptions,points}` |
 | Fulfillment providers | `src/lib/fulfillment` (manual, Tremendous in `tremendous/` with the gift card catalog in `catalog.ts`, Printful stub) |
 | Data access | `src/lib/data` (Supabase, or in-memory for tests and demo) |
-| Database | `supabase/migrations` (Phase 2: `20261110…`, Tremendous: `20261111000100…`, giving controls: `20261111000200…`, admin polish: `20261112…`, round 3: `20261115000100…`, review fixes: `20261116…`, message templates: `20261117000100…`, super admins: `20261117000200…`, not applied yet), `supabase/seed.sql` |
+| Database | `supabase/migrations` (Phase 2: `20261110…`, Tremendous: `20261111000100…`, giving controls: `20261111000200…`, admin polish: `20261112…`, round 3: `20261115000100…`, review fixes: `20261116…`, message templates: `20261117000100…`, super admins: `20261117000200…`, roles and giving mode: `20261117000300…`, not applied yet), `supabase/seed.sql` |
 | Slack app | `slack/manifest.yml` |

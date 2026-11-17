@@ -26,7 +26,8 @@ export interface TestDatabase {
   close(): Promise<void>;
 }
 
-export async function createTestDatabase(): Promise<TestDatabase> {
+/** `before`: stop at that migration file (a suite covering an earlier migration on its own). */
+export async function createTestDatabase(options: { before?: string } = {}): Promise<TestDatabase> {
   const admin = new pg.Client({ connectionString: TEST_DATABASE_URL! });
   await admin.connect();
   const name = `kudos_test_${randomBytes(6).toString("hex")}`;
@@ -38,7 +39,10 @@ export async function createTestDatabase(): Promise<TestDatabase> {
   const setup = new pg.Client({ connectionString: url.toString() });
   await setup.connect();
   await setup.query(SUPABASE_STUB);
-  for (const m of readMigrations()) await setup.query(m.sql);
+  for (const m of readMigrations()) {
+    if (m.file === options.before) break;
+    await setup.query(m.sql);
+  }
   await setup.end();
 
   const pool = new pg.Pool({ connectionString: url.toString(), max: 16 });

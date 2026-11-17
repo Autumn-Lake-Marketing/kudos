@@ -576,6 +576,60 @@ input[type="file"] {
   color: var(--brand-ink);
 }
 
+/* Admin > People: a department head (admin role). */
+.pill.admin {
+  background: var(--brand-wash);
+  border: 1px solid var(--brand);
+}
+
+/* Admin > Settings: the two-option point giving toggle. */
+.mode-toggle {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 0.5rem;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+
+.mode-option {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.mode-option:has(input:checked) {
+  border-color: var(--brand);
+  background: var(--brand-wash);
+}
+
+.mode-option > span {
+  display: grid;
+  gap: 0.2rem;
+}
+
+/* Admin > Settings: giving limits a regular admin can see but not change. */
+.read-only-limits {
+  display: grid;
+  gap: 0.15rem;
+  margin: 0;
+}
+
+.read-only-limits dt {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.read-only-limits dd {
+  margin: 0 0 0.4rem;
+  font-weight: 500;
+}
+
 .avatar {
   border-radius: 50%;
   flex: none;

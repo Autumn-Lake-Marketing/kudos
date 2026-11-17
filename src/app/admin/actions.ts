@@ -1,21 +1,25 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { assertAdmin } from "@/lib/auth/guards";
+import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
+import { assertAdmin, assertSuperAdmin } from "@/lib/auth/guards";
 import { savePersonDates } from "@/lib/celebrations/admin";
 import { applyCelebrationImport, planCelebrationImport } from "@/lib/celebrations/import";
 import { runDailyCelebrations } from "@/lib/celebrations/run";
 import { checkTemplateForm, templateSaveError } from "@/lib/kudos/templates";
 import { appTimezone } from "@/lib/config";
 import { getAdminDeps, getPointsWriter } from "@/lib/data";
+import type { KudosRole } from "@/lib/domain/types";
 import { syncSlackUsers } from "@/lib/people/sync";
+import { isKudosRole, isSuperAdmin, leavesNoSuperAdmin } from "@/lib/points/giving";
 import type { JobResult } from "@/lib/recap/run";
 import { runWeeklyRecap } from "@/lib/recap/run";
 import { blocksToPlainText } from "@/lib/slack/mrkdwn";
 import { parseIsoDate, startOfZonedDay } from "@/lib/time/zoned";
 
-// Every action starts with assertAdmin(): the allowlist check runs server-side on each call,
-// independent of what the page rendered. Writes also go through the admin's RLS-scoped session.
+// Every action starts with assertAdmin() (or assertSuperAdmin() for roles): the check runs
+// server-side on each call, independent of what the page rendered. Writes also go through the
+// admin's RLS-scoped session.
 
 export type ActionResult = { ok: boolean; message: string; details?: string[]; preview?: string } | null;
 
@@ -87,46 +91,58 @@ export async function savePersonDatesAction(_prev: ActionResult, formData: FormD
 }
 
 /**
- * Turns someone's super admin flag on or off (Admin > People). `superAdmin` is the state to set
- * ("on" / "off"), not a toggle, so sending the same form twice can't flip it back. Only an
- * active teammate (not a guest or a bot) can be made one; anyone can be turned off, yourself
- * included (you keep admin only if your email is on the allowlist). The write goes through the
- * admin's RLS-scoped store, where only admins may change people_giving_settings.
+ * Sets someone's role (Admin > People): Member, Admin or Super admin. Super admins and owners
+ * only (assertSuperAdmin(); the database's policies say the same). `role` is the state to set, so
+ * sending the same form twice changes nothing more. Only an active teammate (not a guest or a bot)
+ * can be given admin or super admin; anyone can be made a member, yourself included (you keep
+ * admin only if your email is on the allowlist). The last super admin can't be changed while
+ * there's no owner (leavesNoSuperAdmin(); owners always exist today).
  */
-export async function setSuperAdminAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
-  await assertAdmin();
+export async function setRoleAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  await assertSuperAdmin();
   const personId = text(formData, "personId");
   if (!personId) return { ok: false, message: "Missing person." };
-  const value = text(formData, "superAdmin");
-  if (value !== "on" && value !== "off") return { ok: false, message: "Choose whether they're a super admin." };
-  const on = value === "on";
+  const role = text(formData, "role");
+  if (!isKudosRole(role)) return { ok: false, message: "Choose a role: Member, Admin or Super admin." };
   let name = "them";
   let hasEmail = true;
+  let before: KudosRole = "member";
   try {
     const { store } = await getAdminDeps();
     const person = await store.getPerson(personId);
     if (!person) return { ok: false, message: "That person isn't in the directory anymore." };
     name = person.realName ?? person.displayName;
     hasEmail = Boolean(person.email);
-    if (on && (!person.isActive || person.isGuest || person.isBot)) {
-      return { ok: false, message: `${name} isn't an active teammate (guests, bots and people who left can't be super admins).` };
+    if (role !== "member" && (!person.isActive || person.isGuest || person.isBot)) {
+      return { ok: false, message: `${name} isn't an active teammate (guests, bots and people who left can only be members).` };
     }
-    await store.setSuperAdmin(personId, on);
+    before = (await store.getPersonGiving(personId))?.role ?? "member";
+    if (before === role) return { ok: true, message: `${name} is already ${role === "member" ? "a member" : role === "admin" ? "an admin" : "a super admin"}.` };
+    if (before === "super_admin" && ADMIN_EMAILS.length === 0) {
+      const supers = (await store.listPersonGiving()).filter((g) => g.role === "super_admin");
+      const people = await Promise.all(supers.map((g) => store.getPerson(g.personId)));
+      const superAdminIds = supers.filter((g, i) => isSuperAdmin(people[i], g)).map((g) => g.personId);
+      if (leavesNoSuperAdmin({ ownerCount: ADMIN_EMAILS.length, superAdminIds, personId, role })) {
+        return { ok: false, message: `${name} is the last super admin. Make someone else a super admin first.` };
+      }
+    }
+    await store.setRole(personId, role);
   } catch (error) {
     return { ok: false, message: `Couldn't save: ${errorMessage(error)}` };
   }
   revalidatePath("/admin/people");
   revalidatePath("/admin/points");
+  revalidatePath("/admin/settings");
   revalidatePath("/", "layout");
-  return {
-    ok: true,
-    message: !on
-      ? `${name} is no longer a super admin.`
-      : hasEmail
-        ? `${name} is now a super admin: unlimited points to give, and admin access.`
-        : // Admin access matches their email to their Google sign-in.
-          `${name} is now a super admin: unlimited points to give. They have no email in the directory, so no admin access.`,
-  };
+  // Admin access matches their email to their Google sign-in.
+  const noAdmin = " They have no email in the directory, so no admin access.";
+  if (role === "super_admin") {
+    return { ok: true, message: hasEmail ? `${name} is now a super admin: unlimited points to give, and admin access.` : `${name} is now a super admin: unlimited points to give.${noAdmin}` };
+  }
+  if (role === "admin") {
+    return { ok: true, message: hasEmail ? `${name} is now an admin: Kudos admin, and points within their limit.` : `${name} is now an admin: points within their limit.${noAdmin}` };
+  }
+  return { ok: true, message: before === "super_admin" ? `${name} is no longer a super admin (now a member).` : `${name} is now a member.` };
 }
 
 export async function importCelebrationsAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {

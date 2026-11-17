@@ -30,7 +30,7 @@ async function withPeople() {
 }
 
 async function makeSuper(store: Store, slackId = "U0GIVER") {
-  await store.setSuperAdmin(personId(store, slackId), true);
+  await store.setRole(personId(store, slackId), "super_admin");
 }
 
 /** Opens the form (via the message shortcut) and returns its points block, if any. */
@@ -138,7 +138,7 @@ describe("super admins in Slack", () => {
     expect((await send(deps, "<@U0BOB> +25 thanks")).text).toBe("That's 25 points, but you have 20 points left to give this month.");
     await makeSuper(store);
     await send(deps, "<@U0BOB> +50 thanks");
-    await store.setSuperAdmin(personId(store, "U0GIVER"), false);
+    await store.setRole(personId(store, "U0GIVER"), "member");
     expect((await send(deps, "<@U0BOB> +10 thanks")).text).toBe("That's 10 points, but you have 0 points left to give this month.");
     expect((await send(deps, "balance")).text).toContain("*0 of 20* points left to give this month");
   });

@@ -17,13 +17,13 @@ export interface PointsSnapshot {
 }
 
 /**
- * A person's effective giving setting: their own values over the company defaults. A super admin
- * flag counts only while they're an active teammate (countedGiving()); their person row is read
- * only when the flag is on.
+ * A person's effective giving setting: their own values over the company defaults, and the
+ * company giving mode. An admin or super admin role counts only while they're an active teammate
+ * (countedGiving()); their person row is read only when they have one of those roles.
  */
 export async function givingFor(store: KudosStore, personId: string, defaults?: GivingDefaults): Promise<EffectiveGiving> {
   const [config, own] = await Promise.all([defaults ? Promise.resolve(defaults) : store.getPointsConfig(), store.getPersonGiving(personId)]);
-  return effectiveGiving(config, own?.isSuperAdmin ? countedGiving(await store.getPerson(personId), own) : own);
+  return effectiveGiving(config, own?.role && own.role !== "member" ? countedGiving(await store.getPerson(personId), own) : own);
 }
 
 /**
