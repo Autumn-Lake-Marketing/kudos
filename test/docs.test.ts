@@ -80,6 +80,19 @@ describe("vercel.json crons", () => {
     expect(read("CLAUDE.md")).toContain("is_super_admin");
   });
 
+  it("the roles and giving mode migration is documented for staging (README, supabase/README.md) and in CLAUDE.md", () => {
+    const file = "20261117000300_kudos_roles_and_giving_mode.sql";
+    expect(existsSync(path.join(root, "supabase", "migrations", file))).toBe(true);
+    expect(read("README.md")).toContain("## Turning on roles and admin-only point giving for staging (Avi)");
+    expect(read("README.md")).toContain(file);
+    expect(read("README.md")).toContain("### Roles: Member, Admin, Super admin");
+    expect(read("README.md")).toContain("**Admin-only point giving**");
+    expect(read("README.md")).toContain("**Everyone point giving**");
+    expect(read("supabase/README.md")).toContain(file);
+    expect(read("CLAUDE.md")).toContain("people_giving_settings.role");
+    expect(read("CLAUDE.md")).toContain("assertSuperAdmin()");
+  });
+
   it("every cron path is a route guarded by the cron secret", () => {
     for (const cron of crons) {
       const file = path.join(root, "src", "app", ...cron.path.split("/").filter(Boolean), "route.ts");
