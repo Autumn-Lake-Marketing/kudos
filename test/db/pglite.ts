@@ -2,10 +2,20 @@ import { PGlite } from "@electric-sql/pglite";
 import { readMigrations, readSeed } from "./migrations";
 import { SUPABASE_STUB } from "./supabase-stub";
 
-export async function createDatabase(options: { seed?: boolean } = {}): Promise<PGlite> {
+/**
+ * A database with every migration applied (and the seed, if asked). `before`: stop at that
+ * migration file, for a suite that covers an earlier migration on its own (the database as it was
+ * before a later one changed the same tables).
+ */
+export async function createDatabase(options: { seed?: boolean; before?: string } = {}): Promise<PGlite> {
   const db = await PGlite.create();
   await db.exec(SUPABASE_STUB);
-  for (const m of readMigrations()) await db.exec(m.sql);
+  const migrations = readMigrations();
+  if (options.before && !migrations.some((m) => m.file === options.before)) throw new Error(`No migration ${options.before}`);
+  for (const m of migrations) {
+    if (m.file === options.before) break;
+    await db.exec(m.sql);
+  }
   if (options.seed) await db.exec(readSeed());
   return db;
 }
