@@ -1,7 +1,6 @@
 import "server-only";
-import { isAdminEmail } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
-import { requireUserPage } from "@/lib/auth/guards";
+import { isAdminUser, requireUserPage } from "@/lib/auth/guards";
 import { getUserStore } from "@/lib/data";
 import type { KudosStore } from "@/lib/data/store";
 import type { Person, PointsConfig } from "@/lib/domain/types";
@@ -11,6 +10,7 @@ export interface ShopContext {
   store: KudosStore;
   /** The signed-in teammate in the directory, if their email matches one. */
   me: Person | null;
+  /** Allowlisted, or a super admin (the same check as the admin pages). */
   isAdmin: boolean;
   config: PointsConfig;
 }
@@ -19,9 +19,10 @@ export interface ShopContext {
 export async function getShopContext(next: string): Promise<ShopContext> {
   const user = await requireUserPage(next);
   const store = await getUserStore();
-  const [me, config] = await Promise.all([
+  const [me, config, isAdmin] = await Promise.all([
     user.email ? store.getPersonByEmail(user.email) : Promise.resolve(null),
     store.getPointsConfig(),
+    isAdminUser(user),
   ]);
-  return { user, store, me: me?.isActive ? me : null, isAdmin: isAdminEmail(user.email), config };
+  return { user, store, me: me?.isActive ? me : null, isAdmin, config };
 }

@@ -121,6 +121,8 @@ interface PersonGivingRow {
   allowance: number | null;
   reset_period: AllowancePeriod | null;
   manual_reset_at: string | null;
+  /** Missing before the super admins migration (select * still works): off. */
+  is_super_admin?: boolean | null;
 }
 
 /** What points_config() returns (members may call it; settings itself is admins only). */
@@ -273,6 +275,7 @@ function toPersonGiving(r: PersonGivingRow): PersonGiving {
     allowance: r.allowance,
     resetPeriod: r.reset_period,
     manualResetAt: date(r.manual_reset_at),
+    isSuperAdmin: r.is_super_admin === true,
   };
 }
 
@@ -802,6 +805,20 @@ export class SupabaseStore implements KudosStore {
         .select("*")
         .single(),
       "save giving settings",
+    ) as PersonGivingRow;
+    return toPersonGiving(row);
+  }
+
+  async setSuperAdmin(personId: string, on: boolean) {
+    // Only the flag is sent, so an existing row keeps its switch, amount, period and last reset
+    // (a new row leaves them null = the defaults). RLS: admins only.
+    const row = check(
+      await this.db
+        .from("people_giving_settings")
+        .upsert({ person_id: personId, is_super_admin: on }, { onConflict: "person_id" })
+        .select("*")
+        .single(),
+      "save super admin",
     ) as PersonGivingRow;
     return toPersonGiving(row);
   }

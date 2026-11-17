@@ -111,6 +111,12 @@ export interface PersonGiving {
   resetPeriod: AllowancePeriod | null;
   /** Their last "reset now". */
   manualResetAt: Date | null;
+  /**
+   * Super admin (set by admins in Admin > People): can give any number of points, with no
+   * allowance or reset period (their switch and amount are kept for if it's turned off), and has
+   * admin access. Only counts for an active teammate who isn't a guest or a bot. Missing = off.
+   */
+  isSuperAdmin?: boolean;
 }
 
 // ---------------------------------------------------------------------------

@@ -3,7 +3,7 @@ import { PointsRuleError, type KudosStore, type SavedKudos } from "@/lib/data/st
 import type { Kudos, KudosSource, Person } from "@/lib/domain/types";
 import { ensurePeople, outsider, workspaceOrUnknown } from "@/lib/people/sync";
 import type { AllowancePeriod } from "@/lib/domain/types";
-import { effectiveGiving } from "@/lib/points/giving";
+import { countedGiving, effectiveGiving } from "@/lib/points/giving";
 import { checkGive } from "@/lib/points/math";
 import { givingAllowance } from "@/lib/points/service";
 import { kudosCard, kudosDm } from "@/lib/slack/cards";
@@ -43,7 +43,7 @@ export interface PreparedKudos {
   /** Points for each recipient, aligned with `recipients`. All zero for plain kudos. */
   points: number[];
   totalPoints: number;
-  /** Giver's allowance left after this kudos; null when no points are attached. */
+  /** Giver's allowance left after this kudos; null when no points are attached or they're a super admin (unlimited). */
   remainingAfter: number | null;
   /** The giver's reset period (for "left to give this week"). */
   period: AllowancePeriod;
@@ -117,7 +117,7 @@ export async function prepareKudos(deps: KudosDeps, draft: KudosDraft): Promise<
   // Plain kudos never touch points, so with points off (or 0 points) this is the Phase 1 path.
   let remainingAfter: number | null = null;
   let pointsDropped = false;
-  const giving = effectiveGiving(settings, totalPoints > 0 ? await deps.store.getPersonGiving(giver.id) : null);
+  const giving = effectiveGiving(settings, totalPoints > 0 ? countedGiving(giver, await deps.store.getPersonGiving(giver.id)) : null);
   if (totalPoints > 0 && !giving.canGive) {
     // Giving is off for them: send it as a plain kudos and say so, rather than refusing it.
     requestedPoints = requestedPoints.map(() => 0);
@@ -133,9 +133,11 @@ export async function prepareKudos(deps: KudosDeps, draft: KudosDraft): Promise<
       remaining: allowance.remaining,
       canGive: giving.canGive,
       period: giving.period,
+      unlimited: giving.unlimited,
     });
     if (!check.ok) return fail(check.problem === "self" ? "recipients" : "points", check.message);
-    remainingAfter = allowance.remaining - totalPoints;
+    // A super admin has no "left to give" to report.
+    remainingAfter = giving.unlimited ? null : allowance.remaining - totalPoints;
   }
 
   return {

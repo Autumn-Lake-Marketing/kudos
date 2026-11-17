@@ -57,7 +57,7 @@ describe("vercel.json crons", () => {
     ]);
   });
 
-  it("the Phase 2, Tremendous, giving-controls, admin-polish, round-3 polish, review-fixes and message-templates branches never deploy on their own (they need their migrations applied first)", () => {
+  it("the Phase 2, Tremendous, giving-controls, admin-polish, round-3 polish, review-fixes, message-templates and super-admins branches never deploy on their own (they need their migrations applied first)", () => {
     const config = JSON.parse(read("vercel.json")) as { git?: { deploymentEnabled?: Record<string, boolean> } };
     expect(config.git?.deploymentEnabled?.["feat/kudos-phase2"]).toBe(false);
     expect(config.git?.deploymentEnabled?.["feat/kudos-tremendous"]).toBe(false);
@@ -66,6 +66,17 @@ describe("vercel.json crons", () => {
     expect(config.git?.deploymentEnabled?.["feat/kudos-round3-polish"]).toBe(false);
     expect(config.git?.deploymentEnabled?.["feat/kudos-review-fixes"]).toBe(false);
     expect(config.git?.deploymentEnabled?.["feat/kudos-message-templates"]).toBe(false);
+    expect(config.git?.deploymentEnabled?.["feat/kudos-super-admins"]).toBe(false);
+  });
+
+  it("the super admins migration is documented for staging (README, supabase/README.md) and in CLAUDE.md", () => {
+    const file = "20261117000200_kudos_super_admins.sql";
+    expect(existsSync(path.join(root, "supabase", "migrations", file))).toBe(true);
+    expect(read("README.md")).toContain("## Turning on super admins for staging (Avi)");
+    expect(read("README.md")).toContain(file);
+    expect(read("README.md")).toContain("### Super admins");
+    expect(read("supabase/README.md")).toContain(file);
+    expect(read("CLAUDE.md")).toContain("is_super_admin");
   });
 
   it("every cron path is a route guarded by the cron secret", () => {

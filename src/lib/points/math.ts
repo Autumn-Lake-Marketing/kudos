@@ -59,6 +59,11 @@ export function allowanceUsed(ledger: LedgerEntry[], giverId: string, window: { 
 }
 
 export interface AllowanceSummary {
+  /**
+   * A super admin: no allowance and no window, so `allowance`, `used` and `remaining` are 0 and
+   * `resetsOn` is null. Show "Unlimited" (UNLIMITED_GIVING_TEXT), never the numbers.
+   */
+  unlimited?: boolean;
   allowance: number;
   used: number;
   /** Never negative, even if the allowance was lowered mid-period. No rollover. */
@@ -80,9 +85,15 @@ export function allowanceSummary(
   timeZone: string,
 ): AllowanceSummary {
   const g = typeof giving === "number" ? monthlyGiving(giving) : giving;
+  if (g.unlimited) return unlimitedSummary(g.period);
   const window = allowanceWindow(now, timeZone, g.period, g.resetAt);
   const used = allowanceUsed(ledger, giverId, window);
   return { allowance: g.allowance, used, remaining: Math.max(0, g.allowance - used), period: g.period, resetsOn: window.resetsOn };
+}
+
+/** A super admin's "allowance": unlimited, nothing counted. */
+export function unlimitedSummary(period: AllowancePeriod): AllowanceSummary {
+  return { unlimited: true, allowance: 0, used: 0, remaining: 0, period, resetsOn: null };
 }
 
 // ---------------------------------------------------------------------------
@@ -158,7 +169,7 @@ export const GIVING_OFF_MESSAGE = "Giving points isn't turned on for you, so kud
  * Can `giverId` attach these per-recipient points? Plain kudos (all zero) always pass, even
  * with points turned off or giving off for them. `remaining` is the giver's allowance left in
  * the current window (`period`, monthly if left out); `canGive` is their giving switch (on if
- * left out).
+ * left out). `unlimited` (a super admin): no allowance check; every other check still applies.
  */
 export function checkGive(input: {
   giverId: string;
@@ -167,6 +178,7 @@ export function checkGive(input: {
   remaining: number;
   canGive?: boolean;
   period?: AllowancePeriod;
+  unlimited?: boolean;
 }): GiveCheck {
   if (input.recipients.some((r) => r.personId === input.giverId)) {
     return { ok: false, problem: "self", message: "You can't give kudos or points to yourself. Pick a teammate instead." };
@@ -176,7 +188,7 @@ export function checkGive(input: {
   if (!input.config.pointsEnabled) {
     return { ok: false, problem: "points_off", message: "Points are turned off right now, so kudos can't carry points. Send it without points." };
   }
-  if (input.canGive === false) return { ok: false, problem: "giving_off", message: GIVING_OFF_MESSAGE };
+  if (input.canGive === false && !input.unlimited) return { ok: false, problem: "giving_off", message: GIVING_OFF_MESSAGE };
   if (input.recipients.some((r) => !Number.isInteger(r.amount) || r.amount < 0 || (r.amount > 0 && !input.config.pointOptions.includes(r.amount)))) {
     return {
       ok: false,
@@ -184,7 +196,7 @@ export function checkGive(input: {
       message: `Points can be ${optionsPhrase(input.config.pointOptions)} per person.`,
     };
   }
-  if (total > input.remaining) {
+  if (!input.unlimited && total > input.remaining) {
     return {
       ok: false,
       problem: "over_allowance",

@@ -55,7 +55,7 @@ let root: Root;
 
 function render(
   action: (prev: ActionResult, formData: FormData) => Promise<ActionResult>,
-  extra: { resetOnSuccess?: boolean; requestKey?: string } = {},
+  extra: { resetOnSuccess?: boolean; requestKey?: string; confirmText?: string } = {},
   fields: ReactNode[] = [createElement("input", { key: "a", name: "amount", defaultValue: "50" }), createElement("input", { key: "r", name: "reason", defaultValue: "Prize never arrived" })],
 ) {
   act(() => {
@@ -120,6 +120,46 @@ describe("ActionForm", () => {
     expect(button().textContent).toBe("Record adjustment");
     expect(status()).toBe("Couldn't adjust: That would take the balance below zero (0 available).");
     expect(container.querySelector(".result.error")).not.toBeNull();
+  });
+
+  it("with confirmText it asks first: Cancel sends nothing, OK sends it once", async () => {
+    let calls = 0;
+    const answers = [false, true];
+    const asked: string[] = [];
+    const confirm = vi.spyOn(window, "confirm").mockImplementation((text?: string) => {
+      asked.push(String(text));
+      return answers.shift() ?? false;
+    });
+    try {
+      render(
+        async () => {
+          calls += 1;
+          return { ok: true, message: "Saved." };
+        },
+        { confirmText: "Make Maya a super admin?" },
+      );
+      await submit();
+      expect(calls).toBe(0);
+      expect(status()).toBeNull();
+      await submit();
+      expect(calls).toBe(1);
+      expect(status()).toBe("Saved.");
+      expect(asked).toEqual(["Make Maya a super admin?", "Make Maya a super admin?"]);
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+
+  it("without confirmText it never asks", async () => {
+    const confirm = vi.spyOn(window, "confirm");
+    try {
+      render(async () => ({ ok: true, message: "Saved." }));
+      await submit();
+      expect(confirm).not.toHaveBeenCalled();
+      expect(status()).toBe("Saved.");
+    } finally {
+      confirm.mockRestore();
+    }
   });
 
   it("an action that throws comes back to idle with an error instead of hanging", async () => {

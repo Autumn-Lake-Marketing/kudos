@@ -25,12 +25,16 @@ export function signedInWithGoogle(user: {
   return meta.provider === "google" || Boolean(meta.providers?.includes("google")) || Boolean(user.identities?.some((i) => i.provider === "google"));
 }
 
-/** Pure admin check used by every admin page, server action and API route. */
-export function authorizeAdmin(user: SessionUser | null): AdminDecision {
+/**
+ * Pure admin check used by every admin page, server action and API route. `superAdmin`: the
+ * signed-in email belongs to a teammate an admin made a super admin (looked up on the server by
+ * guards.ts; is_admin() in Postgres has the same rule).
+ */
+export function authorizeAdmin(user: SessionUser | null, options: { superAdmin?: boolean } = {}): AdminDecision {
   if (!user) return { ok: false, reason: "signed_out" };
   if (!user.email || !user.emailVerified) return { ok: false, reason: "unverified_email" };
   // Admin access is Google sign-in only, whatever else Supabase Auth allows.
   if (user.signInMethod === "other") return { ok: false, reason: "not_google" };
-  if (!isAdminEmail(user.email)) return { ok: false, reason: "not_allowlisted" };
+  if (!isAdminEmail(user.email) && options.superAdmin !== true) return { ok: false, reason: "not_allowlisted" };
   return { ok: true, user: { ...user, email: user.email } };
 }

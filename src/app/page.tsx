@@ -4,8 +4,7 @@ import { buildKudosContext, KudosList } from "@/components/KudosItem";
 import { PointsCards } from "@/components/shop/PointsCards";
 import { StatTile } from "@/components/StatTile";
 import { StickySide } from "@/components/StickySide";
-import { isAdminEmail } from "@/lib/auth/allowlist";
-import { requireUserPage } from "@/lib/auth/guards";
+import { isAdminUser, requireUserPage } from "@/lib/auth/guards";
 import { appTimezone } from "@/lib/config";
 import { getUserStore } from "@/lib/data";
 import { FEED_WINDOW, listWindow, MINE_WINDOW, shownCount, showMoreHref } from "@/lib/home/feed";
@@ -24,12 +23,14 @@ export default async function HomePage({ searchParams }: { searchParams?: Promis
     received: shownCount(params.received, MINE_WINDOW),
     given: shownCount(params.given, MINE_WINDOW),
   };
-  const [me, people, latest, config] = await Promise.all([
+  const [me, people, latest, config, isAdmin] = await Promise.all([
     user.email ? store.getPersonByEmail(user.email) : Promise.resolve(null),
     store.listPeople(),
     // One extra tells us whether there's more to show.
     store.listKudos({ limit: shown.feed + 1 }),
     store.getPointsConfig(),
+    // Allowlisted, or a super admin (the Admin link).
+    isAdminUser(user),
   ]);
   // Only what's shown (plus one, to know there's more) and the totals: never the whole history.
   const [received, given, counts, points] = await Promise.all([
@@ -43,7 +44,6 @@ export default async function HomePage({ searchParams }: { searchParams?: Promis
   const receivedList = listWindow(received, shown.received, MINE_WINDOW);
   const givenList = listWindow(given, shown.given, MINE_WINDOW);
   const ctx = buildKudosContext(people, appTimezone());
-  const isAdmin = isAdminEmail(user.email);
   const more = (key: keyof HomeParams, next: number | null, what: string) =>
     next === null ? null : (
       <p className="show-more">

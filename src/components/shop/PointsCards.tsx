@@ -1,11 +1,12 @@
 import Link from "next/link";
-import { periodPhrase } from "@/lib/points/giving";
+import { periodPhrase, SUPER_ADMIN_HELP } from "@/lib/points/giving";
 import type { AllowanceSummary, Balance } from "@/lib/points/math";
 import { formatCalendarDate } from "@/lib/time/zoned";
 
 /**
  * Home and shop: what you can spend, and what you can still give in this allowance window.
- * `allowance` is null when giving is off for them: then there's no giving card at all.
+ * `allowance` is null when giving is off for them: then there's no giving card at all. A super
+ * admin's says "Unlimited".
  */
 export function PointsCards({
   balance,
@@ -49,6 +50,20 @@ export function PointsCards({
 }
 
 function AllowanceCard({ allowance }: { allowance: AllowanceSummary }) {
+  // A super admin: nothing to count down, so no meter or reset date.
+  if (allowance.unlimited) {
+    return (
+      <section className="points-card allowance" aria-labelledby="allowance-title">
+        <p id="allowance-title" className="points-card-label">
+          Left to give
+        </p>
+        <p className="points-card-value">Unlimited</p>
+        <p className="points-card-note">
+          You&apos;re a super admin. {SUPER_ADMIN_HELP} Add points when you give kudos (<code>/kudos @teammate +25 thanks!</code>).
+        </p>
+      </section>
+    );
+  }
   const usedShare = allowance.allowance === 0 ? 1 : Math.min(1, allowance.used / allowance.allowance);
   return (
     <section className="points-card allowance" aria-labelledby="allowance-title">

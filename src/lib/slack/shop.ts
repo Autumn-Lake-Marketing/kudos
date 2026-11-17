@@ -3,7 +3,7 @@ import { appLink, appTimezone } from "@/lib/config";
 import type { KudosStore } from "@/lib/data/store";
 import { ensurePeople } from "@/lib/people/sync";
 import { isInStock, minCost } from "@/lib/points/catalogue";
-import { periodPhrase } from "@/lib/points/giving";
+import { periodPhrase, UNLIMITED_GIVING_TEXT } from "@/lib/points/giving";
 import { pointsPhrase } from "@/lib/points/math";
 import { pointsSnapshot } from "@/lib/points/service";
 import { formatCalendarDate } from "@/lib/time/zoned";
@@ -38,7 +38,9 @@ export async function pointsReply(
   const { allowance, balance, received } = await pointsSnapshot(deps.store, me.id, now, appTimezone(), settings);
   const lines = ["*Your points* :gem:"];
   // Giving off for them: no giving line at all (they can still earn and spend).
-  if (allowance) {
+  if (allowance?.unlimited) {
+    lines.push(`• *${UNLIMITED_GIVING_TEXT}*`);
+  } else if (allowance) {
     const reset = allowance.resetsOn ? `resets on ${formatCalendarDate(allowance.resetsOn)}` : "an admin resets it";
     lines.push(`• *${allowance.remaining} of ${allowance.allowance}* points left to give ${periodPhrase(allowance.period)} (${reset})`);
   }

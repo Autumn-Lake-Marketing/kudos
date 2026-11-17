@@ -1,14 +1,14 @@
 /** Reads a person's points from the store (the ledger) and summarizes them with the pure math. */
 import type { KudosStore } from "@/lib/data/store";
 import type { PointsConfig } from "@/lib/domain/types";
-import { allowanceWindow, effectiveGiving, type EffectiveGiving, type GivingDefaults } from "./giving";
-import { allowanceSummary, balanceOf, lifetimeReceived, type AllowanceSummary, type Balance } from "./math";
+import { allowanceWindow, countedGiving, effectiveGiving, type EffectiveGiving, type GivingDefaults } from "./giving";
+import { allowanceSummary, balanceOf, lifetimeReceived, unlimitedSummary, type AllowanceSummary, type Balance } from "./math";
 
 export interface PointsSnapshot {
   config: PointsConfig;
   /** Their effective giving setting (their own values, or the company defaults). */
   giving: EffectiveGiving;
-  /** What they can still give in the current window; null when giving is off for them. */
+  /** What they can still give in the current window (`unlimited` for a super admin); null when giving is off for them. */
   allowance: AllowanceSummary | null;
   /** What they've earned and can spend. */
   balance: Balance;
@@ -16,13 +16,20 @@ export interface PointsSnapshot {
   received: number;
 }
 
-/** A person's effective giving setting: their own values over the company defaults. */
+/**
+ * A person's effective giving setting: their own values over the company defaults. A super admin
+ * flag counts only while they're an active teammate (countedGiving()); their person row is read
+ * only when the flag is on.
+ */
 export async function givingFor(store: KudosStore, personId: string, defaults?: GivingDefaults): Promise<EffectiveGiving> {
   const [config, own] = await Promise.all([defaults ? Promise.resolve(defaults) : store.getPointsConfig(), store.getPersonGiving(personId)]);
-  return effectiveGiving(config, own);
+  return effectiveGiving(config, own?.isSuperAdmin ? countedGiving(await store.getPerson(personId), own) : own);
 }
 
-/** Allowance left to give in the current window (only reads that window's gives by the person). */
+/**
+ * Allowance left to give in the current window (only reads that window's gives by the person).
+ * A super admin's is unlimited (nothing to read).
+ */
 export async function givingAllowance(
   store: KudosStore,
   personId: string,
@@ -30,6 +37,7 @@ export async function givingAllowance(
   now: Date,
   timeZone: string,
 ): Promise<AllowanceSummary> {
+  if (giving.unlimited) return unlimitedSummary(giving.period);
   const window = allowanceWindow(now, timeZone, giving.period, giving.resetAt);
   const given = await store.listLedger({ giverId: personId, from: window.start ?? undefined, to: window.end ?? undefined });
   return allowanceSummary(given, personId, giving, now, timeZone);

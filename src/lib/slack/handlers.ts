@@ -89,6 +89,7 @@ async function modalPoints(deps: SlackHandlerDeps, giverSlackId: string): Promis
   const allowance = await givingAllowance(deps.store, giver.id, giving, new Date(), appTimezone());
   return {
     options: settings.pointOptions,
+    unlimited: allowance.unlimited === true,
     remaining: allowance.remaining,
     allowance: allowance.allowance,
     resetsOn: allowance.resetsOn,

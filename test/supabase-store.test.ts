@@ -195,3 +195,32 @@ describe("message templates in the stores", () => {
     await expect(store.deleteTemplate(teamwork.id)).rejects.toThrow("That template was already deleted.");
   });
 });
+
+describe("super admins in the Supabase store", () => {
+  it("setSuperAdmin sends only the flag, and savePersonGiving never sends it, so neither overwrites the other", async () => {
+    const { store, db } = storeWith((db) =>
+      db.table("people_giving_settings").push({ person_id: "p-1", can_give: false, allowance: 40, reset_period: "weekly", manual_reset_at: "2026-11-11T11:00:00.000Z" }),
+    );
+    expect(await store.setSuperAdmin("p-1", true)).toEqual({
+      personId: "p-1",
+      canGive: false,
+      allowance: 40,
+      resetPeriod: "weekly",
+      manualResetAt: new Date("2026-11-11T11:00:00.000Z"),
+      isSuperAdmin: true,
+    });
+    await store.savePersonGiving({ personId: "p-1", canGive: true, allowance: 60, resetPeriod: null });
+    expect(await store.getPersonGiving("p-1")).toMatchObject({ canGive: true, allowance: 60, isSuperAdmin: true });
+    const upserts = db.calls.filter((c) => c.table === "people_giving_settings" && c.action === "upsert").map((c) => c.payload);
+    expect(upserts).toEqual([
+      { person_id: "p-1", is_super_admin: true },
+      { person_id: "p-1", can_give: true, allowance: 60, reset_period: null },
+    ]);
+  });
+
+  it("a row from before the migration (no column) reads as not a super admin", async () => {
+    const { store } = storeWith((db) => db.table("people_giving_settings").push({ person_id: "p-2", can_give: true, allowance: null, reset_period: null, manual_reset_at: null }));
+    expect((await store.getPersonGiving("p-2"))?.isSuperAdmin).toBe(false);
+    expect((await store.listPersonGiving())[0]?.isSuperAdmin).toBe(false);
+  });
+});

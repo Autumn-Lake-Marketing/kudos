@@ -22,6 +22,7 @@ describe("effective giving: the person's own value, or the company default", () 
   it("no row means every default", () => {
     expect(effectiveGiving(DEFAULTS, null)).toEqual({
       canGive: true,
+      unlimited: false,
       allowance: 100,
       period: "monthly",
       resetAt: null,
