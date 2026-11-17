@@ -1,6 +1,6 @@
 import type { AllowancePeriod, KudosSource, MessageTemplate } from "@/lib/domain/types";
 import { MAX_MESSAGE_LENGTH, applyTemplate, capText, offeredTemplates } from "@/lib/kudos/templates";
-import { periodPhrase } from "@/lib/points/giving";
+import { periodPhrase, UNLIMITED_GIVING_TEXT } from "@/lib/points/giving";
 import { formatCalendarDate, type CalendarDate } from "@/lib/time/zoned";
 import type { Block } from "./client";
 import { KUDOS_MODAL_CALLBACK_ID } from "./ids";
@@ -49,6 +49,8 @@ export function messageBlockId(rev = 0): string {
 /** The giver's points for the picker; null/omitted when points are off (no picker). */
 export interface ModalPoints {
   options: number[];
+  /** A super admin: every option, and "Unlimited points to give" instead of what's left. */
+  unlimited?: boolean;
   remaining: number;
   allowance: number;
   /** Null: the allowance only resets when an admin resets it. */
@@ -61,9 +63,12 @@ function pointsOption(n: number) {
   return { text: plain(n === 0 ? "No points" : `+${n} points`), value: String(n) };
 }
 
-/** Only amounts they can still afford for one person; the total is checked again on submit. */
+/**
+ * Only amounts they can still afford for one person (every amount for a super admin); the total
+ * is checked again on submit.
+ */
 function pointsBlock(points: ModalPoints, initial: number | undefined): Block {
-  const affordable = points.options.filter((n) => n === 0 || n <= points.remaining);
+  const affordable = points.options.filter((n) => n === 0 || points.unlimited || n <= points.remaining);
   const options = (affordable.includes(0) ? affordable : [0, ...affordable]).map(pointsOption);
   const reset = points.resetsOn ? formatCalendarDate(points.resetsOn) : null;
   const when = periodPhrase(points.period ?? "monthly");
@@ -80,7 +85,9 @@ function pointsBlock(points: ModalPoints, initial: number | undefined): Block {
     optional: true,
     label: plain("Points for each person"),
     hint: plain(
-      points.remaining > 0
+      points.unlimited
+        ? `${UNLIMITED_GIVING_TEXT}.`
+        : points.remaining > 0
         ? `You have ${points.remaining} of ${points.allowance} points left to give ${when}. ${reset ? `Your allowance resets on ${reset}.` : "An admin resets your allowance."}`
         : `You've given all ${points.allowance} of your points ${when}. ${reset ? `They reset on ${reset}` : "An admin resets them"}; kudos without points still work.`,
     ),

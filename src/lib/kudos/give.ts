@@ -43,7 +43,7 @@ export interface PreparedKudos {
   /** Points for each recipient, aligned with `recipients`. All zero for plain kudos. */
   points: number[];
   totalPoints: number;
-  /** Giver's allowance left after this kudos; null when no points are attached. */
+  /** Giver's allowance left after this kudos; null when no points are attached or they're a super admin (unlimited). */
   remainingAfter: number | null;
   /** The giver's reset period (for "left to give this week"). */
   period: AllowancePeriod;
@@ -133,9 +133,11 @@ export async function prepareKudos(deps: KudosDeps, draft: KudosDraft): Promise<
       remaining: allowance.remaining,
       canGive: giving.canGive,
       period: giving.period,
+      unlimited: giving.unlimited,
     });
     if (!check.ok) return fail(check.problem === "self" ? "recipients" : "points", check.message);
-    remainingAfter = allowance.remaining - totalPoints;
+    // A super admin has no "left to give" to report.
+    remainingAfter = giving.unlimited ? null : allowance.remaining - totalPoints;
   }
 
   return {
