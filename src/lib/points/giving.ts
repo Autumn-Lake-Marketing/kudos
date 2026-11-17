@@ -7,8 +7,9 @@
  * Effective setting = the person's own value ?? the company default. A window starts at the
  * latest of: the start of the current reset period (in the company time zone), the person's
  * last "reset now", and the company-wide "reset allowances now". Unused points never roll over.
+ * A super admin (their row's flag) gives without any allowance or window.
  */
-import type { AllowancePeriod, PersonGiving, Settings } from "@/lib/domain/types";
+import type { AllowancePeriod, Person, PersonGiving, Settings } from "@/lib/domain/types";
 import { weekContaining } from "@/lib/recap/week";
 import { addDays, formatCalendarDate, startOfZonedDay, zonedDate, type CalendarDate } from "@/lib/time/zoned";
 
@@ -58,7 +59,13 @@ export function isAllowancePeriod(value: unknown): value is AllowancePeriod {
 export type GivingDefaults = Pick<Settings, "givingEnabledDefault" | "monthlyAllowance" | "allowancePeriod" | "allowanceResetAt">;
 
 export interface EffectiveGiving {
+  /** Always true for a super admin. */
   canGive: boolean;
+  /**
+   * A super admin: any number of points, no allowance and no reset period. `allowance` and
+   * `period` below are what applies again if the flag is turned off.
+   */
+  unlimited: boolean;
   /** Points per period. */
   allowance: number;
   period: AllowancePeriod;
@@ -81,8 +88,10 @@ const later = (a: Date | null | undefined, b: Date | null | undefined): Date | n
  * return the giving columns) turned giving off for everyone without a row.
  */
 export function effectiveGiving(defaults: GivingDefaults, override: PersonGiving | null | undefined): EffectiveGiving {
+  const unlimited = override?.isSuperAdmin === true;
   return {
-    canGive: override?.canGive ?? defaults.givingEnabledDefault !== false,
+    canGive: unlimited || (override?.canGive ?? defaults.givingEnabledDefault !== false),
+    unlimited,
     allowance: override?.allowance ?? defaults.monthlyAllowance,
     period: override?.resetPeriod ?? (isAllowancePeriod(defaults.allowancePeriod) ? defaults.allowancePeriod : "monthly"),
     resetAt: later(override?.manualResetAt, defaults.allowanceResetAt),
@@ -96,7 +105,24 @@ export function effectiveGiving(defaults: GivingDefaults, override: PersonGiving
 
 /** The company defaults as an "effective" setting (Phase 2 callers that pass a plain amount). */
 export function monthlyGiving(allowance: number): EffectiveGiving {
-  return { canGive: true, allowance, period: "monthly", resetAt: null, own: { canGive: false, allowance: false, period: false } };
+  return { canGive: true, unlimited: false, allowance, period: "monthly", resetAt: null, own: { canGive: false, allowance: false, period: false } };
+}
+
+/** The giving line for a super admin, everywhere it's shown (Slack form and balance, the site). */
+export const UNLIMITED_GIVING_TEXT = "Unlimited points to give";
+
+/** The help line next to the Super admin switch and on their Admin > Points row. */
+export const SUPER_ADMIN_HELP = "Can give any number of points. No allowance or reset period applies.";
+
+/**
+ * Whether someone's super admin flag counts: it's on and they're an active teammate, not a guest
+ * or a bot. Mirrors is_admin() and create_kudos_with_points() in Postgres.
+ */
+export function isSuperAdmin(
+  person: Pick<Person, "isActive" | "isBot" | "isGuest"> | null | undefined,
+  giving: Pick<PersonGiving, "isSuperAdmin"> | null | undefined,
+): boolean {
+  return Boolean(person && giving?.isSuperAdmin === true && person.isActive && !person.isBot && !person.isGuest);
 }
 
 function daysFrom(from: CalendarDate, to: CalendarDate): number {

@@ -353,8 +353,10 @@ export interface KudosStore {
   getPersonGiving(personId: string): Promise<PersonGiving | null>;
   /** Everyone's own giving settings (admins). */
   listPersonGiving(): Promise<PersonGiving[]>;
-  /** Saves a person's giving settings (admins); their last reset is kept. */
+  /** Saves a person's giving settings (admins); their last reset and super admin flag are kept. */
   savePersonGiving(input: PersonGivingInput): Promise<PersonGiving>;
+  /** Turns a person's super admin flag on or off (admins); everything else in their row is kept. */
+  setSuperAdmin(personId: string, on: boolean): Promise<PersonGiving>;
   /** Starts a fresh allowance now for one person, or for everyone (null). Points already given stay given. */
   resetAllowances(personId: string | null): Promise<void>;
 

@@ -16,7 +16,7 @@ import type {
 } from "@/lib/domain/types";
 import { formatDenomination, variantLabel } from "@/lib/points/catalogue";
 import { openGiftCode, sealGiftCode } from "@/lib/points/gift-codes";
-import { allowanceWindow, effectiveGiving, periodPhrase } from "@/lib/points/giving";
+import { allowanceWindow, effectiveGiving, isSuperAdmin, periodPhrase } from "@/lib/points/giving";
 import { allowanceUsed, balanceOf, leaderboard } from "@/lib/points/math";
 import { planTransition, redeemsInOneStep, STATUS_TIMESTAMP } from "@/lib/points/redemptions";
 import type { FakeData } from "@/lib/seed/fake-data";
@@ -373,14 +373,33 @@ export class MemoryStore implements KudosStore {
     return [...this.giving.values()].map((g) => ({ ...g }));
   }
 
-  /** Mirrors the table's checks (amount 0-100,000; known periods); keeps the last reset. */
+  /** Mirrors the table's checks (amount 0-100,000; known periods); keeps the last reset and the super admin flag. */
   async savePersonGiving(input: PersonGivingInput) {
     if (!this.people.some((p) => p.id === input.personId)) throw new Error("Person not found");
     if (input.allowance !== null && (!Number.isInteger(input.allowance) || input.allowance < 0 || input.allowance > 100_000)) {
       throw new Error("The allowance must be a whole number from 0 to 100,000");
     }
-    const row: PersonGiving = { ...input, manualResetAt: this.giving.get(input.personId)?.manualResetAt ?? null };
+    const old = this.giving.get(input.personId);
+    const row: PersonGiving = {
+      personId: input.personId,
+      canGive: input.canGive,
+      allowance: input.allowance,
+      resetPeriod: input.resetPeriod,
+      manualResetAt: old?.manualResetAt ?? null,
+      isSuperAdmin: old?.isSuperAdmin ?? false,
+    };
     this.giving.set(input.personId, row);
+    return { ...row };
+  }
+
+  /** Only the flag changes; a new row leaves everything else at the defaults. */
+  async setSuperAdmin(personId: string, on: boolean) {
+    if (!this.people.some((p) => p.id === personId)) throw new Error("Person not found");
+    const row: PersonGiving = {
+      ...(this.giving.get(personId) ?? { personId, canGive: null, allowance: null, resetPeriod: null, manualResetAt: null }),
+      isSuperAdmin: on,
+    };
+    this.giving.set(personId, row);
     return { ...row };
   }
 
@@ -452,14 +471,19 @@ export class MemoryStore implements KudosStore {
       if (points.some((a) => a > 0 && !this.settings.pointOptions.includes(a))) {
         throw new PointsRuleError(`Points must be one of the allowed amounts (${this.settings.pointOptions.join(", ")})`);
       }
-      if (!this.people.some((p) => p.id === input.giverId)) throw new PointsRuleError("Unknown giver");
-      const giving = effectiveGiving(this.settings, this.giving.get(input.giverId));
-      if (!giving.canGive) throw new PointsRuleError("Giving points is turned off for you, so kudos cannot carry points. Send it without points");
-      const used = allowanceUsed(this.ledger, input.giverId, allowanceWindow(this.now(), input.timeZone, giving.period, giving.resetAt));
-      if (used + total > giving.allowance) {
-        throw new PointsRuleError(
-          `Not enough points left ${periodPhrase(giving.period)}: ${used} of ${giving.allowance} used, ${total} more requested`,
-        );
+      const giver = this.people.find((p) => p.id === input.giverId);
+      if (!giver) throw new PointsRuleError("Unknown giver");
+      const own = this.giving.get(input.giverId);
+      // A super admin (flag on, active, not a guest or bot): no switch, allowance or window.
+      if (!isSuperAdmin(giver, own)) {
+        const giving = effectiveGiving(this.settings, own ? { ...own, isSuperAdmin: false } : own);
+        if (!giving.canGive) throw new PointsRuleError("Giving points is turned off for you, so kudos cannot carry points. Send it without points");
+        const used = allowanceUsed(this.ledger, input.giverId, allowanceWindow(this.now(), input.timeZone, giving.period, giving.resetAt));
+        if (used + total > giving.allowance) {
+          throw new PointsRuleError(
+            `Not enough points left ${periodPhrase(giving.period)}: ${used} of ${giving.allowance} used, ${total} more requested`,
+          );
+        }
       }
     }
     const { points: _points, timeZone: _tz, ...kudosInput } = input;
