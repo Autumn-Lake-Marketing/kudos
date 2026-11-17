@@ -38,7 +38,8 @@ lists, nothing from its "Out of scope".
 
 ## Conventions
 - Admin allowlist lives in one place: `src/lib/auth/allowlist.ts` (mirrored into the
-  `admin_allowlist` table by migration; a test keeps them in sync).
+  `admin_allowlist` table by migration; a test keeps them in sync). Super admins (below) are the
+  only other admins.
 - Slack calls go through the `SlackClient` interface (`src/lib/slack/client.ts`); tests use the fake.
 - Business logic (recap, MVP, celebrations, parsing) is pure functions with unit tests.
 - Default timezone is `Asia/Hebron` (`src/lib/config.ts`). Giving allowances reset per period in
@@ -119,6 +120,14 @@ lists, nothing from its "Out of scope".
   `rev`), points are re-read from the store. No "value" in user-facing copy: slash `#words` are
   message text; cards, DMs, feed and recap show no template line. Migrations apply in filename
   order (`20261117000100_message_templates.sql` after the review fixes).
+- Super admins: `people_giving_settings.is_super_admin` (set in Admin > People by
+  `setSuperAdminAction`, admins only). It counts only for an active, non-guest, non-bot teammate
+  (`isSuperAdmin()` in `src/lib/points/giving.ts`; `is_admin()` and `create_kudos_with_points()` in
+  `20261117000200_kudos_super_admins.sql`). They give unlimited points (`EffectiveGiving.unlimited`,
+  `AllowanceSummary.unlimited`; show `UNLIMITED_GIVING_TEXT`, never the numbers) and are admins:
+  pages and actions check `requireAdminPage()` / `assertAdmin()` (allowlist, then the flag through
+  the caller's own store, fail closed); never call `isAdminEmail()` alone for access, use
+  `isAdminUser()`. `savePersonGiving()` never writes the flag and `setSuperAdmin()` writes only it.
 - Gift card codes are sealed with `sealGiftCode()` / read with `openGiftCode()`
   (`src/lib/points/gift-codes.ts`, `KUDOS_GIFT_CODE_KEY`); an unreadable one is never shown or
   sent. CSV exports never include street, postal code or phone.

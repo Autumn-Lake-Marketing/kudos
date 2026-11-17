@@ -261,11 +261,32 @@ celebrated on Feb 28 in other years. Admins can turn either job off in Settings.
 
 ## Admins
 
-Admin access is limited to the three emails above. The list lives in one place,
-[`src/lib/auth/allowlist.ts`](src/lib/auth/allowlist.ts), and the database gets the same list
-from a migration (a test checks they match). To change admins, edit both in one pull request.
+Admin access is limited to the three emails above, plus any [super admins](#super-admins). The
+list lives in one place, [`src/lib/auth/allowlist.ts`](src/lib/auth/allowlist.ts), and the
+database gets the same list from a migration (a test checks they match). To change admins, edit
+both in one pull request.
 Everyone else who signs in with Google and is in the team directory (synced from Slack) sees
 their own kudos and the team feed.
+
+### Super admins
+
+An admin can make any active teammate a **super admin** in **Admin → People** (**Make super
+admin**, then OK; **Remove super admin** to undo, yourself included). A super admin:
+
+- **Can give any number of points.** No allowance or reset period applies, and their own giving
+  switch and the company default don't either. Every other rule stays: points must be on, each
+  amount must be one of the point options, never to yourself, guests can't take part, and a
+  repeated Slack request still saves once. Their points go into the ledger like anyone's.
+- **Has admin access** to the website, like the allowlist (the flag counts only while they're an
+  active teammate, not a guest or a bot, signed in with Google under the same email).
+- Sees **"Unlimited points to give"** in the Slack form and in `/kudos balance`, and **Left to
+  give: Unlimited** on the home page. Admin → People shows a **Super admin** badge; their row in
+  Admin → Points → Who can give has no allowance fields (it says "Unlimited points to give");
+  the Balances table says **Unlimited**.
+
+The flag is `people_giving_settings.is_super_admin` (migration
+`20261117000200_kudos_super_admins.sql`); only admins can change it (row level security and the
+server action both check). Turning it off brings back the person's own allowance settings.
 
 ## Points and the prize shop
 
@@ -336,7 +357,8 @@ in **Admin → Points**.
     **One person** is the quick single adjustment (reason required).
   - **Who can give:** one row per person: a **Giving on** switch and, while it's on, their own
     amount and reset period; leave them blank for the company default; **Save** per row, **Reset
-    now** gives them a fresh allowance.
+    now** gives them a fresh allowance. A [super admin](#super-admins)'s row just says
+    "Unlimited points to give" (change it in Admin → People).
 - **Admin → Settings → Points & prizes:** turn points on or off; the giving defaults for anyone
   without their own setting (giving on or off, the allowance amount, and how often it resets:
   weekly, every two weeks, monthly, quarterly, or manual); the point options, the leaderboard,
@@ -639,6 +661,25 @@ Vercel builds for `feat/kudos-message-templates`.
 
 No new environment variables are needed.
 
+## Turning on super admins for staging (Avi)
+
+Nothing here has been applied or deployed, and `vercel.json` turns off automatic Vercel builds
+for `feat/kudos-super-admins`.
+
+1. **Database first.** In the staging Supabase **SQL Editor**, run
+   `20261117000200_kudos_super_admins.sql` (after `20261117000100_message_templates.sql`; its
+   live name is `kudos_super_admins`). It adds `people_giving_settings.is_super_admin` (off for
+   everyone: it flags nobody, you included), lets `is_admin()` count a super admin, and lets
+   `create_kudos_with_points()` skip the allowance for them. It keeps every row and is safe to
+   run twice; the current app keeps working on top of it.
+2. **Then the code:** merge this branch into the Phase 1 branch so staging redeploys with it.
+3. **Try it:** in **Admin → People**, click **Make super admin** on a test teammate (OK). In
+   Slack as them, `/kudos balance` says "Unlimited points to give"; give `+50` to a few people
+   more than their allowance would allow. They can open **Admin** on the site. Click **Remove
+   super admin** and their normal allowance is back.
+
+No new environment variables or Slack settings are needed.
+
 ## Trying Phase 2 on staging (later)
 
 Nothing from Phase 2 has been applied to the staging database or deployed. The Phase 2 branch
@@ -732,5 +773,5 @@ npm run build && npm run lint && npm run typecheck && npm test
 | Prize shop and redemptions | `src/app/{prizes,redemptions,leaderboard}`, `src/app/admin/{prizes,redemptions,points}` |
 | Fulfillment providers | `src/lib/fulfillment` (manual, Tremendous in `tremendous/` with the gift card catalog in `catalog.ts`, Printful stub) |
 | Data access | `src/lib/data` (Supabase, or in-memory for tests and demo) |
-| Database | `supabase/migrations` (Phase 2: `20261110…`, Tremendous: `20261111000100…`, giving controls: `20261111000200…`, admin polish: `20261112…`, round 3: `20261115000100…`, review fixes: `20261116…`, message templates: `20261117000100…`, not applied yet), `supabase/seed.sql` |
+| Database | `supabase/migrations` (Phase 2: `20261110…`, Tremendous: `20261111000100…`, giving controls: `20261111000200…`, admin polish: `20261112…`, round 3: `20261115000100…`, review fixes: `20261116…`, message templates: `20261117000100…`, super admins: `20261117000200…`, not applied yet), `supabase/seed.sql` |
 | Slack app | `slack/manifest.yml` |

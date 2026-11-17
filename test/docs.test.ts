@@ -69,6 +69,16 @@ describe("vercel.json crons", () => {
     expect(config.git?.deploymentEnabled?.["feat/kudos-super-admins"]).toBe(false);
   });
 
+  it("the super admins migration is documented for staging (README, supabase/README.md) and in CLAUDE.md", () => {
+    const file = "20261117000200_kudos_super_admins.sql";
+    expect(existsSync(path.join(root, "supabase", "migrations", file))).toBe(true);
+    expect(read("README.md")).toContain("## Turning on super admins for staging (Avi)");
+    expect(read("README.md")).toContain(file);
+    expect(read("README.md")).toContain("### Super admins");
+    expect(read("supabase/README.md")).toContain(file);
+    expect(read("CLAUDE.md")).toContain("is_super_admin");
+  });
+
   it("every cron path is a route guarded by the cron secret", () => {
     for (const cron of crons) {
       const file = path.join(root, "src", "app", ...cron.path.split("/").filter(Boolean), "route.ts");

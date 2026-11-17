@@ -256,7 +256,7 @@ describe("super admins in Postgres (PGlite)", () => {
       expect(await isMember()).toBe(true);
       expect((await db.query("select * from public.settings")).rows).toHaveLength(1);
       expect(await n("select count(*)::int as n from public.admin_allowlist")).toBe(ADMIN_EMAILS.length);
-      // Case doesn't matter (auth_email() is lowercased, people.email may not be).
+      // Case is ignored (auth_email() is lowercased, people.email may not be).
       await actAs(db, SUPER_EMAIL.toUpperCase());
       expect(await isAdmin()).toBe(true);
     });
