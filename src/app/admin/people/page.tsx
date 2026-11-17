@@ -15,7 +15,7 @@ export default async function PeoplePage() {
   const admin = await requireAdminPage("/admin/people");
   const store = await getUserStore();
   const [people, celebrations, giving] = await Promise.all([store.listPeople(), store.listCelebrations(), store.listPersonGiving()]);
-  const superAdmins = new Set(giving.filter((g) => g.isSuperAdmin).map((g) => g.personId));
+  const superAdmins = new Set(giving.filter((g) => g.role === "super_admin").map((g) => g.personId));
   const myEmail = normalizeEmail(admin.email);
   const birthday = new Map(celebrations.filter((c) => c.kind === "birthday").map((c) => [c.personId, formatBirthday(c)]));
   const start = new Map(celebrations.filter((c) => c.kind === "work_anniversary").map((c) => [c.personId, formatStartDate(c)]));

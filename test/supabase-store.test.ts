@@ -133,6 +133,17 @@ describe("F18: points_config() for someone who isn't a member", () => {
     ]);
     expect(await store.getPointsConfig()).toMatchObject({ pointsEnabled: true, monthlyAllowance: 100, pointOptions: [10, 25], allowancePeriod: "weekly" });
   });
+
+  it("reads the giving mode (missing before the roles migration = everyone)", async () => {
+    const { db, store } = storeWith(() => {});
+    const row = { points_enabled: true, monthly_allowance: 100, point_options: [10], leaderboard_enabled: true, giving_enabled_default: true, allowance_period: "monthly", allowance_reset_at: null };
+    db.rpcs.set("points_config", () => [row]);
+    expect((await store.getPointsConfig()).givingMode).toBe("everyone");
+    db.rpcs.set("points_config", () => [{ ...row, giving_mode: "admins_only" }]);
+    expect((await store.getPointsConfig()).givingMode).toBe("admins_only");
+    db.rpcs.set("points_config", () => [{ ...row, giving_mode: "nobody" }]);
+    expect((await store.getPointsConfig()).givingMode).toBe("everyone");
+  });
 });
 
 describe("message templates in the stores", () => {
@@ -196,31 +207,43 @@ describe("message templates in the stores", () => {
   });
 });
 
-describe("super admins in the Supabase store", () => {
-  it("setSuperAdmin sends only the flag, and savePersonGiving never sends it, so neither overwrites the other", async () => {
+describe("roles in the Supabase store (super admins, from the roles migration on)", () => {
+  it("setRole sends only the role, and savePersonGiving never sends it, so neither overwrites the other", async () => {
     const { store, db } = storeWith((db) =>
-      db.table("people_giving_settings").push({ person_id: "p-1", can_give: false, allowance: 40, reset_period: "weekly", manual_reset_at: "2026-11-11T11:00:00.000Z" }),
+      db.table("people_giving_settings").push({ person_id: "p-1", can_give: false, allowance: 40, reset_period: "weekly", manual_reset_at: "2026-11-11T11:00:00.000Z", role: "member" }),
     );
-    expect(await store.setSuperAdmin("p-1", true)).toEqual({
+    expect(await store.setRole("p-1", "super_admin")).toEqual({
       personId: "p-1",
       canGive: false,
       allowance: 40,
       resetPeriod: "weekly",
       manualResetAt: new Date("2026-11-11T11:00:00.000Z"),
-      isSuperAdmin: true,
+      role: "super_admin",
     });
     await store.savePersonGiving({ personId: "p-1", canGive: true, allowance: 60, resetPeriod: null });
-    expect(await store.getPersonGiving("p-1")).toMatchObject({ canGive: true, allowance: 60, isSuperAdmin: true });
+    expect(await store.getPersonGiving("p-1")).toMatchObject({ canGive: true, allowance: 60, role: "super_admin" });
+    await store.setRole("p-1", "admin");
+    expect(await store.getPersonGiving("p-1")).toMatchObject({ canGive: true, allowance: 60, role: "admin" });
     const upserts = db.calls.filter((c) => c.table === "people_giving_settings" && c.action === "upsert").map((c) => c.payload);
     expect(upserts).toEqual([
-      { person_id: "p-1", is_super_admin: true },
+      { person_id: "p-1", role: "super_admin" },
       { person_id: "p-1", can_give: true, allowance: 60, reset_period: null },
+      { person_id: "p-1", role: "admin" },
     ]);
   });
 
-  it("a row from before the migration (no column) reads as not a super admin", async () => {
+  it("a row from before the super admins migration (no flag, no role) reads as a member", async () => {
     const { store } = storeWith((db) => db.table("people_giving_settings").push({ person_id: "p-2", can_give: true, allowance: null, reset_period: null, manual_reset_at: null }));
-    expect((await store.getPersonGiving("p-2"))?.isSuperAdmin).toBe(false);
-    expect((await store.listPersonGiving())[0]?.isSuperAdmin).toBe(false);
+    expect((await store.getPersonGiving("p-2"))?.role).toBe("member");
+    expect((await store.listPersonGiving())[0]?.role).toBe("member");
+  });
+
+  it("before the roles migration the old flag still reads as super admin; an unknown role reads as member", async () => {
+    const { store } = storeWith((db) => {
+      db.table("people_giving_settings").push({ person_id: "p-3", can_give: null, allowance: null, reset_period: null, manual_reset_at: null, is_super_admin: true });
+      db.table("people_giving_settings").push({ person_id: "p-4", can_give: null, allowance: null, reset_period: null, manual_reset_at: null, role: "owner" });
+    });
+    expect((await store.getPersonGiving("p-3"))?.role).toBe("super_admin");
+    expect((await store.getPersonGiving("p-4"))?.role).toBe("member");
   });
 });

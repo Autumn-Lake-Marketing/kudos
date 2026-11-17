@@ -23,6 +23,8 @@ describe("effective giving: the person's own value, or the company default", () 
     expect(effectiveGiving(DEFAULTS, null)).toEqual({
       canGive: true,
       unlimited: false,
+      role: "member",
+      adminsOnly: false,
       allowance: 100,
       period: "monthly",
       resetAt: null,

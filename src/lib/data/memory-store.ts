@@ -5,6 +5,7 @@ import type {
   CelebrationKind,
   MessageTemplate,
   Kudos,
+  KudosRole,
   LedgerEntry,
   Person,
   PersonGiving,
@@ -16,7 +17,7 @@ import type {
 } from "@/lib/domain/types";
 import { formatDenomination, variantLabel } from "@/lib/points/catalogue";
 import { openGiftCode, sealGiftCode } from "@/lib/points/gift-codes";
-import { allowanceWindow, countedGiving, effectiveGiving, isSuperAdmin, periodPhrase } from "@/lib/points/giving";
+import { allowanceWindow, countedGiving, countedRole, effectiveGiving, isKudosRole, periodPhrase } from "@/lib/points/giving";
 import { allowanceUsed, balanceOf, leaderboard } from "@/lib/points/math";
 import { planTransition, redeemsInOneStep, STATUS_TIMESTAMP } from "@/lib/points/redemptions";
 import type { FakeData } from "@/lib/seed/fake-data";
@@ -58,6 +59,7 @@ const DEFAULT_SETTINGS: Settings = {
   lastRecapWeekStart: null,
   lastCelebrationsDate: null,
   pointsEnabled: true,
+  givingMode: "everyone",
   givingEnabledDefault: true,
   monthlyAllowance: DEFAULT_MONTHLY_ALLOWANCE,
   allowancePeriod: "monthly",
@@ -360,8 +362,8 @@ export class MemoryStore implements KudosStore {
   // ---------------------------------------------------------------------------
 
   async getPointsConfig(): Promise<PointsConfig> {
-    const { pointsEnabled, monthlyAllowance, pointOptions, leaderboardEnabled, givingEnabledDefault, allowancePeriod, allowanceResetAt } = this.settings;
-    return { pointsEnabled, monthlyAllowance, pointOptions: [...pointOptions], leaderboardEnabled, givingEnabledDefault, allowancePeriod, allowanceResetAt };
+    const { pointsEnabled, monthlyAllowance, pointOptions, leaderboardEnabled, givingEnabledDefault, allowancePeriod, allowanceResetAt, givingMode } = this.settings;
+    return { pointsEnabled, monthlyAllowance, pointOptions: [...pointOptions], leaderboardEnabled, givingEnabledDefault, allowancePeriod, allowanceResetAt, givingMode };
   }
 
   async getPersonGiving(personId: string) {
@@ -373,7 +375,7 @@ export class MemoryStore implements KudosStore {
     return [...this.giving.values()].map((g) => ({ ...g }));
   }
 
-  /** Mirrors the table's checks (amount 0-100,000; known periods); keeps the last reset and the super admin flag. */
+  /** Mirrors the table's checks (amount 0-100,000; known periods); keeps the last reset and the role. */
   async savePersonGiving(input: PersonGivingInput) {
     if (!this.people.some((p) => p.id === input.personId)) throw new Error("Person not found");
     if (input.allowance !== null && (!Number.isInteger(input.allowance) || input.allowance < 0 || input.allowance > 100_000)) {
@@ -386,18 +388,19 @@ export class MemoryStore implements KudosStore {
       allowance: input.allowance,
       resetPeriod: input.resetPeriod,
       manualResetAt: old?.manualResetAt ?? null,
-      isSuperAdmin: old?.isSuperAdmin ?? false,
+      role: old?.role ?? "member",
     };
     this.giving.set(input.personId, row);
     return { ...row };
   }
 
-  /** Only the flag changes; a new row leaves everything else at the defaults. */
-  async setSuperAdmin(personId: string, on: boolean) {
+  /** Only the role changes (the table's check: member / admin / super_admin); a new row leaves everything else at the defaults. */
+  async setRole(personId: string, role: KudosRole) {
     if (!this.people.some((p) => p.id === personId)) throw new Error("Person not found");
+    if (!isKudosRole(role)) throw new Error(`Unknown role ${String(role)}`);
     const row: PersonGiving = {
       ...(this.giving.get(personId) ?? { personId, canGive: null, allowance: null, resetPeriod: null, manualResetAt: null }),
-      isSuperAdmin: on,
+      role,
     };
     this.giving.set(personId, row);
     return { ...row };
@@ -474,8 +477,14 @@ export class MemoryStore implements KudosStore {
       const giver = this.people.find((p) => p.id === input.giverId);
       if (!giver) throw new PointsRuleError("Unknown giver");
       const own = this.giving.get(input.giverId);
-      // A super admin (flag on, active, not a guest or bot): no switch, allowance or window.
-      if (!isSuperAdmin(giver, own)) {
+      // Mirrors create_kudos_with_points(): the role counts only for an active, non-guest, non-bot
+      // teammate. A super admin: no switch, allowance or window. Admin-only point giving: members
+      // are refused; admins keep their switch and allowance.
+      const role = countedRole(giver, own);
+      if (role !== "super_admin") {
+        if (this.settings.givingMode === "admins_only" && role !== "admin") {
+          throw new PointsRuleError("Only admins can give points right now, so kudos cannot carry points. Send it without points");
+        }
         const giving = effectiveGiving(this.settings, countedGiving(giver, own));
         if (!giving.canGive) throw new PointsRuleError("Giving points is turned off for you, so kudos cannot carry points. Send it without points");
         const used = allowanceUsed(this.ledger, input.giverId, allowanceWindow(this.now(), input.timeZone, giving.period, giving.resetAt));

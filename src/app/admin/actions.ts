@@ -111,7 +111,7 @@ export async function setSuperAdminAction(_prev: ActionResult, formData: FormDat
     if (on && (!person.isActive || person.isGuest || person.isBot)) {
       return { ok: false, message: `${name} isn't an active teammate (guests, bots and people who left can't be super admins).` };
     }
-    await store.setSuperAdmin(personId, on);
+    await store.setRole(personId, on ? "super_admin" : "member");
   } catch (error) {
     return { ok: false, message: `Couldn't save: ${errorMessage(error)}` };
   }

@@ -69,6 +69,11 @@ export interface Settings {
   lastCelebrationsDate: string | null;
   /** Master switch for points and the prize shop. Off = Phase 1 behavior. */
   pointsEnabled: boolean;
+  /**
+   * Who can give points: "everyone" (within their limit, today's behavior) or "admins_only"
+   * (admins and super admins; members still send kudos without points). Super admins only.
+   */
+  givingMode: GivingMode;
   /** Giving points on or off for anyone without their own setting. */
   givingEnabledDefault: boolean;
   /**
@@ -96,13 +101,23 @@ export type AllowancePeriod = "weekly" | "biweekly" | "monthly" | "quarterly" | 
 
 export type GiftCardApproval = "manual" | "auto";
 
+/** The company giving mode (Admin > Settings, super admins only). */
+export type GivingMode = "everyone" | "admins_only";
+
+/**
+ * A teammate's Kudos role (Admin > People, super admins only). member: the default. admin: Kudos
+ * admin, and gives points in both giving modes within their allowance. super_admin: an admin with
+ * unlimited giving, and the only role that changes limits, roles and the giving mode.
+ */
+export type KudosRole = "member" | "admin" | "super_admin";
+
 /** The points settings every signed-in teammate may read (the rest of Settings is admin-only). */
 export type PointsConfig = Pick<
   Settings,
-  "pointsEnabled" | "monthlyAllowance" | "pointOptions" | "leaderboardEnabled" | "givingEnabledDefault" | "allowancePeriod" | "allowanceResetAt"
+  "pointsEnabled" | "monthlyAllowance" | "pointOptions" | "leaderboardEnabled" | "givingEnabledDefault" | "allowancePeriod" | "allowanceResetAt" | "givingMode"
 >;
 
-/** An admin's giving settings for one person (null = the company default). */
+/** A super admin's giving settings and role for one person (null = the company default). */
 export interface PersonGiving {
   personId: string;
   /** Off: no allowance or points picker, and attaching points is refused (plain kudos still work). */
@@ -112,11 +127,12 @@ export interface PersonGiving {
   /** Their last "reset now". */
   manualResetAt: Date | null;
   /**
-   * Super admin (set by admins in Admin > People): can give any number of points, with no
-   * allowance or reset period (their switch and amount are kept for if it's turned off), and has
-   * admin access. Only counts for an active teammate who isn't a guest or a bot. Missing = off.
+   * Their role (set by super admins in Admin > People; missing = member). A super admin gives any
+   * number of points, with no allowance or reset period (their switch and amount are kept for if
+   * the role changes back). Admin and super admin get Kudos admin. Only counts for an active
+   * teammate who isn't a guest or a bot (countedRole()).
    */
-  isSuperAdmin?: boolean;
+  role?: KudosRole;
 }
 
 // ---------------------------------------------------------------------------

@@ -33,14 +33,14 @@ describe("effective giving for a super admin", () => {
   it("is unlimited and always on, whatever their switch or the company default says", () => {
     for (const canGive of [true, false, null]) {
       for (const givingEnabledDefault of [true, false]) {
-        const g = effectiveGiving({ ...DEFAULTS, givingEnabledDefault }, row({ isSuperAdmin: true, canGive, allowance: 5 }));
+        const g = effectiveGiving({ ...DEFAULTS, givingEnabledDefault }, row({ role: "super_admin", canGive, allowance: 5 }));
         expect(g, `${canGive}/${givingEnabledDefault}`).toMatchObject({ canGive: true, unlimited: true });
       }
     }
   });
 
   it("keeps their own amount and period for when the flag is turned off", () => {
-    expect(effectiveGiving(DEFAULTS, row({ isSuperAdmin: true, allowance: 5, resetPeriod: "weekly" }))).toMatchObject({
+    expect(effectiveGiving(DEFAULTS, row({ role: "super_admin", allowance: 5, resetPeriod: "weekly" }))).toMatchObject({
       unlimited: true,
       allowance: 5,
       period: "weekly",
@@ -49,7 +49,7 @@ describe("effective giving for a super admin", () => {
   });
 
   it("a flag that's off or missing changes nothing", () => {
-    expect(effectiveGiving(DEFAULTS, row({ isSuperAdmin: false, canGive: false }))).toMatchObject({ canGive: false, unlimited: false });
+    expect(effectiveGiving(DEFAULTS, row({ role: "member", canGive: false }))).toMatchObject({ canGive: false, unlimited: false });
     expect(effectiveGiving(DEFAULTS, row({ canGive: false }))).toMatchObject({ canGive: false, unlimited: false });
     expect(effectiveGiving(DEFAULTS, null)).toMatchObject({ canGive: true, unlimited: false });
   });
@@ -57,23 +57,23 @@ describe("effective giving for a super admin", () => {
 
 describe("isSuperAdmin(): the flag counts only for an active teammate", () => {
   it("on and active: yes; off, missing, inactive, a guest or a bot: no", () => {
-    expect(isSuperAdmin(person("sam"), { isSuperAdmin: true })).toBe(true);
-    expect(isSuperAdmin(person("sam"), { isSuperAdmin: false })).toBe(false);
+    expect(isSuperAdmin(person("sam"), { role: "super_admin" })).toBe(true);
+    expect(isSuperAdmin(person("sam"), { role: "member" })).toBe(false);
     expect(isSuperAdmin(person("sam"), {})).toBe(false);
     expect(isSuperAdmin(person("sam"), null)).toBe(false);
-    expect(isSuperAdmin(null, { isSuperAdmin: true })).toBe(false);
-    expect(isSuperAdmin(person("sam", { isActive: false }), { isSuperAdmin: true })).toBe(false);
-    expect(isSuperAdmin(person("sam", { isGuest: true }), { isSuperAdmin: true })).toBe(false);
-    expect(isSuperAdmin(person("sam", { isBot: true }), { isSuperAdmin: true })).toBe(false);
+    expect(isSuperAdmin(null, { role: "super_admin" })).toBe(false);
+    expect(isSuperAdmin(person("sam", { isActive: false }), { role: "super_admin" })).toBe(false);
+    expect(isSuperAdmin(person("sam", { isGuest: true }), { role: "super_admin" })).toBe(false);
+    expect(isSuperAdmin(person("sam", { isBot: true }), { role: "super_admin" })).toBe(false);
   });
 });
 
 describe("countedGiving(): the flag is read as off when it doesn't count (review F1)", () => {
   it("keeps the row as it is for an active teammate, and turns only the flag off for someone who left, a guest or a bot", () => {
-    const own = row({ isSuperAdmin: true, canGive: false, allowance: 40 });
+    const own = row({ role: "super_admin", canGive: false, allowance: 40 });
     expect(countedGiving(person("sam"), own)).toBe(own);
     for (const change of [{ isActive: false }, { isGuest: true }, { isBot: true }]) {
-      expect(countedGiving(person("sam", change), own), JSON.stringify(change)).toEqual({ ...own, isSuperAdmin: false });
+      expect(countedGiving(person("sam", change), own), JSON.stringify(change)).toEqual({ ...own, role: "member" });
       expect(effectiveGiving(DEFAULTS, countedGiving(person("sam", change), own))).toMatchObject({ unlimited: false, canGive: false, allowance: 40 });
     }
     expect(countedGiving(person("sam"), null)).toBeNull();
@@ -84,8 +84,8 @@ describe("countedGiving(): the flag is read as off when it doesn't count (review
     const s = new MemoryStore({ people: [person("sam"), person("gil", { isActive: false })] });
     s.settings = { ...s.settings, monthlyAllowance: 30 };
     s.now = () => at("2026-11-11T10:00:00Z");
-    await s.setSuperAdmin("gil", true);
-    await s.setSuperAdmin("sam", true);
+    await s.setRole("gil", "super_admin");
+    await s.setRole("sam", "super_admin");
     expect(await givingFor(s, "gil")).toMatchObject({ unlimited: false, allowance: 30 });
     expect((await pointsSnapshot(s, "gil", at("2026-11-11T10:00:00Z"), TZ)).allowance).toMatchObject({ allowance: 30, remaining: 30 });
     expect((await pointsSnapshot(s, "gil", at("2026-11-11T10:00:00Z"), TZ)).allowance?.unlimited).toBeFalsy();
@@ -101,7 +101,7 @@ describe("allowance summary and give check for a super admin", () => {
   ];
 
   it("the summary says unlimited and counts nothing (no allowance, no window, no reset date)", () => {
-    const g = effectiveGiving(DEFAULTS, row({ isSuperAdmin: true, allowance: 10 }));
+    const g = effectiveGiving(DEFAULTS, row({ role: "super_admin", allowance: 10 }));
     expect(allowanceSummary(gives, "sam", g, at("2026-11-11T10:00:00Z"), TZ)).toEqual({
       unlimited: true,
       allowance: 0,
@@ -146,7 +146,7 @@ describe("MemoryStore mirrors the super admin rules of create_kudos_with_points(
   it("a super admin gives past any allowance, with giving off for them or everyone; it's all in the ledger", async () => {
     const s = store({ monthlyAllowance: 10, givingEnabledDefault: false });
     await s.savePersonGiving({ personId: "sam", canGive: false, allowance: 0, resetPeriod: null });
-    await s.setSuperAdmin("sam", true);
+    await s.setRole("sam", "super_admin");
     for (let i = 0; i < 5; i += 1) await kudos(s, "sam", [50, 50]);
     expect(givenBy(s, "sam")).toBe(500);
     expect(s.ledger.filter((e) => e.personId === "ana").reduce((n, e) => n + e.amount, 0)).toBe(250);
@@ -154,7 +154,7 @@ describe("MemoryStore mirrors the super admin rules of create_kudos_with_points(
 
   it("every other check still applies to them", async () => {
     const s = store();
-    await s.setSuperAdmin("sam", true);
+    await s.setRole("sam", "super_admin");
     await expect(kudos(s, "sam", [10], ["sam"])).rejects.toThrow(/to yourself/);
     await expect(kudos(s, "sam", [30])).rejects.toThrow(/allowed amounts/);
     s.settings.pointsEnabled = false;
@@ -165,10 +165,10 @@ describe("MemoryStore mirrors the super admin rules of create_kudos_with_points(
     const s = store({ monthlyAllowance: 50 });
     await kudos(s, "ana", [50], ["bo"]);
     await expect(kudos(s, "ana", [10], ["bo"])).rejects.toThrow(/Not enough points left this month: 50 of 50 used/);
-    await s.setSuperAdmin("gus", true);
+    await s.setRole("gus", "super_admin");
     await s.savePersonGiving({ personId: "gus", canGive: true, allowance: 10, resetPeriod: null });
     await expect(kudos(s, "gus", [25])).rejects.toThrow(/Not enough points left this month: 0 of 10 used/);
-    await s.setSuperAdmin("gil", true);
+    await s.setRole("gil", "super_admin");
     await s.savePersonGiving({ personId: "gil", canGive: false, allowance: null, resetPeriod: null });
     await expect(kudos(s, "gil", [10])).rejects.toThrow(/Giving points is turned off for you/);
   });
@@ -178,26 +178,26 @@ describe("MemoryStore mirrors the super admin rules of create_kudos_with_points(
     s.now = () => at("2026-11-11T11:00:00Z");
     await s.resetAllowances("sam");
     await s.savePersonGiving({ personId: "sam", canGive: false, allowance: 40, resetPeriod: "weekly" });
-    expect(await s.setSuperAdmin("sam", true)).toEqual({
+    expect(await s.setRole("sam", "super_admin")).toEqual({
       personId: "sam",
       canGive: false,
       allowance: 40,
       resetPeriod: "weekly",
       manualResetAt: at("2026-11-11T11:00:00Z"),
-      isSuperAdmin: true,
+      role: "super_admin",
     });
     await s.savePersonGiving({ personId: "sam", canGive: true, allowance: 60, resetPeriod: null });
-    expect(await s.getPersonGiving("sam")).toMatchObject({ canGive: true, allowance: 60, isSuperAdmin: true });
-    await s.setSuperAdmin("sam", false);
-    expect(await s.getPersonGiving("sam")).toMatchObject({ canGive: true, allowance: 60, isSuperAdmin: false });
+    expect(await s.getPersonGiving("sam")).toMatchObject({ canGive: true, allowance: 60, role: "super_admin" });
+    await s.setRole("sam", "member");
+    expect(await s.getPersonGiving("sam")).toMatchObject({ canGive: true, allowance: 60, role: "member" });
     // Someone without a row gets one with only the flag.
-    expect(await s.setSuperAdmin("bo", true)).toEqual({ personId: "bo", canGive: null, allowance: null, resetPeriod: null, manualResetAt: null, isSuperAdmin: true });
-    await expect(s.setSuperAdmin("nobody", true)).rejects.toThrow(/not found/);
+    expect(await s.setRole("bo", "super_admin")).toEqual({ personId: "bo", canGive: null, allowance: null, resetPeriod: null, manualResetAt: null, role: "super_admin" });
+    await expect(s.setRole("nobody", "super_admin")).rejects.toThrow(/not found/);
   });
 
   it("the snapshot and allowance helpers say unlimited (without reading the ledger for it)", async () => {
     const s = store({ monthlyAllowance: 10 });
-    await s.setSuperAdmin("sam", true);
+    await s.setRole("sam", "super_admin");
     const giving = await givingFor(s, "sam");
     expect(giving).toMatchObject({ canGive: true, unlimited: true });
     let reads = 0;
@@ -210,7 +210,7 @@ describe("MemoryStore mirrors the super admin rules of create_kudos_with_points(
     expect(reads).toBe(0);
     expect((await pointsSnapshot(s, "sam", at("2026-11-11T10:00:00Z"), TZ)).allowance).toMatchObject({ unlimited: true });
     // Turned off: their normal allowance is back.
-    await s.setSuperAdmin("sam", false);
+    await s.setRole("sam", "member");
     expect((await pointsSnapshot(s, "sam", at("2026-11-11T10:00:00Z"), TZ)).allowance).toMatchObject({ allowance: 10, remaining: 10 });
   });
 });
