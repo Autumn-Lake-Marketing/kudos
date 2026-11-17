@@ -9,7 +9,7 @@ The PR goes into `feat/kudos-phase1`, never `main`. Nothing is deployed, merged 
 - [x] 1. Setup: worktree, branch and base confirmed (`1e8c517` = `origin/feat/kudos-phase1`); this checklist; `vercel.json` `git.deploymentEnabled["feat/kudos-super-admins"] = false` (checked in `test/docs.test.ts`)
 - [x] 2. Migration `20261117000200_kudos_super_admins.sql` (live name `kudos_super_admins`): `people_giving_settings.is_super_admin` (default false, flags nobody); `is_admin()` also true for a flagged active, non-guest, non-bot teammate whose email is the signed-in Google user's; `create_kudos_with_points()` (so `create_kudos_once()` too) skips the switch and allowance window for them, every other check kept; writes stay admin-only through the existing policies. TS: `PersonGiving.isSuperAdmin`, `EffectiveGiving.unlimited`, `AllowanceSummary.unlimited` (`unlimitedSummary()`), `checkGive({ unlimited })`, `isSuperAdmin()`; both stores (`setSuperAdmin()`, `savePersonGiving()` keeps the flag; MemoryStore mirrors the SQL) · `test/db/super-admins.test.ts` (22), `src/lib/points/super-admin.test.ts`, `test/supabase-store.test.ts`; all 1,136 tests green
 - [x] 3. Slack: the Give kudos form's picker hint is "Unlimited points to give." and offers every amount (also after a template redraw, which re-reads points through `modalPoints()`); `/kudos balance` shows "• *Unlimited points to give*" instead of "X of Y … left"; `/kudos @x +50` and the form send go through past any allowance with no "left to give" line; their switch / the company default don't apply (help offers `+25`); points off, allowed amounts and "not yourself" still refuse · `test/slack/super-admin-flow.test.ts` (7); all 169 Slack tests green
-- [ ] 4. Web: Admin > People toggle, badge and help text; Admin > Points hides the allowance inputs and shows "Unlimited"; admin-only server action; tests
+- [x] 4. Web: admin access = allowlist or super admin in TS too (`authorizeAdmin(user, { superAdmin })`; `guards.ts` looks the flag up through the caller's own RLS store only after every other check passed, fails closed; `isAdminUser()` for the Admin link on home and the shop pages). Admin > People: "Super admin" badge, help line, "Make super admin" / "Remove super admin" (`SuperAdminControl`, a confirm first via the new `ActionForm` `confirmText`; none offered for guests, bots or people who left) and `setSuperAdminAction` (`assertAdmin()`, sets a state rather than toggling, refuses non-teammates, turning yourself off allowed). Admin > Points: a super admin's row has no switch, amount, period or Reset now, says "Unlimited points to give." with the help line and links to People; the balances table says "Unlimited". Home card: "Left to give: Unlimited" (no meter or reset date) · `test/super-admins.test.ts` (16), `test/action-form.test.ts` (+2); all 1,161 tests, lint and typecheck green
 - [ ] 5. README / CLAUDE.md; `npm run lint`, `typecheck`, `test`, `build` green
 - [ ] 6. Pushed; ONE PR into `feat/kudos-phase1`; GitHub checks green
 - [ ] 7. Review stack (5 rounds max: it touches permissions); verdict and table in the PR; stop at ready-to-merge (never merge)
@@ -38,6 +38,23 @@ The PR goes into `feat/kudos-phase1`, never `main`. Nothing is deployed, merged 
   "• *Unlimited points to give*" (one constant, `UNLIMITED_GIVING_TEXT`). A super admin's "sent"
   reply has no "You have N left" sentence (there's nothing to count). The picker keeps the
   company's normal point options.
+- **Admin access in TypeScript follows the same rule as `is_admin()`.** The admin guards check the
+  allowlist first; only someone who passed every other check (signed in, verified email, Google)
+  and isn't allowlisted gets the extra lookup (their person row by email, then their own giving
+  row, through their RLS-scoped store). If it can't be read, they're treated as not an admin.
+  The Admin link on the home and shop pages uses the same check.
+- **The People control sets a state, not a toggle** ("Make super admin" sends `on`, "Remove
+  super admin" sends `off`), so a double submit can't flip it back. The "simple confirm" is a
+  browser OK / Cancel (`ActionForm` `confirmText`); removing yourself says you'll lose admin
+  access unless your email is on the allowlist. There is no last-admin guard (the brief: not
+  required; the allowlist admins can't be locked out anyway).
+- **Who can be made one:** active teammates only (not guests, bots or people who left), in the
+  action and the page. A flag that's on can always be removed.
+- **Redemption DMs to admins are unchanged** (allowlisted admins only, when no fulfilment channel
+  is set): super admins see the queue on the site; setting a fulfilment channel reaches them too.
+- **Admin > Points shows "Unlimited"** in the balances table and replaces a super admin's giving
+  form with "Unlimited points to give." + the help line + a link to People (where the flag is
+  changed). Their saved switch / amount / period stay in the database for if it's turned off.
 - **No auto-deploy for this branch** (`vercel.json` `git.deploymentEnabled`), like the earlier
   feature branches: the code needs its migration applied first.
 

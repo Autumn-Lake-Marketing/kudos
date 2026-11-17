@@ -86,6 +86,42 @@ export async function savePersonDatesAction(_prev: ActionResult, formData: FormD
   return { ok: true, message: "Saved." };
 }
 
+/**
+ * Turns someone's super admin flag on or off (Admin > People). `superAdmin` is the state to set
+ * ("on" / "off"), not a toggle, so sending the same form twice can't flip it back. Only an
+ * active teammate (not a guest or a bot) can be made one; anyone can be turned off, yourself
+ * included (you keep admin only if your email is on the allowlist). The write goes through the
+ * admin's RLS-scoped store, where only admins may change people_giving_settings.
+ */
+export async function setSuperAdminAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  await assertAdmin();
+  const personId = text(formData, "personId");
+  if (!personId) return { ok: false, message: "Missing person." };
+  const value = text(formData, "superAdmin");
+  if (value !== "on" && value !== "off") return { ok: false, message: "Choose whether they're a super admin." };
+  const on = value === "on";
+  let name = "them";
+  try {
+    const { store } = await getAdminDeps();
+    const person = await store.getPerson(personId);
+    if (!person) return { ok: false, message: "That person isn't in the directory anymore." };
+    name = person.realName ?? person.displayName;
+    if (on && (!person.isActive || person.isGuest || person.isBot)) {
+      return { ok: false, message: `${name} isn't an active teammate (guests, bots and people who left can't be super admins).` };
+    }
+    await store.setSuperAdmin(personId, on);
+  } catch (error) {
+    return { ok: false, message: `Couldn't save: ${errorMessage(error)}` };
+  }
+  revalidatePath("/admin/people");
+  revalidatePath("/admin/points");
+  revalidatePath("/", "layout");
+  return {
+    ok: true,
+    message: on ? `${name} is now a super admin: unlimited points to give, and admin access.` : `${name} is no longer a super admin.`,
+  };
+}
+
 export async function importCelebrationsAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
   await assertAdmin();
   const file = formData.get("file");

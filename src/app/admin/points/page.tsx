@@ -8,7 +8,16 @@ import { appTimezone } from "@/lib/config";
 import { getUserStore } from "@/lib/data";
 import type { LedgerEntry, Person, Redemption } from "@/lib/domain/types";
 import { formatDateTime } from "@/lib/format";
-import { ALLOWANCE_PERIODS, allowanceWindow, effectiveGiving, PERIOD_NAMES, periodPhrase, type EffectiveGiving } from "@/lib/points/giving";
+import {
+  ALLOWANCE_PERIODS,
+  allowanceWindow,
+  effectiveGiving,
+  PERIOD_NAMES,
+  periodPhrase,
+  SUPER_ADMIN_HELP,
+  UNLIMITED_GIVING_TEXT,
+  type EffectiveGiving,
+} from "@/lib/points/giving";
 import { allowanceSummary, formatUsd, monthWindow, spendEstimate, totalOf, type AllowanceSummary } from "@/lib/points/math";
 import { formatCalendarDate } from "@/lib/time/zoned";
 import { adjustPointsAction, bulkAdjustPointsAction, resetAllowancesAction, savePersonGivingAction } from "../points-actions";
@@ -34,15 +43,33 @@ function detail(e: LedgerEntry, people: Map<string, Person>, redemptions: Map<st
   return r ? `${r.prizeName}${r.optionLabel ? ` · ${r.optionLabel}` : ""}` : "";
 }
 
-/** "35 / 100 this month · resets Dec 1", or null when giving is off. */
+/** "35 / 100 this month · resets Dec 1", "Unlimited points to give" for a super admin, or null when giving is off. */
 function usedText(a: AllowanceSummary | null): string | null {
   if (!a) return null;
+  if (a.unlimited) return UNLIMITED_GIVING_TEXT;
   return `${a.used} / ${a.allowance} ${periodPhrase(a.period)} · ${a.resetsOn ? `resets ${formatCalendarDate(a.resetsOn)}` : "resets when you reset it"}`;
 }
 
 /** One person's giving switch, amount and reset period (blank = the company default). */
 function GivingRow({ person, giving, allowance, defaults }: { person: Person; giving: EffectiveGiving; allowance: AllowanceSummary | null; defaults: { amount: number; period: string } }) {
   const used = usedText(allowance);
+  // A super admin: no switch, amount or period applies (they're kept for if the flag is turned off).
+  if (giving.unlimited) {
+    return (
+      <li className="person-row giving-row">
+        <div>
+          <strong>{person.realName ?? person.displayName}</strong>
+          <span className="pill super-admin">Super admin</span>
+          <p className="muted small">
+            {UNLIMITED_GIVING_TEXT}. {SUPER_ADMIN_HELP}
+          </p>
+        </div>
+        <p className="muted small">
+          Change it in <Link href="/admin/people">People</Link>.
+        </p>
+      </li>
+    );
+  }
   return (
     <li className="person-row giving-row">
       <div>
@@ -121,7 +148,8 @@ export default async function PointsAdminPage({ searchParams }: { searchParams?:
   // once instead: their whole history counts anyway.
   const windows = active.flatMap((p) => {
     const g = givingById.get(p.id)!;
-    return g.canGive ? [{ id: p.id, start: allowanceWindow(now, timeZone, g.period, g.resetAt).start }] : [];
+    // Super admins have no window: nothing to count.
+    return g.canGive && !g.unlimited ? [{ id: p.id, start: allowanceWindow(now, timeZone, g.period, g.resetAt).start }] : [];
   });
   const since = windows.reduce<Date | undefined>((a, w) => (w.start && (!a || w.start < a) ? w.start : a), undefined);
   const unbounded = windows.filter((w) => !w.start).map((w) => w.id);
@@ -135,7 +163,7 @@ export default async function PointsAdminPage({ searchParams }: { searchParams?:
   // A manual giver's recent gives are in both lists: count each entry once.
   const gives = [...new Map([...windowed, ...ownGives.flat()].map((e) => [e.id, e])).values()];
   const redemptionsById = new Map(redemptions.map((r) => [r.id, r]));
-  // "used / allowance" only for people who can give.
+  // "used / allowance" only for people who can give ("Unlimited" for super admins).
   const allowanceById = new Map(
     active.map((p) => {
       const giving = givingById.get(p.id)!;
@@ -211,7 +239,15 @@ export default async function PointsAdminPage({ searchParams }: { searchParams?:
                   <td className="num">
                     <strong>{b.available}</strong>
                   </td>
-                  <td className="num">{b.allowance ? `${b.allowance.used} / ${b.allowance.allowance}` : <span className="muted">Giving off</span>}</td>
+                  <td className="num">
+                    {b.allowance?.unlimited ? (
+                      "Unlimited"
+                    ) : b.allowance ? (
+                      `${b.allowance.used} / ${b.allowance.allowance}`
+                    ) : (
+                      <span className="muted">Giving off</span>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -293,7 +329,8 @@ export default async function PointsAdminPage({ searchParams }: { searchParams?:
           <p className="muted small">
             Company default: giving {settings.givingEnabledDefault ? "on" : "off"}, {settings.monthlyAllowance} points,{" "}
             {PERIOD_NAMES[settings.allowancePeriod].toLowerCase()} (change it in <Link href="/admin/settings">Settings</Link>). Blank = the
-            default. With giving off they still send kudos and earn and spend points.
+            default. With giving off they still send kudos and earn and spend points. Super admins (set in{" "}
+            <Link href="/admin/people">People</Link>) have no allowance.
           </p>
           <ul className="people-list">
             {byName.map((p) => (
