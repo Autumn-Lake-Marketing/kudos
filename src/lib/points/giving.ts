@@ -125,6 +125,20 @@ export function isSuperAdmin(
   return Boolean(person && giving?.isSuperAdmin === true && person.isActive && !person.isBot && !person.isGuest);
 }
 
+/**
+ * Their giving row with the super admin flag read as off when it doesn't count (isSuperAdmin():
+ * they left, or are a guest or a bot), as the database does. Use it before effectiveGiving()
+ * wherever the person is known, so "Unlimited" is never shown to someone the database holds to
+ * the normal rules.
+ */
+export function countedGiving(
+  person: Pick<Person, "isActive" | "isBot" | "isGuest"> | null | undefined,
+  own: PersonGiving | null | undefined,
+): PersonGiving | null {
+  if (!own) return null;
+  return own.isSuperAdmin && !isSuperAdmin(person, own) ? { ...own, isSuperAdmin: false } : own;
+}
+
 function daysFrom(from: CalendarDate, to: CalendarDate): number {
   return Math.round((Date.UTC(to.year, to.month - 1, to.day) - Date.UTC(from.year, from.month - 1, from.day)) / 86_400_000);
 }

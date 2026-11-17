@@ -11,6 +11,7 @@ import { formatDateTime } from "@/lib/format";
 import {
   ALLOWANCE_PERIODS,
   allowanceWindow,
+  countedGiving,
   effectiveGiving,
   PERIOD_NAMES,
   periodPhrase,
@@ -141,7 +142,8 @@ export default async function PointsAdminPage({ searchParams }: { searchParams?:
   const active = people.filter((p) => p.isActive && !p.isBot);
   const peopleById = new Map(people.map((p) => [p.id, p]));
   const ownById = new Map(overrides.map((o) => [o.personId, o]));
-  const givingById = new Map(active.map((p) => [p.id, effectiveGiving(settings, ownById.get(p.id))]));
+  // A super admin flag counts only for an active teammate (not a guest), as in the database.
+  const givingById = new Map(active.map((p) => [p.id, effectiveGiving(settings, countedGiving(p, ownById.get(p.id)))]));
   // Gives inside everyone's current allowance window: one query from the earliest windowed start,
   // plus, for anyone on a manual period that was never reset (no start), just their own gives.
   // When that's more than a few people (e.g. the company default is manual), every give is read

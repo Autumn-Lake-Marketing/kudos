@@ -224,6 +224,19 @@ describe("Admin > People", () => {
     );
     expect(superAdminConfirm("Maya Cohen", false, false)).toMatch(/^Remove Maya Cohen as a super admin\? Their normal giving allowance applies again/);
     expect(superAdminConfirm("Maya Cohen", false, true)).toBe("Remove yourself as a super admin? You'll lose admin access unless your email is on the admin allowlist.");
+    expect(superAdminConfirm("Maya Cohen", true, false, false)).toBe(
+      "Make Maya Cohen a super admin? They can give any number of points (no allowance or reset period). They have no email in the directory, so they won't get Kudos admin.",
+    );
+  });
+
+  it("someone with no email can be made one (unlimited giving) but is told there's no admin access (review F2)", async () => {
+    const daniel = person(DANIEL_EMAIL);
+    daniel.email = null;
+    expect(await actions.setSuperAdminAction(null, form({ personId: daniel.id, superAdmin: "on" }))).toEqual({
+      ok: true,
+      message: "Daniel Levi is now a super admin: unlimited points to give. They have no email in the directory, so no admin access.",
+    });
+    expect((await ctx.store.getPersonGiving(daniel.id))?.isSuperAdmin).toBe(true);
   });
 });
 
@@ -240,6 +253,15 @@ describe("Admin > Points and the home page", () => {
     // Everyone else keeps their inputs.
     const daniel = rowFor(page.slice(page.indexOf('id="who"')), "Daniel Levi");
     for (const input of ['name="canGive"', 'name="allowance"', 'name="resetPeriod"']) expect(daniel).toContain(input);
+  });
+
+  it("a flagged teammate who became a guest keeps their normal giving row (the flag doesn't count, as in the database)", async () => {
+    await ctx.store.setSuperAdmin(person(MAYA_EMAIL).id, true);
+    person(MAYA_EMAIL).isGuest = true;
+    const page = await html(PointsAdminPage({ searchParams: Promise.resolve({ tab: "who" }) }));
+    const maya = rowFor(page.slice(page.indexOf('id="who"')), "Maya Cohen");
+    expect(maya).not.toContain("Unlimited");
+    for (const input of ['name="canGive"', 'name="allowance"', 'name="resetPeriod"']) expect(maya).toContain(input);
   });
 
   it("the balances table says Unlimited for them (others keep used / allowance)", async () => {

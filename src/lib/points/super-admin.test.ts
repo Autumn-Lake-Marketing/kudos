@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MemoryStore } from "@/lib/data/memory-store";
 import type { LedgerEntry, Person, PersonGiving, Settings } from "@/lib/domain/types";
-import { effectiveGiving, isSuperAdmin, type GivingDefaults } from "./giving";
+import { countedGiving, effectiveGiving, isSuperAdmin, type GivingDefaults } from "./giving";
 import { allowanceSummary, checkGive } from "./math";
 import { givingAllowance, givingFor, pointsSnapshot } from "./service";
 
@@ -65,6 +65,31 @@ describe("isSuperAdmin(): the flag counts only for an active teammate", () => {
     expect(isSuperAdmin(person("sam", { isActive: false }), { isSuperAdmin: true })).toBe(false);
     expect(isSuperAdmin(person("sam", { isGuest: true }), { isSuperAdmin: true })).toBe(false);
     expect(isSuperAdmin(person("sam", { isBot: true }), { isSuperAdmin: true })).toBe(false);
+  });
+});
+
+describe("countedGiving(): the flag is read as off when it doesn't count (review F1)", () => {
+  it("keeps the row as it is for an active teammate, and turns only the flag off for someone who left, a guest or a bot", () => {
+    const own = row({ isSuperAdmin: true, canGive: false, allowance: 40 });
+    expect(countedGiving(person("sam"), own)).toBe(own);
+    for (const change of [{ isActive: false }, { isGuest: true }, { isBot: true }]) {
+      expect(countedGiving(person("sam", change), own), JSON.stringify(change)).toEqual({ ...own, isSuperAdmin: false });
+      expect(effectiveGiving(DEFAULTS, countedGiving(person("sam", change), own))).toMatchObject({ unlimited: false, canGive: false, allowance: 40 });
+    }
+    expect(countedGiving(person("sam"), null)).toBeNull();
+    expect(countedGiving(null, row({ canGive: false }))).toMatchObject({ canGive: false });
+  });
+
+  it("givingFor() and the snapshot (home card, /kudos balance) don't say Unlimited for a flagged teammate who left", async () => {
+    const s = new MemoryStore({ people: [person("sam"), person("gil", { isActive: false })] });
+    s.settings = { ...s.settings, monthlyAllowance: 30 };
+    s.now = () => at("2026-11-11T10:00:00Z");
+    await s.setSuperAdmin("gil", true);
+    await s.setSuperAdmin("sam", true);
+    expect(await givingFor(s, "gil")).toMatchObject({ unlimited: false, allowance: 30 });
+    expect((await pointsSnapshot(s, "gil", at("2026-11-11T10:00:00Z"), TZ)).allowance).toMatchObject({ allowance: 30, remaining: 30 });
+    expect((await pointsSnapshot(s, "gil", at("2026-11-11T10:00:00Z"), TZ)).allowance?.unlimited).toBeFalsy();
+    expect(await givingFor(s, "sam")).toMatchObject({ unlimited: true });
   });
 });
 

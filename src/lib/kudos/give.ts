@@ -3,7 +3,7 @@ import { PointsRuleError, type KudosStore, type SavedKudos } from "@/lib/data/st
 import type { Kudos, KudosSource, Person } from "@/lib/domain/types";
 import { ensurePeople, outsider, workspaceOrUnknown } from "@/lib/people/sync";
 import type { AllowancePeriod } from "@/lib/domain/types";
-import { effectiveGiving } from "@/lib/points/giving";
+import { countedGiving, effectiveGiving } from "@/lib/points/giving";
 import { checkGive } from "@/lib/points/math";
 import { givingAllowance } from "@/lib/points/service";
 import { kudosCard, kudosDm } from "@/lib/slack/cards";
@@ -117,7 +117,7 @@ export async function prepareKudos(deps: KudosDeps, draft: KudosDraft): Promise<
   // Plain kudos never touch points, so with points off (or 0 points) this is the Phase 1 path.
   let remainingAfter: number | null = null;
   let pointsDropped = false;
-  const giving = effectiveGiving(settings, totalPoints > 0 ? await deps.store.getPersonGiving(giver.id) : null);
+  const giving = effectiveGiving(settings, totalPoints > 0 ? countedGiving(giver, await deps.store.getPersonGiving(giver.id)) : null);
   if (totalPoints > 0 && !giving.canGive) {
     // Giving is off for them: send it as a plain kudos and say so, rather than refusing it.
     requestedPoints = requestedPoints.map(() => 0);

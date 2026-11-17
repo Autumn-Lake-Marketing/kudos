@@ -16,7 +16,7 @@ import type {
 } from "@/lib/domain/types";
 import { formatDenomination, variantLabel } from "@/lib/points/catalogue";
 import { openGiftCode, sealGiftCode } from "@/lib/points/gift-codes";
-import { allowanceWindow, effectiveGiving, isSuperAdmin, periodPhrase } from "@/lib/points/giving";
+import { allowanceWindow, countedGiving, effectiveGiving, isSuperAdmin, periodPhrase } from "@/lib/points/giving";
 import { allowanceUsed, balanceOf, leaderboard } from "@/lib/points/math";
 import { planTransition, redeemsInOneStep, STATUS_TIMESTAMP } from "@/lib/points/redemptions";
 import type { FakeData } from "@/lib/seed/fake-data";
@@ -476,7 +476,7 @@ export class MemoryStore implements KudosStore {
       const own = this.giving.get(input.giverId);
       // A super admin (flag on, active, not a guest or bot): no switch, allowance or window.
       if (!isSuperAdmin(giver, own)) {
-        const giving = effectiveGiving(this.settings, own ? { ...own, isSuperAdmin: false } : own);
+        const giving = effectiveGiving(this.settings, countedGiving(giver, own));
         if (!giving.canGive) throw new PointsRuleError("Giving points is turned off for you, so kudos cannot carry points. Send it without points");
         const used = allowanceUsed(this.ledger, input.giverId, allowanceWindow(this.now(), input.timeZone, giving.period, giving.resetAt));
         if (used + total > giving.allowance) {

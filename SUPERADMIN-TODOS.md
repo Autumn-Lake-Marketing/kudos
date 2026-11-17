@@ -12,8 +12,9 @@ The PR goes into `feat/kudos-phase1`, never `main`. Nothing is deployed, merged 
 - [x] 4. Web: admin access = allowlist or super admin in TS too (`authorizeAdmin(user, { superAdmin })`; `guards.ts` looks the flag up through the caller's own RLS store only after every other check passed, fails closed; `isAdminUser()` for the Admin link on home and the shop pages). Admin > People: "Super admin" badge, help line, "Make super admin" / "Remove super admin" (`SuperAdminControl`, a confirm first via the new `ActionForm` `confirmText`; none offered for guests, bots or people who left) and `setSuperAdminAction` (`assertAdmin()`, sets a state rather than toggling, refuses non-teammates, turning yourself off allowed). Admin > Points: a super admin's row has no switch, amount, period or Reset now, says "Unlimited points to give." with the help line and links to People; the balances table says "Unlimited". Home card: "Left to give: Unlimited" (no meter or reset date) · `test/super-admins.test.ts` (16), `test/action-form.test.ts` (+2); all 1,161 tests, lint and typecheck green
 - [x] 5. README ("Super admins" under Admins, Who can give, "Turning on super admins for staging (Avi)", migration list), `supabase/README.md` (migration order), CLAUDE.md (convention) · `test/docs.test.ts`; `test/db-pg/super-admins.test.ts` (real Postgres: 8 concurrent unlimited gives, reciprocal super-admin gives without deadlock, migration re-run as owner). Local: `npm run lint` ✓, `npm run typecheck` ✓, `npm test` ✓ (1,176 incl. the multi-connection suites against a throwaway local Postgres 17 started in the scratchpad), `npm run build` ✓; diff scanned for secrets (none) and Matter copy (none)
   - Running app (demo mode, fake data, `next dev`): as an allowlisted admin, Admin > People → **Make super admin** on Maya → OK → badge, help line and "Maya Cohen is now a super admin…"; Admin > Points → Who can give: her row has no inputs and says "Unlimited points to give."; as Maya: Admin link and home card **Left to give: Unlimited**; Admin > People → **Remove super admin** → Cancel changed nothing, OK removed it and the page went to "Admins only"
-- [ ] 6. Pushed; ONE PR into `feat/kudos-phase1`; GitHub checks green
+- [x] 6. Pushed; ONE PR into `feat/kudos-phase1`: https://github.com/AutumnAvi/kudos/pull/10; CI `checks` green on `eb0ea56` (run 44073698516, 3m30s, incl. the Postgres suites on `postgres:16`)
 - [ ] 7. Review stack (5 rounds max: it touches permissions); verdict and table in the PR; stop at ready-to-merge (never merge)
+  - Round 1 (`eb0ea56`): Opus 9 · Codex 9 · Gemini Argon 9 · Grok 8. Fixed: F1 (all four: a flagged teammate who left or became a guest still showed "Unlimited" on the home card, `/kudos balance`, the form and Admin > Points, while the database held them to the normal rules) → `countedGiving()` in `givingFor()`, `prepareKudos()`, Admin > Points and the MemoryStore; F2 (Grok: someone with no email was promised admin access) → the confirm and the success message say there's no admin access without an email. Declined: Opus F2 (the confirm needs JavaScript; a click before the page is interactive posts without it, harmless because the form sets a state rather than toggling) and Opus F3 (the site matches emails as stored, lowercased; Slack sync saves them lowercase, and a mismatch only refuses access).
 
 ## Decisions
 
@@ -56,6 +57,13 @@ The PR goes into `feat/kudos-phase1`, never `main`. Nothing is deployed, merged 
 - **Admin > Points shows "Unlimited"** in the balances table and replaces a super admin's giving
   form with "Unlimited points to give." + the help line + a link to People (where the flag is
   changed). Their saved switch / amount / period stay in the database for if it's turned off.
+- **The flag counts only for an active teammate, everywhere it's shown too** (review round 1):
+  `countedGiving()` reads the flag as off for someone who left, a guest or a bot before
+  `effectiveGiving()`, so the site and Slack never say "Unlimited" to someone the database holds to
+  the normal rules. `givingFor()` reads their person row only when the flag is on.
+- **No email, no admin access** (review round 1): a teammate without an email in the directory can
+  still be made a super admin (unlimited giving in Slack), and the confirm and the result say they
+  won't get Kudos admin (it matches their email to the Google sign-in).
 - **No auto-deploy for this branch** (`vercel.json` `git.deploymentEnabled`), like the earlier
   feature branches: the code needs its migration applied first.
 

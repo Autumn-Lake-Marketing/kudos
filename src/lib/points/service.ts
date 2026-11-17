@@ -1,7 +1,7 @@
 /** Reads a person's points from the store (the ledger) and summarizes them with the pure math. */
 import type { KudosStore } from "@/lib/data/store";
 import type { PointsConfig } from "@/lib/domain/types";
-import { allowanceWindow, effectiveGiving, type EffectiveGiving, type GivingDefaults } from "./giving";
+import { allowanceWindow, countedGiving, effectiveGiving, type EffectiveGiving, type GivingDefaults } from "./giving";
 import { allowanceSummary, balanceOf, lifetimeReceived, unlimitedSummary, type AllowanceSummary, type Balance } from "./math";
 
 export interface PointsSnapshot {
@@ -16,10 +16,14 @@ export interface PointsSnapshot {
   received: number;
 }
 
-/** A person's effective giving setting: their own values over the company defaults. */
+/**
+ * A person's effective giving setting: their own values over the company defaults. A super admin
+ * flag counts only while they're an active teammate (countedGiving()); their person row is read
+ * only when the flag is on.
+ */
 export async function givingFor(store: KudosStore, personId: string, defaults?: GivingDefaults): Promise<EffectiveGiving> {
   const [config, own] = await Promise.all([defaults ? Promise.resolve(defaults) : store.getPointsConfig(), store.getPersonGiving(personId)]);
-  return effectiveGiving(config, own);
+  return effectiveGiving(config, own?.isSuperAdmin ? countedGiving(await store.getPerson(personId), own) : own);
 }
 
 /**

@@ -2,8 +2,14 @@ import { setSuperAdminAction } from "@/app/admin/actions";
 import { ActionForm } from "@/components/ActionForm";
 import type { Person } from "@/lib/domain/types";
 
-/** What "OK" agrees to when turning someone's super admin flag on or off. */
-export function superAdminConfirm(name: string, on: boolean, isMe: boolean): string {
+/**
+ * What "OK" agrees to when turning someone's super admin flag on or off. Admin access needs their
+ * email in the directory (it's matched to their Google sign-in), so without one it says so.
+ */
+export function superAdminConfirm(name: string, on: boolean, isMe: boolean, hasEmail = true): string {
+  if (on && !hasEmail) {
+    return `Make ${name} a super admin? They can give any number of points (no allowance or reset period). They have no email in the directory, so they won't get Kudos admin.`;
+  }
   if (on) return `Make ${name} a super admin? They can give any number of points (no allowance or reset period) and use Kudos admin.`;
   if (isMe) return "Remove yourself as a super admin? You'll lose admin access unless your email is on the admin allowlist.";
   return `Remove ${name} as a super admin? Their normal giving allowance applies again, and they lose admin access unless their email is on the admin allowlist.`;
@@ -21,7 +27,7 @@ export function SuperAdminControl({ person, on, isMe }: { person: Person; on: bo
       submitLabel={on ? "Remove super admin" : "Make super admin"}
       variant="secondary"
       className="super-admin-form"
-      confirmText={superAdminConfirm(name, !on, isMe)}
+      confirmText={superAdminConfirm(name, !on, isMe, Boolean(person.email))}
     >
       <input type="hidden" name="personId" value={person.id} />
       <input type="hidden" name="superAdmin" value={on ? "off" : "on"} />

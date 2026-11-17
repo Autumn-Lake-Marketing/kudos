@@ -101,11 +101,13 @@ export async function setSuperAdminAction(_prev: ActionResult, formData: FormDat
   if (value !== "on" && value !== "off") return { ok: false, message: "Choose whether they're a super admin." };
   const on = value === "on";
   let name = "them";
+  let hasEmail = true;
   try {
     const { store } = await getAdminDeps();
     const person = await store.getPerson(personId);
     if (!person) return { ok: false, message: "That person isn't in the directory anymore." };
     name = person.realName ?? person.displayName;
+    hasEmail = Boolean(person.email);
     if (on && (!person.isActive || person.isGuest || person.isBot)) {
       return { ok: false, message: `${name} isn't an active teammate (guests, bots and people who left can't be super admins).` };
     }
@@ -118,7 +120,12 @@ export async function setSuperAdminAction(_prev: ActionResult, formData: FormDat
   revalidatePath("/", "layout");
   return {
     ok: true,
-    message: on ? `${name} is now a super admin: unlimited points to give, and admin access.` : `${name} is no longer a super admin.`,
+    message: !on
+      ? `${name} is no longer a super admin.`
+      : hasEmail
+        ? `${name} is now a super admin: unlimited points to give, and admin access.`
+        : // Admin access matches their email to their Google sign-in.
+          `${name} is now a super admin: unlimited points to give. They have no email in the directory, so no admin access.`,
   };
 }
 
