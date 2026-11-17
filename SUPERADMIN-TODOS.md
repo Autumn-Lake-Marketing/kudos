@@ -68,6 +68,17 @@ The PR goes into `feat/kudos-phase1`, never `main`. Nothing is deployed, merged 
 - **No auto-deploy for this branch** (`vercel.json` `git.deploymentEnabled`), like the earlier
   feature branches: the code needs its migration applied first.
 
+- **Postgres test harness made race-safe (after the review passed; test-only).** On a brand-new
+  Postgres the multi-connection suites, running in parallel, could race to create the shared
+  `anon` / `authenticated` / `service_role` roles (`duplicate key … pg_authid_rolname_index`); this
+  branch adds a third suite, which makes that more likely on CI's fresh `postgres:16`. The stub now
+  lets the loser of that race use the other's role. Reproduced by dropping the roles before a run:
+  before, 2 suites failed; after, 3 of 3 runs passed. No app code or test check changed.
+- **Local Postgres note.** The first local runs of the multi-connection suites went to another
+  session's test Postgres that already held port 55432 (this session's own cluster couldn't bind
+  it). The harness only creates and drops its own randomly named `kudos_test_*` database there
+  (none left behind, checked). Everything was re-run on this session's own cluster (port 55491).
+
 ## Needs Avi / staging
 
 - **Apply the migration on staging** (never applied live from here).

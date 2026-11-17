@@ -6,12 +6,19 @@
  */
 export const SUPABASE_STUB = `
 -- Roles are cluster-wide in a real Postgres (the multi-connection suite makes a fresh database
--- in a shared server), so create them only once.
+-- in a shared server), so create them only once. On a brand-new server the suites (running in
+-- parallel) can race to create them; the one that loses just uses the other's.
 do $roles$
 begin
-  if not exists (select 1 from pg_roles where rolname = 'anon') then create role anon nologin noinherit; end if;
-  if not exists (select 1 from pg_roles where rolname = 'authenticated') then create role authenticated nologin noinherit; end if;
-  if not exists (select 1 from pg_roles where rolname = 'service_role') then create role service_role nologin noinherit bypassrls; end if;
+  if not exists (select 1 from pg_roles where rolname = 'anon') then
+    begin create role anon nologin noinherit; exception when duplicate_object or unique_violation then null; end;
+  end if;
+  if not exists (select 1 from pg_roles where rolname = 'authenticated') then
+    begin create role authenticated nologin noinherit; exception when duplicate_object or unique_violation then null; end;
+  end if;
+  if not exists (select 1 from pg_roles where rolname = 'service_role') then
+    begin create role service_role nologin noinherit bypassrls; exception when duplicate_object or unique_violation then null; end;
+  end if;
 end
 $roles$;
 
