@@ -78,7 +78,7 @@ describe("admin-only point giving in Slack: members", () => {
 
   it("`/kudos @x +10` from a member sends the kudos without points and says why (follows the giving-off behavior)", async () => {
     const { deps, store, slack, flush } = await adminsOnly();
-    // Their own switch and amount don't matter while the mode is on.
+    // Their own switch and amount don't count while the mode is on.
     await store.savePersonGiving({ personId: personId(store, "U0GIVER"), canGive: true, allowance: 500, resetPeriod: null });
     expect(await send(deps, "<@U0ALICE> +10 thanks for the review")).toEqual({
       response_type: "ephemeral",
