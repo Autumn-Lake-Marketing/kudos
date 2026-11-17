@@ -420,6 +420,53 @@ describe("roles and giving mode in Postgres (PGlite)", () => {
       expect(await settingsRow()).toMatchObject({ kudos_channel_id: "C0HEADS1", point_options: [0, 5, 10], monthly_allowance: 100 });
     });
 
+    it("a regular admin can't take or remove a super admin's role through the people rows (review round 1, F1)", async () => {
+      await setGiving(BOSS, { role: "super_admin" });
+      await setGiving(HEAD, { role: "admin" });
+      const peopleRows = async () => {
+        await actAsSuperuser(db);
+        return (await db.query("select id, email, slack_user_id, is_active, is_guest, is_bot from public.people order by id")).rows;
+      };
+      const before = await peopleRows();
+      const attempts = [
+        // Swap emails so the admin's login matches the super admin's row.
+        `update public.people set email = case when id = '${HEAD}' then 'hd.spare@example.com' else '${HEAD_EMAIL}' end where id in ('${HEAD}', '${BOSS}')`,
+        // Put a second address they control on the super admin's row.
+        `update public.people set email = 'hd.second@example.com' where id = '${BOSS}'`,
+        // Take the super admin's Slack id.
+        `update public.people set slack_user_id = 'UHEADSPARE' where id = '${BOSS}'`,
+        // Lock the boss out.
+        `update public.people set is_active = false where id = '${BOSS}'`,
+        `update public.people set is_guest = true where id = '${BOSS}'`,
+        `update public.people set is_bot = true where id = '${BOSS}'`,
+        // Delete them (their role row would go with them).
+        `delete from public.people where id = '${BOSS}'`,
+      ];
+      for (const sql of attempts) {
+        await actAs(db, HEAD_EMAIL);
+        await db.query(sql);
+      }
+      await actAs(db, HEAD_EMAIL);
+      await expect(db.query("insert into public.people (id, email, display_name) values ($1, 'hd.new@example.com', 'Sneaky')", [P(91)])).rejects.toThrow(/row-level security/);
+      expect(await peopleRows()).toEqual(before);
+      expect(await roleOf(BOSS)).toBe("super_admin");
+      await actAs(db, HEAD_EMAIL);
+      expect(await isSuperAdmin()).toBe(false);
+      await actAs(db, BOSS_EMAIL);
+      expect(await isSuperAdmin()).toBe(true);
+      // Admins still read the directory.
+      await actAs(db, HEAD_EMAIL);
+      expect(await n("select count(*)::int as n from public.people")).toBeGreaterThan(5);
+    });
+
+    it("owners and super admins can still edit people rows by hand", async () => {
+      await setGiving(BOSS, { role: "super_admin" });
+      await actAs(db, owner);
+      expect((await db.query("update public.people set display_name = 'Al (owner)' where id = $1", [ALICE])).affectedRows).toBe(1);
+      await actAs(db, BOSS_EMAIL);
+      expect((await db.query("update public.people set display_name = 'Al' where id = $1", [ALICE])).affectedRows).toBe(1);
+    });
+
     it("members and anonymous visitors can't change any of it either", async () => {
       await actAs(db, MEMBER_EMAIL);
       await expect(db.query("insert into public.people_giving_settings (person_id, role) values ($1, 'super_admin')", [MEMBER])).rejects.toThrow(/row-level security/);

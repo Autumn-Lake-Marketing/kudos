@@ -279,13 +279,15 @@ then **Save role** and OK):
   analytics) and gives points within the limit a super admin sets for them, in both giving modes.
 - **Super admin** (the boss): everything an admin can do, plus unlimited points to give (see
   [Super admins](#super-admins)). **Only super admins change** anyone's giving limits, reset
-  periods and per-person giving on/off, reset allowances, the company giving mode, and roles.
+  periods and per-person giving on/off, reset allowances, the company giving mode, roles, and
+  add or take away points by hand (Admin → Points → Give points), and only they edit people rows
+  directly in the database (a role is matched to a sign-in through that row).
 - **Owners** (the allowlist above) can do everything a super admin can, so nobody is ever locked
   out and the first super admin can be named. They give points by their own row's role like
   everyone else (no unlimited giving unless their row is Super admin).
 
-Regular admins see the limits read-only, with "Only super admins can change point limits.", and
-roles without the picker. A role counts only for an active teammate who isn't a guest or a bot,
+Regular admins see the limits read-only, with "Only super admins can change point limits.", roles
+without the picker, and no Give points forms. A role counts only for an active teammate who isn't a guest or a bot,
 signed in with Google under the same email; guests, bots and people who left can only be
 members. The role is `people_giving_settings.role`; the database checks the same rules
 (`is_admin()`, `is_super_admin_user()`, row level security and a settings trigger), so the

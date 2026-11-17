@@ -34,8 +34,8 @@ import { awaitsLinkDelivery, deliverGiftCardLink, type DeliveryResult } from "@/
 import { notifyRequester } from "@/lib/redemptions/notify";
 import type { ActionResult } from "./actions";
 
-// Every action starts with assertAdmin(), or assertSuperAdmin() for point limits, resets and the
-// giving mode (super admins and owners only). Catalogue writes use the admin's own RLS-scoped store
+// Every action starts with assertAdmin(), or assertSuperAdmin() for point limits, resets, the
+// giving mode and adding or taking away points by hand (super admins and owners only). Catalogue writes use the admin's own RLS-scoped store
 // (admins-only policies, and admins-only Storage upload); points and redemption writes use the
 // service-role writer, because only it may run the transactional Postgres functions.
 
@@ -409,7 +409,9 @@ export async function refreshTremendousCatalogAction(_prev: ActionResult, _formD
 // ---------------------------------------------------------------------------
 
 export async function adjustPointsAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
-  const admin = await assertAdmin();
+  // Super admins and owners only: an admin adding points by hand would get around the limits a
+  // super admin sets (and admin-only point giving).
+  const admin = await assertSuperAdmin();
   const amountText = text(formData, "amount").replace(/^\+/, "");
   if (!/^-?\d{1,7}$/.test(amountText) || Number(amountText) === 0) {
     return { ok: false, message: "Enter a whole number of points, like 50 or -20 (not 0)." };
@@ -441,7 +443,8 @@ export async function adjustPointsAction(_prev: ActionResult, formData: FormData
  * admin can call this and the database checks every one.
  */
 export async function bulkAdjustPointsAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
-  const admin = await assertAdmin();
+  // Super admins and owners only, like a single adjustment.
+  const admin = await assertSuperAdmin();
   const personIds = [...new Set(formData.getAll("personId").map(String).filter(Boolean))];
   if (personIds.length === 0) return { ok: false, message: "Pick at least one person." };
   if (personIds.length > BULK_ADJUST_MAX) return { ok: false, message: `Pick at most ${BULK_ADJUST_MAX} people at once.` };

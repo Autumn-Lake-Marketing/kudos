@@ -65,7 +65,7 @@ function rowFor(page: string, name: string): string {
   const end = page.indexOf('<li class="person-row', start);
   return page.slice(start, end === -1 ? undefined : end);
 }
-const snapshot = () => JSON.stringify({ settings: ctx.store.settings, giving: [...ctx.store.giving] });
+const snapshot = () => JSON.stringify({ settings: ctx.store.settings, giving: [...ctx.store.giving], ledger: ctx.store.ledger.length });
 const pointsBase = { pointsEnabled: "on", pointOptions: "10, 25, 50", dollarsPerPoint: "0.10", leaderboardEnabled: "on" };
 
 beforeEach(() => {
@@ -184,6 +184,9 @@ describe("only super admins and owners change limits, resets and the giving mode
     ["resetAllowancesAction (everyone)", () => pointsActions.resetAllowancesAction(null, form({}))],
     ["setGivingModeAction", () => pointsActions.setGivingModeAction(null, form({ givingMode: "admins_only" }))],
     ["setRoleAction", () => setRole(MAYA_EMAIL, "super_admin")],
+    // Points by hand would get around the limits (review round 1, F2).
+    ["adjustPointsAction", () => pointsActions.adjustPointsAction(null, form({ personId: person(DANIEL_EMAIL).id, amount: "5000", reason: "for me", requestKey: crypto.randomUUID() }))],
+    ["bulkAdjustPointsAction", () => pointsActions.bulkAdjustPointsAction(null, form({ personId: person(MAYA_EMAIL).id, amount: "5000", reason: "for us", requestKey: crypto.randomUUID() }))],
   ];
   for (const [name, call] of writes) {
     it(`${name} refuses a regular admin (not_super_admin) and changes nothing`, async () => {
@@ -329,6 +332,21 @@ describe("Admin > Points → Who can give", () => {
     expect(rowFor(tab, "Daniel Levi")).toContain('<span class="pill admin">Admin</span>');
   });
 
+  it("a regular admin can't add or take away points by hand (Give points tab); an owner can (review round 1, F2)", async () => {
+    await giveRole(DANIEL_EMAIL, "admin");
+    ctx.user = as(DANIEL_EMAIL);
+    let page = await html(PointsAdminPage({ searchParams: Promise.resolve({ tab: "give" }) }));
+    let give = page.slice(page.indexOf('id="give"'), page.indexOf('id="who"'));
+    expect(give).toContain("Only super admins can add or take away points by hand.");
+    expect(give).not.toContain("Record adjustment");
+    expect(give).not.toContain('name="amount"');
+    ctx.user = OWNER;
+    page = await html(PointsAdminPage({ searchParams: Promise.resolve({ tab: "give" }) }));
+    give = page.slice(page.indexOf('id="give"'), page.indexOf('id="who"'));
+    expect(give).toContain("Record adjustment");
+    expect(give).not.toContain("Only super admins can add or take away points by hand.");
+  });
+
   it("a super admin or owner keeps the controls", async () => {
     const tab = await whoTab();
     expect(tab).not.toContain("Only super admins can change point limits.");
@@ -344,7 +362,8 @@ describe("Admin > Points → Who can give", () => {
     expect(maya).toContain("Giving off: admin-only point giving is on (members still send kudos without points)");
     expect(maya).toContain("Their settings here apply with everyone point giving.");
     expect(maya).toContain('<input type="checkbox" name="canGive" checked=""/>');
-    expect(maya).not.toContain("Reset now");
+    // Their own switch is on, so their allowance can still be reset for when everyone gives again.
+    expect(maya).toContain("Reset now");
     // The admin can give: their row is the normal one.
     expect(rowFor(tab, "Daniel Levi")).toMatch(/Giving on · \d+ \/ 100 this month/);
     // Saving Maya's form as shown keeps giving on for when everyone can give again.

@@ -144,7 +144,7 @@ function GivingRow({
               </label>
             </span>
           </ActionForm>
-          {giving.canGive ? (
+          {own.canGive ? (
             <ActionForm action={resetAllowancesAction} submitLabel="Reset now" variant="secondary">
               <input type="hidden" name="personId" value={person.id} />
             </ActionForm>
@@ -322,44 +322,49 @@ export default async function PointsAdminPage({ searchParams }: { searchParams?:
       </div>
 
       <div id="give" className="tab-panel" hidden={tab !== "give"}>
-        <section className="card">
-          <h2>Many people at once</h2>
-          <p className="muted small">Same amount and reason for everyone you pick. One ledger entry each; all of them or none.</p>
-          <BulkPointsForm
-            action={bulkAdjustPointsAction}
-            requestKey={randomUUID()}
-            people={byName.map((p) => ({ id: p.id, name: p.realName ?? p.displayName, email: p.email, available: availableById.get(p.id) ?? 0 }))}
-          />
-        </section>
+        {canEdit ? (
+          <>
+            <section className="card">
+              <h2>Many people at once</h2>
+              <p className="muted small">Same amount and reason for everyone you pick. One ledger entry each; all of them or none.</p>
+              <BulkPointsForm
+                action={bulkAdjustPointsAction}
+                requestKey={randomUUID()}
+                people={byName.map((p) => ({ id: p.id, name: p.realName ?? p.displayName, email: p.email, available: availableById.get(p.id) ?? 0 }))}
+              />
+            </section>
 
-        <section className="card">
-          <h2>One person</h2>
-          <p className="muted small">Quick fix for one balance. A negative number takes points away (never below zero); the reason is kept.</p>
-          <ActionForm action={adjustPointsAction} submitLabel="Record adjustment" className="inline-form" resetOnSuccess requestKey={randomUUID()}>
-            <label className="field">
-              <span>Person</span>
-              <select name="personId" required defaultValue="">
-                <option value="" disabled>
-                  Pick someone
-                </option>
-                {active.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.realName ?? p.displayName}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="field">
-              <span>Points (+ or −)</span>
-              <input name="amount" required inputMode="numeric" pattern="[\+\-]?[0-9]+" placeholder="e.g. 50 or -20" />
-            </label>
-            <label className="field grow">
-              <span>Reason</span>
-              <input name="reason" required minLength={3} maxLength={500} placeholder="e.g. Prize never arrived, points back" />
-            </label>
-          </ActionForm>
-        </section>
-
+            <section className="card">
+              <h2>One person</h2>
+              <p className="muted small">Quick fix for one balance. A negative number takes points away (never below zero); the reason is kept.</p>
+              <ActionForm action={adjustPointsAction} submitLabel="Record adjustment" className="inline-form" resetOnSuccess requestKey={randomUUID()}>
+                <label className="field">
+                  <span>Person</span>
+                  <select name="personId" required defaultValue="">
+                    <option value="" disabled>
+                      Pick someone
+                    </option>
+                    {active.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.realName ?? p.displayName}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field">
+                  <span>Points (+ or −)</span>
+                  <input name="amount" required inputMode="numeric" pattern="[\+\-]?[0-9]+" placeholder="e.g. 50 or -20" />
+                </label>
+                <label className="field grow">
+                  <span>Reason</span>
+                  <input name="reason" required minLength={3} maxLength={500} placeholder="e.g. Prize never arrived, points back" />
+                </label>
+              </ActionForm>
+            </section>
+          </>
+        ) : (
+          <p className="notice">Only super admins can add or take away points by hand.</p>
+        )}
       </div>
 
       <div id="who" className="tab-panel" hidden={tab !== "who"}>

@@ -116,11 +116,10 @@ export async function setRoleAction(_prev: ActionResult, formData: FormData): Pr
     if (role !== "member" && (!person.isActive || person.isGuest || person.isBot)) {
       return { ok: false, message: `${name} isn't an active teammate (guests, bots and people who left can only be members).` };
     }
-    const rows = await store.listPersonGiving();
-    before = rows.find((g) => g.personId === personId)?.role ?? "member";
+    before = (await store.getPersonGiving(personId))?.role ?? "member";
     if (before === role) return { ok: true, message: `${name} is already ${role === "member" ? "a member" : role === "admin" ? "an admin" : "a super admin"}.` };
     if (before === "super_admin" && ADMIN_EMAILS.length === 0) {
-      const supers = rows.filter((g) => g.role === "super_admin");
+      const supers = (await store.listPersonGiving()).filter((g) => g.role === "super_admin");
       const people = await Promise.all(supers.map((g) => store.getPerson(g.personId)));
       const superAdminIds = supers.filter((g, i) => isSuperAdmin(people[i], g)).map((g) => g.personId);
       if (leavesNoSuperAdmin({ ownerCount: ADMIN_EMAILS.length, superAdminIds, personId, role })) {

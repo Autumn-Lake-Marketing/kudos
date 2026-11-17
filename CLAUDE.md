@@ -131,9 +131,11 @@ lists, nothing from its "Out of scope".
   store, fail closed; never `isAdminEmail()` alone, use `isAdminUser()`). Super admins give
   unlimited points (`EffectiveGiving.unlimited`, `AllowanceSummary.unlimited`; show
   `UNLIMITED_GIVING_TEXT`, never the numbers). Only owners and super admins change limits, per-
-  person giving, resets, roles and the giving mode: actions call `assertSuperAdmin()` (pages use
+  person giving, resets, roles, the giving mode and points by hand (`adjustPointsAction`,
+  `bulkAdjustPointsAction`): actions call `assertSuperAdmin()` (pages use
   `canManageGiving(user)` and show regular admins read-only with `ONLY_SUPER_ADMINS_LIMITS_TEXT`);
-  the database checks `is_super_admin_user()` (RLS on `people_giving_settings`, the
+  the database checks `is_super_admin_user()` (RLS on `people_giving_settings` and on `people`
+  writes, since roles are matched through the people row; the
   `settings_giving_guard` trigger on the settings row's giving columns). `savePersonGiving()` never
   writes the role and `setRole()` writes only it.
 - Giving mode: `settings.giving_mode` (`everyone` default / `admins_only`; labels

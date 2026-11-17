@@ -15,7 +15,9 @@
 --      their own person row's role, like everyone else's).
 --   4. Only super admins and owners change anyone's giving settings (switch, amount, reset
 --      period, "reset now") or role: people_giving_settings writes need is_super_admin_user().
---      Admins still read every row. On the single settings row, a trigger refuses a change to the
+--      Admins still read every row. The people rows those roles are matched by (email, active,
+--      guest, bot) are written by hand by super admins and owners only too (Slack syncs use the
+--      service role). On the single settings row, a trigger refuses a change to the
 --      giving mode, the company giving default, the default allowance, its reset period or
 --      "reset allowances now" unless the caller is a super admin or owner (the other settings
 --      stay admin-only as before). Roles that bypass RLS (the service role, used by server code
@@ -155,6 +157,25 @@ create policy people_giving_settings_update_super_admins on public.people_giving
   for update to authenticated using (public.is_super_admin_user()) with check (public.is_super_admin_user());
 drop policy if exists people_giving_settings_delete_super_admins on public.people_giving_settings;
 create policy people_giving_settings_delete_super_admins on public.people_giving_settings
+  for delete to authenticated using (public.is_super_admin_user());
+
+-- The directory too (review round 1): a role is matched to the signed-in user through their
+-- people row (email, active, guest, bot), so anyone who can edit people rows could put their own
+-- email on a super admin's row (or insert a row, move a Slack id, deactivate or delete them) and
+-- take or remove that role. Only super admins and owners edit people by hand now; the app never
+-- does (Slack profile syncs run as the service role through upsert_person_from_slack()).
+-- Members and admins still read the directory as before.
+drop policy if exists people_insert_admins on public.people;
+drop policy if exists people_update_admins on public.people;
+drop policy if exists people_delete_admins on public.people;
+drop policy if exists people_insert_super_admins on public.people;
+create policy people_insert_super_admins on public.people
+  for insert to authenticated with check (public.is_super_admin_user());
+drop policy if exists people_update_super_admins on public.people;
+create policy people_update_super_admins on public.people
+  for update to authenticated using (public.is_super_admin_user()) with check (public.is_super_admin_user());
+drop policy if exists people_delete_super_admins on public.people;
+create policy people_delete_super_admins on public.people
   for delete to authenticated using (public.is_super_admin_user());
 
 -- The settings row is one row for everything, so its giving columns are guarded by a trigger
