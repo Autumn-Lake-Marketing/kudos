@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ActionForm } from "@/components/ActionForm";
 import { BulkPointsForm } from "@/components/admin/BulkPointsForm";
 import { StatTile } from "@/components/StatTile";
+import { canManageGiving } from "@/lib/auth/authorize";
 import { requireAdminPage } from "@/lib/auth/guards";
 import { appTimezone } from "@/lib/config";
 import { getUserStore } from "@/lib/data";
@@ -13,6 +14,8 @@ import {
   allowanceWindow,
   countedGiving,
   effectiveGiving,
+  GIVING_MODE_LABELS,
+  ONLY_SUPER_ADMINS_LIMITS_TEXT,
   PERIOD_NAMES,
   periodPhrase,
   SUPER_ADMIN_HELP,
@@ -51,10 +54,29 @@ function usedText(a: AllowanceSummary | null): string | null {
   return `${a.used} / ${a.allowance} ${periodPhrase(a.period)} · ${a.resetsOn ? `resets ${formatCalendarDate(a.resetsOn)}` : "resets when you reset it"}`;
 }
 
-/** One person's giving switch, amount and reset period (blank = the company default). */
-function GivingRow({ person, giving, allowance, defaults }: { person: Person; giving: EffectiveGiving; allowance: AllowanceSummary | null; defaults: { amount: number; period: string } }) {
+/**
+ * One person's giving switch, amount and reset period (blank = the company default). `own`: the
+ * same without the company giving mode, so a member's form in admin-only mode shows (and keeps)
+ * what applies to them in Everyone point giving. `canEdit`: super admins and owners; everyone else
+ * sees it read-only.
+ */
+function GivingRow({
+  person,
+  giving,
+  own,
+  allowance,
+  defaults,
+  canEdit,
+}: {
+  person: Person;
+  giving: EffectiveGiving;
+  own: EffectiveGiving;
+  allowance: AllowanceSummary | null;
+  defaults: { amount: number; period: string };
+  canEdit: boolean;
+}) {
   const used = usedText(allowance);
-  // A super admin: no switch, amount or period applies (they're kept for if the flag is turned off).
+  // A super admin: no switch, amount or period applies (they're kept for if their role changes).
   if (giving.unlimited) {
     return (
       <li className="person-row giving-row">
@@ -66,63 +88,76 @@ function GivingRow({ person, giving, allowance, defaults }: { person: Person; gi
           </p>
         </div>
         <p className="muted small">
-          Change it in <Link href="/admin/people">People</Link>.
+          Roles are set in <Link href="/admin/people">People</Link>.
         </p>
       </li>
     );
   }
+  const summary = giving.adminsOnly
+    ? "Giving off: admin-only point giving is on (members still send kudos without points)"
+    : `${giving.canGive ? `Giving on · ${used}` : "Giving off: no allowance or points picker; kudos still work"}${giving.own.canGive ? "" : " (company default)"}`;
+  const ownAmount = own.own.allowance ? `${own.allowance} points` : `${defaults.amount} points (default)`;
+  const ownPeriod = own.own.period ? PERIOD_NAMES[own.period] : `${defaults.period} (default)`;
   return (
     <li className="person-row giving-row">
       <div>
         <strong>{person.realName ?? person.displayName}</strong>
-        <p className="muted small">
-          {giving.canGive ? `Giving on · ${used}` : "Giving off: no allowance or points picker; kudos still work"}
-          {giving.own.canGive ? "" : " (company default)"}
-        </p>
+        {giving.role === "admin" ? <span className="pill admin">Admin</span> : null}
+        <p className="muted small">{summary}</p>
+        {giving.adminsOnly && canEdit ? <p className="muted small">Their settings here apply with everyone point giving.</p> : null}
+        {canEdit ? null : (
+          <p className="muted small">
+            {own.canGive ? `Their limit: ${ownAmount} · resets ${ownPeriod}` : "Their giving switch is off"}
+            {giving.adminsOnly ? " (with everyone point giving)" : ""}.
+          </p>
+        )}
       </div>
-      <div className="giving-actions">
-        <ActionForm action={savePersonGivingAction} submitLabel="Save" variant="secondary" className="inline-form">
-          <input type="hidden" name="personId" value={person.id} />
-          <label className="check">
-            <input type="checkbox" name="canGive" defaultChecked={giving.canGive} /> Giving on
-          </label>
-          <span className="giving-fields">
-            <label className="field">
-              <span>Points per reset</span>
-              <input
-                name="allowance"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                maxLength={6}
-                defaultValue={giving.own.allowance ? String(giving.allowance) : ""}
-                placeholder={`${defaults.amount} (default)`}
-              />
-            </label>
-            <label className="field">
-              <span>Resets</span>
-              <select name="resetPeriod" defaultValue={giving.own.period ? giving.period : ""}>
-                <option value="">Default ({defaults.period})</option>
-                {ALLOWANCE_PERIODS.map((p) => (
-                  <option key={p} value={p}>
-                    {PERIOD_NAMES[p]}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </span>
-        </ActionForm>
-        {giving.canGive ? (
-          <ActionForm action={resetAllowancesAction} submitLabel="Reset now" variant="secondary">
+      {canEdit ? (
+        <div className="giving-actions">
+          <ActionForm action={savePersonGivingAction} submitLabel="Save" variant="secondary" className="inline-form">
             <input type="hidden" name="personId" value={person.id} />
+            <label className="check">
+              <input type="checkbox" name="canGive" defaultChecked={own.canGive} /> Giving on
+            </label>
+            <span className="giving-fields">
+              <label className="field">
+                <span>Points per reset</span>
+                <input
+                  name="allowance"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  maxLength={6}
+                  defaultValue={own.own.allowance ? String(own.allowance) : ""}
+                  placeholder={`${defaults.amount} (default)`}
+                />
+              </label>
+              <label className="field">
+                <span>Resets</span>
+                <select name="resetPeriod" defaultValue={own.own.period ? own.period : ""}>
+                  <option value="">Default ({defaults.period})</option>
+                  {ALLOWANCE_PERIODS.map((p) => (
+                    <option key={p} value={p}>
+                      {PERIOD_NAMES[p]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </span>
           </ActionForm>
-        ) : null}
-      </div>
+          {giving.canGive ? (
+            <ActionForm action={resetAllowancesAction} submitLabel="Reset now" variant="secondary">
+              <input type="hidden" name="personId" value={person.id} />
+            </ActionForm>
+          ) : null}
+        </div>
+      ) : null}
     </li>
   );
 }
 
 export default async function PointsAdminPage({ searchParams }: { searchParams?: Promise<{ tab?: string }> } = {}) {
-  await requireAdminPage("/admin/points");
+  const admin = await requireAdminPage("/admin/points");
+  const canEdit = canManageGiving(admin);
   const requested = (await searchParams)?.tab;
   const tab: Tab = TABS.some((t) => t.id === requested) ? (requested as Tab) : "balances";
   const store = await getUserStore();
@@ -144,6 +179,8 @@ export default async function PointsAdminPage({ searchParams }: { searchParams?:
   const ownById = new Map(overrides.map((o) => [o.personId, o]));
   // A super admin flag counts only for an active teammate (not a guest), as in the database.
   const givingById = new Map(active.map((p) => [p.id, effectiveGiving(settings, countedGiving(p, ownById.get(p.id)))]));
+  // The same without the company giving mode: what a member's own settings are (the form edits these).
+  const ownGivingById = new Map(active.map((p) => [p.id, effectiveGiving({ ...settings, givingMode: "everyone" }, countedGiving(p, ownById.get(p.id)))]));
   // Gives inside everyone's current allowance window: one query from the earliest windowed start,
   // plus, for anyone on a manual period that was never reset (no start), just their own gives.
   // When that's more than a few people (e.g. the company default is manual), every give is read
@@ -329,14 +366,24 @@ export default async function PointsAdminPage({ searchParams }: { searchParams?:
         <section className="card">
           <h2>Who can give points</h2>
           <p className="muted small">
-            Company default: giving {settings.givingEnabledDefault ? "on" : "off"}, {settings.monthlyAllowance} points,{" "}
-            {PERIOD_NAMES[settings.allowancePeriod].toLowerCase()} (change it in <Link href="/admin/settings">Settings</Link>). Blank = the
-            default. With giving off they still send kudos and earn and spend points. Super admins (set in{" "}
-            <Link href="/admin/people">People</Link>) have no allowance.
+            <strong>{GIVING_MODE_LABELS[settings.givingMode]}</strong>
+            {settings.givingMode === "admins_only" ? ": only admins and super admins give points right now" : ""}. Company default: giving{" "}
+            {settings.givingEnabledDefault ? "on" : "off"}, {settings.monthlyAllowance} points, {PERIOD_NAMES[settings.allowancePeriod].toLowerCase()} (change it
+            in <Link href="/admin/settings">Settings</Link>). Blank = the default. With giving off they still send kudos and earn and spend
+            points. Super admins (set in <Link href="/admin/people">People</Link>) have no allowance.
           </p>
+          {canEdit ? null : <p className="notice">{ONLY_SUPER_ADMINS_LIMITS_TEXT}</p>}
           <ul className="people-list">
             {byName.map((p) => (
-              <GivingRow key={p.id} person={p} giving={givingById.get(p.id)!} allowance={allowanceById.get(p.id) ?? null} defaults={defaults} />
+              <GivingRow
+                key={p.id}
+                person={p}
+                giving={givingById.get(p.id)!}
+                own={ownGivingById.get(p.id)!}
+                allowance={allowanceById.get(p.id) ?? null}
+                defaults={defaults}
+                canEdit={canEdit}
+              />
             ))}
           </ul>
         </section>

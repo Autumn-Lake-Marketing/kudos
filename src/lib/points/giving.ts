@@ -203,6 +203,17 @@ export function hasAdminRole(role: KudosRole): boolean {
 }
 
 /**
+ * The brief's guard against locking everyone out: changing `personId` to `role` would leave no
+ * super admin while there's no owner (allowlisted email). Owners can always manage giving, so
+ * with any owner (today, always) this never refuses and a plain confirm is enough.
+ * `superAdminIds`: the people whose super admin role counts now (isSuperAdmin()).
+ */
+export function leavesNoSuperAdmin(input: { ownerCount: number; superAdminIds: readonly string[]; personId: string; role: KudosRole }): boolean {
+  if (input.ownerCount > 0 || input.role === "super_admin") return false;
+  return input.superAdminIds.length > 0 && input.superAdminIds.every((id) => id === input.personId);
+}
+
+/**
  * Their giving row with the role read as "member" when it doesn't count (countedRole(): they
  * left, or are a guest or a bot), as the database does. Use it before effectiveGiving() wherever
  * the person is known, so "Unlimited" (or admin giving in admin-only mode) is never shown to

@@ -4,7 +4,8 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
-import { assertAdmin } from "@/lib/auth/guards";
+import { canManageGiving } from "@/lib/auth/authorize";
+import { assertAdmin, assertSuperAdmin } from "@/lib/auth/guards";
 import { getAdminDeps, getNotificationSlack, getPointsWriter } from "@/lib/data";
 import { BULK_ADJUST_MAX, POINTS_ALREADY_RECORDED, POINTS_FORM_OUT_OF_DATE, POINTS_REQUEST_KEY, PointsRuleError } from "@/lib/data/store";
 import type { KudosStore, PrizeImageInput } from "@/lib/data/store";
@@ -16,7 +17,7 @@ import { amountProblem, denominationProblem, isGiftCardProduct } from "@/lib/ful
 import { normalizeProductId, TREMENDOUS_ID } from "@/lib/fulfillment/tremendous/config";
 import { bulkResultMessage, parseBulkAmount } from "@/lib/points/bulk";
 import { formatDenomination, parseTrackingUrl } from "@/lib/points/catalogue";
-import { isAllowancePeriod } from "@/lib/points/giving";
+import { GIVING_MODE_HELP, GIVING_MODE_LABELS, isAllowancePeriod, isGivingMode, ONLY_SUPER_ADMINS_LIMITS_TEXT } from "@/lib/points/giving";
 import { parsePointOptions } from "@/lib/points/math";
 import {
   checkImageFile,
@@ -33,7 +34,8 @@ import { awaitsLinkDelivery, deliverGiftCardLink, type DeliveryResult } from "@/
 import { notifyRequester } from "@/lib/redemptions/notify";
 import type { ActionResult } from "./actions";
 
-// Every action starts with assertAdmin(). Catalogue writes use the admin's own RLS-scoped store
+// Every action starts with assertAdmin(), or assertSuperAdmin() for point limits, resets and the
+// giving mode (super admins and owners only). Catalogue writes use the admin's own RLS-scoped store
 // (admins-only policies, and admins-only Storage upload); points and redemption writes use the
 // service-role writer, because only it may run the transactional Postgres functions.
 
@@ -462,10 +464,17 @@ export async function bulkAdjustPointsAction(_prev: ActionResult, formData: Form
   return { ok: true, message: bulkResultMessage(amount, written) };
 }
 
+/**
+ * Admin > Settings → Points & prizes. Every admin saves the points switch, point options, point
+ * value, leaderboard, prize requests channel and gift card approval. The giving limits in the same
+ * form (default giving on/off, default allowance, reset period) are super admins and owners only:
+ * for anyone else they're shown read-only (not sent), and a changed value is refused. A limit
+ * left out of the form keeps its saved value.
+ */
 export async function savePointsSettingsAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
-  await assertAdmin();
+  const admin = await assertAdmin();
   const allowanceText = text(formData, "monthlyAllowance");
-  if (!/^\d{1,6}$/.test(allowanceText) || Number(allowanceText) > 100_000) {
+  if (allowanceText && (!/^\d{1,6}$/.test(allowanceText) || Number(allowanceText) > 100_000)) {
     return { ok: false, message: "The monthly allowance must be a whole number from 0 to 100,000." };
   }
   const options = parsePointOptions(text(formData, "pointOptions"));
@@ -481,17 +490,26 @@ export async function savePointsSettingsAction(_prev: ActionResult, formData: Fo
   if (period && !isAllowancePeriod(period)) return { ok: false, message: "Pick how often allowances reset." };
   const approval = text(formData, "giftCardApproval");
   if (approval && approval !== "manual" && approval !== "auto") return { ok: false, message: "Pick how gift card requests are approved." };
+  const limits = {
+    ...(allowanceText ? { monthlyAllowance: Number(allowanceText) } : {}),
+    ...(givingDefault ? { givingEnabledDefault: givingDefault === "on" } : {}),
+    ...(period && isAllowancePeriod(period) ? { allowancePeriod: period } : {}),
+  };
   try {
     const { store } = await getAdminDeps();
+    if (!canManageGiving(admin)) {
+      // A regular admin: the limits are read-only (the database refuses them too).
+      const saved = await store.getSettings();
+      const changed = (Object.keys(limits) as (keyof typeof limits)[]).some((k) => limits[k] !== saved[k]);
+      if (changed) return { ok: false, message: ONLY_SUPER_ADMINS_LIMITS_TEXT };
+    }
     await store.updateSettings({
       pointsEnabled: formData.get("pointsEnabled") === "on",
-      monthlyAllowance: Number(allowanceText),
       pointOptions: options.options,
       leaderboardEnabled: formData.get("leaderboardEnabled") === "on",
       dollarsPerPoint: Number(rateText),
       fulfillmentChannelId: channel || null,
-      ...(givingDefault ? { givingEnabledDefault: givingDefault === "on" } : {}),
-      ...(period && isAllowancePeriod(period) ? { allowancePeriod: period } : {}),
+      ...(canManageGiving(admin) ? limits : {}),
       ...(approval === "manual" || approval === "auto" ? { giftCardApproval: approval } : {}),
     });
   } catch (error) {
@@ -502,16 +520,37 @@ export async function savePointsSettingsAction(_prev: ActionResult, formData: Fo
   return { ok: true, message: "Points settings saved." };
 }
 
+/**
+ * The company giving mode (Admin > Settings → Point giving): "Admin-only point giving" or
+ * "Everyone point giving". Super admins and owners only. `givingMode` is the mode to set, so
+ * sending the same form twice changes nothing more.
+ */
+export async function setGivingModeAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  await assertSuperAdmin();
+  const mode = text(formData, "givingMode");
+  if (!isGivingMode(mode)) return { ok: false, message: `Pick “${GIVING_MODE_LABELS.admins_only}” or “${GIVING_MODE_LABELS.everyone}”.` };
+  try {
+    const { store } = await getAdminDeps();
+    await store.updateSettings({ givingMode: mode });
+  } catch (error) {
+    return { ok: false, message: `Couldn't save: ${errorMessage(error)}` };
+  }
+  revalidatePath("/admin/settings");
+  revalidatePath("/admin/points");
+  revalidatePath("/", "layout");
+  return { ok: true, message: `Saved: ${GIVING_MODE_LABELS[mode]}. ${GIVING_MODE_HELP[mode]}` };
+}
+
 // ---------------------------------------------------------------------------
 // Giving allowances
 // ---------------------------------------------------------------------------
 
 /**
  * One person's giving: on/off, and when on, their own amount and reset period (blank = the
- * company default). Their last reset is kept.
+ * company default). Their last reset and role are kept. Super admins and owners only.
  */
 export async function savePersonGivingAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
-  await assertAdmin();
+  await assertSuperAdmin();
   const personId = text(formData, "personId");
   if (!personId) return { ok: false, message: "Missing person." };
   const canGive = formData.get("canGive") === "on";
@@ -543,9 +582,9 @@ export async function savePersonGivingAction(_prev: ActionResult, formData: Form
   return { ok: true, message: canGive ? `Saved. ${name} can give points.` : `Saved. Giving points is off for ${name}; they can still send kudos.` };
 }
 
-/** Starts a fresh allowance now, for one person or everyone. Points already given stay given. */
+/** Starts a fresh allowance now, for one person or everyone (super admins and owners only). Points already given stay given. */
 export async function resetAllowancesAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
-  await assertAdmin();
+  await assertSuperAdmin();
   const personId = text(formData, "personId") || null;
   try {
     const { store } = await getAdminDeps();

@@ -1,11 +1,13 @@
 import { ActionForm } from "@/components/ActionForm";
+import { GivingModeCard } from "@/components/admin/GivingModeCard";
+import { canManageGiving } from "@/lib/auth/authorize";
 import { requireAdminPage } from "@/lib/auth/guards";
 import { appTimezone } from "@/lib/config";
 import { getAdminDeps } from "@/lib/data";
 import { formatDateTime } from "@/lib/format";
 import { providerEnv, providerStatuses } from "@/lib/fulfillment/registry";
 import { TremendousGiftCardProvider } from "@/lib/fulfillment/tremendous/provider";
-import { ALLOWANCE_PERIODS, PERIOD_LABELS } from "@/lib/points/giving";
+import { ALLOWANCE_PERIODS, ONLY_SUPER_ADMINS_LIMITS_TEXT, PERIOD_LABELS } from "@/lib/points/giving";
 import { formatUsd, monthWindow, spendEstimate } from "@/lib/points/math";
 import type { SlackChannel } from "@/lib/slack/client";
 import { saveSettingsAction } from "../actions";
@@ -40,7 +42,8 @@ function ChannelField({ name, label, value, channels, optionalLabel }: { name: s
 }
 
 export default async function SettingsPage() {
-  await requireAdminPage("/admin/settings");
+  const admin = await requireAdminPage("/admin/settings");
+  const canChangeLimits = canManageGiving(admin);
   const deps = await getAdminDeps();
   const store = deps.store;
   const settings = await store.getSettings();
@@ -95,6 +98,7 @@ export default async function SettingsPage() {
           </label>
         </ActionForm>
       </section>
+      <GivingModeCard mode={settings.givingMode} canChange={canChangeLimits} />
       <section className="card">
         <h2>Points &amp; prizes</h2>
         <p className="muted small">
@@ -106,31 +110,45 @@ export default async function SettingsPage() {
             <input type="checkbox" name="pointsEnabled" defaultChecked={settings.pointsEnabled} /> Points and the prize shop are on
           </label>
           <p className="muted small">Off: kudos work exactly as before; the shop, balances and point pickers are hidden and attaching points is refused.</p>
-          <label className="field">
-            <span>Giving points, for anyone without their own setting</span>
-            <select name="givingEnabledDefault" defaultValue={settings.givingEnabledDefault ? "on" : "off"}>
-              <option value="on">On: everyone can add points to kudos</option>
-              <option value="off">Off: only people you turn on in Points</option>
-            </select>
-          </label>
-          <label className="field">
-            <span>Default giving allowance (points per person, per reset)</span>
-            <input name="monthlyAllowance" inputMode="numeric" pattern="[0-9]*" required defaultValue={settings.monthlyAllowance} />
-          </label>
-          <label className="field">
-            <span>Allowances reset</span>
-            <select name="allowancePeriod" defaultValue={settings.allowancePeriod}>
-              {ALLOWANCE_PERIODS.map((p) => (
-                <option key={p} value={p}>
-                  {PERIOD_LABELS[p]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <p className="muted small">
-            In {appTimezone()}. Unused points don&apos;t roll over. Set a different amount, reset period or on/off for one person in
-            Admin → Points.
-          </p>
+          {canChangeLimits ? (
+            <>
+              <label className="field">
+                <span>Giving points, for anyone without their own setting</span>
+                <select name="givingEnabledDefault" defaultValue={settings.givingEnabledDefault ? "on" : "off"}>
+                  <option value="on">On: everyone can add points to kudos</option>
+                  <option value="off">Off: only people you turn on in Points</option>
+                </select>
+              </label>
+              <label className="field">
+                <span>Default giving allowance (points per person, per reset)</span>
+                <input name="monthlyAllowance" inputMode="numeric" pattern="[0-9]*" required defaultValue={settings.monthlyAllowance} />
+              </label>
+              <label className="field">
+                <span>Allowances reset</span>
+                <select name="allowancePeriod" defaultValue={settings.allowancePeriod}>
+                  {ALLOWANCE_PERIODS.map((p) => (
+                    <option key={p} value={p}>
+                      {PERIOD_LABELS[p]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <p className="muted small">
+                In {appTimezone()}. Unused points don&apos;t roll over. Set a different amount, reset period or on/off for one person in
+                Admin → Points.{settings.givingMode === "admins_only" ? " With admin-only point giving, these apply to admins only." : ""}
+              </p>
+            </>
+          ) : (
+            <dl className="read-only-limits">
+              <dt>Giving points, for anyone without their own setting</dt>
+              <dd>{settings.givingEnabledDefault ? "On" : "Off"}</dd>
+              <dt>Default giving allowance (points per person, per reset)</dt>
+              <dd>{settings.monthlyAllowance.toLocaleString("en-US")}</dd>
+              <dt>Allowances reset</dt>
+              <dd>{PERIOD_LABELS[settings.allowancePeriod]}</dd>
+              <dd className="muted small">{ONLY_SUPER_ADMINS_LIMITS_TEXT}</dd>
+            </dl>
+          )}
           <label className="field">
             <span>Point options when giving kudos</span>
             <input name="pointOptions" required defaultValue={settings.pointOptions.join(", ")} />
@@ -173,7 +191,11 @@ export default async function SettingsPage() {
           <em>Manual</em> reset period, this is the only way allowances reset.
           {settings.allowanceResetAt ? ` Last reset: ${formatDateTime(settings.allowanceResetAt, appTimezone())}.` : ""}
         </p>
-        <ActionForm action={resetAllowancesAction} submitLabel="Reset allowances now" variant="secondary" />
+        {canChangeLimits ? (
+          <ActionForm action={resetAllowancesAction} submitLabel="Reset allowances now" variant="secondary" />
+        ) : (
+          <p className="muted small">{ONLY_SUPER_ADMINS_LIMITS_TEXT}</p>
+        )}
       </section>
       <section className="card">
         <h2>Fulfillment providers</h2>

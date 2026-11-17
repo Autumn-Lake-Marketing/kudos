@@ -40,7 +40,7 @@ vi.mock("next/navigation", () => ({
 const actions = await import("@/app/admin/actions");
 const pointsActions = await import("@/app/admin/points-actions");
 const { assertAdmin, isAdminUser, requireAdminPage } = await import("@/lib/auth/guards");
-const { superAdminConfirm } = await import("@/components/admin/SuperAdminControl");
+const { roleConfirm } = await import("@/components/admin/RoleControl");
 const { default: PeoplePage } = await import("@/app/admin/people/page");
 const { default: PointsAdminPage } = await import("@/app/admin/points/page");
 const { default: HomePage } = await import("@/app/page");
@@ -58,7 +58,9 @@ const form = (fields: Record<string, string>) => {
   for (const [k, v] of Object.entries(fields)) fd.append(k, v);
   return fd;
 };
-const setFlag = (email: string, superAdmin: "on" | "off") => actions.setSuperAdminAction(null, form({ personId: person(email).id, superAdmin }));
+/** The role picker in Admin > People (it replaced "Make / Remove super admin"): on = Super admin, off = Member. */
+const setFlag = (email: string, superAdmin: "on" | "off") =>
+  actions.setRoleAction(null, form({ personId: person(email).id, role: superAdmin === "on" ? "super_admin" : "member" }));
 /** One person's row on Admin > People or Admin > Points (from their name to the next row). */
 function rowFor(page: string, name: string): string {
   const start = page.indexOf(`<strong>${name}</strong>`);
@@ -74,7 +76,7 @@ beforeEach(() => {
   ctx.storeDown = false;
 });
 
-describe("setSuperAdminAction (Admin > People)", () => {
+describe("setRoleAction to and from Super admin (Admin > People)", () => {
   it("an admin turns it on and off; the rest of their giving row is kept", async () => {
     await ctx.store.savePersonGiving({ personId: person(MAYA_EMAIL).id, canGive: false, allowance: 40, resetPeriod: "weekly" });
     expect(await setFlag(MAYA_EMAIL, "on")).toEqual({ ok: true, message: "Maya Cohen is now a super admin: unlimited points to give, and admin access." });
@@ -82,7 +84,7 @@ describe("setSuperAdminAction (Admin > People)", () => {
     // The same form again changes nothing (it's the state to set, not a toggle).
     await setFlag(MAYA_EMAIL, "on");
     expect(await flag(MAYA_EMAIL)).toBe(true);
-    expect(await setFlag(MAYA_EMAIL, "off")).toEqual({ ok: true, message: "Maya Cohen is no longer a super admin." });
+    expect(await setFlag(MAYA_EMAIL, "off")).toEqual({ ok: true, message: "Maya Cohen is no longer a super admin (now a member)." });
     expect(await ctx.store.getPersonGiving(person(MAYA_EMAIL).id)).toMatchObject({ role: "member", canGive: false, allowance: 40 });
   });
 
@@ -102,13 +104,13 @@ describe("setSuperAdminAction (Admin > People)", () => {
   });
 
   it("refuses a bad or missing value, an unknown person, and making a guest, bot or someone who left a super admin", async () => {
-    expect(await actions.setSuperAdminAction(null, form({ personId: person(MAYA_EMAIL).id }))).toMatchObject({ ok: false, message: "Choose whether they're a super admin." });
-    expect(await actions.setSuperAdminAction(null, form({ personId: person(MAYA_EMAIL).id, superAdmin: "toggle" }))).toMatchObject({ ok: false });
-    expect(await actions.setSuperAdminAction(null, form({ superAdmin: "on" }))).toMatchObject({ ok: false, message: "Missing person." });
-    expect(await actions.setSuperAdminAction(null, form({ personId: "nobody", superAdmin: "on" }))).toMatchObject({ ok: false, message: "That person isn't in the directory anymore." });
+    expect(await actions.setRoleAction(null, form({ personId: person(MAYA_EMAIL).id }))).toMatchObject({ ok: false, message: "Choose a role: Member, Admin or Super admin." });
+    expect(await actions.setRoleAction(null, form({ personId: person(MAYA_EMAIL).id, role: "toggle" }))).toMatchObject({ ok: false });
+    expect(await actions.setRoleAction(null, form({ role: "super_admin" }))).toMatchObject({ ok: false, message: "Missing person." });
+    expect(await actions.setRoleAction(null, form({ personId: "nobody", role: "super_admin" }))).toMatchObject({ ok: false, message: "That person isn't in the directory anymore." });
     for (const change of [{ isActive: false }, { isGuest: true }, { isBot: true }]) {
       Object.assign(person(MAYA_EMAIL), { isActive: true, isGuest: false, isBot: false }, change);
-      expect(await setFlag(MAYA_EMAIL, "on"), JSON.stringify(change)).toMatchObject({ ok: false, message: expect.stringContaining("can't be super admins") });
+      expect(await setFlag(MAYA_EMAIL, "on"), JSON.stringify(change)).toMatchObject({ ok: false, message: expect.stringContaining("can only be members") });
     }
     expect(ctx.store.giving.size).toBe(0);
     // A flag that's on can always be turned off, even for someone who left.
@@ -134,7 +136,7 @@ describe("admin access through the flag (TypeScript guard, same rule as is_admin
     expect(await flag(DANIEL_EMAIL)).toBe(true);
 
     // Turning yourself off is allowed; then you're refused like any member.
-    expect(await setFlag(MAYA_EMAIL, "off")).toEqual({ ok: true, message: "Maya Cohen is no longer a super admin." });
+    expect(await setFlag(MAYA_EMAIL, "off")).toEqual({ ok: true, message: "Maya Cohen is no longer a super admin (now a member)." });
     await expect(assertAdmin()).rejects.toThrow(/not_allowlisted/);
     await expect(setFlag(DANIEL_EMAIL, "off")).rejects.toThrow(/not_allowlisted/);
     expect(await flag(DANIEL_EMAIL)).toBe(true);
@@ -193,38 +195,39 @@ describe("admin access through the flag (TypeScript guard, same rule as is_admin
 });
 
 describe("Admin > People", () => {
-  it("shows the Super admin badge, the help line and Make / Remove super admin for each active teammate", async () => {
+  it("shows the Super admin badge, the help line and the role picker (on Super admin / Member) for each active teammate", async () => {
     await ctx.store.setRole(person(MAYA_EMAIL).id, "super_admin");
     const page = await html(PeoplePage());
-    expect(page).toContain("<strong>Super admin:</strong> Can give any number of points. No allowance or reset period applies.");
+    expect(page).toContain(
+      "<strong>Super admin:</strong> Everything an admin can do. Can give any number of points. No allowance or reset period applies. Only super admins change point limits, roles and the giving mode.",
+    );
     const maya = rowFor(page, "Maya Cohen");
     expect(maya).toContain('<span class="pill super-admin">Super admin</span>');
     expect(maya).toContain("Can give any number of points. No allowance or reset period applies.");
-    expect(maya).toContain('<input type="hidden" name="superAdmin" value="off"/>');
-    expect(maya).toContain("Remove super admin");
+    expect(maya).toMatch(/<select name="role">[\s\S]*?<option value="super_admin" selected="">Super admin<\/option>/);
+    expect(maya).toContain("Save role");
     const daniel = rowFor(page, "Daniel Levi");
     expect(daniel).not.toContain("pill super-admin");
-    expect(daniel).toContain('<input type="hidden" name="superAdmin" value="on"/>');
-    expect(daniel).toContain("Make super admin");
+    expect(daniel).toMatch(/<select name="role"><option value="member" selected="">Member<\/option><option value="admin">Admin<\/option><option value="super_admin">Super admin<\/option><\/select>/);
   });
 
-  it("offers no “Make super admin” for someone who left; a flagged one can still be removed and says it has no effect", async () => {
+  it("offers no role picker for someone who left; one who still has a role can be made a member and it says it has no effect", async () => {
     person(DANIEL_EMAIL).isActive = false;
     let daniel = rowFor(await html(PeoplePage()), "Daniel Levi");
-    expect(daniel).not.toContain("Make super admin");
+    expect(daniel).not.toContain('name="role"');
     await ctx.store.setRole(person(DANIEL_EMAIL).id, "super_admin");
     daniel = rowFor(await html(PeoplePage()), "Daniel Levi");
-    expect(daniel).toContain("Remove super admin");
+    expect(daniel).toMatch(/<select name="role"><option value="member">Member<\/option><option value="super_admin" selected="">Super admin<\/option><\/select>/);
     expect(daniel).toContain("Has no effect while they&#x27;re inactive or a guest.");
   });
 
   it("asks before changing it (a simple confirm), and warns when you remove yourself", () => {
-    expect(superAdminConfirm("Maya Cohen", true, false)).toBe(
-      "Make Maya Cohen a super admin? They can give any number of points (no allowance or reset period) and use Kudos admin.",
+    expect(roleConfirm("Maya Cohen", "super_admin", "member", false)).toBe(
+      "Make Maya Cohen a super admin? They can give any number of points (no allowance or reset period), use Kudos admin, and change point limits, roles and the giving mode.",
     );
-    expect(superAdminConfirm("Maya Cohen", false, false)).toMatch(/^Remove Maya Cohen as a super admin\? Their normal giving allowance applies again/);
-    expect(superAdminConfirm("Maya Cohen", false, true)).toBe("Remove yourself as a super admin? You'll lose admin access unless your email is on the admin allowlist.");
-    expect(superAdminConfirm("Maya Cohen", true, false, false)).toBe(
+    expect(roleConfirm("Maya Cohen", "member", "super_admin", false)).toMatch(/^Make Maya Cohen a member\? Their normal giving allowance applies again/);
+    expect(roleConfirm("Maya Cohen", "member", "super_admin", true)).toBe("Make yourself a member? You'll lose admin access unless your email is on the admin allowlist.");
+    expect(roleConfirm("Maya Cohen", "super_admin", "member", false, false)).toBe(
       "Make Maya Cohen a super admin? They can give any number of points (no allowance or reset period). They have no email in the directory, so they won't get Kudos admin.",
     );
   });
@@ -232,7 +235,7 @@ describe("Admin > People", () => {
   it("someone with no email can be made one (unlimited giving) but is told there's no admin access (review F2)", async () => {
     const daniel = person(DANIEL_EMAIL);
     daniel.email = null;
-    expect(await actions.setSuperAdminAction(null, form({ personId: daniel.id, superAdmin: "on" }))).toEqual({
+    expect(await actions.setRoleAction(null, form({ personId: daniel.id, role: "super_admin" }))).toEqual({
       ok: true,
       message: "Daniel Levi is now a super admin: unlimited points to give. They have no email in the directory, so no admin access.",
     });
