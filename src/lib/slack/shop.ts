@@ -1,4 +1,4 @@
-/** `/kudos balance` and `/kudos prizes`: what you can give, what you can spend, and the shop. */
+/** `/kudos-balance` and `/kudos-prizes` (or `/kudos balance` / `/kudos prizes`): what you can give, what you can spend, and the shop. */
 import { appLink, appTimezone } from "@/lib/config";
 import type { KudosStore } from "@/lib/data/store";
 import { ensurePeople } from "@/lib/people/sync";

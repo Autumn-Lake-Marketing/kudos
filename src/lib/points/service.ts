@@ -44,7 +44,7 @@ export async function givingAllowance(
 }
 
 /**
- * The one path for "what can they give and spend": the home cards, `/kudos balance` and (via
+ * The one path for "what can they give and spend": the home cards, `/kudos-balance` and (via
  * givingFor) the Slack form's picker and help. `defaults`: the company giving defaults when
  * the caller already has them (Slack reads the settings row with the service role); otherwise
  * they come from points_config(), which members may call.

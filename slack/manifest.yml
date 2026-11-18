@@ -11,8 +11,8 @@ display_information:
     form offers message templates to start from, which you can edit.
     Each kudos is posted as a card in the kudos channel and sent to the people recognized.
     Kudos can carry points from a monthly allowance, which teammates spend in the prize shop
-    (/kudos balance and /kudos prizes). It also posts a weekly recognition recap and celebrates
-    birthdays and work anniversaries.
+    (/kudos-balance and /kudos-prizes). /kudos-help lists everything you can do. It also posts a
+    weekly recognition recap and celebrates birthdays and work anniversaries.
 features:
   app_home:
     home_tab_enabled: false

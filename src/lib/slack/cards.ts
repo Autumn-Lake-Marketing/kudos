@@ -2,6 +2,7 @@ import { appLink } from "@/lib/config";
 import type { Person } from "@/lib/domain/types";
 import { pointsPhrase } from "@/lib/points/math";
 import type { Block } from "./client";
+import { BALANCE_COMMAND } from "./ids";
 import { joinNames, mention, quote } from "./mrkdwn";
 
 export interface KudosCardInput {
@@ -49,7 +50,7 @@ export function kudosDm(
       type: "section",
       text: {
         type: "mrkdwn",
-        text: `:gem: *+${pointsPhrase(points)}* added to your balance. ${shop ? `<${shop}|Browse prizes>` : "Browse prizes on the Kudos site"} or type \`/kudos balance\`.`,
+        text: `:gem: *+${pointsPhrase(points)}* added to your balance. ${shop ? `<${shop}|Browse prizes>` : "Browse prizes on the Kudos site"} or type \`${BALANCE_COMMAND}\`.`,
       },
     });
   }

@@ -102,6 +102,18 @@ describe("each command does its own thing", () => {
   });
 });
 
+describe("copy uses the new command names", () => {
+  it("a recipient's points DM says to type /kudos-balance", async () => {
+    const { deps, slack, flush } = await shop();
+    await answer(deps, slashParams("<@U0BOB> +25 thanks for the review"));
+    await flush();
+    const dm = JSON.stringify(slack.postsTo("U0BOB")[0]!.blocks);
+    expect(dm).toContain("+25 points* added to your balance");
+    expect(dm).toContain("or type `/kudos-balance`.");
+    expect(dm).not.toContain("/kudos balance");
+  });
+});
+
 describe("a command Kudos doesn't know", () => {
   it.each(["/kudos-shop", "/kudo", "/thanks", "kudos-help", ""])("%j gets a friendly pointer to /kudos-help and nothing else happens", async (command) => {
     const { deps, store, slack, flush } = setup();
