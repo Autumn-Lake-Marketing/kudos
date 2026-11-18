@@ -11,14 +11,14 @@ import {
   type KudosDraft,
   type PreparedKudos,
 } from "@/lib/kudos/give";
-import { parseKudosCommand } from "@/lib/kudos/parse";
+import { parseKudosCommand, type ParsedKudosCommand } from "@/lib/kudos/parse";
 import { offeredTemplates } from "@/lib/kudos/templates";
 import { ensurePeople, savePersonFromEvent, slackUserToPerson } from "@/lib/people/sync";
 import { effectiveGiving, periodPhrase } from "@/lib/points/giving";
 import { pointsPhrase } from "@/lib/points/math";
 import { givingAllowance, givingFor } from "@/lib/points/service";
 import { SlackApiError, type SlackUser } from "./client";
-import { KUDOS_MODAL_CALLBACK_ID, MESSAGE_SHORTCUT_CALLBACK_ID, SLASH_COMMAND } from "./ids";
+import { BALANCE_COMMAND, HELP_COMMAND, KUDOS_MODAL_CALLBACK_ID, MESSAGE_SHORTCUT_CALLBACK_ID, PRIZES_COMMAND, SLASH_COMMAND } from "./ids";
 import { escapeMrkdwn, joinNames, mention } from "./mrkdwn";
 import { pointsReply } from "./shop";
 import { clickedTemplateId, kudosModal, kudosModalAfterTemplate, readKudosModal, type KudosModalView, type ModalPoints } from "./views";
@@ -182,19 +182,34 @@ function deferAnnounce(deps: SlackHandlerDeps, prepared: PreparedKudos, kudos: K
   deps.defer(() => announceAndTell(deps, prepared, kudos, notify));
 }
 
-/** POST /api/slack/commands (already signature-verified). */
 /** What a slash command answers: ephemeral text (null = nothing, e.g. the form was opened), and a new kudos to announce. */
 interface SlashResult {
   reply: string | null;
   sent?: { prepared: PreparedKudos; kudos: SavedKudos };
 }
 
+/** The commands that do one thing whatever text follows them (`/kudos balance` etc. still work too). */
+const SINGLE_PURPOSE_COMMANDS: ReadonlyMap<string, "balance" | "prizes" | "help"> = new Map([
+  [BALANCE_COMMAND, "balance"],
+  [PRIZES_COMMAND, "prizes"],
+  [HELP_COMMAND, "help"],
+]);
+
+/** A command this app doesn't answer (e.g. one added to the Slack app before the code knows it). */
+export const UNKNOWN_COMMAND_TEXT = `Sorry, Kudos doesn't know that command. Type \`${HELP_COMMAND}\` to see everything you can do.`;
+
 /** Everything a slash command does, so all of it (reads included) counts toward Slack's reply budget. */
 async function slashWork(deps: SlackHandlerDeps, params: URLSearchParams): Promise<SlashResult> {
+  const command = (params.get("command") ?? "").trim().toLowerCase();
+  const singlePurpose = SINGLE_PURPOSE_COMMANDS.get(command);
+  // Nothing is read, opened or saved for a command we don't know.
+  if (command !== SLASH_COMMAND && !singlePurpose) return { reply: UNKNOWN_COMMAND_TEXT };
   const giverSlackId = params.get("user_id") ?? "";
   const triggerId = params.get("trigger_id") ?? "";
   const settings = await deps.store.getSettings();
-  const parsed = parseKudosCommand(params.get("text") ?? "", settings.pointOptions);
+  const parsed: ParsedKudosCommand = singlePurpose
+    ? { kind: singlePurpose, recipientSlackIds: [], pointsBySlackId: {}, message: "" }
+    : parseKudosCommand(params.get("text") ?? "", settings.pointOptions);
 
   if (parsed.kind === "help") {
     const templates = offeredTemplates(await deps.store.listTemplates());
@@ -241,7 +256,10 @@ async function slashWork(deps: SlackHandlerDeps, params: URLSearchParams): Promi
   return { reply: sentText(outcome.prepared), sent: { prepared: outcome.prepared, kudos: outcome.kudos } };
 }
 
-/** POST /api/slack/commands (already signature-verified). */
+/**
+ * POST /api/slack/commands (already signature-verified): `/kudos` (give, or `balance` / `prizes` /
+ * `help`), `/kudos-balance`, `/kudos-prizes` and `/kudos-help`.
+ */
 export async function handleSlashCommand(deps: SlackHandlerDeps, params: URLSearchParams): Promise<Response> {
   const startedAt = Date.now();
   const responseUrl = params.get("response_url") ?? "";
