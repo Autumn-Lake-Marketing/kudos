@@ -14,7 +14,8 @@
       "feat/kudos-review-fixes": false,
       "feat/kudos-message-templates": false,
       "feat/kudos-super-admins": false,
-      "feat/kudos-giving-mode": false
+      "feat/kudos-giving-mode": false,
+      "feat/kudos-cmd-menu": false
     }
   }
 }

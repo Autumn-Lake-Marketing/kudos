@@ -70,6 +70,11 @@ describe("vercel.json crons", () => {
     expect(config.git?.deploymentEnabled?.["feat/kudos-giving-mode"]).toBe(false);
   });
 
+  it("the command-menu branch never deploys on its own either", () => {
+    const config = JSON.parse(read("vercel.json")) as { git?: { deploymentEnabled?: Record<string, boolean> } };
+    expect(config.git?.deploymentEnabled?.["feat/kudos-cmd-menu"]).toBe(false);
+  });
+
   it("the super admins migration is documented for staging (README, supabase/README.md) and in CLAUDE.md", () => {
     const file = "20261117000200_kudos_super_admins.sql";
     expect(existsSync(path.join(root, "supabase", "migrations", file))).toBe(true);
@@ -100,6 +105,35 @@ describe("vercel.json crons", () => {
       const source = readFileSync(file, "utf8");
       expect(source).toMatch(/if \(!isAuthorizedCronRequest\(request\)\) return unauthorizedCron\(\);/);
     }
+  });
+});
+
+describe("the Slack command menu", () => {
+  const OLD_FORMS = /\/kudos (?:balance|prizes|help)\b/;
+  /** Source without its comments (code comments may say the old forms still work). */
+  const withoutComments = (source: string) => source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+
+  it("the README says how to update the Slack app, and that the old forms still work", () => {
+    const readme = read("README.md");
+    expect(readme).toContain("## Update the Slack app (Avi)");
+    expect(readme).toContain("click **App Manifest** in the");
+    expect(readme).toContain("**your current staging address**");
+    expect(readme).toContain("**Reinstall to Workspace**");
+    expect(readme).toContain("The older forms `/kudos help`, `/kudos balance` and `/kudos prizes` still");
+    for (const command of ["`/kudos-balance`", "`/kudos-prizes`", "`/kudos-help`"]) expect(readme).toContain(`| ${command} |`);
+  });
+
+  it("the manifest's description uses the new command names", () => {
+    const manifest = read("slack/manifest.yml");
+    expect(manifest).toContain("(/kudos-balance and /kudos-prizes). Kudos also posts");
+    expect(manifest).toContain("/kudos-help lists everything you can do.");
+    expect(manifest).not.toMatch(OLD_FORMS);
+  });
+
+  it("no reply, DM or page in src mentions the old forms (only the README does)", () => {
+    const files = filesUnder(path.join(root, "src")).filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f));
+    expect(files.length).toBeGreaterThan(50);
+    for (const file of files) expect(withoutComments(readFileSync(file, "utf8")), path.relative(root, file)).not.toMatch(OLD_FORMS);
   });
 });
 

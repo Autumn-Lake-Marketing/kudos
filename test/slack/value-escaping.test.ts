@@ -82,7 +82,7 @@ describe("F28: template labels, emoji and text can't ping anyone", () => {
   });
 
   it("the /kudos help lists no templates", () => {
-    expect(pings(helpText(true))).toBe(false);
-    expect(helpText(true)).not.toContain("Team");
+    expect(pings(helpText({ hasTemplates: true }))).toBe(false);
+    expect(helpText({ hasTemplates: true })).not.toContain("Team");
   });
 });

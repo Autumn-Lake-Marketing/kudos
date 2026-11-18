@@ -31,13 +31,21 @@ export function setup(settings: Partial<Settings> = { kudosChannelId: KUDOS_CHAN
 
 let triggerCounter = 0;
 
-/** A slash command as Slack sends it. Every command gets its own trigger id, as in Slack. */
-export function slashParams(text: string, userId = "U0GIVER", triggerId = `trigger-${(triggerCounter += 1)}`) {
+/**
+ * A slash command as Slack sends it. Every command gets its own trigger id, as in Slack.
+ * `command`: which registered command was typed (`/kudos` unless a test says otherwise).
+ */
+export function slashParams(text: string, userId = "U0GIVER", triggerId = `trigger-${(triggerCounter += 1)}`, command = "/kudos") {
   return new URLSearchParams({
-    command: "/kudos",
+    command,
     text,
     user_id: userId,
     trigger_id: triggerId,
     response_url: "https://hooks.slack.com/commands/T0FAKE/1/fake",
   });
+}
+
+/** `/kudos-balance` and the other single-purpose commands, as Slack sends them (usually with no text). */
+export function commandParams(command: string, text = "", userId = "U0GIVER") {
+  return slashParams(text, userId, undefined, command);
 }
