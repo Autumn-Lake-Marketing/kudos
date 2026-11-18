@@ -85,14 +85,42 @@ describe("a member", () => {
     expect(text).toContain("`/kudos-balance`");
   });
 
-  it("not in the directory yet: the company default, and no admin line", async () => {
+  it("not in the directory yet: added from Slack (as /kudos-balance does) with the company default, and no admin line", async () => {
     const ctx = setup();
     expect(await help(ctx)).toContain(POINTS_LINE);
+    expect(ctx.store.people.map((p) => p.slackUserId)).toEqual(["U0GIVER"]);
     ctx.store.settings.givingMode = "admins_only";
     const text = await help(ctx);
     expect(text).not.toContain("+25");
     expect(text).not.toContain("Kudos admin");
-    expect(ctx.store.people).toHaveLength(0);
+  });
+});
+
+describe("people who aren't teammates here", () => {
+  /** Fictional Slack people who were never synced: a guest and someone from another organization. */
+  function withOutsiders() {
+    const ctx = setup();
+    ctx.slack.users.push(
+      { id: "U0GUEST", team_id: "T0KUDOS", is_restricted: true, profile: { email: ADMIN_EMAILS[0], display_name: "Gail Guest" } },
+      { id: "U0OTHER", team_id: "T0PARTNER", profile: { email: "partner.person@example.com", display_name: "Pat Partner" } },
+    );
+    return ctx;
+  }
+
+  it.each(["U0GUEST", "U0OTHER"])("%s, never synced, gets no +25 and no admin line (even with an allowlisted email), and isn't added", async (user) => {
+    const ctx = withOutsiders();
+    const text = await help(ctx, user);
+    expectEveryoneLines(text);
+    expect(text).not.toContain("+25");
+    expect(text).not.toContain("Kudos admin");
+    expect(ctx.store.people.find((p) => p.slackUserId === user)).toBeUndefined();
+  });
+
+  it("someone Slack doesn't know gets no +25 and no admin line", async () => {
+    const ctx = setup();
+    const text = await help(ctx, "U0NOBODY");
+    expect(text).not.toContain("+25");
+    expect(text).not.toContain("Kudos admin");
   });
 });
 
@@ -114,6 +142,15 @@ describe("an admin", () => {
     const text = await help(ctx);
     expect(text).not.toContain("+25");
     expect(text).toContain(ADMIN_LINE);
+  });
+
+  it.each(["admin", "super_admin"] as const)("a counted %s with no email keeps their points but gets no admin line (no admin access without an email)", async (role) => {
+    const ctx = await team({ mode: "admins_only" });
+    await setRole(ctx, "U0GIVER", role);
+    ctx.store.people.find((p) => p.slackUserId === "U0GIVER")!.email = null;
+    const text = await help(ctx);
+    expect(text).toContain(POINTS_LINE);
+    expect(text).not.toContain("Kudos admin");
   });
 
   it("who left or became a guest is a member here: no admin line and no points line", async () => {
@@ -143,6 +180,13 @@ describe("a super admin and an owner", () => {
     text = await help(ctx);
     expect(text).toContain(POINTS_LINE);
     expect(text).toContain(ADMIN_LINE);
+  });
+
+  it("an owner whose Slack account isn't in the directory yet is added and gets the admin line", async () => {
+    const ctx = setup();
+    ctx.slack.users.push({ id: "U0NEWOWNER", profile: { email: ADMIN_EMAILS[0], display_name: "New Owner" } });
+    expect(await help(ctx, "U0NEWOWNER")).toContain(ADMIN_LINE);
+    expect(ctx.store.people.find((p) => p.slackUserId === "U0NEWOWNER")).toBeDefined();
   });
 
   it("an owner (allowlisted email) always gets the admin line; their points follow their own row's role", async () => {

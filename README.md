@@ -709,10 +709,9 @@ Vercel builds for `feat/kudos-message-templates`.
    as starter text. It keeps every row and is safe to run twice; the current app keeps working
    on top of it.
 2. **Then the code:** merge this branch into the Phase 1 branch so staging redeploys with it.
-3. **Optional:** in the Slack app config, change the `/kudos` usage hint to
-   `@person [+points] your message | balance | prizes | help` (it still mentions `#value`). No
-   new scopes or URLs: the buttons use the existing interactivity URL. (Now replaced by
-   **Update the Slack app** below, which updates every command at once.)
+3. **Slack app:** no new scopes or URLs (the buttons use the existing interactivity URL). For the
+   `/kudos` usage hint, follow **Update the Slack app (Avi)** below, which updates every command
+   at once.
 4. **Try it:** type `/kudos`, pick someone, click **🤝 Teamwork** (the box fills in), edit it,
    click **🌱 Growth** (added after your words), send. Then check **Admin → Message templates**
    and **Admin → Analytics → Templates used**.

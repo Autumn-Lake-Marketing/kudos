@@ -15,7 +15,7 @@ import {
 import { parseKudosCommand, type ParsedKudosCommand } from "@/lib/kudos/parse";
 import { offeredTemplates } from "@/lib/kudos/templates";
 import { ensurePeople, savePersonFromEvent, slackUserToPerson } from "@/lib/people/sync";
-import { effectiveGiving, hasAdminRole, periodPhrase } from "@/lib/points/giving";
+import { hasAdminRole, periodPhrase } from "@/lib/points/giving";
 import { pointsPhrase } from "@/lib/points/math";
 import { givingAllowance, givingFor } from "@/lib/points/service";
 import { SlackApiError, type SlackUser } from "./client";
@@ -124,22 +124,24 @@ async function modalPoints(deps: SlackHandlerDeps, giverSlackId: string): Promis
 }
 
 /**
- * What the help offers this person. Their giving is the same effectiveGiving() the balance and the
- * form use (their own switch ?? the company default, their counted role, the giving mode). Only
- * people already in the directory are looked up (nothing is fetched from Slack); someone new gets
- * the company default and no admin line.
+ * What the help offers this person. They're found the way `/kudos-balance` and the form find them
+ * (ensurePeople(): someone new is added from Slack, a guest or someone from another organization
+ * comes back unsaved), and their giving is the same givingFor() / effectiveGiving() (their own
+ * switch ?? the company default, their counted role, the giving mode).
  */
 async function helpAudience(deps: SlackHandlerDeps, slackUserId: string, settings: Settings): Promise<HelpAudience> {
-  const [templates, [me]] = await Promise.all([deps.store.listTemplates(), deps.store.getPeopleBySlackIds([slackUserId])]);
+  const [templates, people] = await Promise.all([deps.store.listTemplates(), ensurePeople(deps, [slackUserId])]);
+  const me = people.get(slackUserId);
   const base = { hasTemplates: offeredTemplates(templates).length > 0, pointsEnabled: settings.pointsEnabled };
-  // A guest, someone from another organization or someone who left: no points to give, not an admin here.
-  if (me && (!me.id || me.isGuest || !me.isActive)) return { ...base, canGivePoints: false, isAdmin: false };
-  const giving = me ? await givingFor(deps.store, me.id, settings) : effectiveGiving(settings, null);
+  // Not found, a guest, someone from another organization or someone who left: no points to give, not an admin here.
+  if (!me || !me.id || me.isGuest || !me.isActive) return { ...base, canGivePoints: false, isAdmin: false };
+  const giving = await givingFor(deps.store, me.id, settings);
   return {
     ...base,
     canGivePoints: settings.pointsEnabled && giving.canGive,
-    // Owners as notifyAdminsOfRequest() finds them in Slack (active, allowlisted email), or their counted role.
-    isAdmin: me ? isAdminEmail(me.email) || hasAdminRole(giving.role) : false,
+    // Owners as notifyAdminsOfRequest() finds them in Slack (active, allowlisted email), or their counted
+    // role, which gives admin access only with an email (roleForEmail(), is_admin()).
+    isAdmin: isAdminEmail(me.email) || (Boolean(me.email?.trim()) && hasAdminRole(giving.role)),
   };
 }
 

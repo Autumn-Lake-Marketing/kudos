@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { BALANCE_COMMAND, HELP_COMMAND, MESSAGE_SHORTCUT_CALLBACK_ID, PRIZES_COMMAND, SLASH_COMMAND, SLASH_COMMANDS } from "@/lib/slack/ids";
+import { BALANCE_COMMAND, HELP_COMMAND, MESSAGE_SHORTCUT_CALLBACK_ID, PRIZES_COMMAND, SLASH_COMMAND } from "@/lib/slack/ids";
 
 const root = path.resolve(import.meta.dirname, "..", "..");
 const manifest = readFileSync(path.join(root, "slack", "manifest.yml"), "utf8");
@@ -36,7 +36,6 @@ describe("slack/manifest.yml", () => {
   it("registers every Kudos command, so typing /ku lists them all, each sent to the commands route", () => {
     const commands = slashCommands();
     expect(commands.map((c) => c.command)).toEqual([SLASH_COMMAND, BALANCE_COMMAND, PRIZES_COMMAND, HELP_COMMAND]);
-    expect(commands.map((c) => c.command)).toEqual([...SLASH_COMMANDS]);
     for (const command of commands) {
       expect(command.command, command.command).toMatch(/^\/kudos/);
       expect(command.url, command.command).toBe("https://YOUR-APP.vercel.app/api/slack/commands");

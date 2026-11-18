@@ -125,7 +125,8 @@ describe("the Slack command menu", () => {
 
   it("the manifest's description uses the new command names", () => {
     const manifest = read("slack/manifest.yml");
-    expect(manifest).toContain("(/kudos-balance and /kudos-prizes). /kudos-help lists everything you can do.");
+    expect(manifest).toContain("(/kudos-balance and /kudos-prizes). Kudos also posts");
+    expect(manifest).toContain("/kudos-help lists everything you can do.");
     expect(manifest).not.toMatch(OLD_FORMS);
   });
 
