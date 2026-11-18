@@ -1,22 +1,59 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { MESSAGE_SHORTCUT_CALLBACK_ID, SLASH_COMMAND } from "@/lib/slack/ids";
+import { BALANCE_COMMAND, HELP_COMMAND, MESSAGE_SHORTCUT_CALLBACK_ID, PRIZES_COMMAND, SLASH_COMMAND, SLASH_COMMANDS } from "@/lib/slack/ids";
 
 const root = path.resolve(import.meta.dirname, "..", "..");
 const manifest = readFileSync(path.join(root, "slack", "manifest.yml"), "utf8");
 
+/** The slash_commands entries, field by field (the manifest is plain, two-space indented YAML). */
+function slashCommands(): Record<string, string>[] {
+  const section = /\n  slash_commands:\n([\s\S]*?)\n  \S/.exec(manifest)?.[1] ?? "";
+  return section
+    .split(/\n    - /)
+    .map((entry) => entry.replace(/^\s*- /, ""))
+    .filter((entry) => entry.trim().startsWith("command:"))
+    .map((entry) =>
+      Object.fromEntries(
+        entry.split("\n").map((line) => {
+          const m = /^\s*([a-z_]+): (.*)$/.exec(line);
+          if (!m) throw new Error(`unexpected slash_commands line: ${line}`);
+          const value = m[2]!.trim();
+          return [m[1]!, value.startsWith('"') ? (JSON.parse(value) as string) : value];
+        }),
+      ),
+    );
+}
+
 describe("slack/manifest.yml", () => {
-  it("declares the slash command and message shortcut the handlers expect", () => {
+  it("declares the slash commands and message shortcut the handlers expect", () => {
     expect(manifest).toMatch(new RegExp(`command: ${SLASH_COMMAND}\\n`));
     expect(manifest).toMatch(new RegExp(`callback_id: ${MESSAGE_SHORTCUT_CALLBACK_ID}\\n`));
     expect(manifest).toMatch(/type: message\n/);
     expect(manifest).toMatch(/should_escape: true/);
   });
 
+  it("registers every Kudos command, so typing /ku lists them all, each sent to the commands route", () => {
+    const commands = slashCommands();
+    expect(commands.map((c) => c.command)).toEqual([SLASH_COMMAND, BALANCE_COMMAND, PRIZES_COMMAND, HELP_COMMAND]);
+    expect(commands.map((c) => c.command)).toEqual([...SLASH_COMMANDS]);
+    for (const command of commands) {
+      expect(command.command, command.command).toMatch(/^\/kudos/);
+      expect(command.url, command.command).toBe("https://YOUR-APP.vercel.app/api/slack/commands");
+      expect(command.should_escape, command.command).toBe("true");
+    }
+    expect(commands.map(({ command, description, usage_hint }) => ({ command, description, usage_hint }))).toEqual([
+      { command: "/kudos", description: "Give kudos to teammates", usage_hint: "@person your message (admins: +points)" },
+      { command: "/kudos-balance", description: "See your points balance", usage_hint: undefined },
+      { command: "/kudos-prizes", description: "See prizes you can redeem", usage_hint: undefined },
+      { command: "/kudos-help", description: "Everything you can do with Kudos", usage_hint: undefined },
+    ]);
+  });
+
   it("points every request URL at a route handler that exists, using a placeholder host", () => {
     const urls = [...manifest.matchAll(/(?:url|request_url): (\S+)/g)].map((m) => m[1] as string);
-    expect(urls).toHaveLength(3);
+    // Four slash commands, events and interactivity.
+    expect(urls).toHaveLength(6);
     for (const url of urls) {
       const { host, pathname } = new URL(url);
       expect(host).toBe("your-app.vercel.app");
@@ -28,7 +65,8 @@ describe("slack/manifest.yml", () => {
 
   it("no longer mentions values (template buttons use the existing interactivity URL, no new scopes)", () => {
     expect(manifest).not.toMatch(/#value|\bvalues?\b/i);
-    expect(manifest).toMatch(/usage_hint: "@person \[\+points\] your message \| balance \| prizes \| help"/);
+    expect(manifest).toMatch(/usage_hint: "@person your message \(admins: \+points\)"/);
+    expect(manifest.match(/usage_hint:/g)).toHaveLength(1);
   });
 
   it("enables interactivity and requests the bot scopes Kudos uses", () => {

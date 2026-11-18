@@ -21,11 +21,24 @@ features:
   bot_user:
     display_name: Kudos
     always_online: true
+  # Slack's autocomplete lists one row per command, so typing /ku shows all four.
   slash_commands:
     - command: /kudos
       url: https://YOUR-APP.vercel.app/api/slack/commands
-      description: Give kudos (and points) to teammates, or check your points
-      usage_hint: "@person [+points] your message | balance | prizes | help"
+      description: Give kudos to teammates
+      usage_hint: "@person your message (admins: +points)"
+      should_escape: true
+    - command: /kudos-balance
+      url: https://YOUR-APP.vercel.app/api/slack/commands
+      description: See your points balance
+      should_escape: true
+    - command: /kudos-prizes
+      url: https://YOUR-APP.vercel.app/api/slack/commands
+      description: See prizes you can redeem
+      should_escape: true
+    - command: /kudos-help
+      url: https://YOUR-APP.vercel.app/api/slack/commands
+      description: Everything you can do with Kudos
       should_escape: true
   shortcuts:
     - name: Give kudos
@@ -35,7 +48,7 @@ features:
 oauth_config:
   scopes:
     bot:
-      - commands # /kudos and the message shortcut
+      - commands # the /kudos commands and the message shortcut
       - chat:write # post kudos cards, recaps, celebrations and DMs
       - chat:write.public # post in public channels without being invited first
       - im:write # open DMs to recipients
