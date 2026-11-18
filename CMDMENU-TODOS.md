@@ -10,7 +10,7 @@ live, and the live Slack app is not edited.
 - [x] 1. Setup: worktree, branch and base confirmed (`02467ca` = `origin/feat/kudos-phase1`, clean); this checklist; `vercel.json` `git.deploymentEnabled["feat/kudos-cmd-menu"] = false` (checked in `test/docs.test.ts`)
 - [x] 2. Manifest: `/kudos`, `/kudos-balance`, `/kudos-prizes`, `/kudos-help` (same `/api/slack/commands` URL, `should_escape: true`, the brief's descriptions; only `/kudos` has a usage hint); ids in `src/lib/slack/ids.ts` (`SLASH_COMMANDS`); `test/slack/manifest.test.ts` reads every entry
 - [x] 3. Commands route: `handleSlashCommand()` dispatches on `command` (`/kudos-balance` → balance, `/kudos-prizes` → prizes, `/kudos-help` → help, whatever text follows; `/kudos` unchanged, so `/kudos balance|prizes|help` still work); any other command (or none) gets `UNKNOWN_COMMAND_TEXT` pointing to `/kudos-help` before anything is read, opened or saved; signature check and idempotency untouched; `test/slack/command-menu.test.ts` (handler + signed route)
-- [ ] 4. Help: role- and mode-aware, from the existing effective-giving logic; Admin link for admins, super admins and owners; tests
+- [x] 4. Help: `helpText(HelpAudience)` lists give kudos (`/kudos @person message`, `/kudos` alone opens the form, the Give kudos shortcut), then *Points and prizes* (`/kudos-balance`, `/kudos-prizes`) only with points on, then *Kudos admin* (link to `appLink("/admin")`, no new env var) only for owners / admins / super admins, then `/kudos-help`; the `+25` line follows `givingFor()` / `effectiveGiving()` (switch, counted role, giving mode); `helpAudience()` replaces `givesPoints()`; `test/slack/help-audience.test.ts`
 - [ ] 5. Copy: new command names in replies, DMs and the manifest `long_description`; README "Update the Slack app" section
 - [ ] 6. `npm run lint`, `typecheck`, `test`, `build` green
 - [ ] 7. Push; one PR into `feat/kudos-phase1`; GitHub checks green
@@ -25,3 +25,16 @@ live, and the live Slack app is not edited.
 - **The route's last-resort error says "Sorry, something went wrong. Please try again."** instead
   of "…sending your kudos…", since the same route now answers balance, prizes and help too (the
   same words the slow path already used).
+- **Who gets the Kudos admin line in Slack:** an active, non-guest teammate whose Slack email is on
+  the allowlist (owners, found the way `notifyAdminsOfRequest()` already finds admins in Slack), or
+  whose counted role is admin or super admin (`givingFor()` → `effectiveGiving().role`, so someone
+  who left or became a guest is a member). It is only a link: the Admin pages still check Google
+  sign-in and the role themselves.
+- **The help reads only the directory** (as `/kudos help` did; no Slack API call): someone not in it
+  yet gets the company default for the points line and no admin line until their first kudos or
+  the next sync adds them. A guest, someone from another organization or someone who left gets no
+  points line and no admin line.
+- **A member in admin-only mode gets no extra "only admins can give points" note** in the help: the
+  brief asks only that the points line goes away (the giving-off behavior); `/kudos @x +10` already
+  says why when they try.
+- **Help keeps the `+25` example** (as before, and the existing tests expect it).

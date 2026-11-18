@@ -1,6 +1,7 @@
-import { appTimezone } from "@/lib/config";
+import { isAdminEmail } from "@/lib/auth/allowlist";
+import { appLink, appTimezone } from "@/lib/config";
 import { PointsRuleError, type SavedKudos } from "@/lib/data/store";
-import type { Kudos } from "@/lib/domain/types";
+import type { Kudos, Settings } from "@/lib/domain/types";
 import {
   announceKudos,
   friendlyPointsError,
@@ -14,7 +15,7 @@ import {
 import { parseKudosCommand, type ParsedKudosCommand } from "@/lib/kudos/parse";
 import { offeredTemplates } from "@/lib/kudos/templates";
 import { ensurePeople, savePersonFromEvent, slackUserToPerson } from "@/lib/people/sync";
-import { effectiveGiving, periodPhrase } from "@/lib/points/giving";
+import { effectiveGiving, hasAdminRole, periodPhrase } from "@/lib/points/giving";
 import { pointsPhrase } from "@/lib/points/math";
 import { givingAllowance, givingFor } from "@/lib/points/service";
 import { SlackApiError, type SlackUser } from "./client";
@@ -40,24 +41,47 @@ const SOMETHING_WRONG_TEXT = "Sorry, something went wrong sending your kudos. Pl
 const ephemeral = (text: string) => Response.json({ response_type: "ephemeral", text });
 const ack = () => new Response(null, { status: 200 });
 
+/** Who the help is for: what they can do, by the same rules as the form, the balance and the site. */
+export interface HelpAudience {
+  /** The form offers message templates. */
+  hasTemplates: boolean;
+  /** Points are on for the company; when off, the help has no points or prizes lines. */
+  pointsEnabled: boolean;
+  /** They can attach points right now (effectiveGiving(): their switch, their role and the giving mode). */
+  canGivePoints: boolean;
+  /** An owner (allowlisted email), admin or super admin: the help links to Kudos admin on the site. */
+  isAdmin: boolean;
+}
+
+function adminLine(): string {
+  const admin = appLink("/admin");
+  return admin ? `• <${admin}|Open Kudos admin> on the Kudos site` : "• Open *Admin* on the Kudos site";
+}
+
 /**
- * `/kudos help`. `hasTemplates`: the form offers message templates. `canGivePoints`: giving is on
- * for this person (when off they can still check their balance).
+ * `/kudos-help` (and `/kudos help`): every command this person can use, by the new command names.
+ * Slack's `/ku` autocomplete is the same for everyone, so this reply is where it's personal.
  */
-export function helpText(hasTemplates: boolean, pointsEnabled = false, canGivePoints = pointsEnabled): string {
-  return [
+export function helpText(audience: Partial<HelpAudience> = {}): string {
+  const { hasTemplates = false, pointsEnabled = false, isAdmin = false } = audience;
+  const canGivePoints = pointsEnabled && (audience.canGivePoints ?? pointsEnabled);
+  const give = [
     "*Give kudos* :tada:",
     `• \`${SLASH_COMMAND} @teammate your message\``,
     `• \`${SLASH_COMMAND} @teammate @another thanks for the launch!\` recognizes several people at once`,
-    pointsEnabled && canGivePoints ? `• \`${SLASH_COMMAND} @teammate +25 thanks!\` adds points (\`@a +25 @b +10\` gives each their own amount)` : "",
+    ...(canGivePoints ? [`• \`${SLASH_COMMAND} @teammate +25 thanks!\` adds points (\`@a +25 @b +10\` gives each their own amount)`] : []),
     hasTemplates
       ? `• \`${SLASH_COMMAND}\` on its own opens a form with message templates to start from (you can edit the message)`
       : `• \`${SLASH_COMMAND}\` on its own opens a form`,
     "• Or pick *Give kudos* from the ⋯ menu on any message",
-    pointsEnabled ? `• \`${SLASH_COMMAND} balance\` shows your points; \`${SLASH_COMMAND} prizes\` shows what you can redeem` : "",
-  ]
-    .filter(Boolean)
-    .join("\n");
+  ];
+  const sections = [give.join("\n")];
+  if (pointsEnabled) {
+    sections.push(["*Points and prizes* :gem:", `• \`${BALANCE_COMMAND}\` shows your points balance`, `• \`${PRIZES_COMMAND}\` shows prizes you can redeem`].join("\n"));
+  }
+  if (isAdmin) sections.push(["*Kudos admin* :gear:", adminLine()].join("\n"));
+  sections.push(`Type \`${HELP_COMMAND}\` any time to see this list.`);
+  return sections.join("\n\n");
 }
 
 function pointsSummary(prepared: PreparedKudos): string {
@@ -99,14 +123,24 @@ async function modalPoints(deps: SlackHandlerDeps, giverSlackId: string): Promis
   };
 }
 
-/** Whether the help should mention points: on for the company, and not turned off for this person. */
-async function givesPoints(deps: SlackHandlerDeps, slackUserId: string, pointsEnabled: boolean): Promise<boolean> {
-  if (!pointsEnabled) return false;
-  // Only people already in the directory; someone new gets the company default.
-  const [me] = await deps.store.getPeopleBySlackIds([slackUserId]);
-  const settings = await deps.store.getSettings();
-  // Same rule as the balance and the form (effectiveGiving): their own switch ?? the default.
-  return me ? (await givingFor(deps.store, me.id, settings)).canGive : effectiveGiving(settings, null).canGive;
+/**
+ * What the help offers this person. Their giving is the same effectiveGiving() the balance and the
+ * form use (their own switch ?? the company default, their counted role, the giving mode). Only
+ * people already in the directory are looked up (nothing is fetched from Slack); someone new gets
+ * the company default and no admin line.
+ */
+async function helpAudience(deps: SlackHandlerDeps, slackUserId: string, settings: Settings): Promise<HelpAudience> {
+  const [templates, [me]] = await Promise.all([deps.store.listTemplates(), deps.store.getPeopleBySlackIds([slackUserId])]);
+  const base = { hasTemplates: offeredTemplates(templates).length > 0, pointsEnabled: settings.pointsEnabled };
+  // A guest, someone from another organization or someone who left: no points to give, not an admin here.
+  if (me && (!me.id || me.isGuest || !me.isActive)) return { ...base, canGivePoints: false, isAdmin: false };
+  const giving = me ? await givingFor(deps.store, me.id, settings) : effectiveGiving(settings, null);
+  return {
+    ...base,
+    canGivePoints: settings.pointsEnabled && giving.canGive,
+    // Owners as notifyAdminsOfRequest() finds them in Slack (active, allowlisted email), or their counted role.
+    isAdmin: me ? isAdminEmail(me.email) || hasAdminRole(giving.role) : false,
+  };
 }
 
 /** Save, turning a points refusal from the database into a message for the giver. */
@@ -211,10 +245,7 @@ async function slashWork(deps: SlackHandlerDeps, params: URLSearchParams): Promi
     ? { kind: singlePurpose, recipientSlackIds: [], pointsBySlackId: {}, message: "" }
     : parseKudosCommand(params.get("text") ?? "", settings.pointOptions);
 
-  if (parsed.kind === "help") {
-    const templates = offeredTemplates(await deps.store.listTemplates());
-    return { reply: helpText(templates.length > 0, settings.pointsEnabled, await givesPoints(deps, giverSlackId, settings.pointsEnabled)) };
-  }
+  if (parsed.kind === "help") return { reply: helpText(await helpAudience(deps, giverSlackId, settings)) };
   if (parsed.kind === "balance" || parsed.kind === "prizes") return { reply: await pointsReply(deps, giverSlackId, parsed.kind) };
 
   // Not enough to send yet: open the form with whatever we understood.
