@@ -17,7 +17,10 @@ import type {
   PrizeType,
   ProviderOrderStatus,
   Redemption,
+  RedemptionAnswer,
   RedemptionStatus,
+  AmountMode,
+  PrizeQuestion,
   Settings,
   ShippingAddress,
 } from "@/lib/domain/types";
@@ -208,6 +211,14 @@ export interface PrizeInput {
   denominations: DenominationInput[];
   /** Apparel. Existing variants left out are deactivated (never deleted). */
   variants: VariantInput[];
+  /** Gift cards: fixed amounts or any amount in a range (left out = keep what's saved). */
+  amountMode?: AmountMode;
+  amountMinCents?: number | null;
+  amountMaxCents?: number | null;
+  /** Any-amount gift cards: the Tremendous product (left out = keep). */
+  tremendousProductId?: string | null;
+  /** Asked when it's redeemed (left out = keep). */
+  questions?: PrizeQuestion[];
 }
 
 export interface PrizeImageInput {
@@ -243,6 +254,10 @@ export interface NewRedemption {
   shipping: ShippingAddress | null;
   /** The checkout page's one-time key: sending it again returns the first redemption. */
   requestKey?: string | null;
+  /** Any-amount gift cards: dollars, at most 2 decimals (priced on the server). */
+  amount?: number | null;
+  /** Answers to the prize's questions. */
+  answers?: RedemptionAnswer[] | null;
 }
 
 /** What a checkout made: the redemption, and whether this call created it (false = a repeat). */
@@ -267,6 +282,39 @@ export interface RedemptionTransitionInput {
   giftCardCode?: string | null;
   providerRef?: string | null;
 }
+
+/** Approve or decline a request that's still waiting (kudos_act_on_redemption()). */
+export interface RedemptionActInput {
+  redemptionId: string;
+  action: "approve" | "decline";
+  /** Admin email (or the auto-approver's name). */
+  actor: string;
+  /** The admin's person row, when known (Slack mentions them). */
+  actorPersonId?: string | null;
+  note?: string | null;
+}
+
+/** What an approve / decline did: acted = false when it was no longer requested (nothing changed). */
+export interface RedemptionActResult {
+  acted: boolean;
+  redemption: Redemption;
+}
+
+/** What a cancel did: cancelled = false when it was no longer requested (nothing changed). */
+export interface RedemptionCancelResult {
+  cancelled: boolean;
+  redemption: Redemption;
+}
+
+/** A Slack message Kudos posted to admins about a request (so it can be updated later). */
+export interface RedemptionAdminMessage {
+  redemptionId: string;
+  channel: string;
+  ts: string;
+}
+
+/** What one low-balance reading means (kudos_low_balance_check()). */
+export type LowBalanceCheck = "off" | "ok" | "alert" | "below" | "rearmed";
 
 /** The state of a vendor order on an approved or ordered redemption (never points or status). */
 export interface ProviderAttemptInput {
@@ -408,4 +456,21 @@ export interface KudosStore {
   claimProviderAttempt(input: { redemptionId: string; provider: ProviderAttemptInput["provider"]; expectedStatus: ProviderOrderStatus | null; message: string }): Promise<Redemption>;
   /** The requester and admins only (RLS). */
   getGiftCardCode(redemptionId: string): Promise<string | null>;
+
+  // Slack approvals (service role).
+  /**
+   * Approve or decline a request still waiting, under a row lock (kudos_act_on_redemption()): of
+   * two admins at once, one acts and the other gets acted = false with the row as it is now.
+   */
+  actOnRedemption(input: RedemptionActInput): Promise<RedemptionActResult>;
+  /** The signed-in requester cancels their own waiting request (kudos_cancel_redemption(); their session). */
+  cancelRedemption(redemptionId: string): Promise<RedemptionCancelResult>;
+  /** The same for a known person (kudos_cancel_redemption_for(); service role, after Slack's signature check). */
+  cancelRedemptionFor(input: { redemptionId: string; personId: string }): Promise<RedemptionCancelResult>;
+  /** Remembers a Slack message posted to admins about a request (one per channel; a repeat keeps the first). */
+  saveAdminMessage(message: RedemptionAdminMessage): Promise<void>;
+  /** The Slack messages admins got about a request. */
+  listAdminMessages(redemptionId: string): Promise<RedemptionAdminMessage[]>;
+  /** Records a Tremendous balance reading against the low-balance threshold (kudos_low_balance_check()). */
+  checkLowBalance(balance: number): Promise<LowBalanceCheck>;
 }

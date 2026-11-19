@@ -8,7 +8,7 @@ the fakes). Progress is ticked here after every step.
 
 ## Steps
 - [x] 1. Setup: worktree, branch and base confirmed (`44960aa` = `origin/feat/kudos-phase1`, clean); this checklist; `vercel.json` `git.deploymentEnabled["feat/kudos-slack-approve"] = false` (checked in `test/docs.test.ts`)
-- [ ] 2. Migrations + store methods (admin messages, act/cancel functions, amount, approval mode, cancelled status, low-balance state); db tests
+- [x] 2. Migrations (`20261119000100_kudos_slack_approvals`, `…0200_kudos_cancel_redemption`, `…0300_kudos_custom_amounts`, `…0400_kudos_approval_modes`, `…0500_kudos_low_balance`) + store methods (`actOnRedemption`, `cancelRedemption` / `cancelRedemptionFor`, `saveAdminMessage` / `listAdminMessages`, `checkLowBalance`, amount + answers on `placeRedemption`) in `MemoryStore` and `SupabaseStore`; `test/db/slack-approvals.test.ts` (PGlite) and `test/db-pg/slack-approvals.test.ts` (concurrent clicks, cancel vs approve, double checkout, low balance; run against a local Postgres 17)
 - [ ] 3. Slack admin DM with Approve / Decline, admin fan-out by role, row-locked action, message updates, requester DMs; tests
 - [ ] 4. Custom gift card amount (web checkout + server validation + Tremendous amount); tests
 - [ ] 5. Slack redeem modal from `/kudos-prizes` and "Redeem another reward"; tests
@@ -20,3 +20,27 @@ the fakes). Progress is ticked here after every step.
 - [ ] 11. Review stack (max 5 rounds, permissions / redemptions, target 9/10); verdict recorded; stopped at ready-to-merge
 
 ## Decisions
+- **Approval mode: migrated fully in code, old column kept in the database.** The app reads and
+  writes only `settings.redemption_approval_mode`; `gift_card_approval` stays (unchanged, commented
+  as replaced) so the app version that's live now keeps working until this one is deployed. When
+  the new column is first added it takes the old value (`auto` → `auto_notify`); re-running the
+  migration never overwrites a later choice.
+- **`kudos_act_on_redemption()` takes two optional extras** (`p_actor_person_id`, `p_note`) after
+  the brief's three: the person (so Slack can show "@X") and a decline note from the web. Who
+  acted is saved in new `redemptions.decided_by` / `decided_by_person_id` columns.
+- **`redemption_admin_messages` is protected by RLS alone** (like every other table here): RLS on,
+  and its one policy (`using (false)`) matches nothing, so only the service role reads or writes it.
+  The repo's RLS test requires a policy on every table, and a revoke would make anon reads error
+  instead of returning nothing like every other table.
+- **The checkout is one new function, `kudos_request_redemption()`** (fixed amounts, any amount,
+  sizes and colours, questions, the one-time key), so web and Slack share it. The older
+  `request_redemption()` / `request_redemption_once()` stay for the tests that re-apply older
+  migrations; the app no longer calls them. It also refuses guests (as everywhere else), and
+  cancelled requests don't count for the one-minute duplicate check.
+- **Amount and currency are `value_cents` (existing) + a new `currency` column** (USD). The amount
+  comes in as `p_amount numeric` (dollars), so three decimals are refused by the database itself.
+- **Points for an amount = ceil(amount ÷ `dollars_per_point`)**, whole points rounded up (the point
+  value on Settings, until now only a budget estimate, now also prices any-amount gift cards). A
+  point value of 0 refuses any-amount requests with a clear message.
+- **Redeem-time questions are a `questions` jsonb on the prize** (up to 3: label, choices, required),
+  answers a jsonb on the redemption; the database checks them like the stock and the amount.

@@ -10,7 +10,6 @@ import type {
   KudosSource,
   LedgerEntry,
   LedgerKind,
-  GiftCardApproval,
   KudosRole,
   Person,
   PersonGiving,
@@ -20,7 +19,10 @@ import type {
   PrizeImage,
   PrizeType,
   ProviderOrderStatus,
+  PrizeQuestion,
   Redemption,
+  RedemptionAnswer,
+  RedemptionApprovalMode,
   RedemptionStatus,
   Settings,
 } from "@/lib/domain/types";
@@ -42,6 +44,11 @@ import {
   type PrizeInput,
   type PrizeQuery,
   type ProviderAttemptInput,
+  type LowBalanceCheck,
+  type RedemptionActInput,
+  type RedemptionActResult,
+  type RedemptionAdminMessage,
+  type RedemptionCancelResult,
   type RedemptionQuery,
   type RedemptionTransitionInput,
   type RunMarker,
@@ -115,7 +122,11 @@ interface SettingsRow {
   /** numeric comes back from PostgREST as a number or a string. */
   dollars_per_point: number | string;
   fulfillment_channel_id: string | null;
-  gift_card_approval: GiftCardApproval;
+  /** Missing before the approval modes migration: manual. */
+  redemption_approval_mode?: string | null;
+  /** numeric (or missing before the low balance migration). */
+  low_balance_threshold?: number | string | null;
+  low_balance_alerted_at?: string | null;
 }
 
 interface PersonGivingRow {
@@ -198,6 +209,12 @@ interface PrizeRow {
   is_example: boolean;
   sort_order: number;
   created_at: string;
+  /** Missing before the custom amounts migration. */
+  amount_mode?: string | null;
+  amount_min_cents?: number | null;
+  amount_max_cents?: number | null;
+  tremendous_product_id?: string | null;
+  questions?: unknown;
   prize_denominations?: DenominationRow[];
   prize_variants?: VariantRow[];
   prize_images?: ImageRow[];
@@ -238,6 +255,34 @@ interface RedemptionRow {
   request_key?: string | null;
   tremendous_product_id?: string | null;
   value_cents?: number | null;
+  /** Missing before the Slack approvals migrations. */
+  cancelled_at?: string | null;
+  decided_by?: string | null;
+  decided_by_person_id?: string | null;
+  currency?: string | null;
+  answers?: unknown;
+}
+
+const APPROVAL_MODES: readonly RedemptionApprovalMode[] = ["manual", "auto_notify", "auto_silent"];
+
+/** Questions saved on a prize, keeping only well-formed ones. */
+function toQuestions(value: unknown): PrizeQuestion[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((q) => {
+    if (!q || typeof q !== "object" || typeof (q as { label?: unknown }).label !== "string") return [];
+    const { label, choices, required } = q as { label: string; choices?: unknown; required?: unknown };
+    return [{ label, choices: Array.isArray(choices) ? choices.filter((c): c is string => typeof c === "string") : [], required: required === true }];
+  });
+}
+
+function toAnswers(value: unknown): RedemptionAnswer[] | null {
+  if (!Array.isArray(value)) return null;
+  const out = value.flatMap((a) =>
+    a && typeof a === "object" && typeof (a as { label?: unknown }).label === "string" && typeof (a as { value?: unknown }).value === "string"
+      ? [{ label: (a as RedemptionAnswer).label, value: (a as RedemptionAnswer).value }]
+      : [],
+  );
+  return out.length > 0 ? out : null;
 }
 
 const PAGE_SIZE = 1000;
@@ -327,6 +372,11 @@ function toPrize(r: PrizeRow): Prize {
       sortOrder: i.sort_order,
     })),
     createdAt: new Date(r.created_at),
+    amountMode: r.amount_mode === "any" ? "any" : "fixed",
+    amountMinCents: r.amount_min_cents ?? null,
+    amountMaxCents: r.amount_max_cents ?? null,
+    tremendousProductId: r.tremendous_product_id ?? null,
+    questions: toQuestions(r.questions),
   };
 }
 
@@ -371,6 +421,11 @@ function toRedemption(r: RedemptionRow): Redemption {
     requestKey: r.request_key ?? null,
     tremendousProductId: r.tremendous_product_id ?? null,
     valueCents: r.value_cents ?? null,
+    cancelledAt: date(r.cancelled_at ?? null),
+    decidedBy: r.decided_by ?? null,
+    decidedByPersonId: r.decided_by_person_id ?? null,
+    currency: r.currency ?? null,
+    answers: toAnswers(r.answers),
   };
 }
 
@@ -385,6 +440,12 @@ function prizeColumns(p: PrizeInput) {
     stock: p.stock,
     is_published: p.isPublished,
     sort_order: p.sortOrder,
+    // Left out = keep what's saved (save_prize() only sets the keys it's given).
+    ...(p.amountMode !== undefined ? { amount_mode: p.amountMode } : {}),
+    ...(p.amountMinCents !== undefined ? { amount_min_cents: p.amountMinCents } : {}),
+    ...(p.amountMaxCents !== undefined ? { amount_max_cents: p.amountMaxCents } : {}),
+    ...(p.tremendousProductId !== undefined ? { tremendous_product_id: p.tremendousProductId } : {}),
+    ...(p.questions !== undefined ? { questions: p.questions } : {}),
   };
 }
 
@@ -410,6 +471,8 @@ function redemptionArgs(input: NewRedemption) {
     p_variant_id: input.variantId,
     p_shipping: shipping,
     p_request_key: input.requestKey ?? null,
+    p_amount: input.amount ?? null,
+    p_answers: input.answers ?? null,
   };
 }
 
@@ -494,7 +557,11 @@ function toSettings(r: SettingsRow): Settings {
     leaderboardEnabled: r.leaderboard_enabled,
     dollarsPerPoint: Number(r.dollars_per_point),
     fulfillmentChannelId: r.fulfillment_channel_id,
-    giftCardApproval: r.gift_card_approval,
+    redemptionApprovalMode: APPROVAL_MODES.includes(r.redemption_approval_mode as RedemptionApprovalMode)
+      ? (r.redemption_approval_mode as RedemptionApprovalMode)
+      : "manual",
+    lowBalanceThreshold: r.low_balance_threshold === null || r.low_balance_threshold === undefined ? null : Number(r.low_balance_threshold),
+    lowBalanceAlertedAt: date(r.low_balance_alerted_at ?? null),
   };
 }
 
@@ -512,7 +579,9 @@ function settingsColumns(s: Partial<Settings>): Partial<SettingsRow> {
   if (s.monthlyAllowance !== undefined) out.monthly_allowance = s.monthlyAllowance;
   if (s.allowancePeriod !== undefined) out.allowance_period = s.allowancePeriod;
   if (s.allowanceResetAt !== undefined) out.allowance_reset_at = s.allowanceResetAt?.toISOString() ?? null;
-  if (s.giftCardApproval !== undefined) out.gift_card_approval = s.giftCardApproval;
+  if (s.redemptionApprovalMode !== undefined) out.redemption_approval_mode = s.redemptionApprovalMode;
+  if (s.lowBalanceThreshold !== undefined) out.low_balance_threshold = s.lowBalanceThreshold;
+  if (s.lowBalanceAlertedAt !== undefined) out.low_balance_alerted_at = s.lowBalanceAlertedAt?.toISOString() ?? null;
   if (s.pointOptions !== undefined) out.point_options = s.pointOptions;
   if (s.leaderboardEnabled !== undefined) out.leaderboard_enabled = s.leaderboardEnabled;
   if (s.dollarsPerPoint !== undefined) out.dollars_per_point = s.dollarsPerPoint;
@@ -1101,14 +1170,17 @@ export class SupabaseStore implements KudosStore {
   }
 
   async requestRedemption(input: NewRedemption) {
-    return toRedemption(
-      rpcResult<RedemptionRow>(await this.db.rpc("request_redemption", redemptionArgs(input)).single(), "request redemption"),
+    // The same checkout function (any amount, answers); without a key nothing is replayed.
+    const placed = rpcResult<{ created: boolean; redemption: RedemptionRow }>(
+      await this.db.rpc("kudos_request_redemption", redemptionArgs(input)),
+      "request redemption",
     );
+    return toRedemption(placed.redemption);
   }
 
   async placeRedemption(input: NewRedemption & { requestKey: string }) {
     const placed = rpcResult<{ created: boolean; redemption: RedemptionRow }>(
-      await this.db.rpc("request_redemption_once", redemptionArgs(input)),
+      await this.db.rpc("kudos_request_redemption", redemptionArgs(input)),
       "request redemption",
     );
     return { redemption: toRedemption(placed.redemption), created: placed.created };
@@ -1181,5 +1253,55 @@ export class SupabaseStore implements KudosStore {
     const stored = (res.data as { code: string } | null)?.code ?? null;
     // Plain text from before encryption still reads; a code no key opens throws (nothing shown).
     return stored ? openGiftCode(stored) : null;
+  }
+
+  async actOnRedemption(input: RedemptionActInput): Promise<RedemptionActResult> {
+    const done = rpcResult<{ acted: boolean; redemption: RedemptionRow }>(
+      await this.db.rpc("kudos_act_on_redemption", {
+        p_redemption_id: input.redemptionId,
+        p_action: input.action,
+        p_actor: input.actor,
+        p_actor_person_id: input.actorPersonId ?? null,
+        p_note: input.note ?? null,
+      }),
+      "act on redemption",
+    );
+    return { acted: done.acted, redemption: toRedemption(done.redemption) };
+  }
+
+  async cancelRedemption(redemptionId: string): Promise<RedemptionCancelResult> {
+    const done = rpcResult<{ cancelled: boolean; redemption: RedemptionRow }>(
+      await this.db.rpc("kudos_cancel_redemption", { p_redemption_id: redemptionId }),
+      "cancel redemption",
+    );
+    return { cancelled: done.cancelled, redemption: toRedemption(done.redemption) };
+  }
+
+  async cancelRedemptionFor(input: { redemptionId: string; personId: string }): Promise<RedemptionCancelResult> {
+    const done = rpcResult<{ cancelled: boolean; redemption: RedemptionRow }>(
+      await this.db.rpc("kudos_cancel_redemption_for", { p_redemption_id: input.redemptionId, p_person_id: input.personId }),
+      "cancel redemption",
+    );
+    return { cancelled: done.cancelled, redemption: toRedemption(done.redemption) };
+  }
+
+  async saveAdminMessage(message: RedemptionAdminMessage) {
+    // One per channel: a repeat (a retried post) keeps the first.
+    const res = await this.db
+      .from("redemption_admin_messages")
+      .upsert({ redemption_id: message.redemptionId, channel: message.channel, ts: message.ts }, { onConflict: "redemption_id,channel", ignoreDuplicates: true });
+    if (res.error) throw new Error(`save admin message: ${res.error.message}`);
+  }
+
+  async listAdminMessages(redemptionId: string) {
+    const rows = check(
+      await this.db.from("redemption_admin_messages").select("redemption_id, channel, ts").eq("redemption_id", redemptionId).order("created_at").limit(500),
+      "list admin messages",
+    ) as { redemption_id: string; channel: string; ts: string }[];
+    return rows.map((r) => ({ redemptionId: r.redemption_id, channel: r.channel, ts: r.ts }));
+  }
+
+  async checkLowBalance(balance: number): Promise<LowBalanceCheck> {
+    return rpcResult<LowBalanceCheck>(await this.db.rpc("kudos_low_balance_check", { p_balance: balance }), "check low balance");
   }
 }
