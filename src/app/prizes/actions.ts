@@ -56,8 +56,7 @@ export async function requestRedemptionAction(_prev: CheckoutResult, formData: F
   let option: ReturnType<typeof findOption> = null;
   if (isAnyAmount(prize)) {
     amountCents = parseAmount(text(formData, "amount"));
-    // The point value is on the settings row (admins only), so it's read server-side.
-    const { dollarsPerPoint } = await (await getPointsWriter()).getSettings();
+    const { dollarsPerPoint } = config;
     const problem = amountProblem(prize, amountCents, dollarsPerPoint);
     if (problem) return { ok: false, message: `${problem}.` };
     cost = pointsForAmount(amountCents!, dollarsPerPoint)!;

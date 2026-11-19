@@ -14,6 +14,8 @@
 --      at most) and priced on the server as ceil(amount / settings.dollars_per_point) whole points
 --      (what the client says it costs is never used); and the answers to the prize's questions.
 --      A cancelled or declined request doesn't count for the one-minute duplicate check.
+--   5. points_config() also returns dollars_per_point (the point value prices any-amount gift
+--      cards, and the shop shows "from N points"; it's not sensitive). Same access rule and grants.
 
 -- ---------------------------------------------------------------------------
 -- Prizes: any amount, and redeem-time questions
@@ -411,3 +413,43 @@ $$;
 
 revoke all on function public.kudos_request_redemption(uuid, uuid, uuid, uuid, jsonb, text, numeric, jsonb) from public, anon, authenticated;
 grant execute on function public.kudos_request_redemption(uuid, uuid, uuid, uuid, jsonb, text, numeric, jsonb) to service_role;
+
+-- ---------------------------------------------------------------------------
+-- points_config(): the point value too
+-- ---------------------------------------------------------------------------
+
+-- The return columns grow, so the function is recreated (same name, same access rule and
+-- grants). Every column the old version returned is still returned, in the same order.
+drop function if exists public.points_config();
+create function public.points_config()
+returns table (
+  points_enabled boolean,
+  monthly_allowance integer,
+  point_options integer[],
+  leaderboard_enabled boolean,
+  giving_enabled_default boolean,
+  allowance_period text,
+  allowance_reset_at timestamptz,
+  giving_mode text,
+  dollars_per_point numeric
+)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select s.points_enabled, s.monthly_allowance, s.point_options, s.leaderboard_enabled,
+         s.giving_enabled_default, s.allowance_period, s.allowance_reset_at, s.giving_mode,
+         s.dollars_per_point
+  from public.settings s
+  where s.id
+    and (
+      -- The Slack integration and server code (the role PostgREST switched to, or its JWT claim).
+      current_setting('role', true) = 'service_role'
+      or coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role', '') = 'service_role'
+      or public.is_member()
+    )
+$$;
+
+revoke execute on function public.points_config() from public, anon;
+grant execute on function public.points_config() to authenticated, service_role;

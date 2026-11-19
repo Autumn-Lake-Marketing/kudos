@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Header } from "@/components/Header";
 import { PrizeImage } from "@/components/shop/PrizeImage";
 import { activeVariants, CATEGORY_LABELS, isVisibleInShop, prizeOptions, requiresShipping, TYPE_LABELS } from "@/lib/points/catalogue";
+import { amountHint, amountRange } from "@/lib/points/amounts";
 import { balanceOf } from "@/lib/points/math";
 import { getShopContext } from "@/lib/shop/context";
 
@@ -28,8 +29,10 @@ export default async function PrizePage({
   const available = me ? balanceOf(own, me.id).available : 0;
   const imageIndex = Math.min(Math.max(Number.parseInt(first(query.image) ?? "0", 10) || 0, 0), Math.max(prize.images.length - 1, 0));
   const main = prize.images[imageIndex];
-  const options = prizeOptions(prize);
+  const options = prizeOptions(prize, config.dollarsPerPoint);
   const single = options.length === 1 && options[0]!.kind === "single" ? options[0]! : null;
+  // Any-amount gift cards: the amount is typed at checkout.
+  const range = amountRange(prize);
   const preselected = first(query.option);
   const canAfford = (cost: number) => cost <= available;
   const anyAffordable = options.some((o) => (o.stock === null || o.stock > 0) && canAfford(o.pointCost));
@@ -79,7 +82,15 @@ export default async function PrizePage({
             {prize.description ? <p className="prize-description">{prize.description}</p> : null}
 
             <form method="get" action={`/prizes/${prize.id}/checkout`} className="option-form">
-              {single ? (
+              {range ? (
+                <div>
+                  <p className="prize-price">
+                    Any amount from <strong>{options[0]!.label}</strong>
+                    {options[0]!.pointCost > 0 ? <span className="muted small"> · from {options[0]!.pointCost.toLocaleString("en-US")} points</span> : null}
+                  </p>
+                  <p className="muted small">{amountHint(range, config.dollarsPerPoint)} You&apos;ll type the amount on the next step.</p>
+                </div>
+              ) : single ? (
                 <p className="prize-price">
                   <strong>{single.pointCost.toLocaleString("en-US")}</strong> points
                   {single.stock !== null ? <span className="muted small"> · {single.stock > 0 ? `${single.stock} left` : "out of stock"}</span> : null}
@@ -145,7 +156,7 @@ export default async function PrizePage({
                 {requiresShipping(prize)
                   ? "We'll ask where to ship it on the next step."
                   : prize.type === "gift_card"
-                    ? "Your code arrives in Slack and on this site once it's ordered."
+                    ? "Your gift card arrives in Slack and on this site once it's ordered."
                     : "An admin confirms it with you after you request it."}
               </p>
             </form>

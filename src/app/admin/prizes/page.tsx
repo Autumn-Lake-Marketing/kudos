@@ -16,6 +16,7 @@ function stockSummary(p: Prize): string {
     const out = options.filter((o) => o.stock === 0).length;
     return `${total} in stock${out ? ` · ${out} sold out` : ""}`;
   }
+  if (options[0]?.kind === "amount") return `Any amount, ${options[0].label}`;
   if (p.type === "gift_card") return `${options.length} amount${options.length === 1 ? "" : "s"}`;
   return p.stock === null ? "Unlimited" : `${p.stock} left`;
 }
@@ -29,7 +30,7 @@ function state(p: Prize) {
 export default async function AdminPrizesPage() {
   await requireAdminPage("/admin/prizes");
   const store = await getUserStore();
-  const prizes = await store.listPrizes({ includeHidden: true });
+  const [prizes, config] = await Promise.all([store.listPrizes({ includeHidden: true }), store.getPointsConfig()]);
   const urls = await store.prizeImageUrls(prizes.flatMap((p) => p.images.slice(0, 1)));
   const active = prizes.filter((p) => !p.isArchived);
   const archived = prizes.filter((p) => p.isArchived);
@@ -44,7 +45,7 @@ export default async function AdminPrizesPage() {
         {p.isExample ? <span className="pill warn">Example</span> : null}
         <p className="muted small">
           {TYPE_LABELS[p.type]} · {CATEGORY_LABELS[p.category]} · {p.type === "gift_card" || p.type === "apparel" ? "from " : ""}
-          {(minCost(p) ?? 0).toLocaleString("en-US")} pts · {stockSummary(p)}
+          {(minCost(p, config.dollarsPerPoint) ?? 0).toLocaleString("en-US")} pts · {stockSummary(p)}
         </p>
       </div>
       {state(p)}

@@ -123,7 +123,7 @@ export type KudosRole = "member" | "admin" | "super_admin";
 /** The points settings every signed-in teammate may read (the rest of Settings is admin-only). */
 export type PointsConfig = Pick<
   Settings,
-  "pointsEnabled" | "monthlyAllowance" | "pointOptions" | "leaderboardEnabled" | "givingEnabledDefault" | "allowancePeriod" | "allowanceResetAt" | "givingMode"
+  "pointsEnabled" | "monthlyAllowance" | "pointOptions" | "leaderboardEnabled" | "givingEnabledDefault" | "allowancePeriod" | "allowanceResetAt" | "givingMode" | "dollarsPerPoint"
 >;
 
 /** A super admin's giving settings and role for one person (null = the company default). */

@@ -374,8 +374,8 @@ export class MemoryStore implements KudosStore {
   // ---------------------------------------------------------------------------
 
   async getPointsConfig(): Promise<PointsConfig> {
-    const { pointsEnabled, monthlyAllowance, pointOptions, leaderboardEnabled, givingEnabledDefault, allowancePeriod, allowanceResetAt, givingMode } = this.settings;
-    return { pointsEnabled, monthlyAllowance, pointOptions: [...pointOptions], leaderboardEnabled, givingEnabledDefault, allowancePeriod, allowanceResetAt, givingMode };
+    const { pointsEnabled, monthlyAllowance, pointOptions, leaderboardEnabled, givingEnabledDefault, allowancePeriod, allowanceResetAt, givingMode, dollarsPerPoint } = this.settings;
+    return { pointsEnabled, monthlyAllowance, pointOptions: [...pointOptions], leaderboardEnabled, givingEnabledDefault, allowancePeriod, allowanceResetAt, givingMode, dollarsPerPoint };
   }
 
   async getPersonGiving(personId: string) {

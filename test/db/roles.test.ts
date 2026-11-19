@@ -219,6 +219,8 @@ describe("roles and giving mode in Postgres (PGlite)", () => {
         allowance_period: "monthly",
         allowance_reset_at: null,
         giving_mode: "admins_only",
+        // Added by the custom amounts migration (the point value prices any-amount gift cards).
+        dollars_per_point: "0.1000",
       });
       // Still nothing for someone who isn't a member.
       await actAs(db, "stranger@example.com");

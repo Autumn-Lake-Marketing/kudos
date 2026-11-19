@@ -30,6 +30,8 @@ describe("parsePrizeForm", () => {
         sortOrder: 0,
         denominations: [],
         variants: [],
+        // No questions asked at redeem time.
+        questions: [],
       },
     });
     const limited = parsePrizeForm("custom", reader({ name: "Lunch", category: "experiences", pointCost: "300", stock: "4" }));

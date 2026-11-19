@@ -1,0 +1,296 @@
+import { randomUUID } from "node:crypto";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
+import type { SessionUser } from "@/lib/auth/authorize";
+import { MemoryStore } from "@/lib/data/memory-store";
+import type { Prize } from "@/lib/domain/types";
+import { amountProblem, checkAnswers, parseAmount, parseQuestions, pointsForAmount } from "@/lib/points/amounts";
+import { isInStock, minCost, prizeOptions } from "@/lib/points/catalogue";
+import { isOneStepRedemption } from "@/lib/points/redemptions";
+import { buildFakeData } from "@/lib/seed/fake-data";
+import { FakeSlackClient } from "@/lib/slack/fake-client";
+import { FakeTremendous, TREMENDOUS_ON } from "./fake-tremendous";
+
+const ctx = vi.hoisted(() => ({
+  user: null as SessionUser | null,
+  store: null as unknown as MemoryStore,
+  slack: null as unknown as FakeSlackClient,
+  deferred: [] as (() => Promise<void>)[],
+}));
+
+vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user }));
+vi.mock("@/lib/data", () => ({
+  getAdminDeps: async () => ({ store: ctx.store, slack: ctx.slack }),
+  getUserStore: async () => ctx.store,
+  getPointsWriter: async () => ctx.store,
+  getNotificationSlack: () => ctx.slack,
+}));
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+vi.mock("next/server", () => ({ after: (task: () => Promise<void>) => void ctx.deferred.push(task) }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => null,
+  redirect: (url: string) => {
+    throw new Error(`REDIRECT:${url}`);
+  },
+  notFound: () => {
+    throw new Error("NOT_FOUND");
+  },
+}));
+
+const { requestRedemptionAction } = await import("@/app/prizes/actions");
+const actions = await import("@/app/admin/points-actions");
+const { default: CheckoutPage } = await import("@/app/prizes/[id]/checkout/page");
+const { default: PrizePage } = await import("@/app/prizes/[id]/page");
+const { clearCatalogCache } = await import("@/lib/fulfillment/tremendous/catalog");
+const { approvalPlan } = await import("@/lib/redemptions/approvals");
+
+const ADMIN: SessionUser = { id: "u-admin", email: ADMIN_EMAILS[0]!, emailVerified: true };
+const MAYA_EMAIL = "maya.cohen@example.com";
+const MAYA: SessionUser = { id: "u-maya", email: MAYA_EMAIL, emailVerified: true };
+
+const maya = () => ctx.store.people.find((p) => p.email === MAYA_EMAIL)!;
+const form = (fields: Record<string, string>) => {
+  const fd = new FormData();
+  for (const [k, v] of Object.entries(fields)) fd.append(k, v);
+  return fd;
+};
+const flush = async () => {
+  while (ctx.deferred.length) await ctx.deferred.shift()!();
+};
+
+let fake: FakeTremendous;
+let anyCard: Prize;
+
+async function submit(fields: Record<string, string>): Promise<{ id: string | null; message: string | null }> {
+  ctx.user = MAYA;
+  try {
+    const result = await requestRedemptionAction(null, form({ requestKey: randomUUID(), ...fields }));
+    return { id: null, message: result?.message ?? null };
+  } catch (error) {
+    const m = /^REDIRECT:\/redemptions\/([^?]+)\?placed=1$/.exec((error as Error).message);
+    if (!m) throw error;
+    return { id: m[1]!, message: null };
+  } finally {
+    ctx.user = ADMIN;
+  }
+}
+
+beforeEach(async () => {
+  ctx.store = MemoryStore.fromFakeData(buildFakeData(), new Date(), { kudosChannelId: "C0KUDOS" });
+  ctx.store.people.forEach((p, i) => (p.slackUserId = `U0SEED${String(i + 1).padStart(2, "0")}`));
+  ctx.slack = new FakeSlackClient();
+  ctx.deferred = [];
+  ctx.user = ADMIN;
+  anyCard = await ctx.store.savePrize(null, {
+    type: "gift_card",
+    category: "gift_cards",
+    name: "Any coffee card",
+    description: "",
+    brand: "Example Coffee",
+    pointCost: null,
+    stock: null,
+    isPublished: true,
+    sortOrder: 0,
+    denominations: [],
+    variants: [],
+    amountMode: "any",
+    amountMinCents: 500,
+    amountMaxCents: 10000,
+    tremendousProductId: "FAKECOFFEE1",
+  });
+  await ctx.store.adjustPoints({ personId: maya().id, amount: 5000, reason: "test credit", actor: ADMIN.email! });
+  fake = new FakeTremendous();
+  vi.stubGlobal("fetch", fake.fetch);
+  clearCatalogCache();
+  vi.spyOn(console, "error").mockImplementation(() => {});
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  clearCatalogCache();
+});
+
+describe("points for an amount (pure)", () => {
+  it("is ceil(amount / point value) in whole points, without float drift", () => {
+    expect(pointsForAmount(2000, 0.1)).toBe(200);
+    expect(pointsForAmount(2005, 0.1)).toBe(201);
+    expect(pointsForAmount(1, 0.3)).toBe(1);
+    expect(pointsForAmount(3000, 0.3)).toBe(100);
+    expect(pointsForAmount(1000, 0.07)).toBe(143);
+    expect(pointsForAmount(2000, 0)).toBeNull();
+  });
+
+  it("reads amounts with up to 2 decimals and nothing else", () => {
+    expect(parseAmount("20")).toBe(2000);
+    expect(parseAmount("$12.5")).toBe(1250);
+    expect(parseAmount("12.50")).toBe(1250);
+    for (const bad of ["12.345", "abc", "0", "-5", "1e3", "", "20 dollars"]) expect(parseAmount(bad), bad).toBeNull();
+  });
+
+  it("checks the prize's range", () => {
+    expect(amountProblem(anyCard, 499, 0.1)).toBe("Enter an amount from $5.00 to $100.00");
+    expect(amountProblem(anyCard, 10001, 0.1)).toBe("Enter an amount from $5.00 to $100.00");
+    expect(amountProblem(anyCard, 2000, 0.1)).toBeNull();
+    expect(amountProblem(anyCard, 2000, 0)).toMatch(/need a point value/);
+  });
+
+  it("an any-amount card is one option priced at its smallest amount, always in stock", () => {
+    expect(prizeOptions(anyCard, 0.1)).toEqual([{ id: null, kind: "amount", label: "$5–$100", pointCost: 50, stock: null }]);
+    expect(minCost(anyCard, 0.1)).toBe(50);
+    expect(isInStock(anyCard)).toBe(true);
+  });
+
+  it("a redemption with a typed amount isn't mistaken for a one-step prize", () => {
+    expect(isOneStepRedemption({ denominationId: null, variantId: null, valueCents: 2000 })).toBe(false);
+    expect(isOneStepRedemption({ denominationId: null, variantId: null, valueCents: null })).toBe(true);
+  });
+});
+
+describe("web checkout with a typed amount", () => {
+  it("places it at the server's price (a tampered points field is ignored), with the amount and USD", async () => {
+    const placed = await submit({ prizeId: anyCard.id, amount: "20", points: "1", pointCost: "1" });
+    expect(placed.message).toBeNull();
+    const r = ctx.store.redemptions.find((x) => x.id === placed.id)!;
+    expect(r).toMatchObject({ points: 200, valueCents: 2000, currency: "USD", optionLabel: "$20", tremendousProductId: "FAKECOFFEE1", denominationId: null });
+    expect(ctx.store.ledger.filter((e) => e.redemptionId === r.id)).toMatchObject([{ kind: "hold", amount: 200 }]);
+  });
+
+  it("refuses below the minimum, above the maximum, three decimals and non-numbers; nothing is saved", async () => {
+    const count = ctx.store.redemptions.length;
+    expect((await submit({ prizeId: anyCard.id, amount: "4.99" })).message).toBe("Enter an amount from $5.00 to $100.00.");
+    expect((await submit({ prizeId: anyCard.id, amount: "100.01" })).message).toBe("Enter an amount from $5.00 to $100.00.");
+    expect((await submit({ prizeId: anyCard.id, amount: "12.345" })).message).toBe("Enter an amount in dollars and cents, like 25 or 12.50.");
+    expect((await submit({ prizeId: anyCard.id, amount: "twenty" })).message).toBe("Enter an amount in dollars and cents, like 25 or 12.50.");
+    expect((await submit({ prizeId: anyCard.id })).message).toBe("Enter an amount in dollars and cents, like 25 or 12.50.");
+    expect(ctx.store.redemptions.length).toBe(count);
+  });
+
+  it("the store refuses what the action would (three decimals, out of range, a listed amount) even when called directly", async () => {
+    const base = { personId: maya().id, prizeId: anyCard.id, denominationId: null, variantId: null, shipping: null };
+    await expect(ctx.store.requestRedemption({ ...base, amount: 12.345 })).rejects.toThrow(/dollars and cents/);
+    await expect(ctx.store.requestRedemption({ ...base, amount: 200 })).rejects.toThrow(/Enter an amount from/);
+    await expect(ctx.store.requestRedemption({ ...base })).rejects.toThrow(/Enter an amount/);
+  });
+
+  it("not enough points says so before anything is saved", async () => {
+    await ctx.store.adjustPoints({ personId: maya().id, amount: -4900, reason: "test", actor: ADMIN.email! });
+    const left = ctx.store.ledger.length;
+    expect((await submit({ prizeId: anyCard.id, amount: "100" })).message).toMatch(/You need 1,000 points but have 195/);
+    expect(ctx.store.ledger.length).toBe(left);
+  });
+
+  it("the same checkout sent twice makes one request", async () => {
+    const key = randomUUID();
+    const first = await submit({ prizeId: anyCard.id, amount: "25", requestKey: key });
+    const again = await submit({ prizeId: anyCard.id, amount: "25", requestKey: key });
+    expect(again.id).toBe(first.id);
+    expect(ctx.store.redemptions.filter((r) => r.prizeId === anyCard.id)).toHaveLength(1);
+  });
+
+  it("Tremendous buys the typed amount once it's approved", async () => {
+    for (const [name, value] of Object.entries(TREMENDOUS_ON)) vi.stubEnv(name, value);
+    ctx.store.settings.redemptionApprovalMode = "auto_silent";
+    expect(approvalPlan(ctx.store.settings, anyCard).auto).toBe(true);
+    const placed = await submit({ prizeId: anyCard.id, amount: "37.50" });
+    await flush();
+    const r = ctx.store.redemptions.find((x) => x.id === placed.id)!;
+    expect(r.status).toBe("delivered");
+    const order = fake.calls.find((c) => c.method === "POST" && c.path === "/orders")!;
+    expect(order.body).toMatchObject({ external_id: r.id, reward: { products: ["FAKECOFFEE1"], value: { denomination: 37.5, currency_code: "USD" } } });
+    expect(r.points).toBe(375);
+    // auto_silent: no admin DM.
+    expect(ctx.slack.posted.filter((p) => JSON.stringify(p.blocks).includes("New prize request"))).toHaveLength(0);
+  });
+});
+
+describe("pages", () => {
+  it("the prize page says any amount and the cost of the smallest", async () => {
+    ctx.user = MAYA;
+    const page = renderToStaticMarkup(await PrizePage({ params: Promise.resolve({ id: anyCard.id }), searchParams: Promise.resolve({}) }));
+    expect(page).toContain("Any amount from <strong>$5–$100</strong>");
+    expect(page).toContain("from 50 points");
+    expect(page).toContain("Between $5 and $100. Each point is worth $0.10.");
+  });
+
+  it("the checkout page asks for the amount, shows the balance, and reviews before placing", async () => {
+    ctx.user = MAYA;
+    const page = renderToStaticMarkup(await CheckoutPage({ params: Promise.resolve({ id: anyCard.id }), searchParams: Promise.resolve({}) }));
+    expect(page).toContain("Gift card amount (USD)");
+    expect(page).toMatch(/You have [\d,]+ points to spend\./);
+    expect(page).toContain(">Review</button>");
+    // No submit until the amount is reviewed.
+    const checkout = page.slice(page.indexOf('<form class="checkout-form"'), page.indexOf("</form>", page.indexOf('<form class="checkout-form"')));
+    expect(checkout).not.toContain('type="submit"');
+  });
+});
+
+describe("admin: any-amount gift cards", () => {
+  const base = { type: "gift_card", name: "Any books card", brand: "Example Books", description: "", sortOrder: "0", isPublished: "on" };
+
+  it("new gift cards default to any amount, and an empty range takes the product's own min and max from the catalog", async () => {
+    for (const [name, value] of Object.entries(TREMENDOUS_ON)) vi.stubEnv(name, value);
+    let id: string | null = null;
+    try {
+      await actions.savePrizeAction(null, form({ ...base, amountMode: "any", catalogProduct: "FAKEBOOKS01" }));
+    } catch (error) {
+      id = /^REDIRECT:\/admin\/prizes\/([^?]+)\?saved=1$/.exec((error as Error).message)?.[1] ?? null;
+    }
+    expect(id).not.toBeNull();
+    expect(ctx.store.prizes.find((p) => p.id === id)).toMatchObject({ amountMode: "any", amountMinCents: 1000, amountMaxCents: 5000, tremendousProductId: "FAKEBOOKS01" });
+  });
+
+  it("a narrower range is kept; one outside what the product sells is refused", async () => {
+    for (const [name, value] of Object.entries(TREMENDOUS_ON)) vi.stubEnv(name, value);
+    const narrow = await actions.savePrizeAction(null, form({ ...base, id: anyCard.id, amountMode: "any", amountMin: "10", amountMax: "50" }));
+    expect(narrow).toMatchObject({ ok: true });
+    expect(ctx.store.prizes.find((p) => p.id === anyCard.id)).toMatchObject({ amountMinCents: 1000, amountMaxCents: 5000 });
+    const wide = await actions.savePrizeAction(null, form({ ...base, id: anyCard.id, amountMode: "any", amountMin: "1", amountMax: "50" }));
+    expect(wide).toMatchObject({ ok: false, message: expect.stringMatching(/allows \$5–\$100; \$1 isn't available/) });
+  });
+
+  it("any amount needs a gift card product", async () => {
+    const result = await actions.savePrizeAction(null, form({ ...base, amountMode: "any", amountMin: "5", amountMax: "50" }));
+    expect(result).toMatchObject({ ok: false, message: expect.stringMatching(/Pick the gift card from the catalog/) });
+  });
+
+  it("fixed amounts still need at least one listed amount", async () => {
+    const result = await actions.savePrizeAction(null, form({ ...base, amountMode: "fixed" }));
+    expect(result).toMatchObject({ ok: false, message: "Add at least one gift card amount with its point cost." });
+  });
+});
+
+describe("redeem-time questions (pure)", () => {
+  const questions = [
+    { label: "Size", choices: ["S", "M", "L"], required: true },
+    { label: "Note", choices: [], required: false },
+  ];
+
+  it("checks required answers and choices, trims, keeps the prize's order and drops empty optional ones", () => {
+    expect(checkAnswers(questions, [])).toMatchObject({ ok: false, message: "Answer “Size”" });
+    expect(checkAnswers(questions, [{ label: "Size", value: "XL" }])).toMatchObject({ ok: false, message: "Pick one of the choices for “Size”" });
+    expect(checkAnswers(questions, [{ label: "Shoe", value: "9" }])).toMatchObject({ ok: false });
+    expect(checkAnswers(questions, [{ label: "Note", value: " hi " }, { label: "Size", value: "M" }])).toEqual({
+      ok: true,
+      answers: [
+        { label: "Size", value: "M" },
+        { label: "Note", value: "hi" },
+      ],
+    });
+    expect(checkAnswers([], null)).toEqual({ ok: true, answers: null });
+  });
+
+  it("the admin form reads up to three questions with comma-separated choices", () => {
+    const fields: Record<string, string> = { "question.0.label": "Size", "question.0.choices": "S, M,  L, M", "question.0.required": "on", "question.2.label": "Colour" };
+    expect(parseQuestions((n) => fields[n] ?? "")).toEqual({
+      ok: true,
+      questions: [
+        { label: "Size", choices: ["S", "M", "L"], required: true },
+        { label: "Colour", choices: [], required: false },
+      ],
+    });
+    expect(parseQuestions((n) => ({ "question.0.label": "Size", "question.1.label": "size" })[n] ?? "")).toMatchObject({ ok: false });
+  });
+});

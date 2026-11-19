@@ -151,6 +151,8 @@ interface PointsConfigRow {
   allowance_period: AllowancePeriod;
   allowance_reset_at: string | null;
   giving_mode: string;
+  /** numeric; missing before the custom amounts migration. */
+  dollars_per_point: number | string | null;
 }
 
 interface LedgerRow {
@@ -296,6 +298,7 @@ const NO_POINTS_CONFIG: PointsConfig = {
   allowancePeriod: "monthly",
   allowanceResetAt: null,
   givingMode: "everyone",
+  dollarsPerPoint: 0,
 };
 const RUN_MARKER_COLUMNS = { lastRecapWeekStart: "last_recap_week_start", lastCelebrationsDate: "last_celebrations_date" } as const;
 const PRIZE_SELECT = "*, prize_denominations(*), prize_variants(*), prize_images(*)";
@@ -859,6 +862,8 @@ export class SupabaseStore implements KudosStore {
       allowanceResetAt: date(row.allowance_reset_at ?? null),
       // Before the roles migration: everyone gives (today's behavior).
       givingMode: isGivingMode(row.giving_mode) ? row.giving_mode : "everyone",
+      // Before the custom amounts migration: unknown (0 = any-amount gift cards can't be priced).
+      dollarsPerPoint: row.dollars_per_point === null || row.dollars_per_point === undefined ? 0 : Number(row.dollars_per_point),
     };
   }
 

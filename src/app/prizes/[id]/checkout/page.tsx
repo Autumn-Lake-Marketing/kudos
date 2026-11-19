@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { Header } from "@/components/Header";
 import { CheckoutForm } from "@/components/shop/CheckoutForm";
 import { PrizeImage } from "@/components/shop/PrizeImage";
+import { amountRange, questionsOf } from "@/lib/points/amounts";
 import { findOption, isVisibleInShop, requiresShipping, SHIPPING_FIELDS } from "@/lib/points/catalogue";
 import { balanceOf } from "@/lib/points/math";
 import { getShopContext } from "@/lib/shop/context";
@@ -26,19 +27,23 @@ export default async function CheckoutPage({
 
   const raw = (await searchParams).option;
   const optionId = (Array.isArray(raw) ? raw[0] : raw) || null;
-  const option = findOption(prize, optionId);
+  // Any-amount gift cards: no option to pick; the amount is typed here.
+  const range = amountRange(prize);
+  const option = range ? null : findOption(prize, optionId);
   // Missing or stale option: back to the detail page to pick one.
-  if (!option) redirect(`/prizes/${prize.id}`);
+  if (!range && !option) redirect(`/prizes/${prize.id}`);
+  const questions = questionsOf(prize);
 
   const [urls, own] = await Promise.all([
     store.prizeImageUrls(prize.images.slice(0, 1)),
     me ? store.listLedger({ personId: me.id }) : Promise.resolve([]),
   ]);
   const available = me ? balanceOf(own, me.id).available : 0;
-  const after = available - option.pointCost;
+  const cost = option?.pointCost ?? 0;
+  const after = available - cost;
   const physical = requiresShipping(prize);
-  const outOfStock = option.stock !== null && option.stock <= 0;
-  const blocked = !me || after < 0 || outOfStock;
+  const outOfStock = option !== null && option.stock !== null && option.stock <= 0;
+  const blocked = !me || (option !== null && after < 0) || outOfStock;
 
   return (
     <>
@@ -46,18 +51,52 @@ export default async function CheckoutPage({
       <main className="page">
         <nav className="breadcrumb" aria-label="Breadcrumb">
           <Link href="/prizes">Prizes</Link> <span aria-hidden="true">/</span>{" "}
-          <Link href={`/prizes/${prize.id}${option.id ? `?option=${option.id}` : ""}`}>{prize.name}</Link> <span aria-hidden="true">/</span>{" "}
+          <Link href={`/prizes/${prize.id}${option?.id ? `?option=${option.id}` : ""}`}>{prize.name}</Link> <span aria-hidden="true">/</span>{" "}
           Checkout
         </nav>
         <h1>Checkout</h1>
 
         <div className="checkout">
           <section className="card checkout-main">
-            <CheckoutForm action={requestRedemptionAction} submitLabel={`Request it for ${option.pointCost.toLocaleString("en-US")} points`} disabled={blocked}>
+            <CheckoutForm
+              action={requestRedemptionAction}
+              submitLabel={`Request it for ${cost.toLocaleString("en-US")} points`}
+              disabled={blocked}
+              amount={range ? { ...range, dollarsPerPoint: config.dollarsPerPoint, available } : undefined}
+            >
               <input type="hidden" name="prizeId" value={prize.id} />
               {/* One key per checkout page: sending this form twice makes one redemption. */}
               <input type="hidden" name="requestKey" value={randomUUID()} />
-              {option.id ? <input type="hidden" name="optionId" value={option.id} /> : null}
+              {option?.id ? <input type="hidden" name="optionId" value={option.id} /> : null}
+              {questions.length > 0 ? (
+                <fieldset className="question-fields">
+                  <legend>
+                    <h2>A few details</h2>
+                  </legend>
+                  {questions.map((q, i) => (
+                    <label key={q.label} className="field">
+                      <span>
+                        {q.label}
+                        {q.required ? "" : " (optional)"}
+                      </span>
+                      {q.choices.length > 0 ? (
+                        <select name={`answer.${i}`} required={q.required} defaultValue="">
+                          <option value="" disabled={q.required}>
+                            {q.required ? "Pick one" : "No preference"}
+                          </option>
+                          {q.choices.map((c) => (
+                            <option key={c} value={c}>
+                              {c}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <input name={`answer.${i}`} required={q.required} maxLength={200} />
+                      )}
+                    </label>
+                  ))}
+                </fieldset>
+              ) : null}
               {physical ? (
                 <fieldset className="address-fields">
                   <legend>
@@ -95,7 +134,7 @@ export default async function CheckoutPage({
               <div className="next-steps">
                 <h3>What happens next</h3>
                 <ol>
-                  <li>We hold {option.pointCost.toLocaleString("en-US")} points from your balance right away.</li>
+                  <li>We hold {range ? "the points" : `${cost.toLocaleString("en-US")} points`} from your balance right away.</li>
                   <li>An admin approves and orders it. You get a Slack DM at every step{physical ? ", including the tracking link" : ""}.</li>
                   <li>If it&apos;s declined, the held points go straight back to your balance.</li>
                 </ol>
@@ -109,7 +148,7 @@ export default async function CheckoutPage({
               <PrizeImage src={urls.get(prize.images[0]?.id ?? "")} alt="" type={prize.type} className="thumb-image" />
               <div>
                 <strong>{prize.name}</strong>
-                {option.label ? <p className="muted small">{option.label}</p> : null}
+                {option?.label ? <p className="muted small">{option.label}</p> : range ? <p className="muted small">The amount you choose</p> : null}
               </div>
             </div>
             <dl className="summary-lines">
@@ -117,16 +156,20 @@ export default async function CheckoutPage({
                 <dt>Your balance</dt>
                 <dd>{available.toLocaleString("en-US")} pts</dd>
               </div>
-              <div>
-                <dt>This prize</dt>
-                <dd>−{option.pointCost.toLocaleString("en-US")} pts</dd>
-              </div>
-              <div className="total">
-                <dt>Left after</dt>
-                <dd className={after < 0 ? "error" : undefined}>{after.toLocaleString("en-US")} pts</dd>
-              </div>
+              {option ? (
+                <>
+                  <div>
+                    <dt>This prize</dt>
+                    <dd>−{cost.toLocaleString("en-US")} pts</dd>
+                  </div>
+                  <div className="total">
+                    <dt>Left after</dt>
+                    <dd className={after < 0 ? "error" : undefined}>{after.toLocaleString("en-US")} pts</dd>
+                  </div>
+                </>
+              ) : null}
             </dl>
-            {after < 0 ? <p className="result error">You need {(-after).toLocaleString("en-US")} more points for this one.</p> : null}
+            {option && after < 0 ? <p className="result error">You need {(-after).toLocaleString("en-US")} more points for this one.</p> : null}
             {outOfStock ? <p className="result error">This option is out of stock.</p> : null}
             {!me ? <p className="result error">Your sign-in isn&apos;t linked to a teammate.</p> : null}
           </aside>

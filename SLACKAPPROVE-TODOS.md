@@ -10,7 +10,7 @@ the fakes). Progress is ticked here after every step.
 - [x] 1. Setup: worktree, branch and base confirmed (`44960aa` = `origin/feat/kudos-phase1`, clean); this checklist; `vercel.json` `git.deploymentEnabled["feat/kudos-slack-approve"] = false` (checked in `test/docs.test.ts`)
 - [x] 2. Migrations (`20261119000100_kudos_slack_approvals`, `…0200_kudos_cancel_redemption`, `…0300_kudos_custom_amounts`, `…0400_kudos_approval_modes`, `…0500_kudos_low_balance`) + store methods (`actOnRedemption`, `cancelRedemption` / `cancelRedemptionFor`, `saveAdminMessage` / `listAdminMessages`, `checkLowBalance`, amount + answers on `placeRedemption`) in `MemoryStore` and `SupabaseStore`; `test/db/slack-approvals.test.ts` (PGlite) and `test/db-pg/slack-approvals.test.ts` (concurrent clicks, cancel vs approve, double checkout, low balance; run against a local Postgres 17)
 - [x] 3. Slack admin DM with Approve / Decline (return points, with a confirm), fan-out to every redemption admin (`listRedemptionAdmins()`: owners, admins, super admins in Slack; not members, guests or an admin without an email) plus the fulfillment channel when set; every message tracked and redrawn with `chat.update` ("Approved by @X · <!date>", buttons gone; Mark redeemed for hand-over prizes); clicks acked at once and handled in `defer()`, clicker checked (`redemptionAdminBySlackId()`) before any write, decision through `kudos_act_on_redemption()` (second click: "Already approved by @X at …"); gift cards ordered via `fulfil()` + `deliverGiftCardLink()` when Tremendous is on; requester DMs ("We got your request" with Cancel, decline/cancel with Redeem another reward); web approve/decline goes through the same function and every web step redraws the Slack messages; `test/slack/approvals-flow.test.ts`
-- [ ] 4. Custom gift card amount (web checkout + server validation + Tremendous amount); tests
+- [x] 4. Custom gift card amount: prize `amountMode` any / fixed (new gift cards default to any; an empty range takes the product's own min/max from the catalog, a narrower cap is kept, outside the product's range refused; the catalog picker sets the any-amount product); shop and prize pages say "Any amount from $5–$100 · from N points"; checkout types the amount with live cost and what's left, then a review step ("You'll spend N points, M left") before placing; the action and `kudos_request_redemption()` re-check range and 2 decimals and price it (tampered points ignored); Tremendous buys the typed amount (`value_cents` snapshot); `points_config()` now returns the point value; `test/custom-amounts.test.ts`
 - [ ] 5. Slack redeem modal from `/kudos-prizes` and "Redeem another reward"; tests
 - [ ] 6. Approval modes setting (super admin / owner only); tests
 - [ ] 7. Manual-prize stock / question gaps; requester cancel (web + Slack); tests
@@ -44,3 +44,12 @@ the fakes). Progress is ticked here after every step.
   point value of 0 refuses any-amount requests with a clear message.
 - **Redeem-time questions are a `questions` jsonb on the prize** (up to 3: label, choices, required),
   answers a jsonb on the redemption; the database checks them like the stock and the amount.
+- **The point value reaches the shop through `points_config()`** (one more column, recreated like
+  the roles migration did): members can't read the settings row, and the shop has to price
+  "from N points" for any-amount gift cards.
+- **Any-amount gift cards need a product** (picked from the catalog, or typed under Advanced);
+  without one they can't be saved (the database refuses requests for them too). An empty range end
+  takes the product's own minimum / maximum from the catalog; with the catalog unavailable the
+  saved range is kept.
+- **Web approve stays two steps for gift cards** (Approve, then "Order with Tremendous") as before;
+  Slack's Approve orders straight away, as the brief says.
