@@ -15,7 +15,8 @@
       "feat/kudos-message-templates": false,
       "feat/kudos-super-admins": false,
       "feat/kudos-giving-mode": false,
-      "feat/kudos-cmd-menu": false
+      "feat/kudos-cmd-menu": false,
+      "feat/kudos-slack-approve": false
     }
   }
 }
