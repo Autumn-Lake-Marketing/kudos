@@ -1,5 +1,6 @@
 /** Pure helpers for the prize catalogue: labels, options, stock, filters and checkout input. */
 import type { Prize, PrizeCategory, PrizeDenomination, PrizeType, PrizeVariant, ShippingAddress } from "@/lib/domain/types";
+import { amountLabel, amountRange, pointsForAmount } from "./amounts";
 
 export const CATEGORY_LABELS: Readonly<Record<PrizeCategory, string>> = {
   gift_cards: "Gift cards",
@@ -51,18 +52,28 @@ export function isVisibleInShop(prize: Pick<Prize, "isPublished" | "isArchived">
   return prize.isPublished && !prize.isArchived;
 }
 
-/** Something a person can pick at checkout: a denomination, a variant, or the prize itself. */
+/** Something a person can pick at checkout: a denomination, a variant, the prize itself, or an amount they type. */
 export interface PrizeOption {
-  /** Denomination or variant id; null for prizes without options. */
+  /** Denomination or variant id; null for prizes without options (and any-amount gift cards). */
   id: string | null;
-  kind: "denomination" | "variant" | "single";
+  /** amount: an any-amount gift card ("$5–$100"); its cost is the smallest amount's. */
+  kind: "denomination" | "variant" | "single" | "amount";
   label: string | null;
   pointCost: number;
   /** null = unlimited. */
   stock: number | null;
 }
 
-export function prizeOptions(prize: Prize): PrizeOption[] {
+/**
+ * What can be picked. An any-amount gift card is one "amount" option costing what its smallest
+ * amount costs at `dollarsPerPoint` (the Settings point value; 0 when it isn't known or set).
+ */
+export function prizeOptions(prize: Prize, dollarsPerPoint = 0): PrizeOption[] {
+  const range = amountRange(prize);
+  if (range) {
+    const label = range.minCents === range.maxCents ? amountLabel(range.minCents) : `${amountLabel(range.minCents)}–${amountLabel(range.maxCents)}`;
+    return [{ id: null, kind: "amount", label, pointCost: pointsForAmount(range.minCents, dollarsPerPoint) ?? 0, stock: null }];
+  }
   if (prize.type === "gift_card") {
     return activeDenominations(prize).map((d) => ({
       id: d.id,
@@ -89,8 +100,8 @@ export function activeVariants(prize: Pick<Prize, "variants">): PrizeVariant[] {
 const inStock = (o: PrizeOption) => o.stock === null || o.stock > 0;
 
 /** Cheapest option that can still be redeemed (or the cheapest at all, if everything is out). */
-export function minCost(prize: Prize): number | null {
-  const options = prizeOptions(prize);
+export function minCost(prize: Prize, dollarsPerPoint = 0): number | null {
+  const options = prizeOptions(prize, dollarsPerPoint);
   const available = options.filter(inStock);
   const pool = available.length > 0 ? available : options;
   return pool.length === 0 ? null : Math.min(...pool.map((o) => o.pointCost));
@@ -100,8 +111,10 @@ export function isInStock(prize: Prize): boolean {
   return prizeOptions(prize).some(inStock);
 }
 
+/** The option picked at checkout (an any-amount gift card has none: the amount is typed instead). */
 export function findOption(prize: Prize, optionId: string | null): PrizeOption | null {
   const options = prizeOptions(prize);
+  if (options.length === 1 && options[0]!.kind === "amount") return null;
   if (options.length === 1 && options[0]!.kind === "single") return optionId ? null : options[0]!;
   return options.find((o) => o.id === optionId) ?? null;
 }
@@ -133,14 +146,14 @@ export function parseShopFilters(params: Record<string, string | string[] | unde
 }
 
 /** Shop grid: visible prizes matching the filters, in admin order. A prize matches the cost range if any option does. */
-export function filterPrizes(prizes: Prize[], filters: ShopFilters): Prize[] {
+export function filterPrizes(prizes: Prize[], filters: ShopFilters, dollarsPerPoint = 0): Prize[] {
   return prizes
     .filter(isVisibleInShop)
     .filter((p) => !filters.category || p.category === filters.category)
     .filter((p) => !filters.inStockOnly || isInStock(p))
     .filter((p) => {
       if (filters.minPoints === null && filters.maxPoints === null) return true;
-      return prizeOptions(p).some(
+      return prizeOptions(p, dollarsPerPoint).some(
         (o) => (filters.minPoints === null || o.pointCost >= filters.minPoints) && (filters.maxPoints === null || o.pointCost <= filters.maxPoints),
       );
     })

@@ -174,18 +174,24 @@ describe("admin notice on new requests", () => {
     expect(dm.text).toBe(":inbox_tray: New prize request from <@U0ALICE>: Team T-shirt (M · Navy) for 200 points.");
     const blocks = JSON.stringify(dm.blocks);
     expect(blocks).toContain("Ships to Sampletown, Example Country");
-    expect(blocks).toContain(`<${SITE}/admin/redemptions|Open the fulfillment queue>`);
+    expect(blocks).toContain(`<${SITE}/admin/redemptions/${r.id}|Open the request>`);
+    // Approve / Decline (return points) while it waits, and the message is remembered for updates.
+    expect(blocks).toContain('"action_id":"kudos_redemption_approve"');
+    expect(blocks).toContain('"action_id":"kudos_redemption_decline"');
+    expect(await store.listAdminMessages(r.id)).toEqual([{ redemptionId: r.id, channel: "U0ADMIN", ts: dm.ts }]);
     // No street address or phone in Slack.
     expect(blocks).not.toContain("1 Example St");
     expect(blocks).not.toContain("555");
   });
 
-  it("posts to the fulfillment channel instead when one is set", async () => {
+  it("posts to the fulfillment channel too when one is set (same buttons), and the admins still get their DMs", async () => {
     const { store, slack, r } = await withAdmin();
     store.settings.fulfillmentChannelId = "C0FULFIL";
-    expect(await notifyAdminsOfRequest({ store, slack }, r)).toEqual({ sent: 1, errors: [] });
+    expect(await notifyAdminsOfRequest({ store, slack }, r)).toEqual({ sent: 2, errors: [] });
     expect(slack.postsTo("C0FULFIL")).toHaveLength(1);
-    expect(slack.postsTo("U0ADMIN")).toHaveLength(0);
+    expect(slack.postsTo("U0ADMIN")).toHaveLength(1);
+    expect(JSON.stringify(slack.postsTo("C0FULFIL")[0]!.blocks)).toContain('"action_id":"kudos_redemption_approve"');
+    expect((await store.listAdminMessages(r.id)).map((m) => m.channel).sort()).toEqual(["C0FULFIL", "U0ADMIN"]);
   });
 
   it("reports when there's nowhere to send it", async () => {

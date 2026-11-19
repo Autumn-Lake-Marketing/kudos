@@ -10,3 +10,14 @@ export const PRIZES_COMMAND = "/kudos-prizes";
 export const HELP_COMMAND = "/kudos-help";
 export const MESSAGE_SHORTCUT_CALLBACK_ID = "give_kudos_message";
 export const KUDOS_MODAL_CALLBACK_ID = "kudos_modal";
+
+/** Buttons on the admins' request DMs and the requester's DMs (block_actions, value = redemption id). */
+export const APPROVE_ACTION_ID = "kudos_redemption_approve";
+export const DECLINE_ACTION_ID = "kudos_redemption_decline";
+export const MARK_REDEEMED_ACTION_ID = "kudos_redemption_mark_redeemed";
+export const CANCEL_ACTION_ID = "kudos_redemption_cancel";
+/** "Redeem" on /kudos-prizes and "Redeem another reward" (value = a prize id, or empty). */
+export const REDEEM_OPEN_ACTION_ID = "kudos_redeem_open";
+/** The Slack redeem modal: pick a prize and its options, then confirm. */
+export const REDEEM_MODAL_CALLBACK_ID = "kudos_redeem_modal";
+export const REDEEM_CONFIRM_CALLBACK_ID = "kudos_redeem_confirm";

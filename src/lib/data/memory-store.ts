@@ -19,6 +19,7 @@ import { formatDenomination, variantLabel } from "@/lib/points/catalogue";
 import { openGiftCode, sealGiftCode } from "@/lib/points/gift-codes";
 import { allowanceWindow, countedGiving, countedRole, effectiveGiving, isKudosRole, periodPhrase } from "@/lib/points/giving";
 import { allowanceUsed, balanceOf, leaderboard } from "@/lib/points/math";
+import { AMOUNT_FORMAT_MESSAGE, amountLabel, amountProblem, checkAnswers, isAnyAmount, pointsForAmount, questionsOf } from "@/lib/points/amounts";
 import { planTransition, redeemsInOneStep, STATUS_TIMESTAMP } from "@/lib/points/redemptions";
 import type { FakeData } from "@/lib/seed/fake-data";
 import { denominationKey, stockToSave, syncChildren, variantKey } from "./prize-sync";
@@ -42,6 +43,11 @@ import {
   type PrizeInput,
   type PrizeQuery,
   type ProviderAttemptInput,
+  type LowBalanceCheck,
+  type LowBalanceReading,
+  type RedemptionActInput,
+  type RedemptionAdminMessage,
+  type RedemptionCancelResult,
   type RedemptionQuery,
   type RedemptionTransitionInput,
   type RunMarker,
@@ -68,7 +74,9 @@ const DEFAULT_SETTINGS: Settings = {
   leaderboardEnabled: true,
   dollarsPerPoint: DEFAULT_DOLLARS_PER_POINT,
   fulfillmentChannelId: null,
-  giftCardApproval: "manual",
+  redemptionApprovalMode: "manual",
+  lowBalanceThreshold: null,
+  lowBalanceAlertedAt: null,
 };
 
 let idCounter = 0;
@@ -114,6 +122,10 @@ export class MemoryStore implements KudosStore {
   requestKeys = new Map<string, string>();
   /** Gift-card codes, kept apart from redemptions like the redemption_codes table. */
   giftCardCodes = new Map<string, string>();
+  /** Slack messages admins got about each request (redemption_admin_messages). */
+  adminMessages: RedemptionAdminMessage[] = [];
+  /** The signed-in person for cancelRedemption() (my_person_id() in Postgres); null = nobody. */
+  sessionPersonId: string | null = null;
   /** Uploaded prize images (demo mode), by Storage path. */
   uploads = new Map<string, { data: Buffer; contentType: string }>();
   /** Clock for ledger and redemption timestamps (tests can pin it). */
@@ -153,6 +165,7 @@ export class MemoryStore implements KudosStore {
         shippedAt: ago(now, minutesAgo.shipped),
         deliveredAt: ago(now, minutesAgo.delivered),
         declinedAt: ago(now, minutesAgo.declined),
+        cancelledAt: null,
       })),
     });
   }
@@ -362,8 +375,8 @@ export class MemoryStore implements KudosStore {
   // ---------------------------------------------------------------------------
 
   async getPointsConfig(): Promise<PointsConfig> {
-    const { pointsEnabled, monthlyAllowance, pointOptions, leaderboardEnabled, givingEnabledDefault, allowancePeriod, allowanceResetAt, givingMode } = this.settings;
-    return { pointsEnabled, monthlyAllowance, pointOptions: [...pointOptions], leaderboardEnabled, givingEnabledDefault, allowancePeriod, allowanceResetAt, givingMode };
+    const { pointsEnabled, monthlyAllowance, pointOptions, leaderboardEnabled, givingEnabledDefault, allowancePeriod, allowanceResetAt, givingMode, dollarsPerPoint } = this.settings;
+    return { pointsEnabled, monthlyAllowance, pointOptions: [...pointOptions], leaderboardEnabled, givingEnabledDefault, allowancePeriod, allowanceResetAt, givingMode, dollarsPerPoint };
   }
 
   async getPersonGiving(personId: string) {
@@ -626,7 +639,19 @@ export class MemoryStore implements KudosStore {
         ...(options.images ?? []).map((image, i) => ({ id: newId(), prizeId, ...image, sortOrder: (existing?.images.length ?? 0) + i })),
       ],
       createdAt: existing?.createdAt ?? this.now(),
+      amountMode: input.amountMode ?? existing?.amountMode ?? "fixed",
+      amountMinCents: input.amountMinCents !== undefined ? input.amountMinCents : (existing?.amountMinCents ?? null),
+      amountMaxCents: input.amountMaxCents !== undefined ? input.amountMaxCents : (existing?.amountMaxCents ?? null),
+      tremendousProductId: input.tremendousProductId !== undefined ? input.tremendousProductId : (existing?.tremendousProductId ?? null),
+      questions: input.questions ?? existing?.questions ?? [],
     };
+    // The table check (prizes_amount_mode_check).
+    if (prize.amountMode === "any") {
+      const { amountMinCents: min, amountMaxCents: max } = prize;
+      if (prize.type !== "gift_card" || !min || !max || min < 1 || max < min || max > MAX_DENOMINATION_CENTS) {
+        throw new Error('new row for relation "prizes" violates check constraint "prizes_amount_mode_check"');
+      }
+    }
     if (existing) Object.assign(existing, prize);
     else this.prizes.push(prize);
     return clone(prize);
@@ -696,7 +721,7 @@ export class MemoryStore implements KudosStore {
 
   async requestRedemption(input: NewRedemption) {
     if (!this.settings.pointsEnabled) throw new PointsRuleError("Points are turned off, so the prize shop is closed");
-    const person = this.people.find((p) => p.id === input.personId && p.isActive && !p.isBot);
+    const person = this.people.find((p) => p.id === input.personId && p.isActive && !p.isBot && !p.isGuest);
     if (!person) throw new PointsRuleError("Only active teammates can redeem prizes");
     const key = input.requestKey ? `${person.id}:${input.requestKey}` : null;
     const replay = key ? this.redemptions.find((r) => r.id === this.requestKeys.get(key)) : undefined;
@@ -706,18 +731,34 @@ export class MemoryStore implements KudosStore {
 
     let cost: number;
     let label: string | null = null;
-    let snapshot: Pick<Redemption, "tremendousProductId" | "valueCents"> = { tremendousProductId: null, valueCents: null };
+    let snapshot: Pick<Redemption, "tremendousProductId" | "valueCents" | "currency"> = { tremendousProductId: null, valueCents: null, currency: null };
+    const amount = input.amount ?? null;
     let reserve: (() => void) | null = null;
     let shipping = null;
     if (prize.type === "gift_card") {
       if (input.variantId) throw new PointsRuleError("Gift cards have amounts, not sizes");
-      const denom = prize.denominations.find((d) => d.id === input.denominationId && d.isActive);
-      if (!denom) throw new PointsRuleError("Pick one of the gift card amounts");
-      cost = denom.pointCost;
-      label = formatDenomination(denom.valueCents);
-      snapshot = { tremendousProductId: denom.tremendousProductId ?? null, valueCents: denom.valueCents };
+      if (isAnyAmount(prize)) {
+        // Mirrors kudos_request_redemption(): dollars with at most 2 decimals, in the prize's range, priced here.
+        if (input.denominationId) throw new PointsRuleError("This gift card takes an amount you type, not one from a list");
+        if (amount === null) throw new PointsRuleError("Enter an amount");
+        if (!(amount > 0) || !/^\d+(\.\d{1,2})?$/.test(String(amount))) throw new PointsRuleError(AMOUNT_FORMAT_MESSAGE);
+        const cents = Math.round(amount * 100);
+        const problem = amountProblem(prize, cents, this.settings.dollarsPerPoint);
+        if (problem) throw new PointsRuleError(problem);
+        if (!prize.tremendousProductId) throw new PointsRuleError("That gift card isn't set up yet. Ask an admin to pick its gift card");
+        cost = pointsForAmount(cents, this.settings.dollarsPerPoint)!;
+        label = amountLabel(cents);
+        snapshot = { tremendousProductId: prize.tremendousProductId, valueCents: cents, currency: "USD" };
+      } else {
+        if (amount !== null) throw new PointsRuleError("Pick one of the gift card amounts");
+        const denom = prize.denominations.find((d) => d.id === input.denominationId && d.isActive);
+        if (!denom) throw new PointsRuleError("Pick one of the gift card amounts");
+        cost = denom.pointCost;
+        label = formatDenomination(denom.valueCents);
+        snapshot = { tremendousProductId: denom.tremendousProductId ?? null, valueCents: denom.valueCents, currency: "USD" };
+      }
     } else if (prize.type === "apparel") {
-      if (input.denominationId) throw new PointsRuleError("Apparel has sizes and colors, not amounts");
+      if (input.denominationId || amount !== null) throw new PointsRuleError("Apparel has sizes and colors, not amounts");
       const variant = prize.variants.find((v) => v.id === input.variantId && v.isActive);
       if (!variant) throw new PointsRuleError("Pick one of the sizes and colors");
       if (variant.stock <= 0) throw new PointsRuleError("That size and color is out of stock");
@@ -742,7 +783,7 @@ export class MemoryStore implements KudosStore {
         variant.stock -= 1;
       };
     } else {
-      if (input.denominationId || input.variantId) throw new PointsRuleError("This prize has no options to pick");
+      if (input.denominationId || input.variantId || amount !== null) throw new PointsRuleError("This prize has no options to pick");
       if (prize.stock !== null && prize.stock <= 0) throw new PointsRuleError("That prize is out of stock");
       cost = prize.pointCost!;
       if (prize.stock !== null) {
@@ -752,6 +793,8 @@ export class MemoryStore implements KudosStore {
       }
     }
 
+    const checked = checkAnswers(questionsOf(prize), input.answers);
+    if (!checked.ok) throw new PointsRuleError(checked.message);
     const available = this.available(person.id);
     if (available < cost) throw new PointsRuleError(`Not enough points: ${available} available, ${cost} needed`);
     const since = this.now().getTime() - DUPLICATE_REQUEST_WINDOW_MS;
@@ -761,7 +804,9 @@ export class MemoryStore implements KudosStore {
         r.prizeId === prize.id &&
         r.denominationId === (input.denominationId ?? null) &&
         r.variantId === (input.variantId ?? null) &&
+        (amount === null || r.valueCents === snapshot.valueCents) &&
         r.status !== "declined" &&
+        r.status !== "cancelled" &&
         r.requestedAt.getTime() > since,
     );
     if (duplicate) throw new PointsRuleError(DUPLICATE_REQUEST_MESSAGE);
@@ -792,6 +837,10 @@ export class MemoryStore implements KudosStore {
       shippedAt: null,
       deliveredAt: null,
       declinedAt: null,
+      cancelledAt: null,
+      decidedBy: null,
+      decidedByPersonId: null,
+      answers: checked.answers,
       requestKey: input.requestKey ?? null,
       ...snapshot,
     };
@@ -880,6 +929,93 @@ export class MemoryStore implements KudosStore {
   async getGiftCardCode(redemptionId: string) {
     const stored = this.giftCardCodes.get(redemptionId);
     return stored ? openGiftCode(stored) : null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Slack approvals (mirror kudos_act_on_redemption / kudos_cancel_redemption*)
+  // ---------------------------------------------------------------------------
+
+  /** Checked and applied with no await in between, so (like the row lock) two calls can't both act. */
+  async actOnRedemption(input: RedemptionActInput) {
+    if (input.action !== "approve" && input.action !== "decline") throw new PointsRuleError("Unknown action: pick approve or decline");
+    const actor = input.actor?.trim();
+    if (!actor) throw new PointsRuleError("Who is acting is required");
+    const r = this.redemptions.find((x) => x.id === input.redemptionId);
+    if (!r) throw new PointsRuleError("Redemption not found");
+    if (r.status !== "requested") return { acted: false, redemption: clone(r) };
+    this.transition({
+      redemptionId: r.id,
+      to: input.action === "approve" ? "approved" : "declined",
+      actor,
+      note: input.note ?? null,
+      trackingUrl: null,
+      giftCardCode: null,
+      providerRef: null,
+    });
+    r.decidedBy = actor.slice(0, 320);
+    r.decidedByPersonId = input.actorPersonId ?? null;
+    return { acted: true, redemption: clone(r) };
+  }
+
+  async cancelRedemption(redemptionId: string) {
+    if (!this.sessionPersonId) throw new PointsRuleError("Only the person who asked for it can cancel this request");
+    return this.cancelNow(redemptionId, this.sessionPersonId);
+  }
+
+  async cancelRedemptionFor(input: { redemptionId: string; personId: string }) {
+    return this.cancelNow(input.redemptionId, input.personId);
+  }
+
+  private cancelNow(redemptionId: string, personId: string): RedemptionCancelResult {
+    const r = this.redemptions.find((x) => x.id === redemptionId);
+    if (!r || r.personId !== personId) throw new PointsRuleError("Only the person who asked for it can cancel this request");
+    if (r.status !== "requested") return { cancelled: false, redemption: clone(r) };
+    this.addLedger({ kind: "release", personId: r.personId, amount: r.points, redemptionId: r.id, createdBy: "requester" });
+    const prize = this.prizes.find((p) => p.id === r.prizeId);
+    if (prize && r.stockReserved) {
+      const variant = prize.variants.find((v) => v.id === r.variantId);
+      if (variant) variant.stock += 1;
+      else if (prize.stock !== null) prize.stock += 1;
+    }
+    r.status = "cancelled";
+    r.cancelledAt = this.now();
+    r.decidedBy = "requester";
+    r.decidedByPersonId = r.personId;
+    return { cancelled: true, redemption: clone(r) };
+  }
+
+  async saveAdminMessage(message: RedemptionAdminMessage) {
+    if (!this.redemptions.some((r) => r.id === message.redemptionId)) throw new Error("Redemption not found");
+    if (this.adminMessages.some((m) => m.redemptionId === message.redemptionId && m.channel === message.channel)) return;
+    this.adminMessages.push({ ...message });
+  }
+
+  async listAdminMessages(redemptionId: string) {
+    return this.adminMessages.filter((m) => m.redemptionId === redemptionId).map((m) => ({ ...m }));
+  }
+
+  async releaseLowBalanceAlert(claimedAt: Date) {
+    if (this.settings.lowBalanceAlertedAt?.getTime() === claimedAt.getTime()) this.settings.lowBalanceAlertedAt = null;
+  }
+
+  /** Mirrors kudos_low_balance_check() (no await in between, like its settings row lock). */
+  async checkLowBalance(balance: number): Promise<LowBalanceReading> {
+    const s = this.settings;
+    const reading = (check: LowBalanceCheck, claimedAt: Date | null = null) => ({ check, claimedAt });
+    if (s.lowBalanceThreshold === null) {
+      s.lowBalanceAlertedAt = null;
+      return reading("off");
+    }
+    if (balance < s.lowBalanceThreshold) {
+      if (s.lowBalanceAlertedAt) return reading("below");
+      s.lowBalanceAlertedAt = this.now();
+      return reading("alert", new Date(s.lowBalanceAlertedAt));
+    }
+    if (s.lowBalanceAlertedAt) {
+      s.lowBalanceAlertedAt = null;
+      return reading("rearmed");
+    }
+    return reading("ok");
   }
 }
 

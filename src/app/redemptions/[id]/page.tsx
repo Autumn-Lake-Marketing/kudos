@@ -1,8 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { cancelRedemptionAction } from "@/app/prizes/actions";
+import { ActionForm } from "@/components/ActionForm";
 import { Header } from "@/components/Header";
 import { StatusBadge, StatusTracker } from "@/components/shop/Status";
 import { appTimezone } from "@/lib/config";
+import { answersText } from "@/lib/points/amounts";
 import { GiftCodeUnreadableError } from "@/lib/points/gift-codes";
 import { pointsPhrase } from "@/lib/points/math";
 import { isGiftCardLink } from "@/lib/redemptions/notify";
@@ -17,6 +20,7 @@ const POINTS_STATE = {
   shipped: "spent",
   delivered: "spent",
   declined: "returned to your balance",
+  cancelled: "returned to your balance",
 } as const;
 
 export default async function RedemptionPage({
@@ -71,6 +75,18 @@ export default async function RedemptionPage({
           <p className="muted small">
             {pointsPhrase(redemption.points)} {POINTS_STATE[redemption.status]}.
           </p>
+          {answersText(redemption.answers) ? <p className="small">{answersText(redemption.answers)}</p> : null}
+          {redemption.status === "requested" && redemption.personId === me?.id ? (
+            <ActionForm
+              action={cancelRedemptionAction}
+              submitLabel="Cancel request"
+              variant="secondary"
+              confirmText={`Cancel this request? Your ${pointsPhrase(redemption.points)} go back to your balance.`}
+            >
+              <input type="hidden" name="id" value={redemption.id} />
+              <p className="muted small">You can cancel until an admin approves it.</p>
+            </ActionForm>
+          ) : null}
         </section>
 
         {codeProblem ? (

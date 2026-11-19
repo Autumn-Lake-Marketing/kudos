@@ -36,6 +36,8 @@ export interface SlackChannel {
 /** Everything Kudos needs from Slack. WebSlackClient talks to Slack; FakeSlackClient records calls in tests. */
 export interface SlackClient {
   postMessage(message: SlackMessage): Promise<{ channel: string; ts: string }>;
+  /** Replace a message the app posted (chat.update; needs only chat:write). */
+  updateMessage(message: SlackMessage & { ts: string }): Promise<void>;
   openView(triggerId: string, view: Block): Promise<void>;
   /**
    * Replace an open modal (views.update). `hash` is the one Slack sent with the view: if the
@@ -46,10 +48,20 @@ export interface SlackClient {
   getUser(userId: string): Promise<SlackUser | null>;
   listUsers(): Promise<SlackUser[]>;
   listPublicChannels(): Promise<SlackChannel[]>;
-  /** Reply through a slash command's response_url (ephemeral by default). */
-  respond(responseUrl: string, message: { text: string; blocks?: Block[]; response_type?: "ephemeral" | "in_channel" }): Promise<void>;
+  /**
+   * Reply through a slash command's or a button's response_url (ephemeral by default).
+   * `replace_original: true` replaces the message the button was on; false adds a new one.
+   */
+  respond(responseUrl: string, message: RespondMessage): Promise<void>;
   /** This app's own workspace (auth.test). Throws if Slack can't say (the fake may return null: no check). */
   getTeamId(): Promise<string | null>;
+}
+
+export interface RespondMessage {
+  text: string;
+  blocks?: Block[];
+  response_type?: "ephemeral" | "in_channel";
+  replace_original?: boolean;
 }
 
 export class SlackApiError extends Error {
@@ -118,6 +130,10 @@ export class WebSlackClient implements SlackClient {
     return { channel: res.channel, ts: res.ts };
   }
 
+  async updateMessage({ ts, ...message }: SlackMessage & { ts: string }) {
+    await this.call("chat.update", { ...message, ts });
+  }
+
   async openView(triggerId: string, view: Block) {
     await this.call("views.open", { trigger_id: triggerId, view });
   }
@@ -172,7 +188,7 @@ export class WebSlackClient implements SlackClient {
     return channels.sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  async respond(responseUrl: string, message: { text: string; blocks?: Block[]; response_type?: "ephemeral" | "in_channel" }) {
+  async respond(responseUrl: string, message: RespondMessage) {
     // response_url is always a hooks.slack.com URL handed to us in a verified request.
     if (!responseUrl.startsWith("https://hooks.slack.com/")) throw new Error("Unexpected response_url");
     await this.fetchImpl(responseUrl, {

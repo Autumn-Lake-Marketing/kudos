@@ -6,6 +6,7 @@ import { ActionForm } from "@/components/ActionForm";
 import { ProductLogo } from "@/components/admin/ProductLogo";
 import {
   amountProblem,
+  rangeProblem,
   catalogGroups,
   filterCatalog,
   prizeDefaults,
@@ -32,6 +33,7 @@ export function CatalogPicker({
   chosenId = null,
   prizeId,
   amounts = [],
+  range = null,
   apply,
   formId,
 }: {
@@ -43,6 +45,8 @@ export function CatalogPicker({
   prizeId?: string;
   /** The prize's amounts (edit). */
   amounts?: Amount[];
+  /** An any-amount gift card's range (edit): the product must sell every amount in it. */
+  range?: { minCents: number; maxCents: number } | null;
   /** Links the chosen product to the amounts (edit). */
   apply?: (prev: ActionResult, formData: FormData) => Promise<ActionResult>;
   /** The new-prize form this fills in (new). */
@@ -105,7 +109,7 @@ export function CatalogPicker({
   }
 
   const inScope = mode === "edit" ? amounts.filter((a) => scope === "all" || a.id === scope).map((a) => a.valueCents) : typedAmounts;
-  const warning = selected ? amountProblem(selected, inScope) : null;
+  const warning = selected ? (range ? rangeProblem(selected, range.minCents, range.maxCents) : amountProblem(selected, inScope)) : null;
   const visible = matches.slice(0, shown);
 
   return (
@@ -178,6 +182,7 @@ export function CatalogPicker({
               <ActionForm action={apply} submitLabel="Use this gift card" className="inline-form">
                 <input type="hidden" name="prizeId" value={prizeId} />
                 <input type="hidden" name="productId" value={selected.id} />
+                {range ? null : (
                 <label className="field">
                   <span>For</span>
                   <select name="scope" value={scope} onChange={(e) => setScope(e.target.value)}>
@@ -189,6 +194,7 @@ export function CatalogPicker({
                     ))}
                   </select>
                 </label>
+                )}
               </ActionForm>
             ) : null}
           </div>

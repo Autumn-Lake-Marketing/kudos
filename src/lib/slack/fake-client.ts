@@ -1,4 +1,4 @@
-import { SlackApiError, type Block, type SlackChannel, type SlackClient, type SlackMessage, type SlackUser } from "./client";
+import { SlackApiError, type Block, type RespondMessage, type SlackChannel, type SlackClient, type SlackMessage, type SlackUser } from "./client";
 
 /** Records every call instead of talking to Slack. Used by tests and local demo mode. */
 export class FakeSlackClient implements SlackClient {
@@ -7,7 +7,11 @@ export class FakeSlackClient implements SlackClient {
   readonly updatedViews: { viewId: string; hash?: string; view: Block }[] = [];
   /** Make views.update fail with this Slack error code (e.g. "hash_conflict"). */
   failUpdatesWith: string | null = null;
-  readonly responses: { responseUrl: string; message: { text: string; blocks?: Block[] } }[] = [];
+  readonly responses: { responseUrl: string; message: RespondMessage }[] = [];
+  /** chat.update calls, in order. */
+  readonly updatedMessages: (SlackMessage & { ts: string })[] = [];
+  /** Channels whose chat.update should fail. */
+  failUpdatesTo = new Set<string>();
   /** Channels/users whose chat.postMessage should fail, to test partial failures. */
   failPostsTo = new Set<string>();
   /** What auth.test says this app's workspace is. */
@@ -25,6 +29,13 @@ export class FakeSlackClient implements SlackClient {
     const ts = `1700000000.${this.counter.toString().padStart(6, "0")}`;
     this.posted.push({ ...message, ts });
     return { channel: message.channel, ts };
+  }
+
+  async updateMessage(message: SlackMessage & { ts: string }) {
+    if (this.failUpdatesTo.has(message.channel)) throw new SlackApiError("chat.update", "message_not_found");
+    this.updatedMessages.push({ ...message });
+    const posted = this.posted.find((p) => p.channel === message.channel && p.ts === message.ts);
+    if (posted) Object.assign(posted, { text: message.text, blocks: message.blocks });
   }
 
   async openView(triggerId: string, view: Block) {
@@ -52,7 +63,7 @@ export class FakeSlackClient implements SlackClient {
     return [...this.channels];
   }
 
-  async respond(responseUrl: string, message: { text: string; blocks?: Block[] }) {
+  async respond(responseUrl: string, message: RespondMessage) {
     this.responses.push({ responseUrl, message });
   }
 

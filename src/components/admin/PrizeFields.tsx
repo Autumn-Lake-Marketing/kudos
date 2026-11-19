@@ -3,6 +3,7 @@ import type { Prize, PrizeType } from "@/lib/domain/types";
 import { amountAllowed, type CatalogProduct } from "@/lib/fulfillment/tremendous/catalog-items";
 import { CATEGORIES, CATEGORY_LABELS, formatDenomination, TYPE_LABELS } from "@/lib/points/catalogue";
 import { formatUsd } from "@/lib/points/math";
+import { amountLabel, MAX_QUESTIONS, pointsForAmount } from "@/lib/points/amounts";
 import { ALLOWED_IMAGE_TYPES, DENOMINATION_ROWS, MAX_IMAGES_PER_SAVE, suggestedPoints, variantRowCount } from "@/lib/points/prize-form";
 
 export const WIZARD_STEPS = ["Type", "Details", "Photos", "Cost & options", "Publish"] as const;
@@ -117,6 +118,45 @@ export function PrizeFields({
         </p>
         {type === "gift_card" ? (
           <>
+            {/* New gift cards default to any amount; existing ones keep what they have. */}
+            <fieldset className="mode-toggle">
+              <legend>Amounts</legend>
+              <label className="mode-option">
+                <input type="radio" name="amountMode" value="any" defaultChecked={(prize?.amountMode ?? (prize ? "fixed" : "any")) === "any"} />
+                <span>
+                  <strong>Any amount in a range</strong>
+                  <span className="muted small">
+                    They type the amount; it costs the amount ÷ the point value, rounded up to whole points
+                    {pointsForAmount(2000, dollarsPerPoint) ? ` ($20 = ${pointsForAmount(2000, dollarsPerPoint)} points)` : ""}.
+                  </span>
+                </span>
+              </label>
+              <label className="mode-option">
+                <input type="radio" name="amountMode" value="fixed" defaultChecked={(prize?.amountMode ?? (prize ? "fixed" : "any")) === "fixed"} />
+                <span>
+                  <strong>Fixed amounts</strong>
+                  <span className="muted small">Only the amounts listed below, each with its own point cost.</span>
+                </span>
+              </label>
+            </fieldset>
+            <div className="form-grid three">
+              <label className="field">
+                <span>Smallest amount (USD)</span>
+                <input name="amountMin" inputMode="decimal" defaultValue={prize?.amountMinCents ? amountLabel(prize.amountMinCents).slice(1) : ""} placeholder="the gift card's minimum" />
+              </label>
+              <label className="field">
+                <span>Largest amount (USD)</span>
+                <input name="amountMax" inputMode="decimal" defaultValue={prize?.amountMaxCents ? amountLabel(prize.amountMaxCents).slice(1) : ""} placeholder="the gift card's maximum" />
+              </label>
+              <label className="field">
+                <span>Gift card (any amount)</span>
+                {prize?.tremendousProductId ? <LinkedProduct id={prize.tremendousProductId} valueCents={prize.amountMinCents ?? 100} products={products} /> : <span className="muted small">Pick it from the catalog above</span>}
+              </label>
+            </div>
+            <p className="muted small">
+              Any amount: leave the range empty to use the gift card&apos;s own minimum and maximum from the catalog, or set a narrower one.
+              Fixed amounts: list them below.
+            </p>
             <table className="rows-table">
               <thead>
                 <tr>
@@ -153,6 +193,19 @@ export function PrizeFields({
                 Only if a gift card isn&apos;t in the catalog. A product ID typed here wins over the catalog pick for that amount;
                 clear it to use the pick.
               </p>
+              <label className="field">
+                <span>Any amount</span>
+                <input
+                  name="anyProduct"
+                  maxLength={20}
+                  pattern="[A-Za-z0-9]{4,20}"
+                  autoComplete="off"
+                  spellCheck={false}
+                  defaultValue={prize?.tremendousProductId ?? ""}
+                  placeholder="e.g. ABCD1234"
+                  aria-label="Tremendous product ID for any amount"
+                />
+              </label>
               <div className="advanced-ids">
                 {Array.from({ length: DENOMINATION_ROWS }, (_, i) => {
                   const d = denominations[i];
@@ -190,6 +243,41 @@ export function PrizeFields({
             ) : null}
           </div>
         )}
+        {type === "custom" ? (
+          <>
+            <p className="small">
+              <strong>Questions when it&apos;s redeemed</strong> (optional, up to {MAX_QUESTIONS}): e.g. a size or a colour. List choices with
+              commas for a pick list, or leave them empty for a short answer. Admins see the answers on the request.
+            </p>
+            <table className="rows-table">
+              <thead>
+                <tr>
+                  <th>Question</th>
+                  <th>Choices</th>
+                  <th>Required</th>
+                </tr>
+              </thead>
+              <tbody>
+                {Array.from({ length: MAX_QUESTIONS }, (_, i) => {
+                  const q = prize?.questions?.[i];
+                  return (
+                    <tr key={i}>
+                      <td>
+                        <input name={`question.${i}.label`} maxLength={60} defaultValue={q?.label ?? ""} placeholder={i === 0 ? "Size" : ""} aria-label={`Question ${i + 1}`} />
+                      </td>
+                      <td>
+                        <input name={`question.${i}.choices`} defaultValue={q?.choices.join(", ") ?? ""} placeholder={i === 0 ? "S, M, L, XL" : ""} aria-label={`Choices for question ${i + 1}`} />
+                      </td>
+                      <td>
+                        <input type="checkbox" name={`question.${i}.required`} defaultChecked={q?.required ?? false} aria-label={`Question ${i + 1} is required`} />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </>
+        ) : null}
         {type === "apparel" ? (
           <>
             <div className="quick-fill">

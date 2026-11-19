@@ -4,13 +4,15 @@
  *   requested → approved → ordered → shipped → delivered
  *        ↘          ↘                  (shipped is optional: ordered → delivered)
  *         declined   declined
+ *        ↘
+ *         cancelled (by the requester only, never an admin step: kudos_cancel_redemption())
  *
  * Points: held on request; approved keeps the hold; declined returns it; ordered turns it into
  * a final spend; shipped and delivered never charge again. No decline after ordered.
  */
 import type { LedgerKind, PrizeType, Redemption, RedemptionStatus } from "@/lib/domain/types";
 
-export const REDEMPTION_STATUSES: readonly RedemptionStatus[] = ["requested", "approved", "ordered", "shipped", "delivered", "declined"];
+export const REDEMPTION_STATUSES: readonly RedemptionStatus[] = ["requested", "approved", "ordered", "shipped", "delivered", "declined", "cancelled"];
 
 /** The happy path, for progress trackers. */
 export const PROGRESS_STEPS: readonly RedemptionStatus[] = ["requested", "approved", "ordered", "shipped", "delivered"];
@@ -22,6 +24,7 @@ export const NEXT_STATUSES: Readonly<Record<RedemptionStatus, readonly Redemptio
   shipped: ["delivered"],
   delivered: [],
   declined: [],
+  cancelled: [],
 };
 
 export const STATUS_LABELS: Readonly<Record<RedemptionStatus, string>> = {
@@ -31,6 +34,7 @@ export const STATUS_LABELS: Readonly<Record<RedemptionStatus, string>> = {
   shipped: "Shipped",
   delivered: "Delivered",
   declined: "Declined",
+  cancelled: "Cancelled",
 };
 
 /** Labels for the admin's buttons. */
@@ -41,6 +45,7 @@ export const ACTION_LABELS: Readonly<Record<RedemptionStatus, string>> = {
   shipped: "Mark shipped",
   delivered: "Mark delivered",
   declined: "Decline",
+  cancelled: "Cancel",
 };
 
 /**
@@ -64,22 +69,23 @@ export function redeemsInOneStep(type: PrizeType | null | undefined): boolean {
  * The same, from the redemption alone (for pages that don't load the prize): only custom prizes
  * and donations are redeemed without a gift card amount or a size and color.
  */
-export function isOneStepRedemption(r: Pick<Redemption, "denominationId" | "variantId">): boolean {
-  return r.denominationId === null && r.variantId === null;
+export function isOneStepRedemption(r: Pick<Redemption, "denominationId" | "variantId"> & Partial<Pick<Redemption, "valueCents">>): boolean {
+  // An any-amount gift card has no listed amount either, but it has a face value.
+  return r.denominationId === null && r.variantId === null && (r.valueCents ?? null) === null;
 }
 
 /** What people see for a status: "Redeemed" for a one-step prize that's done, else the usual label. */
-export function statusLabel(r: Pick<Redemption, "denominationId" | "variantId">, status: RedemptionStatus): string {
+export function statusLabel(r: Pick<Redemption, "denominationId" | "variantId"> & Partial<Pick<Redemption, "valueCents">>, status: RedemptionStatus): string {
   return status === "delivered" && isOneStepRedemption(r) ? REDEEMED_LABEL : STATUS_LABELS[status];
 }
 
 /** The tracker's steps: requested → approved → redeemed for one-step prizes, the full path otherwise. */
-export function progressSteps(r: Pick<Redemption, "denominationId" | "variantId">): readonly RedemptionStatus[] {
+export function progressSteps(r: Pick<Redemption, "denominationId" | "variantId"> & Partial<Pick<Redemption, "valueCents">>): readonly RedemptionStatus[] {
   return isOneStepRedemption(r) ? ["requested", "approved", "delivered"] : PROGRESS_STEPS;
 }
 
 export function isOpen(status: RedemptionStatus): boolean {
-  return status !== "delivered" && status !== "declined";
+  return status !== "delivered" && status !== "declined" && status !== "cancelled";
 }
 
 export function canTransition(from: RedemptionStatus, to: RedemptionStatus): boolean {
@@ -118,4 +124,5 @@ export const STATUS_TIMESTAMP = {
   shipped: "shippedAt",
   delivered: "deliveredAt",
   declined: "declinedAt",
+  cancelled: "cancelledAt",
 } as const satisfies Record<RedemptionStatus, string>;

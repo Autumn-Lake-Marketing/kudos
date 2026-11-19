@@ -5,6 +5,7 @@ import type { Prize, Redemption, RedemptionStatus } from "@/lib/domain/types";
 import { formatDateTime } from "@/lib/format";
 import { providerForRedemption } from "@/lib/fulfillment/registry";
 import { formatDenomination } from "@/lib/points/catalogue";
+import { answersText } from "@/lib/points/amounts";
 import { MANUAL_NOTE, NEXT_STATUSES, REDEEM_LABEL, redeemsInOneStep } from "@/lib/points/redemptions";
 import { awaitsLinkDelivery } from "@/lib/redemptions/deliver";
 
@@ -53,6 +54,8 @@ export function RedemptionActions({ r, prize, vendor, linkBlocker }: { r: Redemp
     <>
       <input type="hidden" name="id" value={r.id} />
       <input type="hidden" name="to" value={to} />
+      {/* The status this page showed: a Decline drawn for a waiting request stays a decision, even if someone approved it meanwhile. */}
+      <input type="hidden" name="from" value={r.status} />
     </>
   );
   // The vendor was turned off with its order still open: nothing to do here but turn it back on.
@@ -247,6 +250,22 @@ export function RedemptionFacts({ r, prize, timeZone }: { r: Redemption; prize: 
   const s = r.shipping;
   return (
     <div className="fulfil-body">
+      {answersText(r.answers) ? (
+        <p className="small">
+          <strong>Their answers:</strong> {answersText(r.answers)}
+        </p>
+      ) : null}
+      {r.decidedBy ? (
+        <p className="small muted">
+          {r.status === "cancelled"
+            ? "Cancelled by the requester"
+            : r.status === "declined" && r.approvedAt
+              ? `Approved by ${r.decidedBy}, then declined`
+              : r.status === "declined"
+                ? `Declined by ${r.decidedBy}`
+                : `Approved by ${r.decidedBy}`}
+        </p>
+      ) : null}
       {s ? (
         <address className="address small">
           <strong>Ship to</strong>

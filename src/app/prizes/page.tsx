@@ -34,7 +34,7 @@ export default async function PrizesPage({ searchParams }: { searchParams: Promi
 
   const filters = parseShopFilters(await searchParams);
   const [prizes, own] = await Promise.all([store.listPrizes(), me ? store.listLedger({ personId: me.id }) : Promise.resolve([])]);
-  const shown = filterPrizes(prizes, filters);
+  const shown = filterPrizes(prizes, filters, config.dollarsPerPoint);
   const urls = await store.prizeImageUrls(shown.flatMap((p) => p.images.slice(0, 1)));
   const available = me ? balanceOf(own, me.id).available : 0;
   const counts = new Map(CATEGORIES.map((c) => [c, prizes.filter((p) => p.category === c).length]));
@@ -98,9 +98,10 @@ export default async function PrizesPage({ searchParams }: { searchParams: Promi
         ) : (
           <ul className="prize-grid">
             {shown.map((p) => {
-              const cost = minCost(p) ?? 0;
+              const cost = minCost(p, config.dollarsPerPoint) ?? 0;
               const inStock = isInStock(p);
-              const several = prizeOptions(p).length > 1;
+              const options = prizeOptions(p, config.dollarsPerPoint);
+              const several = options.length > 1 || options[0]?.kind === "amount";
               const short = cost - available;
               return (
                 <li key={p.id}>

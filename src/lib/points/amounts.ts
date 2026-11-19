@@ -1,0 +1,143 @@
+/**
+ * Any-amount gift cards and redeem-time questions: pure rules shared by the web checkout, the
+ * Slack redeem modal and MemoryStore. The database (kudos_request_redemption()) checks the same
+ * things again and is the source of truth; nothing here is trusted from the browser.
+ *
+ * Points for an amount: ceil(amount / settings.dollarsPerPoint), in whole points, rounded up, so
+ * a $20 card at $0.10 a point is 200 points and $20.05 is 201. The sum is done in integers (cents
+ * and ten-thousandths of a dollar, the rate's precision), so 20 / 0.1 never becomes 200.0000001.
+ */
+import type { Prize, PrizeQuestion, RedemptionAnswer } from "@/lib/domain/types";
+
+/** The database's cap on a gift-card amount: $1,000,000. */
+export const MAX_AMOUNT_CENTS = 100_000_000;
+export const MAX_QUESTIONS = 3;
+export const MAX_CHOICES = 20;
+export const MAX_ANSWER_LENGTH = 200;
+export const MAX_QUESTION_LABEL = 60;
+export const MAX_CHOICE_LENGTH = 40;
+
+export const AMOUNT_FORMAT_MESSAGE = "Enter an amount in dollars and cents, like 25 or 12.50";
+export const AMOUNT_NEEDS_RATE_MESSAGE = "Gift card amounts need a point value. Ask an admin to set it in Settings";
+
+/** "$5.00" (the database's wording for a range). */
+export function rangeDollars(cents: number): string {
+  return `$${(cents / 100).toFixed(2)}`;
+}
+
+/** "$20" or "$20.05". */
+export function amountLabel(cents: number): string {
+  return cents % 100 === 0 ? `$${cents / 100}` : `$${(cents / 100).toFixed(2)}`;
+}
+
+export function isAnyAmount(prize: Pick<Prize, "type" | "amountMode">): boolean {
+  return prize.type === "gift_card" && prize.amountMode === "any";
+}
+
+/** An any-amount gift card's range, or null. */
+export function amountRange(prize: Pick<Prize, "type" | "amountMode" | "amountMinCents" | "amountMaxCents">): { minCents: number; maxCents: number } | null {
+  if (!isAnyAmount(prize) || !prize.amountMinCents || !prize.amountMaxCents) return null;
+  return { minCents: prize.amountMinCents, maxCents: prize.amountMaxCents };
+}
+
+/** A typed amount ("20", "$12.50", "12.5") → cents; null for anything else (3 decimals, letters, 0, negative). */
+export function parseAmount(text: string): number | null {
+  const m = /^\$?\s*(\d{1,7})(?:\.(\d{1,2}))?$/.exec(text.trim());
+  if (!m) return null;
+  const cents = Number(m[1]) * 100 + Number((m[2] ?? "").padEnd(2, "0"));
+  return cents > 0 ? cents : null;
+}
+
+/** The rate in ten-thousandths of a dollar (its stored precision), or null when it isn't set. */
+function rateUnits(dollarsPerPoint: number): number | null {
+  if (!Number.isFinite(dollarsPerPoint) || dollarsPerPoint <= 0) return null;
+  const units = Math.round(dollarsPerPoint * 10_000);
+  return units > 0 ? units : null;
+}
+
+/** Whole points an amount costs (rounded up), or null when there's no point value. */
+export function pointsForAmount(cents: number, dollarsPerPoint: number): number | null {
+  const rate = rateUnits(dollarsPerPoint);
+  if (rate === null || !Number.isInteger(cents) || cents <= 0) return null;
+  // cents / 100 dollars ÷ (rate / 10,000 dollars a point) = cents × 100 / rate points.
+  return Math.ceil((cents * 100) / rate);
+}
+
+/** Why this amount can't be redeemed (the database's wording), or null. */
+export function amountProblem(prize: Pick<Prize, "type" | "amountMode" | "amountMinCents" | "amountMaxCents">, cents: number | null, dollarsPerPoint: number): string | null {
+  const range = amountRange(prize);
+  if (!range) return "Pick one of the gift card amounts";
+  if (cents === null) return AMOUNT_FORMAT_MESSAGE;
+  if (cents < range.minCents || cents > range.maxCents) return `Enter an amount from ${rangeDollars(range.minCents)} to ${rangeDollars(range.maxCents)}`;
+  if (pointsForAmount(cents, dollarsPerPoint) === null) return AMOUNT_NEEDS_RATE_MESSAGE;
+  return null;
+}
+
+/** "Between $5 and $100. Each point is worth $0.10." */
+export function amountHint(range: { minCents: number; maxCents: number }, dollarsPerPoint: number): string {
+  // The rate's own precision (up to 4 decimals, at least 2): $0.025 stays $0.025.
+  const rate = dollarsPerPoint > 0 ? ` Each point is worth $${dollarsPerPoint.toFixed(4).replace(/0{1,2}$/, "")}.` : "";
+  return `Between ${amountLabel(range.minCents)} and ${amountLabel(range.maxCents)}.${rate}`;
+}
+
+// ---------------------------------------------------------------------------
+// Redeem-time questions
+// ---------------------------------------------------------------------------
+
+export function questionsOf(prize: Pick<Prize, "questions">): PrizeQuestion[] {
+  return prize.questions ?? [];
+}
+
+/**
+ * Checks answers against the prize's questions, as kudos_request_redemption() does: a required
+ * one needs an answer, a choice must be one of the choices, free text is up to 200 characters,
+ * and answers to questions it doesn't ask are refused. Returns them trimmed, in the prize's order
+ * (empty optional ones left out), or null when there are none.
+ */
+export function checkAnswers(
+  questions: readonly PrizeQuestion[],
+  answers: readonly RedemptionAnswer[] | null | undefined,
+): { ok: true; answers: RedemptionAnswer[] | null } | { ok: false; message: string; label: string | null } {
+  const given = answers ?? [];
+  if (given.some((a) => !questions.some((q) => q.label === a.label))) {
+    return { ok: false, message: "Those answers don't match this prize's questions. Reload it and try again", label: null };
+  }
+  const out: RedemptionAnswer[] = [];
+  for (const q of questions) {
+    const value = (given.find((a) => a.label === q.label)?.value ?? "").trim();
+    if (!value) {
+      if (q.required) return { ok: false, message: `Answer “${q.label}”`, label: q.label };
+      continue;
+    }
+    if (value.length > MAX_ANSWER_LENGTH) return { ok: false, message: `Keep “${q.label}” under ${MAX_ANSWER_LENGTH} characters`, label: q.label };
+    if (q.choices.length > 0 && !q.choices.includes(value)) return { ok: false, message: `Pick one of the choices for “${q.label}”`, label: q.label };
+    out.push({ label: q.label, value });
+  }
+  return { ok: true, answers: out.length > 0 ? out : null };
+}
+
+/** "Size: M · Colour: Navy" */
+export function answersText(answers: readonly RedemptionAnswer[] | null | undefined): string | null {
+  if (!answers || answers.length === 0) return null;
+  return answers.map((a) => `${a.label}: ${a.value}`).join(" · ");
+}
+
+/**
+ * The admin form's questions: up to 3 rows of question.N.{label,choices,required}; choices are
+ * comma separated (empty = free text). The first problem, or the questions.
+ */
+export function parseQuestions(read: (name: string) => string): { ok: true; questions: PrizeQuestion[] } | { ok: false; message: string } {
+  const questions: PrizeQuestion[] = [];
+  for (let i = 0; i < MAX_QUESTIONS; i++) {
+    const label = read(`question.${i}.label`).trim();
+    const choicesText = read(`question.${i}.choices`).trim();
+    if (!label && !choicesText) continue;
+    if (!label || label.length > MAX_QUESTION_LABEL) return { ok: false, message: `Question ${i + 1}: give it a short label (up to ${MAX_QUESTION_LABEL} characters), like Size.` };
+    if (questions.some((q) => q.label.toLowerCase() === label.toLowerCase())) return { ok: false, message: `“${label}” is asked twice.` };
+    const choices = [...new Set(choicesText.split(",").map((c) => c.trim()).filter(Boolean))];
+    if (choices.length > MAX_CHOICES) return { ok: false, message: `Question ${i + 1}: use at most ${MAX_CHOICES} choices.` };
+    if (choices.some((c) => c.length > MAX_CHOICE_LENGTH)) return { ok: false, message: `Question ${i + 1}: keep each choice under ${MAX_CHOICE_LENGTH} characters.` };
+    questions.push({ label, choices, required: read(`question.${i}.required`) === "on" });
+  }
+  return { ok: true, questions };
+}

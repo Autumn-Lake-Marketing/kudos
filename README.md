@@ -215,7 +215,7 @@ redeploy.
 | `/kudos @maya +25 @dan +10 great launch` | Different points for each person |
 | `/kudos @maya @dan +10 great launch` | 10 points each |
 | `/kudos-balance` | Points left to give (this month, or your reset period), your balance to spend, and a shop link |
-| `/kudos-prizes` | The same, plus prizes you can redeem right now |
+| `/kudos-prizes` | The same, plus prizes you can redeem right now, with **Redeem** buttons that open a form in Slack |
 | **⋯ → Give kudos** on a message | Opens the form with the message's author filled in and links that message |
 
 Typing `/ku` in Slack lists all four commands (`/kudos`, `/kudos-balance`, `/kudos-prizes`,
@@ -346,13 +346,18 @@ the role back brings back the person's own allowance settings.
 **For everyone:** your home page shows **Your balance** (points you can spend, plus any on
 hold, and the points you've received all time) and **Left to give this month** (or this week, this quarter… with the date it resets).
 People with giving turned off don't see that card; they can still receive and spend points.
-Open **Prizes**, pick a prize (and an amount or a size and color), check out, and the points
-are **held** right away. One checkout makes one request: a double click, a resubmit or the same
+Open **Prizes**, pick a prize (and an amount or a size and color; some gift cards let you type
+**any amount** in a range, and some prizes ask a question such as your size), check out, and
+the points are **held** right away. You can also redeem from Slack: `/kudos-prizes` →
+**Redeem** (see [Redeeming in Slack](#redeeming-in-slack)). One checkout makes one request: a double click, a resubmit or the same
 prize asked for again from another tab within a minute doesn't place a second one. An admin
 approves it, orders it and marks it shipped and delivered (a custom prize such as a team lunch,
 or a donation, is simply marked **Redeemed** once it's done);
 you get a Slack DM at each step and can follow it under **My redemptions** (tracking link or
-gift-card code included). If a request is declined, the held points come straight back.
+gift-card code included). If a request is declined, the held points come straight back, and the
+DM has a **Redeem another reward** button. Until an admin approves it you can **cancel** it
+yourself (**Cancel request** on its page, or the button on the "We got your request" DM): the
+points and any stock go straight back.
 
 **How points are counted:** an append-only ledger records every change (kudos points, holds,
 returned holds, final spends and admin adjustments with a reason). Balances are always worked
@@ -368,6 +373,7 @@ below zero.
 | Shipped / Delivered | Nothing more is charged |
 | Redeemed (custom prizes and donations: ordered and delivered in one step) | The hold becomes a final spend, once |
 | Declined (only before it's ordered) | The hold is returned |
+| Cancelled (by you, only while it's requested) | The hold is returned |
 
 After a prize is ordered it can't be declined; an admin fixes mistakes with a manual adjustment
 in **Admin → Points**.
@@ -383,6 +389,13 @@ in **Admin → Points**.
   search Tremendous's gift cards, filter by category, see each one's logo and the amounts it
   sells, and pick one. It fills in the name, brand, description and card image, and links it to
   every amount (see [Gift cards through Tremendous](#gift-cards-through-tremendous-sandbox)).
+  Under **Amounts**, a gift card is either **Any amount in a range** (the default for new ones:
+  the redeemer types the amount; leave the range empty to use the gift card's own minimum and
+  maximum from the catalog, or set a narrower one) or **Fixed amounts** (the list, each with its
+  own point cost, as before). A **custom prize** can have optional **stock** (empty = unlimited;
+  at 0 it shows "Out of stock" and can't be redeemed; a decline or a cancel puts it back) and up
+  to three **questions when it's redeemed** (e.g. *Size* with the choices *S, M, L*, required or
+  optional); admins see the answers in their Slack DM and on the request.
 - **Admin → Redemptions:** a short list, one row per request (person, prize, points, status,
   date) with its one next step as a button (**Approve**, **Mark redeemed**, **Mark ordered**,
   **Order with Tremendous**, **Send the link**, **Mark delivered**…), under the tabs **Needs
@@ -397,8 +410,10 @@ in **Admin → Points**.
   show the same reminder under **Mark ordered**. Apparel keeps its steps (ordered, shipped with a
   tracking link, delivered). With Tremendous on, gift cards are ordered there instead, and
   the link is sent and the request marked delivered for you (see
-  [Gift cards through Tremendous](#gift-cards-through-tremendous-sandbox)). New requests are
-  announced in the channel you pick in Settings, or DM'd to each admin.
+  [Gift cards through Tremendous](#gift-cards-through-tremendous-sandbox)). Every admin also gets
+  each new request in Slack with **Approve** and **Decline (return points)** buttons (see
+  [Approving in Slack](#approving-in-slack)); approving or declining on the site updates those
+  messages too.
 - **Admin → Points**, in three tabs:
   - **Balances:** this month's totals, everyone's balances (with "used / allowance" for people
     who can give), recent ledger entries, and CSV exports of the ledger and of redemptions
@@ -419,9 +434,12 @@ in **Admin → Points**.
 - **Admin → Settings → Points & prizes:** turn points on or off; the giving defaults for anyone
   without their own setting (giving on or off, the allowance amount, and how often it resets:
   weekly, every two weeks, monthly, quarterly, or manual); the point options, the leaderboard,
-  the value of a point for budgeting (default **1 point = $0.10**), where new requests are
-  announced, and **Gift card requests**: *Manual approval* (the default) or *Auto-approve gift
-  cards*. **Reset allowances now** gives everyone a fresh allowance from that moment. The
+  the value of a point (default **1 point = $0.10**: it prices any-amount gift cards and the
+  budget estimate), and a channel that also gets each new request. **Reset allowances now** gives
+  everyone a fresh allowance from that moment.
+- **Admin → Settings → Prize requests** (super admins and owners; admins see it read-only):
+  [how requests are approved](#approval-modes) and the
+  [low balance alert](#low-balance-alert). The
   **monthly spend estimate** (points spent on placed orders this month × that value) shows here,
   on the Points page and in Analytics, next to points given and redeemed. It's a planning
   estimate, not a payment system.
@@ -436,13 +454,69 @@ and **manual** only when an admin presses a reset. A reset (one person's **Reset
 period. Unused points never roll over. With giving off, someone can still send plain kudos and
 earn and spend points; the database refuses any points they try to attach.
 
-**Auto-approve gift cards:** with this on and Tremendous ordering on, a gift-card request is
-approved and ordered from Tremendous right after checkout, and the person gets the link in a
-Slack DM (it's then marked delivered). It goes through exactly the same steps and checks as an
-admin's order (one spend, never bought twice) and still shows in **Admin → Redemptions**. If
-Tremendous refuses it or it's waiting there, it stays approved for an admin, as usual. With
-Tremendous off, auto-approve doesn't order anything: gift cards wait for manual approval, and
-Settings, the queue and the admins' notice say why. Other prize types always wait for an admin.
+### Approving in Slack
+
+Every **redemption admin** (owners, admins and super admins who are active teammates in Slack)
+gets a DM for each new request: who asked, the prize and its amount or answers, the points, the
+city and country for things that ship, the **Gift card balance** in Tremendous (gift cards, while
+Tremendous is on; left out if it can't be read), a link to the request, and two buttons:
+**Approve** and **Decline (return points)** (which asks to confirm). A fulfillment channel, if
+set, gets the same message.
+
+- Only redemption admins can use the buttons; anyone else is told "Only Kudos admins can do
+  this." and nothing changes. Slack's signature is checked on every click.
+- The database decides who wins: of two admins clicking at once, one acts and the other is told
+  "Already approved by @… at …". There's never a second refund or a second order.
+- **Approve** on a gift card with Tremendous on orders it, sends the link and marks it delivered
+  (a Tremendous problem stays on the request, as on the site). Anything else is approved and the
+  message says "This needs to be done manually." with a **Mark redeemed** button for custom
+  prizes and donations (the same step as on the site).
+- **Decline** returns the points (and any stock); the requester's DM offers **Redeem another
+  reward**.
+- Every admin message about the request is then updated: the buttons go and a line says who did
+  it and when (each reader sees their own time zone). Site actions update them too.
+
+### Redeeming in Slack
+
+`/kudos-prizes` lists what you can redeem with **Redeem** buttons, and **Redeem another reward**
+on a declined or cancelled request's DM does the same: a form opens in Slack. Pick a reward, then
+its amount (type it for any-amount gift cards; the range is shown), the listed amount, or its
+questions, and press **Review**: problems show next to the field. The next screen says "You'll
+spend N points … and have M left"; **Place request** places it (once, however often it's
+pressed) and you get the usual "We got your request" DM. Things that ship to an address are
+redeemed on the site, which asks for it. Out-of-stock prizes aren't offered.
+
+### Any-amount gift cards
+
+The points are the amount divided by the point value, rounded **up** to whole points: at $0.10
+a point, $20 is 200 points and $20.05 is 201. The checkout shows the cost and what you'll have
+left as you type, then a review step before it's placed. The server checks the amount again (in
+the range, at most two decimals) and works out the points itself; the Tremendous order is for
+exactly the amount typed.
+
+### Approval modes
+
+**Admin → Settings → Prize requests** (super admins and owners):
+
+- **Admins approve each request** (the default): the Slack DMs with Approve and Decline.
+- **Approve automatically and tell admins**: approved as soon as it's placed; admins get a DM
+  saying so (no buttons).
+- **Approve automatically, no admin DMs**: approved as soon as it's placed, quietly.
+
+A gift card is approved on its own only while Tremendous ordering is on: it's then ordered and
+the link sent, through exactly the same steps and checks as an admin's order (one spend, never
+bought twice), and it still shows in **Admin → Redemptions**. With Tremendous off, gift cards
+wait for an admin and their DM says why. Other prizes are approved and wait for an admin to hand
+them over (**Mark redeemed**). (This replaces the old "Gift card requests: Auto-approve" choice:
+a company that had it on starts on *Approve automatically and tell admins*.)
+
+### Low balance alert
+
+Also on **Settings → Prize requests**: a dollar amount (empty = off). After every gift card
+order and every morning (with the celebrations), Kudos reads the Tremendous balance; when it
+drops below the amount, every redemption admin gets **one** Slack DM. It doesn't repeat while the
+balance stays low, and it's ready again once the balance is back at or above the amount (or the
+amount changes). Nothing is checked while Tremendous is off.
 
 Gift-card codes are only visible to the person who redeemed and to admins, and are never logged
 or exported.
@@ -579,7 +653,7 @@ Nothing here has been applied or deployed. `vercel.json` turns off automatic Ver
 3. **Try it** (with `KUDOS_OPEN_ACCESS=1` you're Avi, an admin): in **Admin → Points → Who can
    give points**, turn giving off for one person and give another a weekly amount; check their
    home page and `/kudos-balance`. Try **Reset allowances now** in Settings. With Tremendous on,
-   order a gift card and check it ends up **Delivered**; then try **Auto-approve gift cards**.
+   order a gift card and check it ends up **Delivered**; then try approving automatically (now **Settings → Prize requests**).
 
 No new environment variables are needed.
 
@@ -768,6 +842,45 @@ for `feat/kudos-giving-mode`.
    - Switch back to **Everyone point giving**: everything is as before.
 
 No new environment variables or Slack settings are needed.
+
+## Turning on Slack approvals, any-amount gift cards and the rest for staging (Avi)
+
+Nothing here has been applied or deployed, and `vercel.json` turns off automatic Vercel builds
+for `feat/kudos-slack-approve`. **The Slack app doesn't need to change**: interactivity and the
+`chat:write` / `im:write` scopes it uses are already in the manifest and the staging app.
+
+1. **Database first.** In the staging Supabase **SQL Editor**, run these five files in this order
+   (after `20261117000300_kudos_roles_and_giving_mode.sql`). Each is additive, keeps every row
+   and is safe to run twice:
+   1. `20261119000100_kudos_slack_approvals.sql` (live name `kudos_slack_approvals`): the
+      `redemption_admin_messages` table (service role only), who decided each request, and
+      `kudos_act_on_redemption()`.
+   2. `20261119000200_kudos_cancel_redemption.sql` (`kudos_cancel_redemption`): the **cancelled**
+      status and `kudos_cancel_redemption()` / `kudos_cancel_redemption_for()`.
+   3. `20261119000300_kudos_custom_amounts.sql` (`kudos_custom_amounts`): any-amount gift cards,
+      redeem-time questions, `kudos_request_redemption()` (the checkout), and `points_config()`
+      with the point value.
+   4. `20261119000400_kudos_approval_modes.sql` (`kudos_approval_modes`):
+      `settings.redemption_approval_mode` (an old "auto-approve" becomes *Approve automatically
+      and tell admins*; super admins only).
+   5. `20261119000500_kudos_low_balance.sql` (`kudos_low_balance`): the low balance alert's
+      threshold and state, and `kudos_low_balance_check()`.
+2. **Then the code:** merge this branch into the Phase 1 branch so staging redeploys with it.
+   (Until then the live site keeps working: it doesn't read the new columns.)
+3. **Try it** (with open access you're an owner, so everything is available):
+   - Make a test teammate **Admin** in Admin → People (they need to be in Slack).
+   - As a member, redeem a prize: you and every admin get a DM; the admins' has **Approve** and
+     **Decline (return points)**. Approve it from one admin's DM, then press Decline on another's:
+     it says "Already approved by …", and both DMs now say who approved it.
+   - Redeem again and **Cancel request** (site or DM): the points come back and the admins' DMs
+     say "Cancelled by the requester".
+   - `/kudos-prizes` → **Redeem a reward**: pick something, Review, Place request.
+   - On a gift card prize, pick **Any amount in a range** (with Tremendous on, from the catalog)
+     and redeem $20 on the site: it shows 200 points and asks you to review first.
+   - Settings → Prize requests: try *Approve automatically and tell admins*, and set a low balance
+     alert above the sandbox balance to see the one DM (then empty it again).
+
+No new environment variables are needed.
 
 ## Update the Slack app (Avi)
 

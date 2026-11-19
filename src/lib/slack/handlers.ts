@@ -19,9 +19,21 @@ import { hasAdminRole, periodPhrase } from "@/lib/points/giving";
 import { pointsPhrase } from "@/lib/points/math";
 import { givingAllowance, givingFor } from "@/lib/points/service";
 import { SlackApiError, type SlackUser } from "./client";
-import { BALANCE_COMMAND, HELP_COMMAND, KUDOS_MODAL_CALLBACK_ID, MESSAGE_SHORTCUT_CALLBACK_ID, PRIZES_COMMAND, SLASH_COMMAND } from "./ids";
+import {
+  BALANCE_COMMAND,
+  HELP_COMMAND,
+  KUDOS_MODAL_CALLBACK_ID,
+  MESSAGE_SHORTCUT_CALLBACK_ID,
+  PRIZES_COMMAND,
+  REDEEM_CONFIRM_CALLBACK_ID,
+  REDEEM_MODAL_CALLBACK_ID,
+  SLASH_COMMAND,
+} from "./ids";
 import { escapeMrkdwn, joinNames, mention } from "./mrkdwn";
-import { pointsReply } from "./shop";
+import type { Block } from "./client";
+import { openRedeemModal, placeFromSlack, PRIZE_SELECT, redrawRedeemModal, submitRedeemModal } from "./redeem";
+import { handleRedemptionButton } from "./redemption-buttons";
+import { isRedeemOpen, pointsReply, prizesReply } from "./shop";
 import { clickedTemplateId, kudosModal, kudosModalAfterTemplate, readKudosModal, type KudosModalView, type ModalPoints } from "./views";
 
 export interface SlackHandlerDeps extends KudosDeps {
@@ -38,7 +50,7 @@ export const ALREADY_SENT_TEXT = ":white_check_mark: That kudos was already sent
 export const STILL_SENDING_TEXT = ":hourglass_flowing_sand: Working on it…";
 const SOMETHING_WRONG_TEXT = "Sorry, something went wrong sending your kudos. Please try again.";
 
-const ephemeral = (text: string) => Response.json({ response_type: "ephemeral", text });
+const ephemeral = (text: string, blocks?: Block[]) => Response.json({ response_type: "ephemeral", text, ...(blocks ? { blocks } : {}) });
 const ack = () => new Response(null, { status: 200 });
 
 /** Who the help is for: what they can do, by the same rules as the form, the balance and the site. */
@@ -221,6 +233,8 @@ function deferAnnounce(deps: SlackHandlerDeps, prepared: PreparedKudos, kudos: K
 /** What a slash command answers: ephemeral text (null = nothing, e.g. the form was opened), and a new kudos to announce. */
 interface SlashResult {
   reply: string | null;
+  /** Buttons with the reply (/kudos-prizes: Redeem). */
+  blocks?: Block[];
   sent?: { prepared: PreparedKudos; kudos: SavedKudos };
 }
 
@@ -248,7 +262,11 @@ async function slashWork(deps: SlackHandlerDeps, params: URLSearchParams): Promi
     : parseKudosCommand(params.get("text") ?? "", settings.pointOptions);
 
   if (parsed.kind === "help") return { reply: helpText(await helpAudience(deps, giverSlackId, settings)) };
-  if (parsed.kind === "balance" || parsed.kind === "prizes") return { reply: await pointsReply(deps, giverSlackId, parsed.kind) };
+  if (parsed.kind === "prizes") {
+    const prizes = await prizesReply(deps, giverSlackId);
+    return { reply: prizes.text, blocks: prizes.blocks };
+  }
+  if (parsed.kind === "balance") return { reply: await pointsReply(deps, giverSlackId, parsed.kind) };
 
   // Not enough to send yet: open the form with whatever we understood.
   if (parsed.recipientSlackIds.length === 0 || !parsed.message) {
@@ -306,7 +324,7 @@ export async function handleSlashCommand(deps: SlackHandlerDeps, params: URLSear
     slashWork(deps, params),
     // Too slow for Slack: the result follows through response_url.
     async (result) => {
-      if (result.reply) await tell(result.reply);
+      if (result.reply) await (result.blocks ? deps.slack.respond(responseUrl, { text: result.reply, blocks: result.blocks }) : tell(result.reply));
       if (result.sent) await announceAndTell(deps, result.sent.prepared, result.sent.kudos, tell);
     },
     () => tell("Sorry, something went wrong. Please try again."),
@@ -314,7 +332,7 @@ export async function handleSlashCommand(deps: SlackHandlerDeps, params: URLSear
   if (!answer.inTime) return ephemeral(STILL_SENDING_TEXT);
   const result = answer.result;
   if (result.sent) deferAnnounce(deps, result.sent.prepared, result.sent.kudos, tell);
-  return result.reply === null ? ack() : ephemeral(result.reply);
+  return result.reply === null ? ack() : ephemeral(result.reply, result.blocks);
 }
 
 interface InteractionPayload {
@@ -324,6 +342,8 @@ interface InteractionPayload {
   user?: { id: string };
   channel?: { id: string };
   message?: { user?: string; ts?: string };
+  /** block_actions on a message: where an ephemeral reply (or a replacement) goes. */
+  response_url?: string;
   view?: KudosModalView;
   /** block_actions: what was clicked. */
   actions?: { action_id?: string; block_id?: string; value?: string; selected_option?: { value?: string } | null }[];
@@ -374,6 +394,32 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
     // Answer Slack right away; the redraw happens after the response.
     if (templateId && view.id && userId) deps.defer(() => updateFormForTemplate(deps, userId, { ...view, id: view.id! }, templateId));
     return ack();
+  }
+
+  // Approve / Decline / Mark redeemed on the admins' DMs, Cancel request on the requester's.
+  if (payload.type === "block_actions" && !payload.view) {
+    const handled = handleRedemptionButton(deps, payload);
+    if (handled) return handled;
+    // "Redeem" on /kudos-prizes, "Redeem another reward" on a DM: the modal opens now (the
+    // trigger id lasts 3 seconds).
+    const action = payload.actions?.[0];
+    if (isRedeemOpen(action?.action_id) && userId) {
+      await openRedeemModal(deps, { slackUserId: userId, triggerId: payload.trigger_id ?? "", prizeId: action?.value || null });
+      return ack();
+    }
+  }
+
+  // A prize picked in the redeem modal: answered at once, redrawn with its fields after.
+  if (payload.type === "block_actions" && payload.view?.callback_id === REDEEM_MODAL_CALLBACK_ID) {
+    const view = payload.view;
+    if (payload.actions?.[0]?.action_id === PRIZE_SELECT && userId) deps.defer(() => redrawRedeemModal(deps, userId, view));
+    return ack();
+  }
+  if (payload.type === "view_submission" && payload.view?.callback_id === REDEEM_MODAL_CALLBACK_ID && userId) {
+    return submitRedeemModal(deps, userId, payload.view);
+  }
+  if (payload.type === "view_submission" && payload.view?.callback_id === REDEEM_CONFIRM_CALLBACK_ID && userId) {
+    return placeFromSlack(deps, userId, payload.view);
   }
 
   if (payload.type === "view_submission" && payload.view?.callback_id === KUDOS_MODAL_CALLBACK_ID) {

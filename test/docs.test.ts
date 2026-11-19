@@ -75,6 +75,11 @@ describe("vercel.json crons", () => {
     expect(config.git?.deploymentEnabled?.["feat/kudos-cmd-menu"]).toBe(false);
   });
 
+  it("the Slack approvals branch never deploys on its own either", () => {
+    const config = JSON.parse(read("vercel.json")) as { git?: { deploymentEnabled?: Record<string, boolean> } };
+    expect(config.git?.deploymentEnabled?.["feat/kudos-slack-approve"]).toBe(false);
+  });
+
   it("the super admins migration is documented for staging (README, supabase/README.md) and in CLAUDE.md", () => {
     const file = "20261117000200_kudos_super_admins.sql";
     expect(existsSync(path.join(root, "supabase", "migrations", file))).toBe(true);
@@ -83,6 +88,32 @@ describe("vercel.json crons", () => {
     expect(read("README.md")).toContain("### Super admins");
     expect(read("supabase/README.md")).toContain(file);
     expect(read("CLAUDE.md")).toContain("is_super_admin");
+  });
+
+  it("the Slack approvals migrations are documented for staging, in order (README, supabase/README.md), with no Slack app change", () => {
+    const files = [
+      "20261119000100_kudos_slack_approvals.sql",
+      "20261119000200_kudos_cancel_redemption.sql",
+      "20261119000300_kudos_custom_amounts.sql",
+      "20261119000400_kudos_approval_modes.sql",
+      "20261119000500_kudos_low_balance.sql",
+    ];
+    const readme = read("README.md");
+    const section = readme.slice(readme.indexOf("## Turning on Slack approvals, any-amount gift cards and the rest for staging (Avi)"));
+    expect(section.length).toBeLessThan(readme.length);
+    let last = -1;
+    for (const file of files) {
+      expect(existsSync(path.join(root, "supabase", "migrations", file))).toBe(true);
+      expect(section.indexOf(file), file).toBeGreaterThan(last);
+      last = section.indexOf(file);
+      expect(read("supabase/README.md")).toContain(file);
+    }
+    expect(section).toContain("The Slack app doesn't need to change");
+    for (const heading of ["### Approving in Slack", "### Redeeming in Slack", "### Any-amount gift cards", "### Approval modes", "### Low balance alert"]) {
+      expect(readme).toContain(heading);
+    }
+    expect(read("CLAUDE.md")).toContain("kudos_act_on_redemption()");
+    expect(read("CLAUDE.md")).toContain("redemption_approval_mode");
   });
 
   it("the roles and giving mode migration is documented for staging (README, supabase/README.md) and in CLAUDE.md", () => {

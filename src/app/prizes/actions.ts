@@ -5,13 +5,14 @@ import { after } from "next/server";
 import { redirect } from "next/navigation";
 import type { CheckoutResult } from "@/components/shop/CheckoutForm";
 import { getSessionUser } from "@/lib/auth/session";
-import { getNotificationSlack, getPointsWriter, getUserStore } from "@/lib/data";
+import type { ActionResult } from "@/app/admin/actions";
+import { cancelOwnRedemption, getNotificationSlack, getPointsWriter, getUserStore } from "@/lib/data";
 import { PointsRuleError } from "@/lib/data/store";
 import type { ShippingAddress } from "@/lib/domain/types";
+import { amountProblem, checkAnswers, isAnyAmount, parseAmount, pointsForAmount, questionsOf } from "@/lib/points/amounts";
 import { findOption, parseShipping, requiresShipping, SHIPPING_FIELDS } from "@/lib/points/catalogue";
 import { balanceOf, checkRedeem } from "@/lib/points/math";
-import { autoApproval, autoApproveGiftCard } from "@/lib/redemptions/auto-approve";
-import { notifyAdminsOfRequest } from "@/lib/redemptions/notify";
+import { afterCancel, CANCEL_NOT_YOURS_TEXT, handleNewRequest, notCancelledText } from "@/lib/redemptions/approvals";
 
 const text = (formData: FormData, name: string) => formData.get(name)?.toString() ?? "";
 
@@ -49,9 +50,28 @@ export async function requestRedemptionAction(_prev: CheckoutResult, formData: F
 
   const prize = await store.getPrize(text(formData, "prizeId"));
   if (!prize || !prize.isPublished || prize.isArchived) return { ok: false, message: "That prize isn't available anymore." };
-  const option = findOption(prize, text(formData, "optionId") || null);
-  if (!option) return { ok: false, message: prize.type === "gift_card" ? "Pick an amount first." : "Pick a size and color first." };
-  if (option.stock !== null && option.stock <= 0) return refuse("Sorry, that one just ran out of stock.");
+  // Any-amount gift cards: the typed amount, priced here only for a friendlier message (the
+  // database prices it again; nothing the browser says it costs is used).
+  let amountCents: number | null = null;
+  let cost: number;
+  let option: ReturnType<typeof findOption> = null;
+  if (isAnyAmount(prize)) {
+    amountCents = parseAmount(text(formData, "amount"));
+    const { dollarsPerPoint } = config;
+    const problem = amountProblem(prize, amountCents, dollarsPerPoint);
+    if (problem) return { ok: false, message: `${problem}.` };
+    cost = pointsForAmount(amountCents!, dollarsPerPoint)!;
+  } else {
+    option = findOption(prize, text(formData, "optionId") || null);
+    if (!option) return { ok: false, message: prize.type === "gift_card" ? "Pick an amount first." : "Pick a size and color first." };
+    if (option.stock !== null && option.stock <= 0) return refuse("Sorry, that one just ran out of stock.");
+    cost = option.pointCost;
+  }
+  const answers = checkAnswers(
+    questionsOf(prize),
+    questionsOf(prize).map((q, i) => ({ label: q.label, value: text(formData, `answer.${i}`) })),
+  );
+  if (!answers.ok) return { ok: false, message: `${answers.message}.` };
 
   let shipping: ShippingAddress | null = null;
   if (requiresShipping(prize)) {
@@ -61,7 +81,7 @@ export async function requestRedemptionAction(_prev: CheckoutResult, formData: F
   }
 
   const balance = balanceOf(await store.listLedger({ personId: me.id }), me.id);
-  const check = checkRedeem({ pointsEnabled: config.pointsEnabled, available: balance.available, cost: option.pointCost });
+  const check = checkRedeem({ pointsEnabled: config.pointsEnabled, available: balance.available, cost });
   if (!check.ok) return refuse(check.message);
 
   const writer = await getPointsWriter();
@@ -71,32 +91,25 @@ export async function requestRedemptionAction(_prev: CheckoutResult, formData: F
     const { redemption, created } = await writer.placeRedemption({
       personId: me.id,
       prizeId: prize.id,
-      denominationId: option.kind === "denomination" ? option.id : null,
-      variantId: option.kind === "variant" ? option.id : null,
+      denominationId: option?.kind === "denomination" ? option.id : null,
+      variantId: option?.kind === "variant" ? option.id : null,
       shipping,
       requestKey,
+      amount: amountCents === null ? null : amountCents / 100,
+      answers: answers.answers,
     });
     redemptionId = redemption.id;
-    // A repeat of the same checkout: the first call already notified the admins and, if it was
-    // on, started auto-approve. Only a new redemption does either, so each runs once.
+    // A repeat of the same checkout: the first call already sent the DMs and, in an automatic
+    // approval mode, approved it. Only a new redemption does either, so each runs once.
     repeat = !created;
-    const slack = getNotificationSlack();
-    // Auto-approve gift cards (Settings): ordered from Tremendous right after the response, or,
-    // with Tremendous off, left for an admin as before (and the notice says why).
-    const auto = repeat ? ({ on: false, reason: null } as const) : autoApproval(await writer.getSettings(), prize);
-    const note = auto.on ? "Auto-approved: Kudos is ordering it from Tremendous and will send them the link." : auto.reason;
-    if (!repeat && (slack || auto.on)) {
+    if (!repeat) {
+      const slack = getNotificationSlack();
+      // After the response: the requester's DM, the approval mode, and the admins' DMs.
       after(async () => {
-        if (slack) {
-          const result = await notifyAdminsOfRequest({ store: writer, slack }, redemption, note);
-          if (result.errors.length > 0) console.error("new request notice errors", redemption.id, result.errors);
-        }
-        if (auto.on) {
-          try {
-            await autoApproveGiftCard({ store: writer, slack }, redemption);
-          } catch (error) {
-            console.error("auto-approve failed", redemption.id, error instanceof Error ? error.name : typeof error);
-          }
+        try {
+          await handleNewRequest({ store: writer, slack }, redemption, prize);
+        } catch (error) {
+          console.error("new request follow-up failed", redemption.id, error instanceof Error ? error.name : typeof error);
         }
       });
     }
@@ -111,4 +124,43 @@ export async function requestRedemptionAction(_prev: CheckoutResult, formData: F
     revalidatePath("/redemptions");
   }
   redirect(`/redemptions/${redemptionId}?placed=1`);
+}
+
+/**
+ * "Cancel request" on the requester's own redemption page, while it still waits for an admin: the
+ * held points and any reserved stock go back once (kudos_cancel_redemption(), under their own
+ * session where there is one), and every admin's Slack message about it says it was cancelled.
+ */
+export async function cancelRedemptionAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  const user = await getSessionUser();
+  if (!user?.email || !user.emailVerified) return { ok: false, message: "Please sign in first." };
+  const store = await getUserStore();
+  const me = await store.getPersonByEmail(user.email);
+  if (!me?.isActive) return { ok: false, message: CANCEL_NOT_YOURS_TEXT };
+  const id = text(formData, "id");
+  let result;
+  try {
+    result = await cancelOwnRedemption(id, me.id);
+  } catch (error) {
+    if (error instanceof PointsRuleError) return { ok: false, message: `${error.message.replace(/\.$/, "")}.` };
+    console.error("cancel failed", error instanceof Error ? error.message : error);
+    return { ok: false, message: "Something went wrong cancelling it. Please try again." };
+  }
+  revalidatePath("/redemptions");
+  revalidatePath(`/redemptions/${id}`);
+  revalidatePath("/prizes");
+  revalidatePath("/admin/redemptions");
+  if (!result.cancelled) return { ok: false, message: notCancelledText(result.redemption) };
+  const slack = getNotificationSlack();
+  if (slack) {
+    const writer = await getPointsWriter();
+    after(async () => {
+      try {
+        await afterCancel({ store: writer, slack }, result.redemption);
+      } catch (error) {
+        console.error("admin message update failed", id, error instanceof Error ? error.name : typeof error);
+      }
+    });
+  }
+  return { ok: true, message: `Cancelled. ${result.redemption.points.toLocaleString("en-US")} points are back in your balance.` };
 }

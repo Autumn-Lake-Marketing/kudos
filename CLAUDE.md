@@ -58,9 +58,10 @@ lists, nothing from its "Out of scope".
   transactionally and `MemoryStore` mirrors them for tests and demo mode.
 - Ledger, redemption and stock writes go through `service_role`-only Postgres functions, called
   server-side only after the caller is checked (Slack signature, signed-in member, or admin).
-  Checkout calls `request_redemption_once()` with the page's one-time key (one checkout, one
-  redemption; the same prize again within 60s is refused); only a newly created redemption
-  notifies admins or starts auto-approve. Bulk points use `adjust_points_bulk()` (all or nothing).
+  Checkout (web and the Slack redeem modal) calls `kudos_request_redemption()` with a one-time
+  key (one checkout, one redemption; the same prize again within 60s is refused; it also checks
+  and prices any-amount gift cards and redeem-time answers); only a newly created redemption runs
+  `handleNewRequest()` (DMs, approval mode). Bulk points use `adjust_points_bulk()` (all or nothing).
 - Effective giving: a missing company default means on / monthly, never off (only an explicit
   switch turns giving off). Slack surfaces pass the settings row to `pointsSnapshot()` /
   `givingFor()`, so `/kudos-balance`, the form's picker and help agree.
@@ -156,3 +157,25 @@ lists, nothing from its "Out of scope".
 - Gift card codes are sealed with `sealGiftCode()` / read with `openGiftCode()`
   (`src/lib/points/gift-codes.ts`, `KUDOS_GIFT_CODE_KEY`); an unreadable one is never shown or
   sent. CSV exports never include street, postal code or phone.
+- Redemption approvals (`src/lib/redemptions/approvals.ts`, `notify.ts`): a request still
+  `requested` is approved or declined only through `kudos_act_on_redemption()` (row lock; a second
+  click gets `acted: false` + who acted), from Slack buttons and the site alike. Every admin
+  message about a request is saved in `redemption_admin_messages` and redrawn with
+  `refreshAdminMessages()` after any change. Who gets them and who may click: `listRedemptionAdmins()`
+  / `redemptionAdminBySlackId()` (owners, or a counted admin / super admin role with an email;
+  never members, guests or bots), checked before any write. Slack clicks are acked at once and
+  handled in `defer()`; replies go through `response_url`.
+- Approval modes: `settings.redemption_approval_mode` (`manual` / `auto_notify` / `auto_silent`;
+  `approvalPlan()`), changed only by super admins and owners (`saveRedemptionSettingsAction`,
+  `settings_giving_guard`). `gift_card_approval` is no longer read. Gift cards auto-approve only
+  while Tremendous is on.
+- Any-amount gift cards: `prizes.amount_mode = 'any'` with a range and a prize-level
+  `tremendous_product_id`; points = ceil(amount ÷ `dollars_per_point`) (`pointsForAmount()` in
+  `src/lib/points/amounts.ts`, integer maths; the database prices it again). Redeem-time questions
+  are `prizes.questions`, answers `redemptions.answers` (`checkAnswers()` mirrors the database).
+- Cancel: status `cancelled`, only by the requester while `requested`, through
+  `kudos_cancel_redemption()` (their session) or `kudos_cancel_redemption_for()` (service role,
+  verified Slack user / demo); refund and restock once.
+- Low balance alert: `checkLowBalance()` (`src/lib/redemptions/balance.ts`) after gift card orders
+  and in the daily cron; `kudos_low_balance_check()` alerts once per drop below
+  `settings.low_balance_threshold`. Never with Tremendous off.

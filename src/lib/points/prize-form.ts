@@ -8,6 +8,7 @@
 import type { Prize, PrizeCategory, PrizeType } from "@/lib/domain/types";
 import { MAX_DENOMINATION_CENTS, type DenominationInput, type PrizeInput, type VariantInput } from "@/lib/data/store";
 import { normalizeProductId, TREMENDOUS_ID } from "@/lib/fulfillment/tremendous/config";
+import { parseQuestions } from "./amounts";
 import { CATEGORIES, categoryForType, PRIZE_TYPES } from "./catalogue";
 
 export const DENOMINATION_ROWS = 6;
@@ -110,9 +111,27 @@ export function parsePrizeForm(type: PrizeType, read: FormReader): PrizeFormResu
   }
 
   const denominations: DenominationInput[] = [];
+  // Gift cards: fixed amounts (listed) or any amount in a range (new gift cards default to it).
+  let amount: Pick<PrizeInput, "amountMode" | "amountMinCents" | "amountMaxCents" | "tremendousProductId"> = {};
   if (type === "gift_card") {
     const picked = normalizeProductId(read("catalogProduct"));
     if (picked && !TREMENDOUS_ID.test(picked)) return { ok: false, message: "Pick the gift card from the catalog again (that product ID isn't valid)." };
+    const mode = read("amountMode").trim() || "fixed";
+    if (mode !== "fixed" && mode !== "any") return { ok: false, message: "Pick fixed amounts or any amount." };
+    if (mode === "any") {
+      const minText = read("amountMin").trim();
+      const maxText = read("amountMax").trim();
+      const min = minText ? parseDollars(minText) : null;
+      const max = maxText ? parseDollars(maxText) : null;
+      if ((minText && min === null) || (maxText && max === null)) return { ok: false, message: "The smallest and largest amounts are dollar values like 5 or 12.50 (up to $1,000,000)." };
+      if (min !== null && max !== null && min > max) return { ok: false, message: "The smallest amount can't be more than the largest." };
+      const typed = normalizeProductId(read("anyProduct"));
+      if (typed && !TREMENDOUS_ID.test(typed)) return { ok: false, message: "A Tremendous product ID is 4 to 20 letters and digits (e.g. ABCD1234), or leave it empty." };
+      // Empty range ends are filled from the catalog when the prize is saved (savePrizeAction).
+      amount = { amountMode: "any", amountMinCents: min, amountMaxCents: max, ...(typed || picked ? { tremendousProductId: typed ?? picked } : {}) };
+    } else {
+      amount = { amountMode: "fixed" };
+    }
     for (let i = 0; i < DENOMINATION_ROWS; i++) {
       const amount = read(`denom.${i}.amount`).trim();
       const points = read(`denom.${i}.points`).trim();
@@ -133,7 +152,14 @@ export function parsePrizeForm(type: PrizeType, read: FormReader): PrizeFormResu
       const id = read(`denom.${i}.id`).trim();
       denominations.push({ ...(id ? { id } : {}), valueCents, pointCost: pointCostN, isActive: true, tremendousProductId: product ?? picked });
     }
-    if (denominations.length === 0) return { ok: false, message: "Add at least one gift card amount with its point cost." };
+    if (denominations.length === 0 && amount.amountMode !== "any") return { ok: false, message: "Add at least one gift card amount with its point cost." };
+  }
+
+  let questions: PrizeInput["questions"];
+  if (type === "custom") {
+    const parsed = parseQuestions(read);
+    if (!parsed.ok) return parsed;
+    questions = parsed.questions;
   }
 
   const variants: VariantInput[] = [];
@@ -194,6 +220,8 @@ export function parsePrizeForm(type: PrizeType, read: FormReader): PrizeFormResu
       sortOrder,
       denominations,
       variants,
+      ...amount,
+      ...(questions !== undefined ? { questions } : {}),
     },
   };
 }
@@ -217,6 +245,7 @@ export function prizeInputOf(prize: Prize): PrizeInput {
     variants: prize.variants
       .filter((v) => v.isActive)
       .map((v) => ({ id: v.id, size: v.size, color: v.color, stock: v.stock, stockWas: v.stock, isActive: true })),
+    // Left out: kept as saved (amount mode, range, product, questions).
   };
 }
 
@@ -237,6 +266,11 @@ export function duplicatePrizeInput(prize: Prize): PrizeInput {
       .filter((d) => d.isActive)
       .map((d) => ({ valueCents: d.valueCents, pointCost: d.pointCost, isActive: true, tremendousProductId: d.tremendousProductId })),
     variants: prize.variants.filter((v) => v.isActive).map((v) => ({ size: v.size, color: v.color, stock: v.stock, isActive: true })),
+    amountMode: prize.amountMode ?? "fixed",
+    amountMinCents: prize.amountMinCents ?? null,
+    amountMaxCents: prize.amountMaxCents ?? null,
+    tremendousProductId: prize.tremendousProductId ?? null,
+    questions: prize.questions ?? [],
   };
 }
 

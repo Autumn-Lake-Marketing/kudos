@@ -33,7 +33,8 @@ describe("roles and giving mode migration (static)", () => {
     expect(MIGRATION.file).toMatch(/^\d{14}_kudos_roles_and_giving_mode\.sql$/);
     const files = MIGRATIONS.map((m) => m.file);
     expect(files.indexOf(MIGRATION.file)).toBeGreaterThan(files.indexOf("20261117000200_kudos_super_admins.sql"));
-    expect(files.at(-1)).toBe(MIGRATION.file);
+    // Later builds add migrations after it (the Slack approvals ones, 20261119…).
+    expect(files.filter((f) => f > MIGRATION.file).every((f) => /^20261119\d{6}_kudos_\w+\.sql$/.test(f))).toBe(true);
   });
 
   it("is safe to run twice: columns and checks are added only if missing", () => {
@@ -218,6 +219,8 @@ describe("roles and giving mode in Postgres (PGlite)", () => {
         allowance_period: "monthly",
         allowance_reset_at: null,
         giving_mode: "admins_only",
+        // Added by the custom amounts migration (the point value prices any-amount gift cards).
+        dollars_per_point: "0.1000",
       });
       // Still nothing for someone who isn't a member.
       await actAs(db, "stranger@example.com");

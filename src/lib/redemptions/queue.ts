@@ -6,7 +6,7 @@
  *   Needs action: an admin has to do something (approve or decline, order it, retry or check a
  *                 vendor order, add a code, send a link that didn't go out)
  *   In progress:  waiting on someone else (a vendor order being placed, an order on its way)
- *   Done:         delivered or declined
+ *   Done:         delivered, declined or cancelled
  */
 import type { Prize, Redemption, RedemptionStatus } from "@/lib/domain/types";
 import { MANUAL_NOTE, REDEEM_LABEL, REDEMPTION_STATUSES, redeemsInOneStep } from "@/lib/points/redemptions";
@@ -39,7 +39,7 @@ function vendorOrderOpen(r: QueueRedemption): boolean {
 }
 
 export function queueStage(r: QueueRedemption): QueueStage {
-  if (r.status === "delivered" || r.status === "declined") return "done";
+  if (r.status === "delivered" || r.status === "declined" || r.status === "cancelled") return "done";
   if (r.status === "requested") return "needs-action";
   if (r.status === "approved") return vendorOrderOpen(r) && r.providerStatus === "pending" ? "in-progress" : "needs-action";
   if (awaitsLinkDelivery(r)) return "needs-action";

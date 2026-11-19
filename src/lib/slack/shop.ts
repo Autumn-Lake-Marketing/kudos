@@ -1,14 +1,15 @@
 /** `/kudos-balance` and `/kudos-prizes` (or `/kudos balance` / `/kudos prizes`): what you can give, what you can spend, and the shop. */
 import { appLink, appTimezone } from "@/lib/config";
 import type { KudosStore } from "@/lib/data/store";
+import type { Prize } from "@/lib/domain/types";
 import { ensurePeople } from "@/lib/people/sync";
-import { isInStock, minCost } from "@/lib/points/catalogue";
+import { isInStock, minCost, requiresShipping } from "@/lib/points/catalogue";
 import { periodPhrase, UNLIMITED_GIVING_TEXT } from "@/lib/points/giving";
 import { pointsPhrase } from "@/lib/points/math";
 import { pointsSnapshot } from "@/lib/points/service";
 import { formatCalendarDate } from "@/lib/time/zoned";
-import type { SlackClient } from "./client";
-import { SLASH_COMMAND } from "./ids";
+import type { Block, SlackClient } from "./client";
+import { REDEEM_OPEN_ACTION_ID, SLASH_COMMAND } from "./ids";
 import { escapeMrkdwn } from "./mrkdwn";
 
 export const PRIZES_LISTED = 5;
@@ -28,12 +29,34 @@ export async function pointsReply(
   kind: "balance" | "prizes",
   now: Date = new Date(),
 ): Promise<string> {
+  return (await pointsReplyParts(deps, slackUserId, kind, now)).text;
+}
+
+/**
+ * `/kudos-prizes` with buttons: the same text, then "Redeem" for the prizes it lists that can be
+ * redeemed in Slack (not things that ship) and "Redeem a reward", which open the redeem modal.
+ */
+export async function prizesReply(deps: { store: KudosStore; slack: SlackClient }, slackUserId: string, now: Date = new Date()): Promise<{ text: string; blocks?: Block[] }> {
+  const { text, listed } = await pointsReplyParts(deps, slackUserId, "prizes", now);
+  const buttons = redeemButtons(listed.filter((p) => !requiresShipping(p)));
+  if (buttons.length === 0) return { text };
+  return { text, blocks: [{ type: "section", text: { type: "mrkdwn", text: text.slice(0, 3000) } }, ...buttons] };
+}
+
+async function pointsReplyParts(
+  deps: { store: KudosStore; slack: SlackClient },
+  slackUserId: string,
+  kind: "balance" | "prizes",
+  now: Date,
+): Promise<{ text: string; listed: Prize[] }> {
+  const none = (text: string) => ({ text, listed: [] });
   const settings = await deps.store.getSettings();
-  if (!settings.pointsEnabled) return POINTS_OFF_TEXT;
+  if (!settings.pointsEnabled) return none(POINTS_OFF_TEXT);
   const me = (await ensurePeople(deps, [slackUserId])).get(slackUserId);
-  if (!me) return "We couldn't find your Slack profile. Please try again.";
+  if (!me) return none("We couldn't find your Slack profile. Please try again.");
   // A guest or someone from another organization (never saved, or saved as a guest).
-  if (!me.id || me.isGuest) return OUTSIDER_POINTS_TEXT;
+  if (!me.id || me.isGuest) return none(OUTSIDER_POINTS_TEXT);
+  const listed: Prize[] = [];
 
   const { allowance, balance, received } = await pointsSnapshot(deps.store, me.id, now, appTimezone(), settings);
   const lines = ["*Your points* :gem:"];
@@ -49,7 +72,7 @@ export async function pointsReply(
 
   if (kind === "prizes") {
     const prizes = (await deps.store.listPrizes()).filter(isInStock);
-    const priced = prizes.map((p) => ({ prize: p, cost: minCost(p) ?? 0 })).sort((a, b) => a.cost - b.cost);
+    const priced = prizes.map((p) => ({ prize: p, cost: minCost(p, settings.dollarsPerPoint) ?? 0 })).sort((a, b) => a.cost - b.cost);
     const affordable = priced.filter((p) => p.cost <= balance.available);
     lines.push("");
     if (priced.length === 0) {
@@ -62,6 +85,7 @@ export async function pointsReply(
       for (const { prize, cost } of affordable.slice(0, PRIZES_LISTED)) {
         const from = prize.type === "gift_card" || prize.variants.length > 0 ? "from " : "";
         lines.push(`• ${escapeMrkdwn(prize.name)} · ${from}${pointsPhrase(cost)}`);
+        listed.push(prize);
       }
       const more = priced.length - Math.min(affordable.length, PRIZES_LISTED);
       if (more > 0) lines.push(`…and ${more} more in the shop.`);
@@ -69,5 +93,28 @@ export async function pointsReply(
   }
 
   lines.push("", shopLine());
-  return lines.join("\n");
+  return { text: lines.join("\n"), listed };
 }
+
+const plain = (text: string) => ({ type: "plain_text" as const, text: text.slice(0, 75), emoji: true });
+
+/** "Redeem" buttons for /kudos-prizes (one per listed prize, plus "Redeem a reward"). */
+export function redeemButtons(prizes: readonly Prize[]): Block[] {
+  if (prizes.length === 0) return [];
+  return [
+    {
+      type: "actions",
+      block_id: "redeem_buttons",
+      elements: [
+        ...prizes.slice(0, 4).map((p) => ({ type: "button", text: plain(`Redeem: ${p.name}`.slice(0, 75)), action_id: `${REDEEM_OPEN_ACTION_ID}:${p.id}`.slice(0, 255), value: p.id })),
+        { type: "button", text: plain("Redeem a reward"), action_id: REDEEM_OPEN_ACTION_ID, value: "", style: "primary" },
+      ],
+    },
+  ];
+}
+
+/** Whether an action id is one of the "Redeem" buttons. */
+export function isRedeemOpen(actionId: string | undefined): boolean {
+  return actionId === REDEEM_OPEN_ACTION_ID || Boolean(actionId?.startsWith(`${REDEEM_OPEN_ACTION_ID}:`));
+}
+

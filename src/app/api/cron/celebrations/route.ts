@@ -1,17 +1,34 @@
 import { runDailyCelebrations } from "@/lib/celebrations/run";
 import { appTimezone } from "@/lib/config";
 import { isAuthorizedCronRequest, unauthorizedCron } from "@/lib/cron/auth";
+import { checkLowBalance } from "@/lib/redemptions/balance";
 import { getSlackDeps } from "@/lib/slack/deps";
 
 export const dynamic = "force-dynamic";
 
-/** Vercel Cron: daily birthdays and work anniversaries (see vercel.json). */
+/**
+ * Vercel Cron: daily birthdays and work anniversaries (see vercel.json), then the Tremendous
+ * low balance check (one DM to admins per drop below the threshold; nothing while Tremendous is
+ * off or no threshold is set). A failed balance check never fails the celebrations.
+ */
 export async function GET(request: Request) {
   if (!isAuthorizedCronRequest(request)) return unauthorizedCron();
+  const deps = getSlackDeps();
+  let result: Awaited<ReturnType<typeof runDailyCelebrations>>;
   try {
-    return Response.json(await runDailyCelebrations(getSlackDeps(), { now: new Date(), timeZone: appTimezone() }));
+    result = await runDailyCelebrations(deps, { now: new Date(), timeZone: appTimezone() });
   } catch (error) {
     console.error("celebrations failed", error);
     return Response.json({ status: "error", detail: "Celebrations failed; see logs." }, { status: 500 });
   }
+  let lowBalance: string;
+  try {
+    const checked = await checkLowBalance(deps);
+    if (checked.errors.length > 0) console.error("low balance alert errors", checked.errors);
+    lowBalance = checked.check;
+  } catch (error) {
+    console.error("low balance check failed", error instanceof Error ? error.name : typeof error);
+    lowBalance = "error";
+  }
+  return Response.json({ ...result, lowBalance });
 }

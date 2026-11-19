@@ -14,7 +14,7 @@ export interface FakeLedgerEntry extends Omit<LedgerEntry, "createdAt"> {
   minutesAgo: number;
 }
 
-type RedemptionTimes = "requestedAt" | "approvedAt" | "orderedAt" | "shippedAt" | "deliveredAt" | "declinedAt";
+type RedemptionTimes = "requestedAt" | "approvedAt" | "orderedAt" | "shippedAt" | "deliveredAt" | "declinedAt" | "cancelledAt";
 export interface FakeRedemption extends Omit<Redemption, RedemptionTimes> {
   /** Minutes ago for each status the redemption has reached. */
   minutesAgo: Partial<Record<RedemptionStatus, number>>;

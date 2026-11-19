@@ -65,6 +65,7 @@ function redemption(extra: Partial<Redemption> = {}): Redemption {
     shippedAt: null,
     deliveredAt: null,
     declinedAt: null,
+    cancelledAt: null,
     ...extra,
   };
 }

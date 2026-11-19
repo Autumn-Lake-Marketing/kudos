@@ -90,16 +90,25 @@ export interface Settings {
   leaderboardEnabled: boolean;
   /** Budget estimate only: what one point is worth in US dollars. */
   dollarsPerPoint: number;
-  /** Where new redemption requests are announced; null = DM each admin. */
+  /** Also announce new redemption requests here (admins always get a DM each); null = DMs only. */
   fulfillmentChannelId: string | null;
-  /** manual: an admin approves every request. auto: gift cards are approved and ordered from Tremendous right away (while it's on). */
-  giftCardApproval: GiftCardApproval;
+  /**
+   * How prize requests are approved (super admins and owners only). manual: an admin approves or
+   * declines each one (Slack DM buttons or the site). auto_notify: approved right away and admins
+   * are told. auto_silent: approved right away, no admin DM. Gift cards auto-approve only while
+   * Tremendous ordering is on; other prizes wait, approved, for "Mark redeemed".
+   */
+  redemptionApprovalMode: RedemptionApprovalMode;
+  /** Alert admins when the Tremendous funding balance drops below this many US dollars (null = off; super admins only). */
+  lowBalanceThreshold: number | null;
+  /** When admins were last told it went below (null = armed: the next drop alerts). */
+  lowBalanceAlertedAt: Date | null;
 }
 
 /** How often a giving allowance resets: calendar periods in KUDOS_TIMEZONE, or only by an admin. */
 export type AllowancePeriod = "weekly" | "biweekly" | "monthly" | "quarterly" | "manual";
 
-export type GiftCardApproval = "manual" | "auto";
+export type RedemptionApprovalMode = "manual" | "auto_notify" | "auto_silent";
 
 /** The company giving mode (Admin > Settings, super admins only). */
 export type GivingMode = "everyone" | "admins_only";
@@ -114,7 +123,7 @@ export type KudosRole = "member" | "admin" | "super_admin";
 /** The points settings every signed-in teammate may read (the rest of Settings is admin-only). */
 export type PointsConfig = Pick<
   Settings,
-  "pointsEnabled" | "monthlyAllowance" | "pointOptions" | "leaderboardEnabled" | "givingEnabledDefault" | "allowancePeriod" | "allowanceResetAt" | "givingMode"
+  "pointsEnabled" | "monthlyAllowance" | "pointOptions" | "leaderboardEnabled" | "givingEnabledDefault" | "allowancePeriod" | "allowanceResetAt" | "givingMode" | "dollarsPerPoint"
 >;
 
 /** A super admin's giving settings and role for one person (null = the company default). */
@@ -206,6 +215,22 @@ export interface PrizeImage {
   sortOrder: number;
 }
 
+/** Gift cards: the listed amounts (fixed), or any amount in a range the redeemer types. */
+export type AmountMode = "fixed" | "any";
+
+/** A question a prize asks when it's redeemed (a size, a colour). No choices = free text. */
+export interface PrizeQuestion {
+  label: string;
+  choices: string[];
+  required: boolean;
+}
+
+/** One answer to a prize question, saved on the redemption. */
+export interface RedemptionAnswer {
+  label: string;
+  value: string;
+}
+
 export interface Prize {
   id: string;
   type: PrizeType;
@@ -227,14 +252,25 @@ export interface Prize {
   variants: PrizeVariant[];
   images: PrizeImage[];
   createdAt: Date;
+  /** Gift cards: fixed (missing = fixed) or any amount from amountMinCents to amountMaxCents. */
+  amountMode?: AmountMode;
+  amountMinCents?: number | null;
+  amountMaxCents?: number | null;
+  /** Any-amount gift cards: the Tremendous product every amount is bought as. */
+  tremendousProductId?: string | null;
+  /** Asked when it's redeemed (custom prizes; up to 3). Missing = none. */
+  questions?: PrizeQuestion[];
 }
 
 // ---------------------------------------------------------------------------
 // Redemptions
 // ---------------------------------------------------------------------------
 
-/** requested → approved → ordered → shipped → delivered, or declined from requested/approved. */
-export type RedemptionStatus = "requested" | "approved" | "ordered" | "shipped" | "delivered" | "declined";
+/**
+ * requested → approved → ordered → shipped → delivered, or declined from requested/approved, or
+ * cancelled by the requester while it's requested.
+ */
+export type RedemptionStatus = "requested" | "approved" | "ordered" | "shipped" | "delivered" | "declined" | "cancelled";
 
 export type FulfillmentProviderId = "manual" | "tremendous" | "printful";
 
@@ -286,6 +322,16 @@ export interface Redemption {
   shippedAt: Date | null;
   deliveredAt: Date | null;
   declinedAt: Date | null;
+  /** When the requester cancelled it. */
+  cancelledAt: Date | null;
+  /** Who approved, declined or cancelled it (an admin's email, the auto-approver, "requester"). */
+  decidedBy?: string | null;
+  /** The person who did, when known (Slack shows them as a mention). */
+  decidedByPersonId?: string | null;
+  /** Gift cards: the currency of valueCents ("USD"). */
+  currency?: string | null;
+  /** Answers to the prize's questions (null or missing = none). */
+  answers?: RedemptionAnswer[] | null;
   /** The checkout page's one-time key (null for older requests and seeds). */
   requestKey?: string | null;
   /** Gift cards: the Tremendous product and face value when it was requested (the order buys these). */
