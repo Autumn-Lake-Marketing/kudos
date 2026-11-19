@@ -61,3 +61,17 @@ export async function getAdminDeps(): Promise<{ store: KudosStore; readonly slac
   };
 }
 
+/**
+ * The signed-in requester cancels their own waiting request. With a Supabase session this is
+ * kudos_cancel_redemption() under their own login (the database checks my_person_id() owns it).
+ * Demo mode and the staging open-access stand-in have no session for that, so the person matched
+ * from the sign-in (`personId`, never from the browser) goes to the service-role variant, which
+ * checks the same thing.
+ */
+export async function cancelOwnRedemption(redemptionId: string, personId: string) {
+  if (isDemoMode()) return demoDeps().store.cancelRedemptionFor({ redemptionId, personId });
+  if (isOpenAccess() && isOpenAccessUser(await getSessionUser())) {
+    return new SupabaseStore(createServiceSupabase()).cancelRedemptionFor({ redemptionId, personId });
+  }
+  return new SupabaseStore(await createUserSupabase()).cancelRedemption(redemptionId);
+}

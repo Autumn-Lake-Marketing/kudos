@@ -8,6 +8,7 @@ import { getUserStore } from "@/lib/data";
 import type { Person, Prize, Redemption } from "@/lib/domain/types";
 import { formatDate } from "@/lib/format";
 import { providerFor } from "@/lib/fulfillment/registry";
+import { answersText } from "@/lib/points/amounts";
 import { STATUS_LABELS } from "@/lib/points/redemptions";
 import { autoApproval } from "@/lib/redemptions/auto-approve";
 import {
@@ -81,6 +82,7 @@ function Row({ r, person, prize, timeZone }: { r: Redemption; person: Person | u
           {r.prizeName}
         </Link>
         {r.optionLabel ? <span className="muted"> · {r.optionLabel}</span> : null}
+        {answersText(r.answers) ? <span className="muted small"> · {answersText(r.answers)}</span> : null}
       </td>
       <td className="num">{r.points.toLocaleString("en-US")} pts</td>
       <td>

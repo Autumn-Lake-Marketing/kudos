@@ -84,7 +84,12 @@ export default async function AdminRedemptionPage({ params }: { params: Promise<
       <div className="redemption-detail">
         <section className="card" aria-labelledby="next-title">
           <h2 id="next-title">Next step</h2>
-          {stage === "done" ? <p className="muted">Nothing left to do{r.status === "declined" ? ": it was declined and the points went back." : "."}</p> : null}
+          {stage === "done" ? (
+            <p className="muted">
+              Nothing left to do
+              {r.status === "declined" ? ": it was declined and the points went back." : r.status === "cancelled" ? ": the requester cancelled it and the points went back." : "."}
+            </p>
+          ) : null}
           <RedemptionActions r={r} prize={prize ?? undefined} vendor={vendor} linkBlocker={linkDeliveryBlocker(getNotificationSlack() !== null, person ?? undefined)} />
         </section>
 

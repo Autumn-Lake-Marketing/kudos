@@ -5,13 +5,14 @@ import { after } from "next/server";
 import { redirect } from "next/navigation";
 import type { CheckoutResult } from "@/components/shop/CheckoutForm";
 import { getSessionUser } from "@/lib/auth/session";
-import { getNotificationSlack, getPointsWriter, getUserStore } from "@/lib/data";
+import type { ActionResult } from "@/app/admin/actions";
+import { cancelOwnRedemption, getNotificationSlack, getPointsWriter, getUserStore } from "@/lib/data";
 import { PointsRuleError } from "@/lib/data/store";
 import type { ShippingAddress } from "@/lib/domain/types";
 import { amountProblem, checkAnswers, isAnyAmount, parseAmount, pointsForAmount, questionsOf } from "@/lib/points/amounts";
 import { findOption, parseShipping, requiresShipping, SHIPPING_FIELDS } from "@/lib/points/catalogue";
 import { balanceOf, checkRedeem } from "@/lib/points/math";
-import { handleNewRequest } from "@/lib/redemptions/approvals";
+import { afterCancel, CANCEL_NOT_YOURS_TEXT, handleNewRequest, notCancelledText } from "@/lib/redemptions/approvals";
 
 const text = (formData: FormData, name: string) => formData.get(name)?.toString() ?? "";
 
@@ -123,4 +124,43 @@ export async function requestRedemptionAction(_prev: CheckoutResult, formData: F
     revalidatePath("/redemptions");
   }
   redirect(`/redemptions/${redemptionId}?placed=1`);
+}
+
+/**
+ * "Cancel request" on the requester's own redemption page, while it still waits for an admin: the
+ * held points and any reserved stock go back once (kudos_cancel_redemption(), under their own
+ * session where there is one), and every admin's Slack message about it says it was cancelled.
+ */
+export async function cancelRedemptionAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  const user = await getSessionUser();
+  if (!user?.email || !user.emailVerified) return { ok: false, message: "Please sign in first." };
+  const store = await getUserStore();
+  const me = await store.getPersonByEmail(user.email);
+  if (!me?.isActive) return { ok: false, message: CANCEL_NOT_YOURS_TEXT };
+  const id = text(formData, "id");
+  let result;
+  try {
+    result = await cancelOwnRedemption(id, me.id);
+  } catch (error) {
+    if (error instanceof PointsRuleError) return { ok: false, message: `${error.message.replace(/\.$/, "")}.` };
+    console.error("cancel failed", error instanceof Error ? error.message : error);
+    return { ok: false, message: "Something went wrong cancelling it. Please try again." };
+  }
+  revalidatePath("/redemptions");
+  revalidatePath(`/redemptions/${id}`);
+  revalidatePath("/prizes");
+  revalidatePath("/admin/redemptions");
+  if (!result.cancelled) return { ok: false, message: notCancelledText(result.redemption) };
+  const slack = getNotificationSlack();
+  if (slack) {
+    const writer = await getPointsWriter();
+    after(async () => {
+      try {
+        await afterCancel({ store: writer, slack }, result.redemption);
+      } catch (error) {
+        console.error("admin message update failed", id, error instanceof Error ? error.name : typeof error);
+      }
+    });
+  }
+  return { ok: true, message: `Cancelled. ${result.redemption.points.toLocaleString("en-US")} points are back in your balance.` };
 }

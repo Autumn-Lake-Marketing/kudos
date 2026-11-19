@@ -1580,6 +1580,15 @@ th {
   background: var(--critical-wash);
 }
 
+.status-cancelled {
+  background: var(--surface-muted, var(--critical-wash));
+}
+
+.amount-cost,
+.amount-summary {
+  margin: 0.25rem 0 0.75rem;
+}
+
 .redemption-list {
   list-style: none;
   margin: 0;

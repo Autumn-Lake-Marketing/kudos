@@ -5,6 +5,7 @@ import type { Prize, Redemption, RedemptionStatus } from "@/lib/domain/types";
 import { formatDateTime } from "@/lib/format";
 import { providerForRedemption } from "@/lib/fulfillment/registry";
 import { formatDenomination } from "@/lib/points/catalogue";
+import { answersText } from "@/lib/points/amounts";
 import { MANUAL_NOTE, NEXT_STATUSES, REDEEM_LABEL, redeemsInOneStep } from "@/lib/points/redemptions";
 import { awaitsLinkDelivery } from "@/lib/redemptions/deliver";
 
@@ -247,6 +248,16 @@ export function RedemptionFacts({ r, prize, timeZone }: { r: Redemption; prize: 
   const s = r.shipping;
   return (
     <div className="fulfil-body">
+      {answersText(r.answers) ? (
+        <p className="small">
+          <strong>Their answers:</strong> {answersText(r.answers)}
+        </p>
+      ) : null}
+      {r.decidedBy ? (
+        <p className="small muted">
+          {r.status === "cancelled" ? "Cancelled by the requester" : r.status === "declined" ? `Declined by ${r.decidedBy}` : `Approved by ${r.decidedBy}`}
+        </p>
+      ) : null}
       {s ? (
         <address className="address small">
           <strong>Ship to</strong>
