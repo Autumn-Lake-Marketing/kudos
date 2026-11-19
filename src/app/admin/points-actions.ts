@@ -31,6 +31,7 @@ import {
 } from "@/lib/points/prize-form";
 import { isOneStepRedemption, REDEMPTION_STATUSES } from "@/lib/points/redemptions";
 import { APPROVAL_MODE_LABELS, isApprovalMode, parseThreshold } from "@/lib/redemptions/approval-modes";
+import { checkLowBalance } from "@/lib/redemptions/balance";
 import { awaitsLinkDelivery, deliverGiftCardLink, type DeliveryResult } from "@/lib/redemptions/deliver";
 import { alreadyHandledText, notifyRequester, refreshAdminMessages } from "@/lib/redemptions/notify";
 import type { ActionResult } from "./actions";
@@ -224,6 +225,19 @@ function refreshAfter(writer: KudosStore, redemptionId: string) {
   });
 }
 
+/** After a Tremendous order: check the funding balance against the low balance alert (after the response). */
+function lowBalanceAfter(writer: KudosStore, r: Redemption) {
+  if (r.provider !== "tremendous") return;
+  after(async () => {
+    try {
+      const result = await checkLowBalance({ store: writer, slack: getNotificationSlack() });
+      if (result.errors.length > 0) console.error("low balance alert errors", result.errors);
+    } catch (error) {
+      console.error("low balance check failed", error instanceof Error ? error.name : typeof error);
+    }
+  });
+}
+
 /** DM the requester after the response is sent, if Slack is set up and the status actually moved. */
 function dmAfter(writer: KudosStore, before: RedemptionStatus | null, done: Redemption): boolean {
   const slack = getNotificationSlack();
@@ -311,6 +325,7 @@ export async function transitionRedemptionAction(_prev: ActionResult, formData: 
     } else {
       const done = await fulfil(writer, { redemptionId: id, to, actor: admin.email, note, trackingUrl: tracking.url, giftCardCode, providerRef });
       ({ redemption, dm, delivery } = await deliverOrDm(writer, before, done, admin.email));
+      if (to === "ordered") lowBalanceAfter(writer, redemption);
     }
     refreshAfter(writer, id);
   } catch (error) {
@@ -348,6 +363,7 @@ export async function checkVendorOrderAction(_prev: ActionResult, formData: Form
     const done = await checkVendorOrder(writer, { redemptionId: text(formData, "id"), actor: admin.email });
     ({ redemption, delivery } = await deliverOrDm(writer, "approved", done, admin.email));
     refreshAfter(writer, redemption.id);
+    lowBalanceAfter(writer, redemption);
   } catch (error) {
     revalidateShop();
     return { ok: false, message: errorMessage(error) };
