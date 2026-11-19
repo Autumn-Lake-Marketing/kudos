@@ -1,11 +1,16 @@
 import { getSlackDeps } from "@/lib/slack/deps";
 import { handleInteraction } from "@/lib/slack/handlers";
 import { readVerifiedSlackRequest } from "@/lib/slack/verify";
+import { REDEEM_CONFIRM_CALLBACK_ID, REDEEM_MODAL_CALLBACK_ID } from "@/lib/slack/ids";
+import { noticeModal } from "@/lib/slack/redeem";
 import { readKudosModal } from "@/lib/slack/views";
 
 export const dynamic = "force-dynamic";
 
-/** Interactivity endpoint: message shortcut, template buttons in the form, and modal submissions. */
+/**
+ * Interactivity endpoint: message shortcut, template buttons in the form, modal submissions, the
+ * redemption buttons (Approve / Decline / Mark redeemed / Cancel request) and the redeem modal.
+ */
 export async function POST(request: Request) {
   const verified = await readVerifiedSlackRequest(request);
   if (!verified.ok) return verified.response;
@@ -21,6 +26,10 @@ export async function POST(request: Request) {
     return await handleInteraction(getSlackDeps(), payload);
   } catch (error) {
     console.error("interaction failed", error);
+    const callback = payload.view?.callback_id;
+    if (payload.type === "view_submission" && (callback === REDEEM_MODAL_CALLBACK_ID || callback === REDEEM_CONFIRM_CALLBACK_ID)) {
+      return Response.json({ response_action: "update", view: noticeModal("Redeem a reward", "Sorry, something went wrong. Please try again.") });
+    }
     if (payload.type === "view_submission") {
       // On the message box, wherever it is now (message, or message_<n> after a template click).
       const blockId = readKudosModal(payload.view ?? {}).messageBlockId;
