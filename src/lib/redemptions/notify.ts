@@ -378,20 +378,24 @@ export async function refreshAdminMessages(deps: NotifyDeps, redemptionId: strin
   if (messages.length === 0) return result;
   const r = await deps.store.getRedemption(redemptionId);
   if (!r) return { ...result, errors: ["redemption not found"] };
-  const [requester, decider, prize] = await Promise.all([
-    deps.store.getPerson(r.personId),
-    r.decidedByPersonId ? deps.store.getPerson(r.decidedByPersonId) : Promise.resolve(null),
-    deps.store.getPrize(r.prizeId),
-  ]);
+  const [requester, prize] = await Promise.all([deps.store.getPerson(r.personId), deps.store.getPrize(r.prizeId)]);
+  const deciders = new Map<string, Person | null>();
+  const deciderOf = async (x: Redemption) => {
+    if (!x.decidedByPersonId) return null;
+    if (!deciders.has(x.decidedByPersonId)) deciders.set(x.decidedByPersonId, await deps.store.getPerson(x.decidedByPersonId));
+    return deciders.get(x.decidedByPersonId) ?? null;
+  };
   for (const m of messages) {
     try {
       // Read right before each update, and again after it: if the request moved on while this
-      // update was in flight (another redraw may have finished first), draw it once more, so a
-      // slower redraw never leaves an older state showing (e.g. "approved" after "gift card sent").
+      // update was in flight (another redraw may have finished first), draw it again, until what's
+      // shown matches the request. A slower redraw never leaves an older state showing (e.g.
+      // "approved" after "gift card sent"). The cap only guards against a request that keeps
+      // changing; it settles in a handful of steps.
       let drawn = "";
-      for (let attempt = 0; attempt < 3; attempt++) {
+      for (let attempt = 0; attempt < 10; attempt++) {
         const now = (await deps.store.getRedemption(redemptionId)) ?? r;
-        const message = adminRequestMessage(now, { requester, decider, prize });
+        const message = adminRequestMessage(now, { requester, decider: await deciderOf(now), prize });
         const key = JSON.stringify(message.blocks);
         if (key === drawn) break;
         await deps.slack.updateMessage({ channel: m.channel, ts: m.ts, ...message });

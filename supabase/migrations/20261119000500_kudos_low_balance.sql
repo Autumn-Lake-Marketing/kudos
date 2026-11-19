@@ -90,7 +90,8 @@ begin
     if cfg.low_balance_alerted_at is not null then
       return jsonb_build_object('result', 'below', 'alerted_at', null);
     end if;
-    claimed := date_trunc('milliseconds', now());
+    -- The moment it got the lock (not the transaction's start), so two claims never share a value.
+    claimed := date_trunc('milliseconds', clock_timestamp());
     update public.settings s set low_balance_alerted_at = claimed where s.id;
     return jsonb_build_object('result', 'alert', 'alerted_at', claimed);
   end if;

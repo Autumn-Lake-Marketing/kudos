@@ -350,6 +350,27 @@ describe("admin message updates", () => {
     expect(JSON.stringify(shown.blocks)).not.toContain(MARK_REDEEMED_ACTION_ID);
   });
 
+  it("three changes landing during successive updates still end on the latest state (review r4)", async () => {
+    const w = await world();
+    const r = await request(w, "Team lunch on us");
+    await w.store.actOnRedemption({ redemptionId: r.id, action: "approve", actor: OWNER_EMAIL, actorPersonId: w.people.get("U0OWNER")!.id });
+    const ownerDm = (await w.store.listAdminMessages(r.id)).find((m) => m.channel === "U0OWNER")!;
+    const update = w.slack.updateMessage.bind(w.slack);
+    const steps: ("ordered" | "shipped" | "delivered")[] = ["ordered", "shipped", "delivered"];
+    w.slack.updateMessage = async (message) => {
+      await update(message);
+      // While each update is in flight the request moves on one step.
+      const next = message.channel === ownerDm.channel ? steps.shift() : undefined;
+      if (next) await w.store.transitionRedemption({ redemptionId: r.id, to: next, actor: OWNER_EMAIL });
+    };
+    const { refreshAdminMessages } = await import("@/lib/redemptions/notify");
+    await refreshAdminMessages({ store: w.store, slack: w.slack }, r.id);
+    expect(get(w, r.id).status).toBe("delivered");
+    const shown = JSON.stringify(w.slack.posted.find((p) => p.channel === ownerDm.channel && p.ts === ownerDm.ts)!.blocks);
+    expect(shown).toContain("Redeemed.");
+    expect(shown).toContain("by <@U0OWNER>");
+  });
+
   it("if automatic approval fails before anything is approved, it's handled like manual mode (review r1)", async () => {
     const w = await world();
     w.store.settings.redemptionApprovalMode = "auto_silent";
