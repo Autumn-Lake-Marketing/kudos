@@ -59,14 +59,19 @@ drop trigger if exists settings_giving_guard on public.settings;
 create trigger settings_giving_guard before update on public.settings
   for each row execute function public.settings_giving_guard();
 
-create or replace function public.kudos_low_balance_check(p_balance numeric)
-returns text
+-- {"result": 'off' | 'ok' | 'alert' | 'below' | 'rearmed', "alerted_at": the claim this call wrote
+-- (only with 'alert'), to the millisecond, so the app can give back exactly that claim if nobody
+-- could be told}. Only this file creates the function, so it's dropped first (safe to run twice).
+drop function if exists public.kudos_low_balance_check(numeric);
+create function public.kudos_low_balance_check(p_balance numeric)
+returns jsonb
 language plpgsql
 security definer
 set search_path = ''
 as $$
 declare
   cfg public.settings;
+  claimed timestamptz;
 begin
   if p_balance is null then
     raise exception 'A balance is required';
@@ -79,21 +84,21 @@ begin
     if cfg.low_balance_alerted_at is not null then
       update public.settings s set low_balance_alerted_at = null where s.id;
     end if;
-    return 'off';
+    return jsonb_build_object('result', 'off', 'alerted_at', null);
   end if;
   if p_balance < cfg.low_balance_threshold then
     if cfg.low_balance_alerted_at is not null then
-      return 'below';
+      return jsonb_build_object('result', 'below', 'alerted_at', null);
     end if;
-    -- To the millisecond, so the app can give back exactly this claim if nobody could be told.
-    update public.settings s set low_balance_alerted_at = date_trunc('milliseconds', now()) where s.id;
-    return 'alert';
+    claimed := date_trunc('milliseconds', now());
+    update public.settings s set low_balance_alerted_at = claimed where s.id;
+    return jsonb_build_object('result', 'alert', 'alerted_at', claimed);
   end if;
   if cfg.low_balance_alerted_at is not null then
     update public.settings s set low_balance_alerted_at = null where s.id;
-    return 'rearmed';
+    return jsonb_build_object('result', 'rearmed', 'alerted_at', null);
   end if;
-  return 'ok';
+  return jsonb_build_object('result', 'ok', 'alerted_at', null);
 end;
 $$;
 

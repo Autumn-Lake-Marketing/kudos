@@ -44,6 +44,7 @@ import {
   type PrizeQuery,
   type ProviderAttemptInput,
   type LowBalanceCheck,
+  type LowBalanceReading,
   type RedemptionActInput,
   type RedemptionAdminMessage,
   type RedemptionCancelResult,
@@ -998,22 +999,23 @@ export class MemoryStore implements KudosStore {
   }
 
   /** Mirrors kudos_low_balance_check() (no await in between, like its settings row lock). */
-  async checkLowBalance(balance: number): Promise<LowBalanceCheck> {
+  async checkLowBalance(balance: number): Promise<LowBalanceReading> {
     const s = this.settings;
+    const reading = (check: LowBalanceCheck, claimedAt: Date | null = null) => ({ check, claimedAt });
     if (s.lowBalanceThreshold === null) {
       s.lowBalanceAlertedAt = null;
-      return "off";
+      return reading("off");
     }
     if (balance < s.lowBalanceThreshold) {
-      if (s.lowBalanceAlertedAt) return "below";
+      if (s.lowBalanceAlertedAt) return reading("below");
       s.lowBalanceAlertedAt = this.now();
-      return "alert";
+      return reading("alert", new Date(s.lowBalanceAlertedAt));
     }
     if (s.lowBalanceAlertedAt) {
       s.lowBalanceAlertedAt = null;
-      return "rearmed";
+      return reading("rearmed");
     }
-    return "ok";
+    return reading("ok");
   }
 }
 

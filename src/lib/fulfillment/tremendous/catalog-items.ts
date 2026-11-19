@@ -195,6 +195,7 @@ export function rangeProblem(product: Pick<CatalogProduct, "name" | "bands">, mi
   if (!product.bands.some((b) => b.max > b.min)) {
     return `${product.name} only comes in set amounts (${rangeText(product.bands)}), so it can't take any amount. Use fixed amounts for it.`;
   }
+  if (minCents === maxCents) return `${product.name} sells ${rangeText(product.bands)}; ${formatDollars(minCents / 100)} isn't inside one of those ranges.`;
   return `${product.name} sells ${rangeText(product.bands)}; not every amount from ${formatDollars(minCents / 100)} to ${formatDollars(maxCents / 100)}. Pick a range inside one of those.`;
 }
 

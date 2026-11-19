@@ -99,7 +99,7 @@ describe.skipIf(!TEST_DATABASE_URL)("Slack approvals under real concurrency (Pos
 
   it("two low-balance readings at once alert once", async () => {
     await db.service("update public.settings set low_balance_threshold = 100, low_balance_alerted_at = null");
-    const results = await Promise.all(Array.from({ length: 5 }, () => db.service<{ r: string }>("select public.kudos_low_balance_check(10) as r").then((r) => r.rows[0]!.r)));
+    const results = await Promise.all(Array.from({ length: 5 }, () => db.service<{ r: string }>("select public.kudos_low_balance_check(10) ->> 'result' as r").then((r) => r.rows[0]!.r)));
     expect(results.filter((r) => r === "alert")).toHaveLength(1);
     expect(results.filter((r) => r === "below")).toHaveLength(4);
   });

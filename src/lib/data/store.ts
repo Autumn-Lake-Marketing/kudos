@@ -316,6 +316,12 @@ export interface RedemptionAdminMessage {
 /** What one low-balance reading means (kudos_low_balance_check()). */
 export type LowBalanceCheck = "off" | "ok" | "alert" | "below" | "rearmed";
 
+/** One reading's result, and (only with "alert") the claim it wrote, to give back if nobody was told. */
+export interface LowBalanceReading {
+  check: LowBalanceCheck;
+  claimedAt: Date | null;
+}
+
 /** The state of a vendor order on an approved or ordered redemption (never points or status). */
 export interface ProviderAttemptInput {
   redemptionId: string;
@@ -472,7 +478,7 @@ export interface KudosStore {
   /** The Slack messages admins got about a request. */
   listAdminMessages(redemptionId: string): Promise<RedemptionAdminMessage[]>;
   /** Records a Tremendous balance reading against the low-balance threshold (kudos_low_balance_check()). */
-  checkLowBalance(balance: number): Promise<LowBalanceCheck>;
+  checkLowBalance(balance: number): Promise<LowBalanceReading>;
   /** Re-arms the alert only if it's still the claim made at `claimedAt` (nobody could be told). */
   releaseLowBalanceAlert(claimedAt: Date): Promise<void>;
 }

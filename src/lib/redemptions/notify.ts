@@ -385,11 +385,18 @@ export async function refreshAdminMessages(deps: NotifyDeps, redemptionId: strin
   ]);
   for (const m of messages) {
     try {
-      // Read again right before each update, so a slower redraw never puts back an older state
-      // (e.g. "approved" after another redraw already showed the gift card sent).
-      const now = (await deps.store.getRedemption(redemptionId)) ?? r;
-      const message = adminRequestMessage(now, { requester, decider, prize });
-      await deps.slack.updateMessage({ channel: m.channel, ts: m.ts, ...message });
+      // Read right before each update, and again after it: if the request moved on while this
+      // update was in flight (another redraw may have finished first), draw it once more, so a
+      // slower redraw never leaves an older state showing (e.g. "approved" after "gift card sent").
+      let drawn = "";
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const now = (await deps.store.getRedemption(redemptionId)) ?? r;
+        const message = adminRequestMessage(now, { requester, decider, prize });
+        const key = JSON.stringify(message.blocks);
+        if (key === drawn) break;
+        await deps.slack.updateMessage({ channel: m.channel, ts: m.ts, ...message });
+        drawn = key;
+      }
       result.sent += 1;
     } catch (error) {
       result.errors.push(`update ${m.channel}: ${errorText(error)}`);

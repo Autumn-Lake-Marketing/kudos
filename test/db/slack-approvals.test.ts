@@ -26,7 +26,7 @@ function newFunctions(): { name: string; body: string }[] {
   const out: { name: string; body: string }[] = [];
   for (const m of NEW) {
     const sql = stripComments(m.sql);
-    for (const match of sql.matchAll(/create\s+or\s+replace\s+function\s+public\.(\w+)\s*\(/gi)) {
+    for (const match of sql.matchAll(/create\s+(?:or\s+replace\s+)?function\s+public\.(\w+)\s*\(/gi)) {
       const start = match.index!;
       const open = sql.indexOf("$$", start);
       const end = sql.indexOf("$$;", open + 2);
@@ -73,6 +73,7 @@ describe("Slack approvals migrations (static)", () => {
         "kudos_cancel_redemption_for",
         "kudos_low_balance_check",
         "kudos_request_redemption",
+        "points_config",
         "save_prize",
         "settings_giving_guard",
       ].sort(),
@@ -494,7 +495,7 @@ describe("Slack approvals, cancel, custom amounts, approval modes, low balance (
   describe("kudos_low_balance_check()", () => {
     const check = async (balance: number) => {
       await asService();
-      return (await one<{ r: string }>("select public.kudos_low_balance_check($1) as r", [balance])).r;
+      return (await one<{ r: string }>("select public.kudos_low_balance_check($1) ->> 'result' as r", [balance])).r;
     };
 
     it("alerts once per drop below the threshold, re-arms when it's back up, and is off without one", async () => {
@@ -516,6 +517,21 @@ describe("Slack approvals, cancel, custom amounts, approval modes, low balance (
       expect(await check(20)).toBe("off");
       await actAsSuperuser(db);
       expect((await one<{ a: string | null }>("select low_balance_alerted_at as a from public.settings")).a).toBeNull();
+    });
+
+    it("returns the claim it wrote (to the millisecond), the same one stored, so the app can give back exactly it", async () => {
+      await actAsSuperuser(db);
+      await db.query("update public.settings set low_balance_threshold = 100, low_balance_alerted_at = null");
+      await asService();
+      const { r } = await one<{ r: { result: string; alerted_at: string } }>("select public.kudos_low_balance_check(1) as r");
+      expect(r.result).toBe("alert");
+      await actAsSuperuser(db);
+      const stored = (await one<{ a: Date }>("select low_balance_alerted_at as a from public.settings")).a;
+      expect(new Date(r.alerted_at).getTime()).toBe(new Date(stored).getTime());
+      await asService();
+      expect((await one<{ r: { alerted_at: string | null } }>("select public.kudos_low_balance_check(1) as r")).r).toEqual({ result: "below", alerted_at: null });
+      await actAsSuperuser(db);
+      await db.query("update public.settings set low_balance_threshold = null, low_balance_alerted_at = null");
     });
 
     it("is for the service role only", async () => {

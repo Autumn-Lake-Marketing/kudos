@@ -70,9 +70,10 @@ export async function checkLowBalance(
   if (balance === null) return { ...result, check: "unread" };
   // Who to tell is read before the alert is claimed, so a failure here claims nothing.
   const admins = await listRedemptionAdmins(deps.store);
-  result.check = await deps.store.checkLowBalance(balance);
+  // The claim comes back from the same locked statement that wrote it (no second read).
+  const { check, claimedAt } = await deps.store.checkLowBalance(balance);
+  result.check = check;
   if (result.check !== "alert") return result;
-  const claimedAt = (await deps.store.getSettings()).lowBalanceAlertedAt;
   const message = lowBalanceMessage(balance, settings.lowBalanceThreshold);
   try {
     for (const admin of admins) {

@@ -321,6 +321,35 @@ describe("admin message updates", () => {
     }
   });
 
+  it("an older redraw finishing after a newer one doesn't leave the older state showing (review r3)", async () => {
+    const w = await world();
+    const r = await request(w, "Team lunch on us");
+    await w.store.actOnRedemption({ redemptionId: r.id, action: "approve", actor: OWNER_EMAIL });
+    const ownerDm = (await w.store.listAdminMessages(r.id)).find((m) => m.channel === "U0OWNER")!;
+    // The first chat.update (drawn while it's still "approved") is slow.
+    const update = w.slack.updateMessage.bind(w.slack);
+    let release: () => void = () => {};
+    let first = true;
+    w.slack.updateMessage = async (message) => {
+      if (first && message.channel === ownerDm.channel) {
+        first = false;
+        await new Promise<void>((resolve) => (release = resolve));
+      }
+      return update(message);
+    };
+    const { refreshAdminMessages } = await import("@/lib/redemptions/notify");
+    const older = refreshAdminMessages({ store: w.store, slack: w.slack }, r.id);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // Meanwhile it's redeemed and redrawn.
+    await w.store.redeemRedemption({ redemptionId: r.id, actor: OWNER_EMAIL });
+    await refreshAdminMessages({ store: w.store, slack: w.slack }, r.id);
+    release();
+    await older;
+    const shown = w.slack.posted.find((p) => p.channel === ownerDm.channel && p.ts === ownerDm.ts)!;
+    expect(JSON.stringify(shown.blocks)).toContain("Redeemed.");
+    expect(JSON.stringify(shown.blocks)).not.toContain(MARK_REDEEMED_ACTION_ID);
+  });
+
   it("if automatic approval fails before anything is approved, it's handled like manual mode (review r1)", async () => {
     const w = await world();
     w.store.settings.redemptionApprovalMode = "auto_silent";

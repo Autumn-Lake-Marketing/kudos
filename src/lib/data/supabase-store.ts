@@ -45,6 +45,7 @@ import {
   type PrizeQuery,
   type ProviderAttemptInput,
   type LowBalanceCheck,
+  type LowBalanceReading,
   type RedemptionActInput,
   type RedemptionActResult,
   type RedemptionAdminMessage,
@@ -1317,7 +1318,11 @@ export class SupabaseStore implements KudosStore {
     if (res.error) throw new Error(`release low balance alert: ${res.error.message}`);
   }
 
-  async checkLowBalance(balance: number): Promise<LowBalanceCheck> {
-    return rpcResult<LowBalanceCheck>(await this.db.rpc("kudos_low_balance_check", { p_balance: balance }), "check low balance");
+  async checkLowBalance(balance: number): Promise<LowBalanceReading> {
+    const done = rpcResult<{ result: LowBalanceCheck; alerted_at: string | null }>(
+      await this.db.rpc("kudos_low_balance_check", { p_balance: balance }),
+      "check low balance",
+    );
+    return { check: done.result, claimedAt: date(done.alerted_at) };
   }
 }
