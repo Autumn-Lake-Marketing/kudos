@@ -174,7 +174,11 @@ const stateValue = (view: RedeemView, block: string, action = INPUT): string => 
 export async function redrawRedeemModal(deps: SlackHandlerDeps, slackUserId: string, view: RedeemView): Promise<void> {
   if (!view.id) return;
   const me = await whoIsRedeeming(deps, slackUserId);
-  const next = me.ok ? redeemModal(me.ctx, stateValue(view, PRIZE_BLOCK, PRIZE_SELECT) || null) : noticeModal("Redeem a reward", me.text);
+  const next = !me.ok
+    ? noticeModal("Redeem a reward", me.text)
+    : me.ctx.prizes.length === 0
+      ? noticeModal("Redeem a reward", "There's nothing to redeem in Slack right now. Check the prize shop on the Kudos site.")
+      : redeemModal(me.ctx, stateValue(view, PRIZE_BLOCK, PRIZE_SELECT) || null);
   try {
     await deps.slack.updateView({ viewId: view.id, hash: view.hash, view: next });
   } catch (error) {

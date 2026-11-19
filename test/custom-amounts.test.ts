@@ -258,6 +258,9 @@ describe("admin: any-amount gift cards", () => {
     fake.products.push({ ...fake.products[0]!, id: "FAKESETS01", name: "Set values card", skus: [10, 25, 50].map((v) => ({ min: v, max: v, currency_code: "USD" })) } as never);
     const sets = await actions.savePrizeAction(null, form({ ...base, amountMode: "any", catalogProduct: "FAKESETS01", amountMin: "10", amountMax: "50" }));
     expect(sets).toMatchObject({ ok: false, message: expect.stringMatching(/only comes in set amounts .* Use fixed amounts/) });
+    // Not even one set value as a "range" (review r2).
+    const single = await actions.savePrizeAction(null, form({ ...base, amountMode: "any", catalogProduct: "FAKESETS01", amountMin: "25", amountMax: "25" }));
+    expect(single).toMatchObject({ ok: false, message: expect.stringMatching(/set amounts/) });
     const empty = await actions.savePrizeAction(null, form({ ...base, amountMode: "any", catalogProduct: "FAKESETS01" }));
     expect(empty).toMatchObject({ ok: false, message: expect.stringMatching(/set amounts/) });
     // Two separate ranges: a range across the gap is refused, one inside a range is fine.

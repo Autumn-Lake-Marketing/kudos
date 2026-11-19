@@ -1306,6 +1306,17 @@ export class SupabaseStore implements KudosStore {
     return rows.map((r) => ({ redemptionId: r.redemption_id, channel: r.channel, ts: r.ts }));
   }
 
+  async releaseLowBalanceAlert(claimedAt: Date) {
+    // Compare-and-clear: a newer alert (another drop since) keeps its timestamp. The database
+    // stores the claim to the millisecond, so it compares exactly.
+    const res = await this.db
+      .from("settings")
+      .update({ low_balance_alerted_at: null })
+      .eq("id", true)
+      .eq("low_balance_alerted_at", claimedAt.toISOString());
+    if (res.error) throw new Error(`release low balance alert: ${res.error.message}`);
+  }
+
   async checkLowBalance(balance: number): Promise<LowBalanceCheck> {
     return rpcResult<LowBalanceCheck>(await this.db.rpc("kudos_low_balance_check", { p_balance: balance }), "check low balance");
   }

@@ -993,6 +993,10 @@ export class MemoryStore implements KudosStore {
     return this.adminMessages.filter((m) => m.redemptionId === redemptionId).map((m) => ({ ...m }));
   }
 
+  async releaseLowBalanceAlert(claimedAt: Date) {
+    if (this.settings.lowBalanceAlertedAt?.getTime() === claimedAt.getTime()) this.settings.lowBalanceAlertedAt = null;
+  }
+
   /** Mirrors kudos_low_balance_check() (no await in between, like its settings row lock). */
   async checkLowBalance(balance: number): Promise<LowBalanceCheck> {
     const s = this.settings;

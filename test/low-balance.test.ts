@@ -100,6 +100,25 @@ describe("low balance alert", () => {
     expect(store.settings.lowBalanceAlertedAt).toBeNull();
   });
 
+  it("a failure finding the admins claims nothing; a failed send gives back only its own claim (review r2)", async () => {
+    store.settings.lowBalanceThreshold = 100;
+    setBalance(50);
+    const real = store.listPeople.bind(store);
+    store.listPeople = async () => {
+      throw new Error("directory unavailable");
+    };
+    await expect(check()).rejects.toThrow(/directory unavailable/);
+    expect(store.settings.lowBalanceAlertedAt).toBeNull();
+    store.listPeople = real;
+    // A newer alert than the claim being given back stays.
+    const newer = new Date(Date.now() + 60_000);
+    store.settings.lowBalanceAlertedAt = newer;
+    await store.releaseLowBalanceAlert(new Date(Date.now() - 60_000));
+    expect(store.settings.lowBalanceAlertedAt).toEqual(newer);
+    await store.releaseLowBalanceAlert(newer);
+    expect(store.settings.lowBalanceAlertedAt).toBeNull();
+  });
+
   it("a balance that can't be read changes nothing", async () => {
     store.settings.lowBalanceThreshold = 100;
     fake.failNext(/^GET \/funding_sources$/, 500);

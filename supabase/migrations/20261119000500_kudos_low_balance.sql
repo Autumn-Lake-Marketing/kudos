@@ -85,7 +85,8 @@ begin
     if cfg.low_balance_alerted_at is not null then
       return 'below';
     end if;
-    update public.settings s set low_balance_alerted_at = now() where s.id;
+    -- To the millisecond, so the app can give back exactly this claim if nobody could be told.
+    update public.settings s set low_balance_alerted_at = date_trunc('milliseconds', now()) where s.id;
     return 'alert';
   end if;
   if cfg.low_balance_alerted_at is not null then

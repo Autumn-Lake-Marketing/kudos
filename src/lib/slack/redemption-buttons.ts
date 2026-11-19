@@ -60,8 +60,14 @@ export function handleRedemptionButton(deps: SlackHandlerDeps, payload: ButtonPa
         const dm = statusDm(outcome.redemption, null);
         const channel = payload.channel?.id;
         const ts = payload.message?.ts;
-        if (channel && ts) await deps.slack.updateMessage({ channel, ts, ...dm });
-        else if (responseUrl) await deps.slack.respond(responseUrl, { ...dm, replace_original: true });
+        try {
+          if (channel && ts) await deps.slack.updateMessage({ channel, ts, ...dm });
+          else if (responseUrl) await deps.slack.respond(responseUrl, { ...dm, replace_original: true });
+        } catch (error) {
+          // It's cancelled either way: say so instead of "something went wrong".
+          console.error("couldn't update the cancelled request's DM", redemptionId, error instanceof Error ? error.message : typeof error);
+          await reply(dm.text);
+        }
         return;
       }
 

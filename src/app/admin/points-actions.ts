@@ -141,7 +141,11 @@ async function anyAmountRange(
     // has gaps); an empty end comes from the band holding the other one, or its widest band.
     if (min === null || max === null) {
       const filled = fillRange(product, min, max);
-      if (!filled) return { ok: false, message: rangeProblem(product, min ?? max ?? 1, max ?? min ?? 1) ?? `${product.name} only comes in set amounts. Use fixed amounts for it.` };
+      if (!filled) {
+        // The typed end isn't inside any range it sells (rangeProblem() says which ones it does).
+        const end = min ?? max ?? 1;
+        return { ok: false, message: rangeProblem(product, end, end) ?? `${product.name} only comes in set amounts. Use fixed amounts for it.` };
+      }
       ({ minCents: min, maxCents: max } = filled);
     }
     if (min > max) return { ok: false, message: "The smallest amount can't be more than the largest." };
@@ -324,6 +328,7 @@ export async function transitionRedemptionAction(_prev: ActionResult, formData: 
       const acted = await writer.actOnRedemption({ redemptionId: id, action: to === "approved" ? "approve" : "decline", actor: admin.email, actorPersonId: me?.id ?? null, note });
       if (!acted.acted) {
         revalidateShop();
+        revalidatePath(`/admin/redemptions/${id}`);
         refreshAfter(writer, id);
         const decider = acted.redemption.decidedByPersonId ? await writer.getPerson(acted.redemption.decidedByPersonId) : null;
         return { ok: true, message: `${alreadyHandledText(acted.redemption, decider)} Nothing changed.` };

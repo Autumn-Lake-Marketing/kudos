@@ -68,18 +68,25 @@ export async function checkLowBalance(
   if (!deps.slack) return { ...result, check: "unread", errors: ["Slack isn't connected"] };
   const balance = await read(env);
   if (balance === null) return { ...result, check: "unread" };
+  // Who to tell is read before the alert is claimed, so a failure here claims nothing.
+  const admins = await listRedemptionAdmins(deps.store);
   result.check = await deps.store.checkLowBalance(balance);
   if (result.check !== "alert") return result;
+  const claimedAt = (await deps.store.getSettings()).lowBalanceAlertedAt;
   const message = lowBalanceMessage(balance, settings.lowBalanceThreshold);
-  for (const admin of await listRedemptionAdmins(deps.store)) {
-    try {
-      await deps.slack.postMessage({ channel: admin.slackUserId!, ...message });
-      result.sent += 1;
-    } catch (error) {
-      result.errors.push(`dm ${admin.slackUserId}: ${error instanceof Error ? error.message : String(error)}`);
+  try {
+    for (const admin of admins) {
+      try {
+        await deps.slack.postMessage({ channel: admin.slackUserId!, ...message });
+        result.sent += 1;
+      } catch (error) {
+        result.errors.push(`dm ${admin.slackUserId}: ${error instanceof Error ? error.message : String(error)}`);
+      }
     }
+  } finally {
+    // Nobody was told (no admin in Slack, every DM failed, or it broke off): give back this claim,
+    // and only this one, so the next check tries again without wiping a newer alert.
+    if (result.sent === 0 && claimedAt) await deps.store.releaseLowBalanceAlert(claimedAt);
   }
-  // Nobody was told (no admin in Slack, or every DM failed): re-arm, so the next check tries again.
-  if (result.sent === 0) await deps.store.updateSettings({ lowBalanceAlertedAt: null });
   return result;
 }

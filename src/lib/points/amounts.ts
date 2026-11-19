@@ -75,7 +75,8 @@ export function amountProblem(prize: Pick<Prize, "type" | "amountMode" | "amount
 
 /** "Between $5 and $100. Each point is worth $0.10." */
 export function amountHint(range: { minCents: number; maxCents: number }, dollarsPerPoint: number): string {
-  const rate = dollarsPerPoint > 0 ? ` Each point is worth $${dollarsPerPoint.toFixed(dollarsPerPoint < 0.01 ? 4 : 2)}.` : "";
+  // The rate's own precision (up to 4 decimals, at least 2): $0.025 stays $0.025.
+  const rate = dollarsPerPoint > 0 ? ` Each point is worth $${dollarsPerPoint.toFixed(4).replace(/0{1,2}$/, "")}.` : "";
   return `Between ${amountLabel(range.minCents)} and ${amountLabel(range.maxCents)}.${rate}`;
 }
 

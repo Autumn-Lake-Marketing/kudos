@@ -473,4 +473,6 @@ export interface KudosStore {
   listAdminMessages(redemptionId: string): Promise<RedemptionAdminMessage[]>;
   /** Records a Tremendous balance reading against the low-balance threshold (kudos_low_balance_check()). */
   checkLowBalance(balance: number): Promise<LowBalanceCheck>;
+  /** Re-arms the alert only if it's still the claim made at `claimedAt` (nobody could be told). */
+  releaseLowBalanceAlert(claimedAt: Date): Promise<void>;
 }

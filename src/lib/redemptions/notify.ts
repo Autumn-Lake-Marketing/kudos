@@ -383,9 +383,12 @@ export async function refreshAdminMessages(deps: NotifyDeps, redemptionId: strin
     r.decidedByPersonId ? deps.store.getPerson(r.decidedByPersonId) : Promise.resolve(null),
     deps.store.getPrize(r.prizeId),
   ]);
-  const message = adminRequestMessage(r, { requester, decider, prize });
   for (const m of messages) {
     try {
+      // Read again right before each update, so a slower redraw never puts back an older state
+      // (e.g. "approved" after another redraw already showed the gift card sent).
+      const now = (await deps.store.getRedemption(redemptionId)) ?? r;
+      const message = adminRequestMessage(now, { requester, decider, prize });
       await deps.slack.updateMessage({ channel: m.channel, ts: m.ts, ...message });
       result.sent += 1;
     } catch (error) {
@@ -399,7 +402,8 @@ export async function refreshAdminMessages(deps: NotifyDeps, redemptionId: strin
 export function handledText(r: Redemption, decider: Pick<Person, "slackUserId" | "displayName"> | null): string {
   const at = r.status === "declined" ? r.declinedAt : r.status === "cancelled" ? r.cancelledAt : r.approvedAt;
   const word = r.status === "declined" ? "declined" : r.status === "cancelled" ? "cancelled" : "approved";
-  const who = deciderText(r, decider);
+  // Declined after it was approved: whoever is recorded approved it, so no name.
+  const who = r.status === "declined" && r.approvedAt ? "" : deciderText(r, decider);
   return `Already ${word}${by(who)}${at ? ` at ${slackDate(at, "{time} on {date_short}")}` : ""}.`;
 }
 
@@ -407,7 +411,8 @@ export function handledText(r: Redemption, decider: Pick<Person, "slackUserId" |
 export function alreadyHandledText(r: Redemption, decider: Pick<Person, "displayName" | "realName"> | null): string {
   const word = r.status === "declined" ? "declined" : r.status === "cancelled" ? "cancelled" : "approved";
   let who = "";
-  if (r.decidedBy === REQUESTER_ACTOR) who = " by the requester";
+  if (r.status === "declined" && r.approvedAt) who = "";
+  else if (r.decidedBy === REQUESTER_ACTOR) who = " by the requester";
   else if (r.decidedBy === AUTO_APPROVER || r.decidedBy?.startsWith("auto-approve")) who = " automatically";
   else if (decider) who = ` by ${decider.realName ?? decider.displayName}`;
   else if (r.decidedBy) who = ` by ${r.decidedBy}`;

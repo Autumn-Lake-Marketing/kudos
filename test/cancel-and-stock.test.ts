@@ -164,6 +164,10 @@ describe("a stale Decline on the site (review r1)", () => {
     expect(ledger(id)).toEqual(["hold"]);
     // A stale Approve says the same instead of an error.
     expect(await adminActions.transitionRedemptionAction(null, form({ id, to: "approved", from: "requested" }))).toMatchObject({ ok: true, message: expect.stringMatching(/^Already approved/) });
+    // Approved, then declined on purpose: a stale click later doesn't name the approver as the decliner (review r2).
+    await adminActions.transitionRedemptionAction(null, form({ id, to: "declined", from: "approved" }));
+    expect(await adminActions.transitionRedemptionAction(null, form({ id, to: "declined", from: "requested" }))).toEqual({ ok: true, message: "Already declined. Nothing changed." });
+    expect(ledger(id)).toEqual(["hold", "release"]);
   });
 
   it("declining an approved request on purpose still works, and isn't shown as the approver's decline", async () => {

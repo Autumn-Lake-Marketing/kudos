@@ -185,7 +185,8 @@ export function denominationProblem(
  * $50, but not $30.
  */
 export function coveringBand(product: Pick<CatalogProduct, "bands">, minCents: number, maxCents: number): { min: number; max: number } | null {
-  return product.bands.find((b) => Math.round(b.min * 100) <= minCents && maxCents <= Math.round(b.max * 100)) ?? null;
+  // A set value (min = max) never counts: "any amount" needs a range to type in.
+  return product.bands.find((b) => b.max > b.min && Math.round(b.min * 100) <= minCents && maxCents <= Math.round(b.max * 100)) ?? null;
 }
 
 /** Why a product can't sell every amount in this range (null = it can, or its amounts aren't listed). */
