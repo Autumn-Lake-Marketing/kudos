@@ -30,8 +30,9 @@ import {
   prizeInputOf,
 } from "@/lib/points/prize-form";
 import { isOneStepRedemption, REDEMPTION_STATUSES } from "@/lib/points/redemptions";
+import { APPROVAL_MODE_LABELS, isApprovalMode, parseThreshold } from "@/lib/redemptions/approval-modes";
 import { awaitsLinkDelivery, deliverGiftCardLink, type DeliveryResult } from "@/lib/redemptions/deliver";
-import { notifyRequester } from "@/lib/redemptions/notify";
+import { alreadyHandledText, notifyRequester, refreshAdminMessages } from "@/lib/redemptions/notify";
 import type { ActionResult } from "./actions";
 
 // Every action starts with assertAdmin(), or assertSuperAdmin() for point limits, resets, the
@@ -170,6 +171,20 @@ export async function duplicatePrizeAction(_prev: ActionResult, formData: FormDa
 // Fulfillment queue
 // ---------------------------------------------------------------------------
 
+/** Redraw the admins' Slack messages about a request after the response (who handled it, where it stands). */
+function refreshAfter(writer: KudosStore, redemptionId: string) {
+  const slack = getNotificationSlack();
+  if (!slack) return;
+  after(async () => {
+    try {
+      const result = await refreshAdminMessages({ store: writer, slack }, redemptionId);
+      if (result.errors.length > 0) console.error("admin message update errors", redemptionId, result.errors);
+    } catch (error) {
+      console.error("admin message update failed", redemptionId, error instanceof Error ? error.name : typeof error);
+    }
+  });
+}
+
 /** DM the requester after the response is sent, if Slack is set up and the status actually moved. */
 function dmAfter(writer: KudosStore, before: RedemptionStatus | null, done: Redemption): boolean {
   const slack = getNotificationSlack();
@@ -228,7 +243,7 @@ function vendorOutcome(r: Redemption, delivery: DeliveryResult | null): ActionRe
 export async function transitionRedemptionAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
   const admin = await assertAdmin();
   const to = text(formData, "to") as RedemptionStatus;
-  if (!REDEMPTION_STATUSES.includes(to) || to === "requested") return { ok: false, message: "Unknown status." };
+  if (!REDEMPTION_STATUSES.includes(to) || to === "requested" || to === "cancelled") return { ok: false, message: "Unknown status." };
   const tracking = parseTrackingUrl(text(formData, "trackingUrl"));
   if (!tracking.ok) return tracking;
   const note = text(formData, "note").slice(0, 1000) || null;
@@ -242,8 +257,23 @@ export async function transitionRedemptionAction(_prev: ActionResult, formData: 
     const writer = await getPointsWriter();
     const id = text(formData, "id");
     const before = (await writer.getRedemption(id))?.status ?? null;
-    const done = await fulfil(writer, { redemptionId: id, to, actor: admin.email, note, trackingUrl: tracking.url, giftCardCode, providerRef });
-    ({ redemption, dm, delivery } = await deliverOrDm(writer, before, done, admin.email));
+    if (before === "requested" && (to === "approved" || to === "declined")) {
+      // A request still waiting: the same row-locked step as the Slack buttons, so an admin here
+      // and one in Slack can't both act (the second is told who did).
+      const me = await writer.getPersonByEmail(admin.email);
+      const acted = await writer.actOnRedemption({ redemptionId: id, action: to === "approved" ? "approve" : "decline", actor: admin.email, actorPersonId: me?.id ?? null, note });
+      if (!acted.acted) {
+        revalidateShop();
+        refreshAfter(writer, id);
+        const decider = acted.redemption.decidedByPersonId ? await writer.getPerson(acted.redemption.decidedByPersonId) : null;
+        return { ok: true, message: `${alreadyHandledText(acted.redemption, decider)} Nothing changed.` };
+      }
+      ({ redemption, dm, delivery } = { redemption: acted.redemption, dm: dmAfter(writer, before, acted.redemption), delivery: null });
+    } else {
+      const done = await fulfil(writer, { redemptionId: id, to, actor: admin.email, note, trackingUrl: tracking.url, giftCardCode, providerRef });
+      ({ redemption, dm, delivery } = await deliverOrDm(writer, before, done, admin.email));
+    }
+    refreshAfter(writer, id);
   } catch (error) {
     revalidateShop();
     return { ok: false, message: errorMessage(error) };
@@ -261,6 +291,7 @@ export async function transitionRedemptionAction(_prev: ActionResult, formData: 
     ordered: `Marked ordered. ${redemption.points} points are now spent.`,
     shipped: giftCardCode ? "Code saved and sent to them." : "Marked shipped.",
     delivered: "Marked delivered.",
+    cancelled: "Cancelled.",
   };
   return { ok: true, message: `${messages[to]}${dm ? " They'll get a Slack DM." : ""}` };
 }
@@ -277,6 +308,7 @@ export async function checkVendorOrderAction(_prev: ActionResult, formData: Form
     const writer = await getPointsWriter();
     const done = await checkVendorOrder(writer, { redemptionId: text(formData, "id"), actor: admin.email });
     ({ redemption, delivery } = await deliverOrDm(writer, "approved", done, admin.email));
+    refreshAfter(writer, redemption.id);
   } catch (error) {
     revalidateShop();
     return { ok: false, message: errorMessage(error) };
@@ -300,6 +332,7 @@ export async function sendGiftCardLinkAction(_prev: ActionResult, formData: Form
     if (!r) return { ok: false, message: "That redemption doesn't exist anymore." };
     if (!awaitsLinkDelivery(r)) return { ok: false, message: "Only a Tremendous gift card whose link is saved but not yet sent can be sent from here." };
     delivery = await deliverGiftCardLink({ store: writer, slack: getNotificationSlack() }, r, admin.email);
+    refreshAfter(writer, r.id);
   } catch (error) {
     revalidateShop();
     return { ok: false, message: errorMessage(error) };
@@ -334,6 +367,7 @@ export async function redeemRedemptionAction(_prev: ActionResult, formData: Form
     redemption = done.redemption;
     spent = before.status === "approved";
     dm = dmAfter(writer, before.status, redemption);
+    refreshAfter(writer, redemption.id);
   } catch (error) {
     revalidateShop();
     return { ok: false, message: errorMessage(error) };
@@ -469,7 +503,7 @@ export async function bulkAdjustPointsAction(_prev: ActionResult, formData: Form
 
 /**
  * Admin > Settings → Points & prizes. Every admin saves the points switch, point options, point
- * value, leaderboard, prize requests channel and gift card approval. The giving limits in the same
+ * value, leaderboard and prize requests channel. The giving limits in the same
  * form (default giving on/off, default allowance, reset period) are super admins and owners only:
  * for anyone else they're shown read-only (not sent), and a changed value is refused. A limit
  * left out of the form keeps its saved value.
@@ -491,8 +525,6 @@ export async function savePointsSettingsAction(_prev: ActionResult, formData: Fo
   if (givingDefault && givingDefault !== "on" && givingDefault !== "off") return { ok: false, message: "Pick whether giving is on or off by default." };
   const period = text(formData, "allowancePeriod");
   if (period && !isAllowancePeriod(period)) return { ok: false, message: "Pick how often allowances reset." };
-  const approval = text(formData, "giftCardApproval");
-  if (approval && approval !== "manual" && approval !== "auto") return { ok: false, message: "Pick how gift card requests are approved." };
   const limits = {
     ...(allowanceText ? { monthlyAllowance: Number(allowanceText) } : {}),
     ...(givingDefault ? { givingEnabledDefault: givingDefault === "on" } : {}),
@@ -513,7 +545,6 @@ export async function savePointsSettingsAction(_prev: ActionResult, formData: Fo
       dollarsPerPoint: Number(rateText),
       fulfillmentChannelId: channel || null,
       ...(canManageGiving(admin) ? limits : {}),
-      ...(approval === "manual" || approval === "auto" ? { giftCardApproval: approval } : {}),
     });
   } catch (error) {
     return { ok: false, message: `Couldn't save: ${errorMessage(error)}` };
@@ -521,6 +552,35 @@ export async function savePointsSettingsAction(_prev: ActionResult, formData: Fo
   revalidatePath("/admin/settings");
   revalidatePath("/", "layout");
   return { ok: true, message: "Points settings saved." };
+}
+
+/**
+ * Admin > Settings → Prize requests: how requests are approved (manual / approve automatically and
+ * tell admins / approve automatically, no DMs) and the Tremendous low balance alert (USD, empty =
+ * off). Super admins and owners only (assertSuperAdmin(); the database's settings trigger says the
+ * same). A changed threshold re-arms the alert, so the new amount alerts on its own.
+ */
+export async function saveRedemptionSettingsAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  await assertSuperAdmin();
+  const mode = text(formData, "redemptionApprovalMode");
+  if (!isApprovalMode(mode)) return { ok: false, message: "Pick how prize requests are approved." };
+  const threshold = parseThreshold(text(formData, "lowBalanceThreshold"));
+  if (threshold === undefined) return { ok: false, message: "The low balance alert must be a dollar amount like 100 or 250.50 (or empty for off)." };
+  try {
+    const { store } = await getAdminDeps();
+    const saved = await store.getSettings();
+    await store.updateSettings({
+      redemptionApprovalMode: mode,
+      lowBalanceThreshold: threshold,
+      ...(threshold !== saved.lowBalanceThreshold ? { lowBalanceAlertedAt: null } : {}),
+    });
+  } catch (error) {
+    return { ok: false, message: `Couldn't save: ${errorMessage(error)}` };
+  }
+  revalidatePath("/admin/settings");
+  revalidatePath("/admin/redemptions");
+  const alert = threshold === null ? "The low balance alert is off." : `Admins are told when the Tremendous balance drops below $${threshold.toFixed(2)}.`;
+  return { ok: true, message: `Saved: ${APPROVAL_MODE_LABELS[mode]}. ${alert}` };
 }
 
 /**

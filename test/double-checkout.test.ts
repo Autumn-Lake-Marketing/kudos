@@ -88,7 +88,7 @@ beforeEach(async () => {
   fake = new FakeTremendous();
   vi.stubGlobal("fetch", fake.fetch);
   for (const [name, value] of Object.entries(TREMENDOUS_ON)) vi.stubEnv(name, value);
-  ctx.store.settings.giftCardApproval = "auto";
+  ctx.store.settings.redemptionApprovalMode = "auto_notify";
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 

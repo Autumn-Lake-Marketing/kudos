@@ -17,6 +17,7 @@ const POINTS_STATE = {
   shipped: "spent",
   delivered: "spent",
   declined: "returned to your balance",
+  cancelled: "returned to your balance",
 } as const;
 
 export default async function RedemptionPage({

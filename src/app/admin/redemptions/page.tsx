@@ -135,7 +135,7 @@ export default async function FulfillmentPage({ searchParams }: { searchParams: 
         codes, tracking links).
         {tremendousOn
           ? auto.on
-            ? " Gift cards: auto-approve is on, so they're ordered from Tremendous and sent on their own; they still show here as a record."
+            ? " Requests are approved automatically (Settings → Prize requests): gift cards are ordered from Tremendous and sent on their own, and still show here as a record."
             : " Gift cards: “Order with Tremendous” buys the card and DMs them the link."
           : ""}
       </p>

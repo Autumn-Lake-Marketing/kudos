@@ -236,19 +236,21 @@ describe("auto-approve gift cards", () => {
     const id = await checkout();
     await flush();
     expect(get(id).status).toBe("requested");
-    expect(fake.calls).toHaveLength(0);
+    // Only the balance read for the admins' DM ("Gift card balance: …"); nothing ordered.
+    expect(fake.calls.map((c) => `${c.method} ${c.path}`)).toEqual(["GET /funding_sources"]);
+    expect(fake.purchases).toBe(0);
   });
 
   it("on, with Tremendous on: approved, ordered once (external_id = redemption id), link DMed and delivered; still listed for admins", async () => {
     useEnv(TREMENDOUS_ON);
-    ctx.store.settings.giftCardApproval = "auto";
+    ctx.store.settings.redemptionApprovalMode = "auto_notify";
     ctx.store.settings.fulfillmentChannelId = "C0FULFIL";
     const id = await checkout();
     expect(get(id).status).toBe("requested");
     await flush();
     expect(get(id)).toMatchObject({ status: "delivered", provider: "tremendous", providerStatus: "placed" });
     expect(fake.purchases).toBe(1);
-    expect(fake.calls[0]!.body).toMatchObject({ external_id: id, reward: { products: ["FAKECOFFEE1"], value: { denomination: 25 }, delivery: { method: "LINK" } } });
+    expect(fake.calls.find((c) => c.method === "POST" && c.path === "/orders")!.body).toMatchObject({ external_id: id, reward: { products: ["FAKECOFFEE1"], value: { denomination: 25 }, delivery: { method: "LINK" } } });
     expect(entries(id)).toEqual(["hold", "spend"]);
     expect(ctx.store.ledger.find((e) => e.redemptionId === id && e.kind === "spend")!.createdBy).toBe(AUTO_APPROVER);
     // One DM to Maya, with the link; the admins' notice says it was auto-approved (and has no link).
@@ -256,15 +258,18 @@ describe("auto-approve gift cards", () => {
     expect(JSON.stringify(dmsToMaya()[0]!.blocks)).toContain("Open your gift card");
     const notice = ctx.slack.postsTo("C0FULFIL");
     expect(notice).toHaveLength(1);
-    expect(JSON.stringify(notice[0]!.blocks)).toContain("Auto-approved: Kudos is ordering it from Tremendous");
+    expect(JSON.stringify(notice[0]!.blocks)).toContain("Approved automatically: Kudos is ordering it from Tremendous");
+    // auto_notify: an informational message, no buttons; it says it was approved automatically.
+    expect(JSON.stringify(notice[0]!.blocks)).not.toContain("kudos_redemption_approve");
+    expect(JSON.stringify(notice[0]!.blocks)).toContain("*Approved* automatically");
     expect(JSON.stringify(notice[0]!.blocks)).not.toContain("FAKELINK");
     // A record in the queue, with nothing left to do.
     expect(await detail(id)).toContain("Gift card link sent ✓");
-    expect(await queue("done")).toContain("auto-approve is on");
+    expect(await queue("done")).toContain("Requests are approved automatically");
   });
 
   it("on, but Tremendous is off: never tries to order; it waits for manual approval and admins are told why", async () => {
-    ctx.store.settings.giftCardApproval = "auto";
+    ctx.store.settings.redemptionApprovalMode = "auto_notify";
     ctx.store.settings.fulfillmentChannelId = "C0FULFIL";
     const id = await checkout();
     await flush();
@@ -272,12 +277,12 @@ describe("auto-approve gift cards", () => {
     expect(entries(id)).toEqual(["hold"]);
     expect(fake.calls).toHaveLength(0);
     expect(JSON.stringify(ctx.slack.postsTo("C0FULFIL")[0]!.blocks)).toContain("Tremendous ordering is off, so gift cards wait for manual approval");
-    expect(await queue("open")).toContain("Auto-approve is on, but Tremendous ordering is off, so gift cards wait for manual approval.");
+    expect(await queue("open")).toContain("Requests are approved automatically, but Tremendous ordering is off, so gift cards wait for manual approval.");
   });
 
   it("a refused order stays approved with the hold kept and the reason recorded; they're told it's approved; an admin retries once", async () => {
     useEnv(TREMENDOUS_ON);
-    ctx.store.settings.giftCardApproval = "auto";
+    ctx.store.settings.redemptionApprovalMode = "auto_notify";
     fake.failNext(/^POST \/orders$/, 402);
     const id = await checkout();
     await flush();
@@ -291,7 +296,7 @@ describe("auto-approve gift cards", () => {
 
   it("an order waiting at Tremendous isn't spent and can't be declined until it's checked (the vendor guard)", async () => {
     useEnv(TREMENDOUS_ON);
-    ctx.store.settings.giftCardApproval = "auto";
+    ctx.store.settings.redemptionApprovalMode = "auto_notify";
     fake.newOrderStatus = "PENDING APPROVAL";
     const id = await checkout();
     await flush();
@@ -305,13 +310,15 @@ describe("auto-approve gift cards", () => {
     expect(entries(id)).toEqual(["hold", "spend"]);
   });
 
-  it("other prize types always wait for an admin", async () => {
+  it("other prize types are approved and wait for an admin to hand them over (Mark redeemed); nothing is bought", async () => {
     useEnv(TREMENDOUS_ON);
-    ctx.store.settings.giftCardApproval = "auto";
+    ctx.store.settings.redemptionApprovalMode = "auto_notify";
     const pto = ctx.store.prizes.find((p) => p.type === "custom" && p.isPublished && !p.isArchived && p.stock === null)!;
     const id = await checkout(pto.id, null);
     await flush();
-    expect(get(id).status).toBe("requested");
+    expect(get(id)).toMatchObject({ status: "approved", decidedBy: AUTO_APPROVER });
+    expect(entries(id)).toEqual(["hold"]);
     expect(fake.calls).toHaveLength(0);
+    expect(dmsToMaya().at(-1)!.text).toMatch(/was approved\. An admin will be in touch/);
   });
 });

@@ -1,4 +1,5 @@
 import { ActionForm } from "@/components/ActionForm";
+import { ApprovalModeCard } from "@/components/admin/ApprovalModeCard";
 import { GivingModeCard } from "@/components/admin/GivingModeCard";
 import { canManageGiving } from "@/lib/auth/authorize";
 import { requireAdminPage } from "@/lib/auth/guards";
@@ -155,7 +156,7 @@ export default async function SettingsPage() {
           </label>
           <p className="muted small">Comma-separated; 0 (no points) is always included.</p>
           <label className="field">
-            <span>Value of one point (USD, for the budget estimate)</span>
+            <span>Value of one point (USD: prices any-amount gift cards, and the budget estimate)</span>
             <input name="dollarsPerPoint" inputMode="decimal" required defaultValue={settings.dollarsPerPoint.toFixed(2)} />
           </label>
           <label className="check">
@@ -166,24 +167,17 @@ export default async function SettingsPage() {
             label="Announce new prize requests in"
             value={settings.fulfillmentChannelId}
             channels={channels}
-            optionalLabel="Nowhere: DM each admin instead"
+            optionalLabel="Nowhere: admins get a DM each"
           />
-          <label className="field">
-            <span>Gift card requests</span>
-            <select name="giftCardApproval" defaultValue={settings.giftCardApproval}>
-              <option value="manual">Manual approval: an admin approves each one</option>
-              <option value="auto">Auto-approve gift cards: order them right away</option>
-            </select>
-          </label>
-          <p className="muted small">
-            {tremendous.isEnabled()
-              ? "Auto-approve orders a requested gift card from Tremendous straight away and sends them its link; it still shows in Redemptions. Other prizes always wait for an admin."
-              : settings.giftCardApproval === "auto"
-                ? "Tremendous ordering is off, so auto-approve can't order anything: gift card requests wait for manual approval until it's on."
-                : "Auto-approve needs Tremendous ordering on (see Fulfillment providers below); until then gift cards wait for manual approval."}
-          </p>
+          <p className="muted small">Every admin gets a Slack DM about each new request either way; a channel adds one more message there.</p>
         </ActionForm>
       </section>
+      <ApprovalModeCard
+        mode={settings.redemptionApprovalMode}
+        threshold={settings.lowBalanceThreshold}
+        canChange={canChangeLimits}
+        tremendousOn={tremendous.isEnabled()}
+      />
       <section className="card">
         <h2>Reset allowances</h2>
         <p className="muted small">

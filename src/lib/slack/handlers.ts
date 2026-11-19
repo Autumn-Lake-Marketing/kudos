@@ -21,6 +21,7 @@ import { givingAllowance, givingFor } from "@/lib/points/service";
 import { SlackApiError, type SlackUser } from "./client";
 import { BALANCE_COMMAND, HELP_COMMAND, KUDOS_MODAL_CALLBACK_ID, MESSAGE_SHORTCUT_CALLBACK_ID, PRIZES_COMMAND, SLASH_COMMAND } from "./ids";
 import { escapeMrkdwn, joinNames, mention } from "./mrkdwn";
+import { handleRedemptionButton } from "./redemption-buttons";
 import { pointsReply } from "./shop";
 import { clickedTemplateId, kudosModal, kudosModalAfterTemplate, readKudosModal, type KudosModalView, type ModalPoints } from "./views";
 
@@ -324,6 +325,8 @@ interface InteractionPayload {
   user?: { id: string };
   channel?: { id: string };
   message?: { user?: string; ts?: string };
+  /** block_actions on a message: where an ephemeral reply (or a replacement) goes. */
+  response_url?: string;
   view?: KudosModalView;
   /** block_actions: what was clicked. */
   actions?: { action_id?: string; block_id?: string; value?: string; selected_option?: { value?: string } | null }[];
@@ -374,6 +377,12 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
     // Answer Slack right away; the redraw happens after the response.
     if (templateId && view.id && userId) deps.defer(() => updateFormForTemplate(deps, userId, { ...view, id: view.id! }, templateId));
     return ack();
+  }
+
+  // Approve / Decline / Mark redeemed on the admins' DMs, Cancel request on the requester's.
+  if (payload.type === "block_actions" && !payload.view) {
+    const handled = handleRedemptionButton(deps, payload);
+    if (handled) return handled;
   }
 
   if (payload.type === "view_submission" && payload.view?.callback_id === KUDOS_MODAL_CALLBACK_ID) {

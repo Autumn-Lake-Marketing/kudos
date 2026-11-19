@@ -82,34 +82,41 @@ describe("Admin > Settings: company defaults and gift-card approval", () => {
   const base = { pointsEnabled: "on", monthlyAllowance: "100", pointOptions: "10, 25, 50", dollarsPerPoint: "0.10", leaderboardEnabled: "on" };
 
   it("defaults are today's behavior", () => {
-    expect(ctx.store.settings).toMatchObject({ givingEnabledDefault: true, monthlyAllowance: 100, allowancePeriod: "monthly", allowanceResetAt: null, giftCardApproval: "manual" });
+    expect(ctx.store.settings).toMatchObject({ givingEnabledDefault: true, monthlyAllowance: 100, allowancePeriod: "monthly", allowanceResetAt: null, redemptionApprovalMode: "manual" });
   });
 
-  it("saves the default on/off, amount, reset period and approval mode", async () => {
+  it("saves the default on/off, amount and reset period; the approval mode has its own form", async () => {
     const saved = await actions.savePointsSettingsAction(null, form({ ...base, givingEnabledDefault: "off", monthlyAllowance: "40", allowancePeriod: "weekly", giftCardApproval: "auto" }));
     expect(saved).toEqual({ ok: true, message: "Points settings saved." });
-    expect(ctx.store.settings).toMatchObject({ givingEnabledDefault: false, monthlyAllowance: 40, allowancePeriod: "weekly", giftCardApproval: "auto" });
+    // The old gift card field is ignored now (Settings → Prize requests sets the approval mode).
+    expect(ctx.store.settings).toMatchObject({ givingEnabledDefault: false, monthlyAllowance: 40, allowancePeriod: "weekly", redemptionApprovalMode: "manual" });
     // A form without those selects leaves them as they are.
     await actions.savePointsSettingsAction(null, form(base));
-    expect(ctx.store.settings).toMatchObject({ givingEnabledDefault: false, allowancePeriod: "weekly", giftCardApproval: "auto", monthlyAllowance: 100 });
+    expect(ctx.store.settings).toMatchObject({ givingEnabledDefault: false, allowancePeriod: "weekly", monthlyAllowance: 100 });
+    expect(await actions.saveRedemptionSettingsAction(null, form({ redemptionApprovalMode: "auto_notify", lowBalanceThreshold: "" }))).toMatchObject({ ok: true });
+    expect(ctx.store.settings.redemptionApprovalMode).toBe("auto_notify");
   });
 
   it("refuses unknown choices and saves nothing", async () => {
-    const bads: Record<string, string>[] = [{ givingEnabledDefault: "maybe" }, { allowancePeriod: "daily" }, { giftCardApproval: "always" }];
+    const bads: Record<string, string>[] = [{ givingEnabledDefault: "maybe" }, { allowancePeriod: "daily" }];
     for (const bad of bads) {
       expect(await actions.savePointsSettingsAction(null, form({ ...base, ...bad })), JSON.stringify(bad)).toMatchObject({ ok: false });
     }
-    expect(ctx.store.settings).toMatchObject({ givingEnabledDefault: true, allowancePeriod: "monthly", giftCardApproval: "manual" });
+    for (const bad of [{ redemptionApprovalMode: "always" }, { redemptionApprovalMode: "manual", lowBalanceThreshold: "lots" }] as Record<string, string>[]) {
+      expect(await actions.saveRedemptionSettingsAction(null, form(bad)), JSON.stringify(bad)).toMatchObject({ ok: false });
+    }
+    expect(ctx.store.settings).toMatchObject({ givingEnabledDefault: true, allowancePeriod: "monthly", redemptionApprovalMode: "manual", lowBalanceThreshold: null });
   });
 
-  it("the page shows the new fields with the saved values, and says why auto-approve can't order while Tremendous is off", async () => {
-    ctx.store.settings.giftCardApproval = "auto";
+  it("the page shows the new fields with the saved values, and says Tremendous is off for the low balance alert", async () => {
+    ctx.store.settings.redemptionApprovalMode = "auto_notify";
     ctx.store.settings.allowancePeriod = "quarterly";
     const page = await html(SettingsPage());
     expect(page).toMatch(/<select name="givingEnabledDefault">[\s\S]*?<option value="on" selected="">/);
     expect(page).toMatch(/<select name="allowancePeriod">[\s\S]*?<option value="quarterly" selected="">Quarterly \(Jan, Apr, Jul, Oct\)<\/option>/);
-    expect(page).toMatch(/<select name="giftCardApproval">[\s\S]*?<option value="auto" selected="">Auto-approve gift cards/);
-    expect(page).toContain("Tremendous ordering is off, so auto-approve can&#x27;t order anything");
+    expect(page).toContain(`<input type="radio" name="redemptionApprovalMode" checked="" value="auto_notify"/>`);
+    expect(page).toContain("Gift cards are only approved automatically while Tremendous ordering is on");
+    expect(page).toContain("Tremendous ordering is off, so nothing is checked for now.");
     expect(page).toContain("Reset allowances now");
   });
 
