@@ -17,6 +17,7 @@ import type { Person, Prize, Redemption, Settings } from "@/lib/domain/types";
 import { fulfil } from "@/lib/fulfillment/fulfil";
 import type { Env } from "@/lib/fulfillment/provider";
 import { providerEnv, providerFor } from "@/lib/fulfillment/registry";
+import { redeemsInOneStep } from "@/lib/points/redemptions";
 import type { SlackClient } from "@/lib/slack/client";
 import { checkLowBalance, fundingBalance } from "./balance";
 import { deliverGiftCardLink } from "./deliver";
@@ -43,6 +44,8 @@ function logErrors(what: string, id: string, errors: string[]) {
 export const AUTO_APPROVE_OFF_REASON = "Requests are approved automatically, but Tremendous ordering is off, so gift cards wait for manual approval.";
 export const AUTO_GIFT_CARD_NOTE = "Approved automatically: Kudos is ordering it from Tremendous and will send them the link.";
 export const AUTO_MANUAL_NOTE = "Approved automatically. This needs to be done manually: use Mark redeemed once it's handed over.";
+/** Apparel: approved, then ordered and shipped by hand (it can't be "marked redeemed"). */
+export const AUTO_SHIP_NOTE = "Approved automatically. This needs to be done manually: order and ship it from the request's page.";
 
 export interface ApprovalPlan {
   /** Approve it right away (no admin decision). */
@@ -69,7 +72,7 @@ export function approvalPlan(settings: Pick<Settings, "redemptionApprovalMode">,
   return {
     auto: true,
     adminMessage: mode === "auto_notify" ? "info" : "none",
-    note: prize.type === "gift_card" ? AUTO_GIFT_CARD_NOTE : AUTO_MANUAL_NOTE,
+    note: prize.type === "gift_card" ? AUTO_GIFT_CARD_NOTE : redeemsInOneStep(prize.type) ? AUTO_MANUAL_NOTE : AUTO_SHIP_NOTE,
   };
 }
 
@@ -131,12 +134,15 @@ export async function afterApproval(deps: ApprovalDeps, approved: Redemption, ac
 export async function handleNewRequest(deps: ApprovalDeps, requested: Redemption, prize: Pick<Prize, "type">, env: Env = providerEnv()): Promise<Redemption> {
   const plan = approvalPlan(await deps.store.getSettings(), prize, env);
   const slack = deps.slack;
-  const balanceUsd = prize.type === "gift_card" ? await fundingBalance(env) : null;
+  // The balance line only goes on an admin message (read once it's posted, so after an order).
+  const balance = async () => (prize.type === "gift_card" ? fundingBalance(env) : null);
+  const waitForAdmin = async (r: Redemption, note: string | null) => {
+    if (!slack) return;
+    logErrors("request DM errors", r.id, (await notifyRequester({ store: deps.store, slack }, r, { cancellable: true })).errors);
+    logErrors("new request notice errors", r.id, (await notifyAdminsOfRequest({ store: deps.store, slack }, r, { note, balanceUsd: await balance() })).errors);
+  };
   if (!plan.auto) {
-    if (slack) {
-      logErrors("request DM errors", requested.id, (await notifyRequester({ store: deps.store, slack }, requested, { cancellable: true })).errors);
-      logErrors("new request notice errors", requested.id, (await notifyAdminsOfRequest({ store: deps.store, slack }, requested, { note: plan.note, balanceUsd })).errors);
-    }
+    await waitForAdmin(requested, plan.note);
     return requested;
   }
   let r = requested;
@@ -145,9 +151,14 @@ export async function handleNewRequest(deps: ApprovalDeps, requested: Redemption
   } catch (error) {
     console.error("auto-approve failed", requested.id, errorName(error));
     r = (await deps.store.getRedemption(requested.id)) ?? requested;
+    // It never got approved: handle it like manual mode, so someone knows it's waiting.
+    if (r.status === "requested") {
+      await waitForAdmin(r, "It couldn't be approved automatically, so it waits for an admin.");
+      return r;
+    }
   }
   if (slack && plan.adminMessage === "info") {
-    logErrors("new request notice errors", r.id, (await notifyAdminsOfRequest({ store: deps.store, slack }, r, { note: plan.note, balanceUsd })).errors);
+    logErrors("new request notice errors", r.id, (await notifyAdminsOfRequest({ store: deps.store, slack }, r, { note: plan.note, balanceUsd: await balance() })).errors);
   }
   return r;
 }

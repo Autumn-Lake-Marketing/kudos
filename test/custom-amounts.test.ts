@@ -224,6 +224,8 @@ describe("pages", () => {
     // No submit until the amount is reviewed.
     const checkout = page.slice(page.indexOf('<form class="checkout-form"'), page.indexOf("</form>", page.indexOf('<form class="checkout-form"')));
     expect(checkout).not.toContain('type="submit"');
+    // Enter in the amount box can't place it either: the box isn't sent (only the review step sends it).
+    expect(checkout).not.toContain('name="amount"');
   });
 });
 
@@ -248,7 +250,23 @@ describe("admin: any-amount gift cards", () => {
     expect(narrow).toMatchObject({ ok: true });
     expect(ctx.store.prizes.find((p) => p.id === anyCard.id)).toMatchObject({ amountMinCents: 1000, amountMaxCents: 5000 });
     const wide = await actions.savePrizeAction(null, form({ ...base, id: anyCard.id, amountMode: "any", amountMin: "1", amountMax: "50" }));
-    expect(wide).toMatchObject({ ok: false, message: expect.stringMatching(/allows \$5–\$100; \$1 isn't available/) });
+    expect(wide).toMatchObject({ ok: false, message: expect.stringMatching(/sells \$5–\$100; not every amount from \$1 to \$50/) });
+  });
+
+  it("a gift card sold only at set values can't be any amount: every amount in the range must be sold, not just its ends (review r1)", async () => {
+    for (const [name, value] of Object.entries(TREMENDOUS_ON)) vi.stubEnv(name, value);
+    fake.products.push({ ...fake.products[0]!, id: "FAKESETS01", name: "Set values card", skus: [10, 25, 50].map((v) => ({ min: v, max: v, currency_code: "USD" })) } as never);
+    const sets = await actions.savePrizeAction(null, form({ ...base, amountMode: "any", catalogProduct: "FAKESETS01", amountMin: "10", amountMax: "50" }));
+    expect(sets).toMatchObject({ ok: false, message: expect.stringMatching(/only comes in set amounts .* Use fixed amounts/) });
+    const empty = await actions.savePrizeAction(null, form({ ...base, amountMode: "any", catalogProduct: "FAKESETS01" }));
+    expect(empty).toMatchObject({ ok: false, message: expect.stringMatching(/set amounts/) });
+    // Two separate ranges: a range across the gap is refused, one inside a range is fine.
+    clearCatalogCache();
+    fake.products.push({ ...fake.products[0]!, id: "FAKEGAPS01", name: "Gappy card", skus: [{ min: 5, max: 20, currency_code: "USD" }, { min: 50, max: 100, currency_code: "USD" }] } as never);
+    const gap = await actions.savePrizeAction(null, form({ ...base, id: anyCard.id, amountMode: "any", anyProduct: "FAKEGAPS01", amountMin: "10", amountMax: "60" }));
+    expect(gap).toMatchObject({ ok: false, message: expect.stringMatching(/not every amount from \$10 to \$60/) });
+    expect(await actions.savePrizeAction(null, form({ ...base, id: anyCard.id, amountMode: "any", anyProduct: "FAKEGAPS01", amountMin: "60" }))).toMatchObject({ ok: true });
+    expect(ctx.store.prizes.find((p) => p.id === anyCard.id)).toMatchObject({ amountMinCents: 6000, amountMaxCents: 10000, tremendousProductId: "FAKEGAPS01" });
   });
 
   it("any amount needs a gift card product", async () => {

@@ -17,7 +17,7 @@ export const APPROVAL_MODE_HELP: Readonly<Record<RedemptionApprovalMode, string>
 
 /** Said under the modes: what "automatically" can't do. */
 export const APPROVAL_MODE_FOOTNOTE =
-  "Gift cards are only approved automatically while Tremendous ordering is on; otherwise they wait for an admin. Other prizes are approved and wait for an admin to hand them over (Mark redeemed).";
+  "Gift cards are only approved automatically while Tremendous ordering is on; otherwise they wait for an admin. Other prizes are approved and wait for an admin to hand them over (Mark redeemed) or, for things that ship, to order and ship them.";
 
 export const ONLY_SUPER_ADMINS_APPROVALS_TEXT = "Only super admins can change how prize requests are approved or the low balance alert.";
 

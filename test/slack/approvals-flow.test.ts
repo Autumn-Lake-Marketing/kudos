@@ -301,6 +301,40 @@ describe("only redemption admins can act", () => {
 });
 
 describe("admin message updates", () => {
+  it("an admin acting while the DMs are still going out: every message ends up without buttons (review r1)", async () => {
+    const w = await world();
+    const prize = w.prize("Team lunch on us");
+    const r = await w.store.requestRedemption({ personId: w.alice.id, prizeId: prize.id, denominationId: null, variantId: null, shipping: null });
+    const post = w.slack.postMessage.bind(w.slack);
+    let posts = 0;
+    w.slack.postMessage = async (message) => {
+      const done = await post(message);
+      // Right after the first admin's DM is out, they approve it before the others are sent.
+      if (message.channel !== "U0ALICE" && (posts += 1) === 1) await w.store.actOnRedemption({ redemptionId: r.id, action: "approve", actor: OWNER_EMAIL });
+      return done;
+    };
+    await handleNewRequest({ store: w.store, slack: w.slack }, r, prize);
+    for (const m of await w.store.listAdminMessages(r.id)) {
+      const shown = w.slack.posted.find((p) => p.channel === m.channel && p.ts === m.ts)!;
+      expect(JSON.stringify(shown.blocks), m.channel).not.toContain(APPROVE_ACTION_ID);
+      expect(JSON.stringify(shown.blocks), m.channel).toContain("*Approved*");
+    }
+  });
+
+  it("if automatic approval fails before anything is approved, it's handled like manual mode (review r1)", async () => {
+    const w = await world();
+    w.store.settings.redemptionApprovalMode = "auto_silent";
+    const prize = w.prize("Team lunch on us");
+    const r = await w.store.requestRedemption({ personId: w.alice.id, prizeId: prize.id, denominationId: null, variantId: null, shipping: null });
+    w.store.actOnRedemption = async () => {
+      throw new Error("database unavailable");
+    };
+    expect((await handleNewRequest({ store: w.store, slack: w.slack }, r, prize)).status).toBe("requested");
+    expect(JSON.stringify(dmsTo(w, "U0HEAD")[0]!.blocks)).toContain(APPROVE_ACTION_ID);
+    expect(JSON.stringify(dmsTo(w, "U0HEAD")[0]!.blocks)).toContain("couldn't be approved automatically");
+    expect(JSON.stringify(dmsTo(w, "U0ALICE")[0]!.blocks)).toContain(CANCEL_ACTION_ID);
+  });
+
   it("a failed chat.update is collected and never undoes the decision", async () => {
     const w = await world();
     const r = await request(w, "Team lunch on us");

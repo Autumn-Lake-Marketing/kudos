@@ -64,11 +64,12 @@ export async function checkLowBalance(
   const settings = await deps.store.getSettings();
   // No threshold: nothing to read (the database clears any old alert when it's next checked).
   if (settings.lowBalanceThreshold === null) return { ...result, check: "off" };
+  // Without Slack nobody could be told, so the reading isn't recorded (the next one can alert).
+  if (!deps.slack) return { ...result, check: "unread", errors: ["Slack isn't connected"] };
   const balance = await read(env);
   if (balance === null) return { ...result, check: "unread" };
   result.check = await deps.store.checkLowBalance(balance);
   if (result.check !== "alert") return result;
-  if (!deps.slack) return { ...result, errors: ["Slack isn't connected"] };
   const message = lowBalanceMessage(balance, settings.lowBalanceThreshold);
   for (const admin of await listRedemptionAdmins(deps.store)) {
     try {
@@ -78,5 +79,7 @@ export async function checkLowBalance(
       result.errors.push(`dm ${admin.slackUserId}: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
+  // Nobody was told (no admin in Slack, or every DM failed): re-arm, so the next check tries again.
+  if (result.sent === 0) await deps.store.updateSettings({ lowBalanceAlertedAt: null });
   return result;
 }

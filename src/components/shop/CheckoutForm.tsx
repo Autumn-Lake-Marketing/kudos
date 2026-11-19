@@ -57,13 +57,18 @@ function AmountStep({ choice, busy, disabled }: { choice: AmountChoice; busy: bo
     <div className="amount-step">
       <label className="field">
         <span>Gift card amount (USD)</span>
+        {/* Not named: Enter here can't place it before the review step (only the confirm step sends the amount). */}
         <input
-          name="amount"
           inputMode="decimal"
           autoComplete="off"
           placeholder={`${amountLabel(choice.minCents)} to ${amountLabel(choice.maxCents)}`}
           value={text}
           onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter") return;
+            event.preventDefault();
+            if (ok && !disabled) setConfirmed(true);
+          }}
           aria-describedby="amount-hint amount-cost"
           required
         />

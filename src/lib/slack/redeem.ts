@@ -15,13 +15,13 @@
 import { randomUUID } from "node:crypto";
 import { appLink, appTimezone } from "@/lib/config";
 import { PointsRuleError } from "@/lib/data/store";
-import type { Person, Prize, RedemptionAnswer } from "@/lib/domain/types";
+import type { Person, Prize, RedemptionAnswer, RedemptionApprovalMode } from "@/lib/domain/types";
 import { ensurePeople } from "@/lib/people/sync";
 import { amountHint, amountLabel, amountProblem, amountRange, answersText, checkAnswers, parseAmount, pointsForAmount, questionsOf } from "@/lib/points/amounts";
 import { activeDenominations, formatDenomination, isInStock, isVisibleInShop, minCost, requiresShipping } from "@/lib/points/catalogue";
 import { pointsPhrase } from "@/lib/points/math";
 import { pointsSnapshot } from "@/lib/points/service";
-import { handleNewRequest } from "@/lib/redemptions/approvals";
+import { approvalPlan, handleNewRequest } from "@/lib/redemptions/approvals";
 import type { Block } from "./client";
 import type { SlackHandlerDeps } from "./handlers";
 import { REDEEM_CONFIRM_CALLBACK_ID, REDEEM_MODAL_CALLBACK_ID } from "./ids";
@@ -33,9 +33,13 @@ const option = (text: string, value: string) => ({ text: plain(text.slice(0, 75)
 
 export const PRIZE_BLOCK = "redeem_prize";
 export const PRIZE_SELECT = "redeem_prize_select";
-export const AMOUNT_BLOCK = "redeem_amount";
-export const DENOMINATION_BLOCK = "redeem_denomination";
-const ANSWER_BLOCK = (i: number) => `redeem_answer_${i}`;
+/**
+ * A prize's own fields carry its id in their block ids: Slack keeps what was typed in a block it
+ * sees again, so switching prizes must not carry one prize's answer over to another's question.
+ */
+export const AMOUNT_BLOCK = (prizeId: string) => `redeem_amount:${prizeId}`;
+export const DENOMINATION_BLOCK = (prizeId: string) => `redeem_denomination:${prizeId}`;
+export const ANSWER_BLOCK = (prizeId: string, i: number) => `redeem_answer_${i}:${prizeId}`;
 const INPUT = "value";
 
 /** Shown instead of the form for things that ship to an address. */
@@ -47,6 +51,8 @@ export function redeemablePrizes(prizes: readonly Prize[]): Prize[] {
 }
 
 interface ModalContext {
+  /** How requests are approved (the confirm step says what happens next). */
+  approvalMode: RedemptionApprovalMode;
   prizes: Prize[];
   /** Points they can spend now. */
   available: number;
@@ -68,14 +74,14 @@ function prizeFields(prize: Prize, ctx: ModalContext): Block[] {
   if (range) {
     blocks.push({
       type: "input",
-      block_id: AMOUNT_BLOCK,
+      block_id: AMOUNT_BLOCK(prize.id),
       label: plain("Amount (USD)"),
       hint: plain(`${amountHint(range, ctx.dollarsPerPoint)} You'll see the points before it's placed.`),
       element: { type: "plain_text_input", action_id: INPUT, placeholder: plain(`e.g. ${amountLabel(Math.min(Math.max(2000, range.minCents), range.maxCents))}`) },
     });
   } else if (prize.type === "gift_card") {
     const options = activeDenominations(prize).map((d) => option(`${formatDenomination(d.valueCents)} · ${pointsPhrase(d.pointCost)}`, d.id));
-    blocks.push({ type: "input", block_id: DENOMINATION_BLOCK, label: plain("Amount"), element: { type: "static_select", action_id: INPUT, placeholder: plain("Pick an amount"), options } });
+    blocks.push({ type: "input", block_id: DENOMINATION_BLOCK(prize.id), label: plain("Amount"), element: { type: "static_select", action_id: INPUT, placeholder: plain("Pick an amount"), options } });
   } else {
     const left = prize.stock !== null ? ` · ${prize.stock} left` : "";
     blocks.push({ type: "section", text: { type: "mrkdwn", text: `*${pointsPhrase(prize.pointCost ?? 0)}*${left}` } });
@@ -85,7 +91,7 @@ function prizeFields(prize: Prize, ctx: ModalContext): Block[] {
       q.choices.length > 0
         ? { type: "static_select", action_id: INPUT, placeholder: plain("Pick one"), options: q.choices.slice(0, 100).map((c) => option(c, c)) }
         : { type: "plain_text_input", action_id: INPUT, max_length: 200 };
-    blocks.push({ type: "input", block_id: ANSWER_BLOCK(i), label: plain(q.label), optional: !q.required, element });
+    blocks.push({ type: "input", block_id: ANSWER_BLOCK(prize.id, i), label: plain(q.label), optional: !q.required, element });
   });
   return blocks;
 }
@@ -139,7 +145,7 @@ async function whoIsRedeeming(deps: SlackHandlerDeps, slackUserId: string): Prom
   const me = (await ensurePeople(deps, [slackUserId])).get(slackUserId);
   if (!me?.id || me.isGuest || !me.isActive) return { ok: false, text: OUTSIDER_POINTS_TEXT };
   const [{ balance }, prizes] = await Promise.all([pointsSnapshot(deps.store, me.id, new Date(), appTimezone(), settings), deps.store.listPrizes()]);
-  return { ok: true, person: me, ctx: { prizes: redeemablePrizes(prizes), available: balance.available, dollarsPerPoint: settings.dollarsPerPoint } };
+  return { ok: true, person: me, ctx: { prizes: redeemablePrizes(prizes), available: balance.available, dollarsPerPoint: settings.dollarsPerPoint, approvalMode: settings.redemptionApprovalMode } };
 }
 
 /** Open the redeem modal (the trigger id only lasts 3 seconds, so this runs before Slack is answered). */
@@ -187,7 +193,7 @@ interface PlanMetadata {
   key: string;
 }
 
-type Review = { ok: true; plan: PlanMetadata; prize: Prize; cost: number; available: number } | { ok: false; errors: Record<string, string> } | { ok: false; notice: string };
+type Review = { ok: true; plan: PlanMetadata; prize: Prize; cost: number; available: number; auto: boolean } | { ok: false; errors: Record<string, string> } | { ok: false; notice: string };
 
 /** Check the modal's answers like the checkout does (the database checks them again when it's placed). */
 async function review(deps: SlackHandlerDeps, slackUserId: string, view: RedeemView): Promise<Review> {
@@ -205,13 +211,13 @@ async function review(deps: SlackHandlerDeps, slackUserId: string, view: RedeemV
   let amountCents: number | null = null;
   const range = amountRange(prize);
   if (range) {
-    amountCents = parseAmount(stateValue(view, AMOUNT_BLOCK));
+    amountCents = parseAmount(stateValue(view, AMOUNT_BLOCK(prize.id)));
     const problem = amountProblem(prize, amountCents, me.ctx.dollarsPerPoint);
-    if (problem) return { ok: false, errors: { [AMOUNT_BLOCK]: `${problem}.` } };
+    if (problem) return { ok: false, errors: { [AMOUNT_BLOCK(prize.id)]: `${problem}.` } };
     cost = pointsForAmount(amountCents!, me.ctx.dollarsPerPoint)!;
   } else if (prize.type === "gift_card") {
-    const denom = activeDenominations(prize).find((d) => d.id === stateValue(view, DENOMINATION_BLOCK));
-    if (!denom) return { ok: false, errors: { [DENOMINATION_BLOCK]: "Pick one of the amounts." } };
+    const denom = activeDenominations(prize).find((d) => d.id === stateValue(view, DENOMINATION_BLOCK(prize.id)));
+    if (!denom) return { ok: false, errors: { [DENOMINATION_BLOCK(prize.id)]: "Pick one of the amounts." } };
     denominationId = denom.id;
     cost = denom.pointCost;
   } else {
@@ -220,27 +226,31 @@ async function review(deps: SlackHandlerDeps, slackUserId: string, view: RedeemV
   const questions = questionsOf(prize);
   const answers = checkAnswers(
     questions,
-    questions.map((q, i) => ({ label: q.label, value: stateValue(view, ANSWER_BLOCK(i)) })),
+    questions.map((q, i) => ({ label: q.label, value: stateValue(view, ANSWER_BLOCK(prize.id, i)) })),
   );
   if (!answers.ok) {
     const i = questions.findIndex((q) => q.label === answers.label);
-    return { ok: false, errors: { [i >= 0 ? ANSWER_BLOCK(i) : PRIZE_BLOCK]: `${answers.message}.` } };
+    return { ok: false, errors: { [i >= 0 ? ANSWER_BLOCK(prize.id, i) : PRIZE_BLOCK]: `${answers.message}.` } };
   }
   if (cost > me.ctx.available) {
-    const block = range ? AMOUNT_BLOCK : prize.type === "gift_card" ? DENOMINATION_BLOCK : PRIZE_BLOCK;
+    const block = range ? AMOUNT_BLOCK(prize.id) : prize.type === "gift_card" ? DENOMINATION_BLOCK(prize.id) : PRIZE_BLOCK;
     return { ok: false, errors: { [block]: `That's ${pointsPhrase(cost)}; you have ${pointsPhrase(me.ctx.available)}.` } };
   }
-  return { ok: true, prize, cost, available: me.ctx.available, plan: { prizeId: prize.id, denominationId, amountCents, answers: answers.answers, key: randomUUID() } };
+  return { ok: true, prize, cost, available: me.ctx.available, auto: approvalPlan({ redemptionApprovalMode: me.ctx.approvalMode }, prize).auto, plan: { prizeId: prize.id, denominationId, amountCents, answers: answers.answers, key: randomUUID() } };
 }
 
 /** "You'll spend N points, M left", then Place request. */
-export function confirmView(prize: Prize, plan: PlanMetadata, cost: number, available: number): Block {
+export function confirmView(prize: Prize, plan: PlanMetadata, cost: number, available: number, auto = false): Block {
   const what = plan.amountCents !== null ? `a ${amountLabel(plan.amountCents)} ${escapeMrkdwn(prize.name)}` : `*${escapeMrkdwn(prize.name)}*`;
   const denom = plan.denominationId ? prize.denominations.find((d) => d.id === plan.denominationId) : null;
   const lines = [`You'll spend *${pointsPhrase(cost)}* on ${what}${denom ? ` (${formatDenomination(denom.valueCents)})` : ""}, and have *${pointsPhrase(available - cost)}* left.`];
   const answers = answersText(plan.answers);
   if (answers) lines.push(escapeMrkdwn(answers));
-  lines.push("An admin takes a look next; you'll get a Slack DM at each step, and you can cancel it until it's approved.");
+  lines.push(
+    auto
+      ? "It's approved as soon as it's placed; you'll get a Slack DM at each step."
+      : "An admin takes a look next; you'll get a Slack DM at each step, and you can cancel it until it's approved.",
+  );
   return {
     type: "modal",
     callback_id: REDEEM_CONFIRM_CALLBACK_ID,
@@ -257,7 +267,7 @@ export async function submitRedeemModal(deps: SlackHandlerDeps, slackUserId: str
   const checked = await review(deps, slackUserId, view);
   if (!checked.ok && "errors" in checked) return Response.json({ response_action: "errors", errors: checked.errors });
   if (!checked.ok) return Response.json({ response_action: "update", view: noticeModal("Redeem a reward", checked.notice) });
-  return Response.json({ response_action: "update", view: confirmView(checked.prize, checked.plan, checked.cost, checked.available) });
+  return Response.json({ response_action: "update", view: confirmView(checked.prize, checked.plan, checked.cost, checked.available, checked.auto) });
 }
 
 function readPlan(view: RedeemView): PlanMetadata | null {
@@ -301,7 +311,7 @@ export async function placeFromSlack(deps: SlackHandlerDeps, slackUserId: string
     });
     // Only a new request sends the DMs (a repeat of the same confirm view changes nothing).
     if (placed.created) deps.defer(async () => void (await handleNewRequest({ store: deps.store, slack: deps.slack }, placed.redemption, prize)));
-    return done("Request placed", `:tada: Your request for *${escapeMrkdwn(placed.redemption.prizeName)}*${placed.redemption.optionLabel ? ` (${escapeMrkdwn(placed.redemption.optionLabel)})` : ""} is in. ${pointsPhrase(placed.redemption.points)} are on hold; we'll DM you as it moves along.`);
+    return done("Request placed", `:tada: Your request for *${escapeMrkdwn(placed.redemption.prizeName)}*${placed.redemption.optionLabel ? ` (${escapeMrkdwn(placed.redemption.optionLabel)})` : ""} is in. ${pointsPhrase(placed.redemption.points)} are set aside for it; we'll DM you as it moves along.`);
   } catch (error) {
     if (error instanceof PointsRuleError) return done("Couldn't place it", `${escapeMrkdwn(error.message.replace(/\.$/, ""))}.`);
     throw error;

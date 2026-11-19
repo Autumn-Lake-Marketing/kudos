@@ -157,7 +157,7 @@ export default async function SettingsPage() {
           <p className="muted small">Comma-separated; 0 (no points) is always included.</p>
           <label className="field">
             <span>Value of one point (USD: prices any-amount gift cards, and the budget estimate)</span>
-            <input name="dollarsPerPoint" inputMode="decimal" required defaultValue={settings.dollarsPerPoint.toFixed(2)} />
+            <input name="dollarsPerPoint" inputMode="decimal" required defaultValue={settings.dollarsPerPoint.toFixed(4).replace(/0{1,2}$/, "")} />
           </label>
           <label className="check">
             <input type="checkbox" name="leaderboardEnabled" defaultChecked={settings.leaderboardEnabled} /> Show the points leaderboard
@@ -169,7 +169,10 @@ export default async function SettingsPage() {
             channels={channels}
             optionalLabel="Nowhere: admins get a DM each"
           />
-          <p className="muted small">Every admin gets a Slack DM about each new request either way; a channel adds one more message there.</p>
+          <p className="muted small">
+            Admins get a Slack DM about each new request either way (unless requests are approved automatically without DMs); a channel
+            adds one more message there.
+          </p>
         </ActionForm>
       </section>
       <ApprovalModeCard

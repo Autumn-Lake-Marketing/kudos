@@ -75,7 +75,6 @@ describe("Slack approvals migrations (static)", () => {
         "kudos_request_redemption",
         "save_prize",
         "settings_giving_guard",
-        "settings_giving_guard",
       ].sort(),
     );
     const all = NEW.map((m) => stripComments(m.sql)).join("\n");
@@ -470,6 +469,13 @@ describe("Slack approvals, cancel, custom amounts, approval modes, low balance (
       await actAsSuperuser(db);
       expect(await one("select redemption_approval_mode, low_balance_threshold::text as t from public.settings")).toEqual({ redemption_approval_mode: "auto_notify", t: "50.00" });
       await db.query("update public.settings set redemption_approval_mode = 'manual', low_balance_threshold = null");
+    });
+
+    it("re-running the approval modes migration after the low balance one keeps every guard", async () => {
+      await db.exec(MIGRATIONS.find((m) => m.file === "20261119000400_kudos_approval_modes.sql")!.sql);
+      await actAs(db, HEAD_EMAIL);
+      await expect(db.query("update public.settings set low_balance_threshold = 5")).rejects.toThrow(/Only super admins can change the low balance alert/);
+      await expect(db.query("update public.settings set redemption_approval_mode = 'auto_silent'")).rejects.toThrow(/Only super admins/);
     });
 
     it("old 'auto' becomes auto_notify when the column is first added", async () => {

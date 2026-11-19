@@ -27,7 +27,7 @@ export default async function MyRedemptionsPage() {
               {r.optionLabel ? <span className="muted"> · {r.optionLabel}</span> : null}
               <p className="muted small">
                 Requested {formatDate(r.requestedAt, timeZone)} · {r.points.toLocaleString("en-US")} points
-                {r.status === "declined" ? " (returned)" : ""}
+                {r.status === "declined" || r.status === "cancelled" ? " (returned)" : ""}
               </p>
             </div>
             <StatusBadge redemption={r} />

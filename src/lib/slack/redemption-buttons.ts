@@ -29,6 +29,9 @@ export const REDEMPTION_BUTTON_IDS: readonly string[] = [APPROVE_ACTION_ID, DECL
 
 export interface ButtonPayload {
   user?: { id: string };
+  /** Where the clicked message is (chat.update replaces the requester's DM). */
+  channel?: { id: string };
+  message?: { ts?: string };
   response_url?: string;
   actions?: { action_id?: string; value?: string }[];
 }
@@ -52,8 +55,13 @@ export function handleRedemptionButton(deps: SlackHandlerDeps, payload: ButtonPa
         const outcome = await cancelFromSlack(deps, { redemptionId, slackUserId: userId });
         if (outcome.kind === "refused") return void (await reply(CANCEL_NOT_YOURS_TEXT));
         if (outcome.kind === "unchanged") return void (await reply(notCancelledText(outcome.redemption)));
-        // Their DM becomes the "cancelled" one (no Cancel button, a Redeem another reward button).
-        if (responseUrl) await deps.slack.respond(responseUrl, { ...statusDm(outcome.redemption, null), replace_original: true });
+        // Their DM (a message the app posted) becomes the "cancelled" one: no Cancel button, a
+        // Redeem another reward button.
+        const dm = statusDm(outcome.redemption, null);
+        const channel = payload.channel?.id;
+        const ts = payload.message?.ts;
+        if (channel && ts) await deps.slack.updateMessage({ channel, ts, ...dm });
+        else if (responseUrl) await deps.slack.respond(responseUrl, { ...dm, replace_original: true });
         return;
       }
 

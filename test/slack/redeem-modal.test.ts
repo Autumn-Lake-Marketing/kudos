@@ -6,7 +6,7 @@ import { examplePrizes } from "@/lib/seed/fake-points";
 import type { Block } from "@/lib/slack/client";
 import { handleInteraction, handleSlashCommand } from "@/lib/slack/handlers";
 import { REDEEM_CONFIRM_CALLBACK_ID, REDEEM_MODAL_CALLBACK_ID, REDEEM_OPEN_ACTION_ID } from "@/lib/slack/ids";
-import { AMOUNT_BLOCK, DENOMINATION_BLOCK, PRIZE_BLOCK, PRIZE_SELECT } from "@/lib/slack/redeem";
+import { AMOUNT_BLOCK, ANSWER_BLOCK, PRIZE_BLOCK, PRIZE_SELECT } from "@/lib/slack/redeem";
 import { OUTSIDER_POINTS_TEXT, POINTS_OFF_TEXT } from "@/lib/slack/shop";
 import { commandParams, setup } from "./fixtures";
 
@@ -54,7 +54,7 @@ const blockIds = (view: { blocks: Block[] }) => view.blocks.map((b) => b.block_i
 type Values = Record<string, Record<string, { selected_option?: { value: string } | null; value?: string | null }>>;
 function state(prizeId: string, extra: Record<string, string> = {}): Values {
   const values: Values = { [PRIZE_BLOCK]: { [PRIZE_SELECT]: { selected_option: { value: prizeId } } } };
-  for (const [block, value] of Object.entries(extra)) values[block] = { value: block.startsWith("redeem_answer") || block === DENOMINATION_BLOCK ? { selected_option: { value } } : { value } };
+  for (const [block, value] of Object.entries(extra)) values[block] = { value: block.startsWith("redeem_answer") || block.startsWith("redeem_denomination") ? { selected_option: { value } } : { value } };
   return values;
 }
 
@@ -104,7 +104,7 @@ describe("opening the redeem modal", () => {
     const w = await world();
     await clickRedeem(w, w.anyCard.id, `${REDEEM_OPEN_ACTION_ID}:${w.anyCard.id}`);
     const view = lastOpened(w);
-    expect(blockIds(view)).toEqual([PRIZE_BLOCK, AMOUNT_BLOCK]);
+    expect(blockIds(view)).toEqual([PRIZE_BLOCK, AMOUNT_BLOCK(w.anyCard.id)]);
     expect(JSON.stringify(view.blocks)).toContain("Between $5 and $100. Each point is worth $0.10.");
   });
 
@@ -150,7 +150,7 @@ describe("opening the redeem modal", () => {
     await w.flush();
     const update = w.slack.updatedViews.at(-1)!;
     expect(update).toMatchObject({ viewId: "V0REDEEM", hash: "h1" });
-    expect(JSON.stringify(update.view)).toContain("redeem_answer_0");
+    expect(JSON.stringify(update.view)).toContain(ANSWER_BLOCK(w.tee.id, 0));
   });
 });
 
@@ -164,16 +164,18 @@ describe("review and place", () => {
       ["lots", "Enter an amount in dollars and cents, like 25 or 12.50."],
       ["50", "That's 500 points; you have 200 points."],
     ] as const) {
-      const res = await submitReview(w, w.anyCard.id, { [AMOUNT_BLOCK]: amount });
-      expect(res, amount).toEqual({ response_action: "errors", errors: { [AMOUNT_BLOCK]: message } });
+      const res = await submitReview(w, w.anyCard.id, { [AMOUNT_BLOCK(w.anyCard.id)]: amount });
+      expect(res, amount).toEqual({ response_action: "errors", errors: { [AMOUNT_BLOCK(w.anyCard.id)]: message } });
     }
-    expect((await submitReview(w, w.tee.id)).errors).toEqual({ redeem_answer_0: "Answer “Size”." });
+    expect((await submitReview(w, w.tee.id)).errors).toEqual({ [ANSWER_BLOCK(w.tee.id, 0)]: "Answer “Size”." });
+    // Another prize's answer in the state (Slack keeps typed values) doesn't count for this one.
+    expect((await submitReview(w, w.tee.id, { [ANSWER_BLOCK(w.anyCard.id, 0)]: "M" })).errors).toEqual({ [ANSWER_BLOCK(w.tee.id, 0)]: "Answer “Size”." });
     expect(w.store.redemptions).toHaveLength(0);
   });
 
   it("a valid amount goes to a confirm view (“You'll spend N points, M left”); placing it makes the request and the DMs", async () => {
     const w = await world();
-    const review = await submitReview(w, w.anyCard.id, { [AMOUNT_BLOCK]: "20" });
+    const review = await submitReview(w, w.anyCard.id, { [AMOUNT_BLOCK(w.anyCard.id)]: "20" });
     expect(review.response_action).toBe("update");
     expect(review.view!.callback_id).toBe(REDEEM_CONFIRM_CALLBACK_ID);
     expect(JSON.stringify(review.view!.blocks)).toContain("You'll spend *200 points* on a $20 Any amount card, and have *800 points* left.");
@@ -187,9 +189,18 @@ describe("review and place", () => {
     expect(w.slack.postsTo("U0OWNER")[0]!.text).toMatch(/New prize request from <@U0ALICE>: Any amount card \(\$20\) for 200 points/);
   });
 
+  it("in an automatic mode the confirm step doesn't promise a cancel", async () => {
+    const w = await world();
+    w.store.settings.redemptionApprovalMode = "auto_notify";
+    const review = await submitReview(w, w.tee.id, { [ANSWER_BLOCK(w.tee.id, 0)]: "M" });
+    const text = JSON.stringify(review.view!.blocks);
+    expect(text).toContain("It's approved as soon as it's placed");
+    expect(text).not.toContain("you can cancel it");
+  });
+
   it("submitting the confirm view twice makes one request and one hold", async () => {
     const w = await world();
-    const review = await submitReview(w, w.tee.id, { redeem_answer_0: "M" });
+    const review = await submitReview(w, w.tee.id, { [ANSWER_BLOCK(w.tee.id, 0)]: "M" });
     const [a, b] = await Promise.all([place(w, review.view!), place(w, review.view!)]);
     expect(a.view.title.text).toBe("Request placed");
     expect(b.view.title.text).toBe("Request placed");
@@ -202,7 +213,7 @@ describe("review and place", () => {
 
   it("the server prices it again when placing: a changed point value or stock is checked then", async () => {
     const w = await world();
-    const review = await submitReview(w, w.tee.id, { redeem_answer_0: "S" });
+    const review = await submitReview(w, w.tee.id, { [ANSWER_BLOCK(w.tee.id, 0)]: "S" });
     w.tee.stock = 0;
     const placed = await place(w, review.view!);
     expect(placed.view.title.text).toBe("Couldn't place it");

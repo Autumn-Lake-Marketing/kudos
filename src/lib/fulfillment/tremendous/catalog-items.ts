@@ -178,3 +178,37 @@ export function denominationProblem(
   }
   return null;
 }
+
+/**
+ * Any-amount gift cards: the one band that sells every amount from `minCents` to `maxCents`, or
+ * null. Checking only the two ends isn't enough: a card sold at $10, $25 and $50 has both $10 and
+ * $50, but not $30.
+ */
+export function coveringBand(product: Pick<CatalogProduct, "bands">, minCents: number, maxCents: number): { min: number; max: number } | null {
+  return product.bands.find((b) => Math.round(b.min * 100) <= minCents && maxCents <= Math.round(b.max * 100)) ?? null;
+}
+
+/** Why a product can't sell every amount in this range (null = it can, or its amounts aren't listed). */
+export function rangeProblem(product: Pick<CatalogProduct, "name" | "bands">, minCents: number, maxCents: number): string | null {
+  if (product.bands.length === 0 || coveringBand(product, minCents, maxCents)) return null;
+  if (!product.bands.some((b) => b.max > b.min)) {
+    return `${product.name} only comes in set amounts (${rangeText(product.bands)}), so it can't take any amount. Use fixed amounts for it.`;
+  }
+  return `${product.name} sells ${rangeText(product.bands)}; not every amount from ${formatDollars(minCents / 100)} to ${formatDollars(maxCents / 100)}. Pick a range inside one of those.`;
+}
+
+/**
+ * An empty end of an any-amount range, filled from the product: the band holding the end that was
+ * typed, or (both empty) its widest continuous band. Null = nothing to fill from.
+ */
+export function fillRange(product: Pick<CatalogProduct, "bands">, minCents: number | null, maxCents: number | null): { minCents: number; maxCents: number } | null {
+  const cents = (b: { min: number; max: number }) => ({ min: Math.round(b.min * 100), max: Math.round(b.max * 100) });
+  const bands = product.bands.map(cents).filter((b) => b.max > b.min);
+  const typed = minCents ?? maxCents;
+  const band =
+    typed !== null
+      ? bands.find((b) => b.min <= typed && typed <= b.max)
+      : [...bands].sort((a, b) => b.max - b.min - (a.max - a.min))[0];
+  if (!band) return null;
+  return { minCents: minCents ?? band.min, maxCents: maxCents ?? band.max };
+}

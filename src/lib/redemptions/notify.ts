@@ -245,7 +245,9 @@ export function adminStatusLines(r: Redemption, ctx: Pick<AdminMessageContext, "
   const who = deciderText(r, ctx.decider);
   if (r.status === "requested") return [];
   if (r.status === "declined") {
-    return [`:leftwards_arrow_with_hook: *Declined*${by(who)}${r.declinedAt ? ` · ${slackDate(r.declinedAt)}` : ""}. The points went back to them.`];
+    // Declined after it was approved (e.g. a failed order): whoever is recorded approved it.
+    const declined = `*Declined*${r.approvedAt ? "" : by(who)}${r.declinedAt ? ` · ${slackDate(r.declinedAt)}` : ""}`;
+    return [`:leftwards_arrow_with_hook: ${declined}. The points went back to them.`];
   }
   if (r.status === "cancelled") {
     return [`:leftwards_arrow_with_hook: *Cancelled by the requester*${r.cancelledAt ? ` · ${slackDate(r.cancelledAt)}` : ""}. The points went back to them.`];
@@ -355,6 +357,13 @@ export async function notifyAdminsOfRequest(deps: NotifyDeps, r: Redemption, not
     } catch (error) {
       result.errors.push(`post ${channel}: ${errorText(error)}`);
     }
+  }
+  // Someone may have acted while these were going out (an earlier admin's DM was already live):
+  // redraw them all as it is now, so no message keeps buttons for a request that's been handled.
+  const now = await deps.store.getRedemption(r.id);
+  if (now && now.status !== r.status) {
+    const refreshed = await refreshAdminMessages(deps, r.id);
+    result.errors.push(...refreshed.errors);
   }
   return result;
 }

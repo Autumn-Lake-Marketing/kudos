@@ -86,6 +86,20 @@ describe("low balance alert", () => {
     expect(alerts()).toHaveLength(6);
   });
 
+  it("when nobody could be told (every DM failed, or Slack isn't set up) it stays armed for the next check (review r1)", async () => {
+    store.settings.lowBalanceThreshold = 100;
+    setBalance(50);
+    for (const p of store.people) slack.failPostsTo.add(p.slackUserId!);
+    expect(await check()).toMatchObject({ check: "alert", sent: 0 });
+    expect(store.settings.lowBalanceAlertedAt).toBeNull();
+    slack.failPostsTo.clear();
+    expect(await check()).toMatchObject({ check: "alert", sent: 3 });
+    expect(store.settings.lowBalanceAlertedAt).not.toBeNull();
+    store.settings.lowBalanceAlertedAt = null;
+    expect(await checkLowBalance({ store, slack: null })).toMatchObject({ check: "unread" });
+    expect(store.settings.lowBalanceAlertedAt).toBeNull();
+  });
+
   it("a balance that can't be read changes nothing", async () => {
     store.settings.lowBalanceThreshold = 100;
     fake.failNext(/^GET \/funding_sources$/, 500);

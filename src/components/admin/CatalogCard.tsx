@@ -28,7 +28,10 @@ export function CatalogCard({
   const amounts = (prize?.denominations ?? []).filter((d) => d.isActive);
   const linked = new Set(amounts.map((d) => d.tremendousProductId));
   // One product on every amount: the picker shows it as the current one.
-  const chosenId = amounts.length > 0 && linked.size === 1 ? [...linked][0]! : null;
+  // An any-amount gift card has one product for every amount.
+  const anyAmount = prize?.amountMode === "any";
+  const chosenId = anyAmount ? (prize?.tremendousProductId ?? null) : amounts.length > 0 && linked.size === 1 ? [...linked][0]! : null;
+  const range = anyAmount && prize?.amountMinCents && prize.amountMaxCents ? { minCents: prize.amountMinCents, maxCents: prize.amountMaxCents } : null;
   const canRefresh = catalog.state === "ok" || catalog.state === "error";
 
   return (
@@ -55,7 +58,8 @@ export function CatalogCard({
             formId={formId}
             prizeId={prize?.id}
             chosenId={chosenId}
-            amounts={amounts.map((d) => ({ id: d.id, valueCents: d.valueCents }))}
+            amounts={anyAmount ? [] : amounts.map((d) => ({ id: d.id, valueCents: d.valueCents }))}
+            range={range}
             apply={mode === "edit" ? setPrizeProductAction : undefined}
           />
         </>

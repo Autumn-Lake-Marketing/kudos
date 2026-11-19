@@ -13,7 +13,7 @@ import type { Prize, Redemption, RedemptionStatus } from "@/lib/domain/types";
 import { checkVendorOrder, fulfil } from "@/lib/fulfillment/fulfil";
 import { providerEnv } from "@/lib/fulfillment/registry";
 import { catalogProduct, loadCatalog } from "@/lib/fulfillment/tremendous/catalog";
-import { amountProblem, denominationProblem, isGiftCardProduct } from "@/lib/fulfillment/tremendous/catalog-items";
+import { amountProblem, denominationProblem, fillRange, isGiftCardProduct, rangeProblem } from "@/lib/fulfillment/tremendous/catalog-items";
 import { normalizeProductId, TREMENDOUS_ID } from "@/lib/fulfillment/tremendous/config";
 import { bulkResultMessage, parseBulkAmount } from "@/lib/points/bulk";
 import { formatDenomination, parseTrackingUrl } from "@/lib/points/catalogue";
@@ -137,11 +137,15 @@ async function anyAmountRange(
   const product = catalog.state === "ok" ? catalogProduct(catalog, productId) : null;
   if (catalog.state === "ok" && !product) return { ok: false, message: `Product ${productId} isn't a US-dollar product in the Tremendous catalog. Pick the gift card from the catalog instead.` };
   if (product && product.bands.length > 0) {
-    const low = Math.min(...product.bands.map((b) => b.min));
-    const high = Math.max(...product.bands.map((b) => b.max));
-    min ??= Math.round(low * 100);
-    max ??= Math.round(high * 100);
-    const problem = amountProblem(product, [min, max]);
+    // Every amount in the range must be sold, not just its two ends (a card sold at set values
+    // has gaps); an empty end comes from the band holding the other one, or its widest band.
+    if (min === null || max === null) {
+      const filled = fillRange(product, min, max);
+      if (!filled) return { ok: false, message: rangeProblem(product, min ?? max ?? 1, max ?? min ?? 1) ?? `${product.name} only comes in set amounts. Use fixed amounts for it.` };
+      ({ minCents: min, maxCents: max } = filled);
+    }
+    if (min > max) return { ok: false, message: "The smallest amount can't be more than the largest." };
+    const problem = rangeProblem(product, min, max);
     if (problem) return { ok: false, message: problem };
   }
   // Not in the catalog right now (or no range listed): keep what was saved for an empty end.
@@ -310,9 +314,12 @@ export async function transitionRedemptionAction(_prev: ActionResult, formData: 
     const writer = await getPointsWriter();
     const id = text(formData, "id");
     const before = (await writer.getRedemption(id))?.status ?? null;
-    if (before === "requested" && (to === "approved" || to === "declined")) {
-      // A request still waiting: the same row-locked step as the Slack buttons, so an admin here
-      // and one in Slack can't both act (the second is told who did).
+    // A decision on a waiting request (Approve, or the Decline drawn while it was waiting): the same
+    // row-locked step as the Slack buttons, so an admin here and one in Slack can't both act (the
+    // second is told who did). Declining an approved one on purpose (its page showed "approved")
+    // is the usual transition below.
+    const from = text(formData, "from");
+    if (to === "approved" || (to === "declined" && (before === "requested" || from === "requested"))) {
       const me = await writer.getPersonByEmail(admin.email);
       const acted = await writer.actOnRedemption({ redemptionId: id, action: to === "approved" ? "approve" : "decline", actor: admin.email, actorPersonId: me?.id ?? null, note });
       if (!acted.acted) {

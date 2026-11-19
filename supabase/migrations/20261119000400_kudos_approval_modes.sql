@@ -15,8 +15,9 @@
 -- new one is deployed. When the column is first added it takes the old setting: 'auto' becomes
 -- 'auto_notify' (what auto did: approve and tell admins). Running this again changes nothing.
 --
--- Like the giving limits, only super admins and owners change it: settings_giving_guard() now
--- also covers this column (the service role and migrations are trusted, as before).
+-- Like the giving limits, only super admins and owners change it: settings_giving_guard() covers
+-- this column from 20261119000500_kudos_low_balance.sql on, which redefines the trigger once with
+-- every guarded column (so running this file again never drops a later guard). Apply both.
 
 do $$
 begin
@@ -42,35 +43,3 @@ comment on column public.settings.redemption_approval_mode is
   'manual: admins approve every request in Slack or on the site. auto_notify: approved right away, admins are told. auto_silent: approved right away, no admin DM. Gift cards auto-approve only while Tremendous is on. Super admins and owners only.';
 comment on column public.settings.gift_card_approval is
   'Replaced by redemption_approval_mode (kept for the app version deployed before it; no longer read).';
-
--- The giving columns as before (same message), plus the approval mode.
-create or replace function public.settings_giving_guard()
-returns trigger
-language plpgsql
-security invoker
-set search_path = ''
-as $$
-declare
-  trusted boolean := coalesce((select r.rolsuper or r.rolbypassrls from pg_catalog.pg_roles r where r.rolname = current_user), false);
-begin
-  if (new.giving_mode, new.giving_enabled_default, new.monthly_allowance, new.allowance_period, new.allowance_reset_at)
-       is distinct from
-     (old.giving_mode, old.giving_enabled_default, old.monthly_allowance, old.allowance_period, old.allowance_reset_at)
-     and not trusted
-     and not public.is_super_admin_user() then
-    raise exception 'Only super admins can change point limits or the giving mode' using errcode = '42501';
-  end if;
-  if new.redemption_approval_mode is distinct from old.redemption_approval_mode
-     and not trusted
-     and not public.is_super_admin_user() then
-    raise exception 'Only super admins can change how prize requests are approved' using errcode = '42501';
-  end if;
-  return new;
-end;
-$$;
-
-revoke execute on function public.settings_giving_guard() from public, anon;
-
-drop trigger if exists settings_giving_guard on public.settings;
-create trigger settings_giving_guard before update on public.settings
-  for each row execute function public.settings_giving_guard();

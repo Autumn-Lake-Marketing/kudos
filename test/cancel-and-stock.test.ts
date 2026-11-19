@@ -154,6 +154,31 @@ describe("stock", () => {
   });
 });
 
+describe("a stale Decline on the site (review r1)", () => {
+  it("a Decline drawn while it was waiting, clicked after an admin approved it in Slack, changes nothing and says who approved", async () => {
+    const id = await checkout();
+    await ctx.store.actOnRedemption({ redemptionId: id, action: "approve", actor: DANIEL_EMAIL, actorPersonId: person(DANIEL_EMAIL).id });
+    const result = await adminActions.transitionRedemptionAction(null, form({ id, to: "declined", from: "requested" }));
+    expect(result).toEqual({ ok: true, message: "Already approved by Daniel Levi. Nothing changed." });
+    expect(get(id).status).toBe("approved");
+    expect(ledger(id)).toEqual(["hold"]);
+    // A stale Approve says the same instead of an error.
+    expect(await adminActions.transitionRedemptionAction(null, form({ id, to: "approved", from: "requested" }))).toMatchObject({ ok: true, message: expect.stringMatching(/^Already approved/) });
+  });
+
+  it("declining an approved request on purpose still works, and isn't shown as the approver's decline", async () => {
+    const id = await checkout();
+    await ctx.store.actOnRedemption({ redemptionId: id, action: "approve", actor: DANIEL_EMAIL, actorPersonId: person(DANIEL_EMAIL).id });
+    await flush();
+    expect(await adminActions.transitionRedemptionAction(null, form({ id, to: "declined", from: "approved" }))).toMatchObject({ ok: true, message: expect.stringMatching(/^Declined\./) });
+    await flush();
+    expect(ledger(id)).toEqual(["hold", "release"]);
+    const update = JSON.stringify(ctx.slack.updatedMessages.at(-1)!.blocks);
+    expect(update).toContain("*Declined* · ");
+    expect(update).not.toMatch(/Declined\* by/);
+  });
+});
+
 describe("the requester cancels on the site", () => {
   it("while it waits: points and stock back once, every admin message says it was cancelled", async () => {
     const id = await checkout();
@@ -219,6 +244,28 @@ describe("the requester cancels in Slack", () => {
     expect(replaced.text).toMatch(/You cancelled your request/);
     expect(JSON.stringify(replaced.blocks)).toContain("Redeem another reward");
     expect(JSON.stringify(ctx.slack.updatedMessages.at(-1)!.blocks)).toContain("Cancelled by the requester");
+  });
+
+  it("with the DM's channel and ts in the click, the DM itself is replaced with chat.update (review r1)", async () => {
+    const id = await checkout();
+    await flush();
+    const dm = ctx.slack.postsTo(person(MAYA_EMAIL).slackUserId!)[0]!;
+    await handleInteraction(
+      { store: ctx.store, slack: ctx.slack, defer: (task) => void ctx.deferred.push(task) },
+      {
+        type: "block_actions",
+        user: { id: person(MAYA_EMAIL).slackUserId! },
+        channel: { id: dm.channel },
+        message: { ts: dm.ts },
+        response_url: "https://hooks.slack.com/actions/T/1/x",
+        actions: [{ action_id: CANCEL_ACTION_ID, value: id }],
+      },
+    );
+    await flush();
+    expect(get(id).status).toBe("cancelled");
+    const update = ctx.slack.updatedMessages.find((u) => u.channel === dm.channel && u.ts === dm.ts)!;
+    expect(update.text).toMatch(/You cancelled your request/);
+    expect(JSON.stringify(update.blocks)).not.toContain(CANCEL_ACTION_ID);
   });
 
   it("someone else's click changes nothing; after approval it says it's too late", async () => {
