@@ -17,7 +17,22 @@ import { appLink, appTimezone } from "@/lib/config";
 import { PointsRuleError } from "@/lib/data/store";
 import type { Person, Prize, RedemptionAnswer, RedemptionApprovalMode } from "@/lib/domain/types";
 import { ensurePeople } from "@/lib/people/sync";
-import { amountHint, amountLabel, amountProblem, amountRange, answersText, checkAnswers, parseAmount, pointsForAmount, questionsOf } from "@/lib/points/amounts";
+import {
+  amountHint,
+  amountInputValue,
+  amountLabel,
+  amountOverBalance,
+  amountProblem,
+  amountRange,
+  answersText,
+  checkAnswers,
+  maxClaim,
+  maxClaimHint,
+  parseAmount,
+  pointsForAmount,
+  questionsOf,
+  shortOfMinText,
+} from "@/lib/points/amounts";
 import { activeDenominations, formatDenomination, isInStock, isVisibleInShop, minCost, requiresShipping } from "@/lib/points/catalogue";
 import { pointsPhrase } from "@/lib/points/math";
 import { pointsSnapshot } from "@/lib/points/service";
@@ -79,13 +94,25 @@ function prizeFields(prize: Prize, ctx: ModalContext): Block[] {
   if (prize.description) blocks.push({ type: "context", elements: [{ type: "mrkdwn", text: escapeMrkdwn(clip(prize.description, 280)) }] });
   const range = amountRange(prize);
   if (range) {
-    blocks.push({
-      type: "input",
-      block_id: AMOUNT_BLOCK(prize.id),
-      label: plain("Amount (USD)"),
-      hint: plain(`${amountHint(range, ctx.dollarsPerPoint)} You'll see the points before it's placed.`),
-      element: { type: "plain_text_input", action_id: INPUT, placeholder: plain(`e.g. ${amountLabel(Math.min(Math.max(2000, range.minCents), range.maxCents))}`) },
-    });
+    // The most they can claim with their points, prefilled; too few points for the card's
+    // minimum: no amount box, just how many more they need (Review says so again).
+    const claim = maxClaim(range, ctx.available, ctx.dollarsPerPoint);
+    if (claim && !claim.ok) {
+      blocks.push({ type: "section", text: { type: "mrkdwn", text: `*${shortOfMinText(claim.pointsNeeded)}*` } });
+    } else {
+      blocks.push({
+        type: "input",
+        block_id: AMOUNT_BLOCK(prize.id),
+        label: plain("Amount (USD)"),
+        hint: plain(claim ? maxClaimHint(range, claim) : `${amountHint(range, ctx.dollarsPerPoint)} You'll see the points before it's placed.`),
+        element: {
+          type: "plain_text_input",
+          action_id: INPUT,
+          placeholder: plain(`e.g. ${amountLabel(Math.min(Math.max(2000, range.minCents), range.maxCents))}`),
+          ...(claim ? { initial_value: amountInputValue(claim.maxCents) } : {}),
+        },
+      });
+    }
   } else if (prize.type === "gift_card") {
     const options = activeDenominations(prize).slice(0, MAX_OPTIONS).map((d) => option(`${formatDenomination(d.valueCents)} · ${pointsPhrase(d.pointCost)}`, d.id));
     blocks.push({ type: "input", block_id: DENOMINATION_BLOCK(prize.id), label: plain("Amount"), element: { type: "static_select", action_id: INPUT, placeholder: plain("Pick an amount"), options } });
@@ -241,9 +268,15 @@ async function review(deps: SlackHandlerDeps, slackUserId: string, view: RedeemV
   let amountCents: number | null = null;
   const range = amountRange(prize);
   if (range) {
+    // Too few points for the card's minimum: the form shows no amount box, so say it on the reward.
+    const claim = maxClaim(range, me.ctx.available, me.ctx.dollarsPerPoint);
+    if (claim && !claim.ok) return { ok: false, errors: { [PRIZE_BLOCK]: shortOfMinText(claim.pointsNeeded) } };
     amountCents = parseAmount(stateValue(view, AMOUNT_BLOCK(prize.id)));
     const problem = amountProblem(prize, amountCents, me.ctx.dollarsPerPoint);
     if (problem) return { ok: false, errors: { [AMOUNT_BLOCK(prize.id)]: `${problem}.` } };
+    // Over what their points cover: name the max on the amount box.
+    const over = amountOverBalance(range, amountCents!, me.ctx.available, me.ctx.dollarsPerPoint);
+    if (over) return { ok: false, errors: { [AMOUNT_BLOCK(prize.id)]: over } };
     cost = pointsForAmount(amountCents!, me.ctx.dollarsPerPoint)!;
   } else if (prize.type === "gift_card") {
     const denom = activeDenominations(prize).find((d) => d.id === stateValue(view, DENOMINATION_BLOCK(prize.id)));

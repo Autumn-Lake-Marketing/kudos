@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { Header } from "@/components/Header";
 import { PrizeImage } from "@/components/shop/PrizeImage";
 import { activeVariants, CATEGORY_LABELS, isVisibleInShop, prizeOptions, requiresShipping, TYPE_LABELS } from "@/lib/points/catalogue";
-import { amountHint, amountRange } from "@/lib/points/amounts";
+import { amountHint, amountRange, maxClaim, maxClaimHint, shortOfMinText } from "@/lib/points/amounts";
 import { balanceOf } from "@/lib/points/math";
 import { getShopContext } from "@/lib/shop/context";
 
@@ -33,6 +33,7 @@ export default async function PrizePage({
   const single = options.length === 1 && options[0]!.kind === "single" ? options[0]! : null;
   // Any-amount gift cards: the amount is typed at checkout.
   const range = amountRange(prize);
+  const claim = range && me ? maxClaim(range, available, config.dollarsPerPoint) : null;
   const preselected = first(query.option);
   const canAfford = (cost: number) => cost <= available;
   const anyAffordable = options.some((o) => (o.stock === null || o.stock > 0) && canAfford(o.pointCost));
@@ -88,6 +89,7 @@ export default async function PrizePage({
                     Any amount from <strong>{options[0]!.label}</strong>
                     {options[0]!.pointCost > 0 ? <span className="muted small"> · from {options[0]!.pointCost.toLocaleString("en-US")} points</span> : null}
                   </p>
+                  {claim?.ok ? <p className="claim-max">{maxClaimHint(range, claim)}</p> : null}
                   <p className="muted small">{amountHint(range, config.dollarsPerPoint)} You&apos;ll type the amount on the next step.</p>
                 </div>
               ) : single ? (
@@ -146,7 +148,8 @@ export default async function PrizePage({
                 <p className="muted small">Your sign-in isn&apos;t linked to a teammate, so you can&apos;t redeem.</p>
               ) : !anyAffordable ? (
                 <p className="muted small">
-                  You have {available.toLocaleString("en-US")} points. Keep collecting kudos points to redeem this one.
+                  You have {available.toLocaleString("en-US")} points.{" "}
+                  {claim && !claim.ok ? shortOfMinText(claim.pointsNeeded) : "Keep collecting kudos points to redeem this one."}
                 </p>
               ) : null}
               <button type="submit" className="button primary wide" disabled={!me || !anyAffordable}>

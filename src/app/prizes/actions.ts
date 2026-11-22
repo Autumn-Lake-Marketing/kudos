@@ -9,7 +9,7 @@ import type { ActionResult } from "@/app/admin/actions";
 import { cancelOwnRedemption, getNotificationSlack, getPointsWriter, getUserStore } from "@/lib/data";
 import { PointsRuleError } from "@/lib/data/store";
 import type { ShippingAddress } from "@/lib/domain/types";
-import { amountProblem, checkAnswers, isAnyAmount, parseAmount, pointsForAmount, questionsOf } from "@/lib/points/amounts";
+import { amountOverBalance, amountProblem, amountRange, checkAnswers, isAnyAmount, parseAmount, pointsForAmount, questionsOf } from "@/lib/points/amounts";
 import { findOption, parseShipping, requiresShipping, SHIPPING_FIELDS } from "@/lib/points/catalogue";
 import { balanceOf, checkRedeem } from "@/lib/points/math";
 import { afterCancel, CANCEL_NOT_YOURS_TEXT, handleNewRequest, notCancelledText } from "@/lib/redemptions/approvals";
@@ -81,6 +81,11 @@ export async function requestRedemptionAction(_prev: CheckoutResult, formData: F
   }
 
   const balance = balanceOf(await store.listLedger({ personId: me.id }), me.id);
+  // Any amount over what their points cover: name the most they can claim (re-checked here, never
+  // trusted from the page; the database checks the balance again when it's placed).
+  const range = amountRange(prize);
+  const over = range && amountCents !== null ? amountOverBalance(range, amountCents, balance.available, config.dollarsPerPoint) : null;
+  if (over) return refuse(over);
   const check = checkRedeem({ pointsEnabled: config.pointsEnabled, available: balance.available, cost });
   if (!check.ok) return refuse(check.message);
 

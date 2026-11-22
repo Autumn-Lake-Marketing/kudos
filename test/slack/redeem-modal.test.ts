@@ -105,7 +105,42 @@ describe("opening the redeem modal", () => {
     await clickRedeem(w, w.anyCard.id, `${REDEEM_OPEN_ACTION_ID}:${w.anyCard.id}`);
     const view = lastOpened(w);
     expect(blockIds(view)).toEqual([PRIZE_BLOCK, AMOUNT_BLOCK(w.anyCard.id)]);
-    expect(JSON.stringify(view.blocks)).toContain("Between $5 and $100. Each point is worth $0.10.");
+    // 1,000 points at $0.10 cover the whole card: the max is the card's own, prefilled.
+    expect(JSON.stringify(view.blocks)).toContain("You can claim up to $100 (card range $5–$100).");
+    const amount = view.blocks.find((b) => b.block_id === AMOUNT_BLOCK(w.anyCard.id)) as { element: { initial_value?: string } };
+    expect(amount.element.initial_value).toBe("100");
+  });
+
+  it("Avi's case: 275 points at $0.10 on a $5–$500 card says up to $27.50 and prefills it", async () => {
+    const w = await world(275);
+    w.anyCard.amountMaxCents = 50000;
+    await clickRedeem(w, w.anyCard.id, `${REDEEM_OPEN_ACTION_ID}:${w.anyCard.id}`);
+    const view = lastOpened(w);
+    const amount = view.blocks.find((b) => b.block_id === AMOUNT_BLOCK(w.anyCard.id)) as { hint: { text: string }; element: { initial_value?: string } };
+    expect(amount.hint.text).toBe("You can claim up to $27.50 (card range $5–$500).");
+    expect(amount.element.initial_value).toBe("27.50");
+    // Typing $100 anyway: an inline error on the amount naming the max, not a generic failure.
+    expect(await submitReview(w, w.anyCard.id, { [AMOUNT_BLOCK(w.anyCard.id)]: "100" })).toEqual({
+      response_action: "errors",
+      errors: { [AMOUNT_BLOCK(w.anyCard.id)]: "You can claim up to $27.50." },
+    });
+    // The max itself goes through to the confirm view.
+    const ok = await submitReview(w, w.anyCard.id, { [AMOUNT_BLOCK(w.anyCard.id)]: "27.50" });
+    expect(ok.view!.callback_id).toBe(REDEEM_CONFIRM_CALLBACK_ID);
+    expect(JSON.stringify(ok.view!.blocks)).toContain("You'll spend *275 points*");
+  });
+
+  it("too few points for the card's minimum: no amount box, how many more they need, and Review refused on the reward", async () => {
+    const w = await world(30);
+    await clickRedeem(w, w.anyCard.id, `${REDEEM_OPEN_ACTION_ID}:${w.anyCard.id}`);
+    const view = lastOpened(w);
+    expect(blockIds(view)).toEqual([PRIZE_BLOCK]);
+    expect(JSON.stringify(view.blocks)).toContain("You need 20 more points for this card.");
+    expect(await submitReview(w, w.anyCard.id, { [AMOUNT_BLOCK(w.anyCard.id)]: "5" })).toEqual({
+      response_action: "errors",
+      errors: { [PRIZE_BLOCK]: "You need 20 more points for this card." },
+    });
+    expect(w.store.redemptions).toHaveLength(0);
   });
 
   it("“Redeem another reward” on a declined request's DM opens it too", async () => {
@@ -162,7 +197,7 @@ describe("review and place", () => {
       ["101", "Enter an amount from $5.00 to $100.00."],
       ["12.345", "Enter an amount in dollars and cents, like 25 or 12.50."],
       ["lots", "Enter an amount in dollars and cents, like 25 or 12.50."],
-      ["50", "That's 500 points; you have 200 points."],
+      ["50", "You can claim up to $20."],
     ] as const) {
       const res = await submitReview(w, w.anyCard.id, { [AMOUNT_BLOCK(w.anyCard.id)]: amount });
       expect(res, amount).toEqual({ response_action: "errors", errors: { [AMOUNT_BLOCK(w.anyCard.id)]: message } });
