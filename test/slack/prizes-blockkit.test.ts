@@ -14,6 +14,9 @@ import type { Block } from "@/lib/slack/client";
 import { handleInteraction, handleSlashCommand } from "@/lib/slack/handlers";
 import { PRIZES_COMMAND, REDEEM_MODAL_CALLBACK_ID, REDEEM_OPEN_ACTION_ID } from "@/lib/slack/ids";
 import { NOTHING_TO_REDEEM_TEXT, PRIZE_BLOCK, PRIZE_SELECT, redeemModal } from "@/lib/slack/redeem";
+import { MemoryStore } from "@/lib/data/memory-store";
+import { statusDm } from "@/lib/redemptions/notify";
+import { buildFakeData } from "@/lib/seed/fake-data";
 import { redeemButtons } from "@/lib/slack/shop";
 import { commandParams, setup, slashParams } from "./fixtures";
 
@@ -168,6 +171,18 @@ describe("the Redeem buttons", () => {
       expect(JSON.parse(view.private_metadata).prizeId).toBe(e.value ?? null);
     }
     expect(w.slack.openedViews).toHaveLength(actions.elements.length);
+  });
+
+  it("Redeem another reward, clicked on a declined DM, opens the modal with nothing picked", async () => {
+    const w = await world();
+    const declined = MemoryStore.fromFakeData(buildFakeData()).redemptions.find((r) => r.status === "declined")!;
+    const dm = statusDm(declined, null);
+    const actions = dm.blocks.find((b) => b.block_id === "requester_actions") as { elements: { action_id: string; value?: string }[] };
+    const button = actions.elements[0]!;
+    await handleInteraction(w.deps, { type: "block_actions", user: { id: "U0ALICE" }, trigger_id: "t-another", actions: [button] });
+    const view = w.slack.openedViews.at(-1)!.view as { private_metadata: string };
+    assertValidBlocks(view, "modal");
+    expect(JSON.parse(view.private_metadata).prizeId).toBeNull();
   });
 
   it("an old button with an empty value still opens the modal with nothing picked", async () => {
