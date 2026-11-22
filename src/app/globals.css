@@ -2232,18 +2232,17 @@ th {
 }
 
 .gift-card-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.25rem 0.4rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
 }
 
-.gift-card-line > span {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.35rem;
-  overflow-wrap: anywhere;
+.gift-card-line .catalog-logo {
+  margin-right: 0.3rem;
+}
+
+/* "· Change" never ends up alone at the start of a line. */
+.gift-card-action {
+  white-space: nowrap;
 }
 
 .gift-card-list {
@@ -2272,6 +2271,11 @@ th {
 .link-button:disabled {
   color: var(--muted);
   cursor: default;
+}
+
+.amount-range {
+  max-width: 32rem;
+  margin-top: 0.75rem;
 }
 
 /* Gift card amounts: only the chosen mode's fields show (their own display would beat [hidden]). */

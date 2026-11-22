@@ -226,10 +226,10 @@ describe("editing a gift card and pressing Save changes", () => {
     expect(prize(card.id)).toMatchObject({ amountMode: "any", tremendousProductId: FLOWERS, amountMinCents: 1000, amountMaxCents: 10000 });
 
     const html = await editHtml(card.id);
-    expect(html).toMatch(/Gift card: <strong>Example Flowers US<\/strong> \(\$10–\$100\)<\/span> · <button[^>]*>Change<\/button>/);
+    expect(html).toMatch(/Gift card: <strong>Example Flowers US<\/strong> \(\$10–\$100\)<\/span> <span class="gift-card-action">· <button[^>]*>Change<\/button><\/span>/);
     expect(html).toMatch(/<input type="radio" name="amountMode" checked="" value="any"\/>/);
     expect(html).toMatch(/<table class="rows-table" hidden="">/);
-    expect(html).not.toMatch(/<div class="form-grid three" hidden="">/);
+    expect(html).toMatch(/<div class="form-grid amount-range">/);
   });
 
   it("(b) even without the hidden field (a form opened before this fix), Save falls back to the amounts' shared card", async () => {

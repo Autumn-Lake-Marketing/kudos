@@ -322,7 +322,7 @@ describe("gift card prize pages", () => {
       variants: [],
     });
     const html = await editPage();
-    expect(html).toMatch(/<p class="gift-card-line"><span><img class="catalog-logo" src="https:\/\/images\.example\.com\/fake\/coffee-logo\.png"[^>]*\/> Gift card: <strong>Example Coffee eGift<\/strong> \(\$5–\$100\)<\/span> · <button[^>]*aria-expanded="false"[^>]*>Change<\/button>/);
+    expect(html).toMatch(/<p class="gift-card-line"><span><img class="catalog-logo" src="https:\/\/images\.example\.com\/fake\/coffee-logo\.png"[^>]*\/> Gift card: <strong>Example Coffee eGift<\/strong> \(\$5–\$100\)<\/span> <span class="gift-card-action">· <button[^>]*aria-expanded="false"[^>]*>Change<\/button><\/span>/);
     // Collapsed: no list on the page until Change.
     expect(html).not.toContain("Search gift cards");
     // The raw ID only appears as the hidden field the Save form sends.

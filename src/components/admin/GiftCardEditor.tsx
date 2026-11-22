@@ -136,10 +136,10 @@ export function GiftCardChooser({
       {/* The chosen card goes with the form, new and edit alike (Save changes saves it). */}
       {chosenId ? <input type="hidden" name="catalogProduct" value={chosenId} /> : null}
       <p className="gift-card-line">
-        <span>{line}</span>
+        <span>{line}</span>{" "}
         {products ? (
-          <>
-            {" · "}
+          <span className="gift-card-action">
+            {"· "}
             <button
               ref={toggle}
               type="button"
@@ -150,7 +150,7 @@ export function GiftCardChooser({
             >
               {open ? "Close" : chosenId || mixed ? "Change" : "Choose"}
             </button>
-          </>
+          </span>
         ) : null}
       </p>
       {note ? <p className="muted small">{note}</p> : null}
@@ -241,7 +241,7 @@ export function GiftCardAmounts({
         </label>
       </fieldset>
 
-      <div className="form-grid three" hidden={mode !== "any"}>
+      <div className="form-grid amount-range" hidden={mode !== "any"}>
         <label className="field">
           <span>Lowest ($)</span>
           <input name="amountMin" inputMode="decimal" defaultValue={minCents ? dollars(minCents) : ""} placeholder={limits ? dollars(limits.minCents) : ""} />
