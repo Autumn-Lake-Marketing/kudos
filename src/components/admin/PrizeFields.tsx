@@ -154,8 +154,9 @@ function Fields({
         </legend>
         {type === "gift_card" ? (
           <GiftCardAmounts
-            // New gift cards default to any amount; existing ones keep what they have.
-            initialMode={prize ? (prize.amountMode ?? "fixed") : "any"}
+            // New gift cards default to any amount (it needs a card from the list, so fixed when the
+            // list is off); existing ones keep what they have.
+            initialMode={prize ? (prize.amountMode ?? "fixed") : catalog?.state === "ok" ? "any" : "fixed"}
             minCents={prize?.amountMinCents ?? null}
             maxCents={prize?.amountMaxCents ?? null}
             denominations={denominations}

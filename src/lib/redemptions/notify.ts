@@ -84,6 +84,11 @@ function confirmDialog(title: string, text: string, confirm: string, deny: strin
   };
 }
 
+/** Escaped text cut to a section's 3,000 characters, without leaving half an `&amp;` at the end. */
+function sectionText(escaped: string): string {
+  return escaped.length <= 3000 ? escaped : clip(escaped, 3000).replace(/&[a-z]{0,4}$/, "");
+}
+
 /** "Redeem another reward": opens the Slack redeem modal with nothing picked (no value). */
 export function redeemAnotherButton(): Block {
   return button("Redeem another reward", REDEEM_OPEN_ACTION_ID, null, "primary");
@@ -139,7 +144,7 @@ export function statusDm(r: Redemption, giftCardCode: string | null, options: St
     if (r.trackingUrl) blocks.push({ type: "section", text: { type: "mrkdwn", text: `:link: <${r.trackingUrl}|Track your package>` } });
   }
   if (r.status === "declined" && r.adminNote) {
-    blocks.push({ type: "section", text: { type: "mrkdwn", text: clip(`*Note from the team:* ${escapeMrkdwn(r.adminNote)}`, 3000) } });
+    blocks.push({ type: "section", text: { type: "mrkdwn", text: sectionText(`*Note from the team:* ${escapeMrkdwn(r.adminNote)}`) } });
   }
   if (r.status === "requested" && options.cancellable) {
     blocks.push({
@@ -288,7 +293,7 @@ export function adminRequestMessage(r: Redemption, ctx: AdminMessageContext): { 
   if (r.shipping) details.push(`Ships to ${escapeMrkdwn(r.shipping.city)}, ${escapeMrkdwn(r.shipping.country)}`);
   if (typeof ctx.balanceUsd === "number" && Number.isFinite(ctx.balanceUsd)) details.push(`Gift card balance: ${formatUsd(ctx.balanceUsd)}`);
   if (details.length > 0) blocks.push({ type: "section", text: { type: "mrkdwn", text: details.join("\n") } });
-  if (ctx.note) blocks.push({ type: "section", text: { type: "mrkdwn", text: clip(escapeMrkdwn(ctx.note), 3000) } });
+  if (ctx.note) blocks.push({ type: "section", text: { type: "mrkdwn", text: sectionText(escapeMrkdwn(ctx.note)) } });
 
   const status = adminStatusLines(r, ctx);
   if (status.length > 0) blocks.push({ type: "section", block_id: "status", text: { type: "mrkdwn", text: status.join("\n") } });

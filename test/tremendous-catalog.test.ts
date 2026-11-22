@@ -286,6 +286,8 @@ describe("gift card prize pages", () => {
     const form = formOf(html);
     expect(form).toContain(GIFT_CARD_LIST_OFF_TEXT.replace("'", "&#x27;"));
     expect(form).toContain("Gift card: <strong>none chosen yet</strong>");
+    // Any amount needs a card from the list, so a new gift card starts on fixed amounts (review r1).
+    expect(form).toContain('<input type="radio" name="amountMode" checked="" value="fixed"/>');
     expect(form).not.toMatch(/name="(anyProduct|denom\.\d\.product)"/);
     expect(form).not.toMatch(/Advanced|Budget rate|Tremendous|product ID/i);
     expect(html).not.toContain("Refresh");

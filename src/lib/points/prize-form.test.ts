@@ -216,7 +216,7 @@ describe("helpers", () => {
 describe("edit then save a gift card: the chosen card is always sent (giftfix)", () => {
   const flowers = "R9A68O19ERNZ";
   const base = { name: "Flowers US gift card", brand: "Example Flowers", "denom.0.id": "d10", "denom.0.amount": "10", "denom.0.points": "100", "denom.1.id": "d50", "denom.1.amount": "50", "denom.1.points": "500" };
-  const card = (over: Partial<Prize>): Pick<Prize, "tremendousProductId" | "denominations"> => ({
+  const card = (over: Partial<Prize>): Pick<Prize, "tremendousProductId" | "denominations" | "amountMode"> => ({
     tremendousProductId: null,
     denominations: [
       { id: "d10", prizeId: "p", valueCents: 1000, pointCost: 100, isActive: true, sortOrder: 0, tremendousProductId: flowers },
@@ -226,7 +226,10 @@ describe("edit then save a gift card: the chosen card is always sent (giftfix)",
   });
 
   it("the saved card: the any-amount product, else the one every active amount shares", () => {
-    expect(savedGiftCardProduct(card({ tremendousProductId: "FAKECOFFEE1" }))).toBe("FAKECOFFEE1");
+    expect(savedGiftCardProduct(card({ amountMode: "any", tremendousProductId: "FAKECOFFEE1" }))).toBe("FAKECOFFEE1");
+    expect(savedGiftCardProduct(card({ amountMode: "any", denominations: [] }))).toBeNull();
+    // Fixed amounts: the amounts say which card, even with an old prize-level one left over (review r1).
+    expect(savedGiftCardProduct(card({ amountMode: "fixed", tremendousProductId: "FAKECOFFEE1" }))).toBe(flowers);
     // The 1800Flowers shape: fixed, product only on its amounts.
     expect(savedGiftCardProduct(card({}))).toBe(flowers);
     const mixed = card({});
@@ -251,6 +254,12 @@ describe("edit then save a gift card: the chosen card is always sent (giftfix)",
     expect(result.ok && result.input.denominations.map((d) => d.tremendousProductId)).toEqual(["FAKEBOOKS01", "FAKEBOOKS01"]);
     const any = parsePrizeForm("gift_card", reader({ ...base, amountMode: "any", catalogProduct: "FAKEBOOKS01" }));
     expect(any).toMatchObject({ ok: true, input: { tremendousProductId: "FAKEBOOKS01" } });
+  });
+
+  it("any amount doesn't read the hidden amounts table (a half-filled row can't block it); fixed clears the prize-level card", () => {
+    const any = parsePrizeForm("gift_card", reader({ ...base, amountMode: "any", catalogProduct: flowers, "denom.3.amount": "abc" }));
+    expect(any).toMatchObject({ ok: true, input: { amountMode: "any", denominations: [] } });
+    expect(parsePrizeForm("gift_card", reader({ ...base, amountMode: "fixed" }))).toMatchObject({ ok: true, input: { amountMode: "fixed", tremendousProductId: null } });
   });
 
   it("(d) any → fixed with amounts: the amounts get the chosen card", () => {

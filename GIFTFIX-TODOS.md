@@ -15,6 +15,7 @@ the fakes). Progress is ticked here after every step.
 - [x] 6. README ("Gift card editor and `/kudos-prizes` fix for staging (Avi)", the gift card list and Redeeming in Slack sections, the Block Kit guard), CLAUDE.md conventions (chooser, guard), `test/docs.test.ts`. **Migrations: none. Slack manifest: no change. New env vars: none.** Local: lint ✓, typecheck ✓, `npm test` ✓ (1,472 passed, 23 skipped: the multi-connection Postgres suite without `KUDOS_TEST_DATABASE_URL`), build ✓; diff scanned for secrets (none) and Matter wording (none)
 - [x] 7. Pushed; ONE PR into `feat/kudos-phase1`: https://github.com/AutumnAvi/kudos/pull/14 (root causes, before / after screenshots, test list, proof against the old code); CI `checks` green on `eefa64e`
 - [ ] 8. Review stack (max 3 rounds, UI + bugfix, target 9/10)
+  - Round 1 (`26ad8ff`): Opus 7 · Codex 7 · Grok 8 · Gemini Neon skipped (Cursor Other Models 87%). Fixed: a fixed-amount card now takes its card from its amounts and saves the chosen one at the prize level (no stale any-amount card that an untouched save would spread back; Opus F1, Codex F1); any amount keeps the saved amounts exactly as they are (the hidden table isn't parsed, re-pointed or checked, so a narrower card or a half-filled row can't block Save; Opus F2, Codex F2, Grok F1); a new gift card starts on fixed amounts when the gift card list is off (Opus F3); a long escaped note isn't cut inside `&amp;` (Opus F4); Lowest / Highest show the range Save filled in after the refresh (Grok F3). Declined: Grok F2 (a button with no `action_id` is valid Block Kit; Slack fills one in, so dropping a duplicate id is a safe repair). Checks: lint ✓ typecheck ✓ test ✓ (1,476)
 
 ## Decisions
 - **Steps 3 and 4 are one code commit.** The fix (the edit form always sends the chosen card) is
@@ -38,3 +39,7 @@ the fakes). Progress is ticked here after every step.
   (never delivered, but harmless) also opens with nothing picked.
 
 ## Needs Avi
+- Nothing blocking. Try it on staging after merge (README: "Gift card editor and `/kudos-prizes`
+  fix for staging").
+- With the gift card list off, any-amount gift cards can't be set up (they need a card from the
+  list); new gift cards start on fixed amounts then. Turning the list on in Settings allows both.

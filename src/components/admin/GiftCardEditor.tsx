@@ -10,7 +10,8 @@
  *   saves the card shown.
  * - GiftCardAmounts: Any amount (lowest / highest, optional, the card's own limits as the
  *   placeholder) or Fixed amounts (the table), switched without a reload. Only the chosen mode's
- *   fields show; the other's keep their values and are ignored by the server.
+ *   fields show; the other's keep their values and the server ignores them (any amount keeps the
+ *   saved amounts as they are).
  */
 import { createContext, useContext, useEffect, useRef, useState, useTransition } from "react";
 import type { ActionResult } from "@/app/admin/actions";
@@ -244,11 +245,12 @@ export function GiftCardAmounts({
       <div className="form-grid amount-range" hidden={mode !== "any"}>
         <label className="field">
           <span>Lowest ($)</span>
-          <input name="amountMin" inputMode="decimal" defaultValue={minCents ? dollars(minCents) : ""} placeholder={limits ? dollars(limits.minCents) : ""} />
+          {/* Keyed by the saved value, so the range Save filled in shows after the page refreshes. */}
+          <input key={`min-${minCents}`} name="amountMin" inputMode="decimal" defaultValue={minCents ? dollars(minCents) : ""} placeholder={limits ? dollars(limits.minCents) : ""} />
         </label>
         <label className="field">
           <span>Highest ($)</span>
-          <input name="amountMax" inputMode="decimal" defaultValue={maxCents ? dollars(maxCents) : ""} placeholder={limits ? dollars(limits.maxCents) : ""} />
+          <input key={`max-${maxCents}`} name="amountMax" inputMode="decimal" defaultValue={maxCents ? dollars(maxCents) : ""} placeholder={limits ? dollars(limits.maxCents) : ""} />
         </label>
       </div>
 

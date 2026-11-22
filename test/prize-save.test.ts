@@ -261,6 +261,29 @@ describe("editing a gift card and pressing Save changes", () => {
     ]);
   });
 
+  it("any → fixed with another card, then reopened and saved untouched, keeps that card (review r1)", async () => {
+    const any = await anyCard();
+    const fields = { ...(await formOf(any.id)), amountMode: "fixed", catalogProduct: "FAKEBOOKS01", "denom.0.amount": "10", "denom.0.points": "100", "denom.1.amount": "25", "denom.1.points": "250" };
+    expect(await savePrizeAction(null, fd(fields))).toMatchObject({ ok: true });
+    // No stale any-amount card left at the prize level.
+    expect(prize(any.id).tremendousProductId).toBe("FAKEBOOKS01");
+    const reopened = await formOf(any.id);
+    expect(reopened.catalogProduct).toBe("FAKEBOOKS01");
+    expect(await savePrizeAction(null, fd(reopened))).toMatchObject({ ok: true });
+    expect(prize(any.id).denominations.filter((d) => d.isActive).map((d) => d.tremendousProductId)).toEqual(["FAKEBOOKS01", "FAKEBOOKS01"]);
+  });
+
+  it("any amount leaves the hidden fixed amounts alone: a narrower card and a half-filled row don't block Save (review r1)", async () => {
+    const card = await flowersCard();
+    expect(await savePrizeAction(null, fd({ ...(await formOf(card.id)), amountMode: "any" }))).toMatchObject({ ok: true });
+    const before = prize(card.id).denominations.map((d) => ({ ...d }));
+    // FAKEBOOKS01 sells $10–$50: the hidden $100 amount isn't checked against it, or moved to it.
+    const fields = { ...(await formOf(card.id)), catalogProduct: "FAKEBOOKS01", amountMin: "", amountMax: "", "denom.4.amount": "abc" };
+    expect(await savePrizeAction(null, fd(fields))).toMatchObject({ ok: true });
+    expect(prize(card.id)).toMatchObject({ amountMode: "any", tremendousProductId: "FAKEBOOKS01", amountMinCents: 1000, amountMaxCents: 5000 });
+    expect(prize(card.id).denominations).toEqual(before);
+  });
+
   it("a legacy card with a different card per amount keeps each one when saved untouched", async () => {
     const card = await flowersCard();
     await store.savePrize(card.id, {

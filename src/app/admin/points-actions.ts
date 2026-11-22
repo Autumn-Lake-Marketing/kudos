@@ -81,7 +81,10 @@ export async function savePrizeAction(_prev: ActionResult, formData: FormData): 
   const id = text(formData, "id") || null;
   const existing = id ? await (await getAdminDeps()).store.getPrize(id) : null;
   if (id && !existing) return { ok: false, message: "That prize doesn't exist anymore." };
-  if (existing && type === "gift_card") {
+  if (existing && type === "gift_card" && parsed.input.amountMode === "any") {
+    // Any amount: the amounts table is hidden, so the saved amounts stay exactly as they are.
+    parsed.input.denominations = prizeInputOf(existing).denominations;
+  } else if (existing && type === "gift_card") {
     // A saved amount sent without a product (no card chosen in the form, e.g. a legacy card with
     // a different one per amount) keeps the one it has.
     const saved = new Map(existing.denominations.map((d) => [d.id, d.tremendousProductId]));
@@ -89,9 +92,9 @@ export async function savePrizeAction(_prev: ActionResult, formData: FormData): 
       d.tremendousProductId || !d.id ? d : { ...d, tremendousProductId: saved.get(d.id) ?? null },
     );
   }
-  // Gift card products must exist in Tremendous and sell these amounts (checked when the
-  // catalogue is available; cached, so usually no call at all).
-  if (parsed.input.denominations.some((d) => d.tremendousProductId)) {
+  // Fixed amounts must be sold by their gift cards (checked when the catalogue is available;
+  // cached, so usually no call at all).
+  if (parsed.input.amountMode !== "any" && parsed.input.denominations.some((d) => d.tremendousProductId)) {
     const catalog = await loadCatalog(providerEnv());
     const problem = catalog.state === "ok" ? denominationProblem(parsed.input.denominations, catalog.products) : null;
     if (problem) return { ok: false, message: problem };
@@ -136,7 +139,7 @@ export async function savePrizeAction(_prev: ActionResult, formData: FormData): 
  */
 async function anyAmountRange(
   input: PrizeInput,
-  existing: Pick<Prize, "tremendousProductId" | "amountMinCents" | "amountMaxCents" | "denominations"> | null,
+  existing: Pick<Prize, "tremendousProductId" | "amountMinCents" | "amountMaxCents" | "denominations" | "amountMode"> | null,
 ): Promise<{ ok: true; productId: string; minCents: number; maxCents: number } | { ok: false; message: string }> {
   const productId = input.tremendousProductId ?? savedGiftCardProduct(existing);
   if (!productId) return { ok: false, message: CHOOSE_GIFT_CARD_TEXT };

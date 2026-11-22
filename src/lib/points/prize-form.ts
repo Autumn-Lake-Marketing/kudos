@@ -137,9 +137,12 @@ export function parsePrizeForm(type: PrizeType, read: FormReader): PrizeFormResu
       // Empty range ends are filled from the catalog when the prize is saved (savePrizeAction).
       amount = { amountMode: "any", amountMinCents: min, amountMaxCents: max, ...(typed || picked ? { tremendousProductId: typed ?? picked } : {}) };
     } else {
-      amount = { amountMode: "fixed" };
+      // Fixed amounts carry their own card; a prize-level one left from "any amount" would go stale.
+      amount = { amountMode: "fixed", tremendousProductId: picked ?? null };
     }
-    for (let i = 0; i < DENOMINATION_ROWS; i++) {
+    // Any amount: the amounts table is hidden, so its rows aren't read (savePrizeAction keeps the
+    // saved amounts as they are; switching back to fixed shows them again).
+    for (let i = 0; i < (mode === "any" ? 0 : DENOMINATION_ROWS); i++) {
       const amount = read(`denom.${i}.amount`).trim();
       const points = read(`denom.${i}.points`).trim();
       const product = normalizeProductId(read(`denom.${i}.product`));
@@ -244,13 +247,17 @@ export function sharedDenominationProduct(prize: Pick<Prize, "denominations">): 
 }
 
 /**
- * The gift card a saved prize uses (what the edit form starts with and Save falls back to): the
- * any-amount product, else the one shared by all its active amounts. A card saved with fixed
+ * The gift card a saved prize uses (what the edit form starts with and Save falls back to). Any
+ * amount: its product, else the one shared by all its active amounts. Fixed amounts: the one all
+ * its active amounts share (null when they differ). A card saved with fixed
  * amounts keeps its product on the amounts only, so switching it to any amount finds it here.
  */
-export function savedGiftCardProduct(prize: Pick<Prize, "tremendousProductId" | "denominations"> | null | undefined): string | null {
+export function savedGiftCardProduct(prize: Pick<Prize, "tremendousProductId" | "denominations" | "amountMode"> | null | undefined): string | null {
   if (!prize) return null;
-  return prize.tremendousProductId ?? sharedDenominationProduct(prize);
+  if (prize.amountMode === "any") return prize.tremendousProductId ?? sharedDenominationProduct(prize);
+  // Fixed amounts: the amounts say which card (a prize-level one may be left from "any amount").
+  const hasAmounts = prize.denominations.some((d) => d.isActive);
+  return hasAmounts ? sharedDenominationProduct(prize) : (prize.tremendousProductId ?? null);
 }
 
 /** The prize as it is now, as a save input (same rows by id, stock unchanged): change one thing and save. */

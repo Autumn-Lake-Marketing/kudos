@@ -72,6 +72,13 @@ describe("redemption messages (notify.ts)", () => {
     assertValidBlocks(newRequestNotice(redemption("requested"), person(), "A note"));
   });
 
+  it("a long note full of & is cut without leaving half an &amp; (review r1)", () => {
+    const dm = statusDm(redemption("declined", { adminNote: "&".repeat(1000) }), null);
+    const note = JSON.stringify(dm.blocks).match(/Note from the team:\*([^"]*)"/)![1]!;
+    expect(note.endsWith("&amp;")).toBe(true);
+    assertValidBlocks(dm);
+  });
+
   it("the low balance alert", () => {
     assertValidBlocks(lowBalanceMessage(12.34, 100));
   });
