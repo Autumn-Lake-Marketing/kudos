@@ -256,10 +256,11 @@ describe("edit then save a gift card: the chosen card is always sent (giftfix)",
     expect(any).toMatchObject({ ok: true, input: { tremendousProductId: "FAKEBOOKS01" } });
   });
 
-  it("any amount doesn't read the hidden amounts table (a half-filled row can't block it); fixed clears the prize-level card", () => {
+  it("any amount doesn't read the hidden amounts table (a half-filled row can't block it); fixed amounts clear the prize-level card, picked or not", () => {
     const any = parsePrizeForm("gift_card", reader({ ...base, amountMode: "any", catalogProduct: flowers, "denom.3.amount": "abc" }));
     expect(any).toMatchObject({ ok: true, input: { amountMode: "any", denominations: [] } });
     expect(parsePrizeForm("gift_card", reader({ ...base, amountMode: "fixed" }))).toMatchObject({ ok: true, input: { amountMode: "fixed", tremendousProductId: null } });
+    expect(parsePrizeForm("gift_card", reader({ ...base, amountMode: "fixed", catalogProduct: flowers }))).toMatchObject({ ok: true, input: { amountMode: "fixed", tremendousProductId: null } });
   });
 
   it("(d) any → fixed with amounts: the amounts get the chosen card", () => {

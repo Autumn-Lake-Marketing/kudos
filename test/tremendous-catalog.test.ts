@@ -350,6 +350,7 @@ describe("gift card prize pages", () => {
     await ctx.store.savePrize(card.id, { ...card, denominations: card.denominations.map((d) => ({ ...d, tremendousProductId: "FAKECOFFEE1" })), variants: [] });
     const html = await editPage();
     expect(html).toContain(GIFT_CARD_LIST_ERROR_TEXT.replace("'", "&#x27;"));
+    expect(html).toContain(">Refresh</button>");
     expect(html).toContain('<input type="hidden" name="catalogProduct" value="FAKECOFFEE1"/>');
     expect(html).toContain('name="denom.0.amount"');
     expect(formOf(html)).not.toMatch(/Tremendous/);

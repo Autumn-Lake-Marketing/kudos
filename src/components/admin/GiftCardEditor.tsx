@@ -115,6 +115,34 @@ export function GiftCardChooser({
     setOpen(next);
   }
 
+  const refreshLine = refresh ? (
+    <p className="small">
+      <button
+        type="button"
+        className="link-button"
+        disabled={refreshing}
+        onClick={() =>
+          startRefresh(async () => {
+            try {
+              setRefreshed(await refresh(null, new FormData()));
+            } catch {
+              setRefreshed({ ok: false, message: REFRESH_FAILED_TEXT });
+            }
+          })
+        }
+      >
+        {refreshing ? "Refreshing…" : "Refresh"}
+      </button>
+      {refreshed ? (
+        <span className={refreshed.ok ? "result ok" : "result error"} role="status">
+          {" "}
+          {/* A failure's own message names the vendor; Settings has the details. */}
+          {refreshed.ok ? refreshed.message : REFRESH_FAILED_TEXT}
+        </span>
+      ) : null}
+    </p>
+  ) : null;
+
   let line: React.ReactNode;
   if (chosen) {
     line = (
@@ -155,36 +183,12 @@ export function GiftCardChooser({
         ) : null}
       </p>
       {note ? <p className="muted small">{note}</p> : null}
+      {/* The list didn't load: Refresh brings it back without a reload (unsaved edits stay). */}
+      {!products && refresh ? refreshLine : null}
       {products ? (
         <div id={LIST_ID} hidden={!open} className="gift-card-list">
           {open ? <CatalogPicker products={products} selectedId={chosenId} onChoose={choose} searchRef={search} /> : null}
-          {open && refresh ? (
-            <p className="small">
-              <button
-                type="button"
-                className="link-button"
-                disabled={refreshing}
-                onClick={() =>
-                  startRefresh(async () => {
-                    try {
-                      setRefreshed(await refresh(null, new FormData()));
-                    } catch {
-                      setRefreshed({ ok: false, message: REFRESH_FAILED_TEXT });
-                    }
-                  })
-                }
-              >
-                {refreshing ? "Refreshing…" : "Refresh"}
-              </button>
-              {refreshed ? (
-                <span className={refreshed.ok ? "result ok" : "result error"} role="status">
-                  {" "}
-                  {/* A failure's own message names the vendor; Settings has the details. */}
-                  {refreshed.ok ? refreshed.message : REFRESH_FAILED_TEXT}
-                </span>
-              ) : null}
-            </p>
-          ) : null}
+          {open && refresh ? refreshLine : null}
         </div>
       ) : null}
     </div>

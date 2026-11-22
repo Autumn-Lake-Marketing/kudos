@@ -137,8 +137,9 @@ export function parsePrizeForm(type: PrizeType, read: FormReader): PrizeFormResu
       // Empty range ends are filled from the catalog when the prize is saved (savePrizeAction).
       amount = { amountMode: "any", amountMinCents: min, amountMaxCents: max, ...(typed || picked ? { tremendousProductId: typed ?? picked } : {}) };
     } else {
-      // Fixed amounts carry their own card; a prize-level one left from "any amount" would go stale.
-      amount = { amountMode: "fixed", tremendousProductId: picked ?? null };
+      // Fixed amounts carry their card on each amount; the prize-level product is for any amount
+      // only, so it's cleared (one left over would go stale).
+      amount = { amountMode: "fixed", tremendousProductId: null };
     }
     // Any amount: the amounts table is hidden, so its rows aren't read (savePrizeAction keeps the
     // saved amounts as they are; switching back to fixed shows them again).

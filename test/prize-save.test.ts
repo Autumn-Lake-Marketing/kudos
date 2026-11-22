@@ -265,8 +265,8 @@ describe("editing a gift card and pressing Save changes", () => {
     const any = await anyCard();
     const fields = { ...(await formOf(any.id)), amountMode: "fixed", catalogProduct: "FAKEBOOKS01", "denom.0.amount": "10", "denom.0.points": "100", "denom.1.amount": "25", "denom.1.points": "250" };
     expect(await savePrizeAction(null, fd(fields))).toMatchObject({ ok: true });
-    // No stale any-amount card left at the prize level.
-    expect(prize(any.id).tremendousProductId).toBe("FAKEBOOKS01");
+    // No stale any-amount card left at the prize level (fixed amounts carry it on each amount).
+    expect(prize(any.id).tremendousProductId).toBeNull();
     const reopened = await formOf(any.id);
     expect(reopened.catalogProduct).toBe("FAKEBOOKS01");
     expect(await savePrizeAction(null, fd(reopened))).toMatchObject({ ok: true });

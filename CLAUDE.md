@@ -79,7 +79,9 @@ lists, nothing from its "Out of scope".
   stored. The prize form has one chosen card (`GiftCardProvider` / `GiftCardChooser` in
   `src/components/admin/GiftCardEditor.tsx`: one line "Gift card: X · Change", the list opens in
   place), always sent as `catalogProduct` in new and edit mode and pre-filled from
-  `savedGiftCardProduct()`; Save falls back pick → prize product → the amounts' shared product. No
+  `savedGiftCardProduct()`. Any amount: Save uses pick → prize product → the amounts' shared
+  product, and keeps the saved amounts untouched; fixed: pick → each amount's own product (the
+  prize-level product is cleared). No
   product-ID inputs, "Advanced" or vendor name in the editor (`anyProduct` / `denom.N.product` are
   still read for old forms).
 - Admin analytics ranges are `4w` / `3m` / `6m` / `12m` (`src/lib/analytics/ranges.ts`,

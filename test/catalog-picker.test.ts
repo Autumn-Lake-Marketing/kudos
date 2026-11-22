@@ -158,6 +158,24 @@ describe("editing a gift card", () => {
   });
 });
 
+describe("when the gift card list didn't load", () => {
+  it("Refresh is still there (next to the note), so the list comes back without a reload (review r2)", async () => {
+    let calls = 0;
+    const refresh = async (): Promise<ActionResult> => ((calls += 1), { ok: false, message: "Couldn't load the Tremendous catalog." });
+    act(() =>
+      root.render(
+        createElement(GiftCardProvider, { products: null, initialId: "FAKECOFFEE1" }, createElement(GiftCardChooser, { mode: "edit", note: "Couldn't load the gift card list right now.", refresh })),
+      ),
+    );
+    expect(new FormData(container).get("catalogProduct")).toBe("FAKECOFFEE1");
+    await act(async () => buttons(/^Refresh$/)[0]!.click());
+    expect(calls).toBe(1);
+    // The vendor's own message isn't shown here.
+    expect(container.textContent).toContain("Couldn't refresh the list. Try again later.");
+    expect(container.textContent).not.toMatch(/Tremendous/);
+  });
+});
+
 describe("gift card amounts", () => {
   const amounts = (initialMode: "any" | "fixed", extra: Partial<Parameters<typeof GiftCardAmounts>[0]> = {}) =>
     createElement(GiftCardAmounts, {
