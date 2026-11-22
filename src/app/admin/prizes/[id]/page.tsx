@@ -1,16 +1,14 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm } from "@/components/ActionForm";
-import { CatalogCard } from "@/components/admin/CatalogCard";
 import { PrizeFields } from "@/components/admin/PrizeFields";
 import { PrizeImage } from "@/components/shop/PrizeImage";
 import { requireAdminPage } from "@/lib/auth/guards";
-import { appTimezone } from "@/lib/config";
 import { getUserStore } from "@/lib/data";
 import { providerEnv } from "@/lib/fulfillment/registry";
 import { loadCatalog } from "@/lib/fulfillment/tremendous/catalog";
 import { TYPE_LABELS } from "@/lib/points/catalogue";
-import { duplicatePrizeAction, removePrizeImageAction, savePrizeAction, setPrizeFlagsAction } from "../../points-actions";
+import { duplicatePrizeAction, refreshTremendousCatalogAction, removePrizeImageAction, savePrizeAction, setPrizeFlagsAction } from "../../points-actions";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +24,7 @@ export default async function EditPrizePage({
   const store = await getUserStore();
   const [prize, settings] = await Promise.all([store.getPrize(id), store.getSettings()]);
   if (!prize) notFound();
-  // Gift cards: the Tremendous catalogue (cached; nothing is fetched when Tremendous is off).
+  // Gift cards: the gift card list (cached; nothing is fetched when it's off).
   const [urls, catalog] = await Promise.all([
     store.prizeImageUrls(prize.images),
     prize.type === "gift_card" ? loadCatalog(providerEnv()) : Promise.resolve(null),
@@ -78,15 +76,14 @@ export default async function EditPrizePage({
         </section>
       ) : null}
 
-      {catalog ? <CatalogCard catalog={catalog} mode="edit" prize={prize} timeZone={appTimezone()} /> : null}
-
       <section className="card">
         <ActionForm action={savePrizeAction} submitLabel="Save changes" className="prize-form">
           <PrizeFields
             type={prize.type}
             prize={prize}
             dollarsPerPoint={settings.dollarsPerPoint}
-            products={catalog?.state === "ok" ? catalog.products : undefined}
+            catalog={catalog}
+            refreshCatalog={refreshTremendousCatalogAction}
           />
         </ActionForm>
       </section>

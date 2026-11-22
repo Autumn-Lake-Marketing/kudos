@@ -9,7 +9,7 @@ the fakes). Progress is ticked here after every step.
 ## Steps
 - [x] 1. Setup: worktree, branch and base confirmed (`09a7cc1` = `origin/feat/kudos-phase1`, clean); this checklist; `vercel.json` `git.deploymentEnabled["feat/kudos-giftfix"] = false` (checked in `test/docs.test.ts`)
 - [x] 2. Slack: root cause confirmed (`redeemButtons()` sent "Redeem a reward" with `value: ""`; the same empty value was on "Redeem another reward" in `notify.ts`, so declined / cancelled DMs were refused too). Both buttons now carry no value (= nothing picked; `redeemButtonPrizeId()`), labels shortened without splitting an emoji. One guard, `src/lib/slack/blockkit.ts` (`assertValidBlocks()` / `guardMessage()` / `guardView()` / `slackJson()`), on every way out: slash replies, `response_action` views, `WebSlackClient` (chat.postMessage / chat.update / views.open / views.update / response_url) and `FakeSlackClient` (so every existing Slack test checks its payloads); throws in tests, logs paths only and sends a fixed copy elsewhere. Redeem modal: 0 prizes = "Nothing you can redeem in Slack right now." + shop link (no select, no submit); over 100 = first 100, a preselected one past them moved to the top. `test/slack/prizes-blockkit.test.ts` (member, admin, owner with 36–150 prizes; slash, `/kudos prizes`, the slow response_url path; every Redeem button; 0 / 1 / 150 prizes; the guard's limits and repair)
-- [ ] 3. Gift card save bug: edit form always submits the chosen product; save falls back to the denominations' shared product; edit-then-save tests (incl. the 1800Flowers shape)
+- [x] 3. Gift card save bug: root cause confirmed (edit mode never sent the picked card; Advanced `anyProduct` defaulted to the prize's NULL product; `anyAmountRange()` fell back only to the prize's product). Now one chosen card (`GiftCardProvider`), pre-filled from `savedGiftCardProduct()` (any-amount product, else the one all active amounts share), always sent as `catalogProduct` in new and edit mode; Save falls back pick → saved prize product → amounts' shared product, fills an empty range from the catalog, and a saved amount sent without a product keeps its own (legacy mixed cards). Error copy "Choose a gift card first." Tests: `prize-form.test.ts` (a–d + helpers), `test/prize-save.test.ts` (the edit page's own fields posted back: untouched any-amount, the 1800Flowers shape → any with `R9A68O19ERNZ` and $10–$100, a form without the hidden field, changed card, any → fixed, legacy mixed, every demo gift card untouched)
 - [ ] 4. Simpler gift card editor (collapsed "Gift card: X · Change", fixed table only in Fixed mode, no Advanced / Budget rate / explainers, trimmed wording); screenshots desktop + mobile
 - [ ] 5. Sanity pass on PR #13 features; every Block Kit builder through the guard
 - [ ] 6. README / PR notes (migrations: none; manifest: no change); lint, typecheck, test, build green
@@ -17,6 +17,20 @@ the fakes). Progress is ticked here after every step.
 - [ ] 8. Review stack (max 3 rounds, UI + bugfix, target 9/10)
 
 ## Decisions
+- **Steps 3 and 4 are one code commit.** The fix (the edit form always sends the chosen card) is
+  the new chooser; splitting them would leave a commit with two pickers. Screenshots follow.
+- **The chooser sits at the top of Details**, in new and edit mode (one place): a new gift card
+  starts there with the list open (it fills in the details below it), an existing one shows the
+  one line. The old "Choose from catalog" card above the form is gone.
+- **`setPrizeProductAction` (the old "Use this gift card" form) stays on the server, unrendered**,
+  with its tests, so an editor page opened before the deploy still works; picking a card in the
+  form now applies it to every amount on Save. `anyProduct` / `denom.N.product` are still read.
+- **Refresh in the editor calls the action directly** (a nested `<form>` isn't allowed inside the
+  prize form); a failed refresh says "Couldn't refresh the list. Try again later." (the vendor's
+  own message stays on Settings).
+- **Mixed legacy cards** (a different product on some amounts) show "Gift card: a different one
+  for some amounts · Change"; saving untouched keeps each amount's product, choosing a card applies
+  it to all.
 - **`action_id` is checked for uniqueness within its block, not the whole view.** That is Slack's
   own rule, and the redeem modal uses `value` as the action id of each input block (block ids
   are unique across the view, as the brief asks).

@@ -28,6 +28,9 @@ import {
   parseImageUrl,
   parsePrizeForm,
   prizeInputOf,
+  CHOOSE_GIFT_CARD_TEXT,
+  GIFT_CARD_GONE_TEXT,
+  savedGiftCardProduct,
 } from "@/lib/points/prize-form";
 import { isOneStepRedemption, REDEMPTION_STATUSES } from "@/lib/points/redemptions";
 import { APPROVAL_MODE_LABELS, isApprovalMode, parseThreshold } from "@/lib/redemptions/approval-modes";
@@ -75,6 +78,17 @@ export async function savePrizeAction(_prev: ActionResult, formData: FormData): 
   const imageUrl = parseImageUrl(text(formData, "imageUrl"));
   if (!imageUrl.ok) return imageUrl;
   const alt = text(formData, "imageAlt").slice(0, 200) || parsed.input.name;
+  const id = text(formData, "id") || null;
+  const existing = id ? await (await getAdminDeps()).store.getPrize(id) : null;
+  if (id && !existing) return { ok: false, message: "That prize doesn't exist anymore." };
+  if (existing && type === "gift_card") {
+    // A saved amount sent without a product (no card chosen in the form, e.g. a legacy card with
+    // a different one per amount) keeps the one it has.
+    const saved = new Map(existing.denominations.map((d) => [d.id, d.tremendousProductId]));
+    parsed.input.denominations = parsed.input.denominations.map((d) =>
+      d.tremendousProductId || !d.id ? d : { ...d, tremendousProductId: saved.get(d.id) ?? null },
+    );
+  }
   // Gift card products must exist in Tremendous and sell these amounts (checked when the
   // catalogue is available; cached, so usually no call at all).
   if (parsed.input.denominations.some((d) => d.tremendousProductId)) {
@@ -82,12 +96,10 @@ export async function savePrizeAction(_prev: ActionResult, formData: FormData): 
     const problem = catalog.state === "ok" ? denominationProblem(parsed.input.denominations, catalog.products) : null;
     if (problem) return { ok: false, message: problem };
   }
-
-  const id = text(formData, "id") || null;
   if (parsed.input.amountMode === "any") {
-    const existing = id ? await (await getAdminDeps()).store.getPrize(id) : null;
     const checked = await anyAmountRange(parsed.input, existing);
     if (!checked.ok) return checked;
+    parsed.input.tremendousProductId = checked.productId;
     parsed.input.amountMinCents = checked.minCents;
     parsed.input.amountMaxCents = checked.maxCents;
   }
@@ -95,11 +107,7 @@ export async function savePrizeAction(_prev: ActionResult, formData: FormData): 
   const prizeId = id ?? randomUUID();
   try {
     const { store } = await getAdminDeps();
-    if (id) {
-      const existing = await store.getPrize(id);
-      if (!existing) return { ok: false, message: "That prize doesn't exist anymore." };
-      if (existing.type !== type) return { ok: false, message: "A prize's type can't change. Duplicate it instead." };
-    }
+    if (existing && existing.type !== type) return { ok: false, message: "A prize's type can't change. Duplicate it instead." };
     // Uploads first (a failed save leaves at most an unused file); then the prize, its options
     // and the new photos in one transaction (save_prize(), service role, after assertAdmin()).
     const images: PrizeImageInput[] = [];
@@ -121,21 +129,22 @@ export async function savePrizeAction(_prev: ActionResult, formData: FormData): 
 }
 
 /**
- * An any-amount gift card's range: what the admin typed, with an empty end filled from the gift
- * card's own minimum or maximum in the Tremendous catalog. With the catalog loaded, both ends must
- * be amounts the product sells. It needs a product and both ends in the end.
+ * An any-amount gift card's product and range. The product: the one chosen in the form, else the
+ * saved any-amount product, else the one all the saved amounts share (a card switched from fixed
+ * amounts). The range: what the admin typed, an empty end filled from the gift card's own minimum
+ * or maximum in the catalog. With the catalog loaded, every amount in it must be sold.
  */
 async function anyAmountRange(
   input: PrizeInput,
-  existing: Pick<Prize, "tremendousProductId" | "amountMinCents" | "amountMaxCents"> | null,
-): Promise<{ ok: true; minCents: number; maxCents: number } | { ok: false; message: string }> {
-  const productId = input.tremendousProductId ?? existing?.tremendousProductId ?? null;
-  if (!productId) return { ok: false, message: "Pick the gift card from the catalog (above) so any amount can be bought, or use fixed amounts." };
+  existing: Pick<Prize, "tremendousProductId" | "amountMinCents" | "amountMaxCents" | "denominations"> | null,
+): Promise<{ ok: true; productId: string; minCents: number; maxCents: number } | { ok: false; message: string }> {
+  const productId = input.tremendousProductId ?? savedGiftCardProduct(existing);
+  if (!productId) return { ok: false, message: CHOOSE_GIFT_CARD_TEXT };
   let min = input.amountMinCents ?? null;
   let max = input.amountMaxCents ?? null;
   const catalog = await loadCatalog(providerEnv());
   const product = catalog.state === "ok" ? catalogProduct(catalog, productId) : null;
-  if (catalog.state === "ok" && !product) return { ok: false, message: `Product ${productId} isn't a US-dollar product in the Tremendous catalog. Pick the gift card from the catalog instead.` };
+  if (catalog.state === "ok" && !product) return { ok: false, message: GIFT_CARD_GONE_TEXT };
   if (product && product.bands.length > 0) {
     // Every amount in the range must be sold, not just its two ends (a card sold at set values
     // has gaps); an empty end comes from the band holding the other one, or its widest band.
@@ -148,16 +157,16 @@ async function anyAmountRange(
       }
       ({ minCents: min, maxCents: max } = filled);
     }
-    if (min > max) return { ok: false, message: "The smallest amount can't be more than the largest." };
+    if (min > max) return { ok: false, message: "The lowest amount can't be more than the highest." };
     const problem = rangeProblem(product, min, max);
     if (problem) return { ok: false, message: problem };
   }
   // Not in the catalog right now (or no range listed): keep what was saved for an empty end.
   min ??= existing?.amountMinCents ?? null;
   max ??= existing?.amountMaxCents ?? null;
-  if (min === null || max === null) return { ok: false, message: "Set the smallest and largest amount (the catalog didn't list this gift card's range)." };
-  if (min > max) return { ok: false, message: "The smallest amount can't be more than the largest." };
-  return { ok: true, minCents: min, maxCents: max };
+  if (min === null || max === null) return { ok: false, message: "Set the lowest and highest amount." };
+  if (min > max) return { ok: false, message: "The lowest amount can't be more than the highest." };
+  return { ok: true, productId, minCents: min, maxCents: max };
 }
 
 export async function removePrizeImageAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {

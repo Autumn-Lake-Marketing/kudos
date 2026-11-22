@@ -1,10 +1,11 @@
-import { ProductLogo } from "@/components/admin/ProductLogo";
+import type { ActionResult } from "@/app/admin/actions";
+import { GiftCardAmounts, GiftCardChooser, GiftCardProvider } from "@/components/admin/GiftCardEditor";
 import type { Prize, PrizeType } from "@/lib/domain/types";
-import { amountAllowed, type CatalogProduct } from "@/lib/fulfillment/tremendous/catalog-items";
-import { CATEGORIES, CATEGORY_LABELS, formatDenomination, TYPE_LABELS } from "@/lib/points/catalogue";
-import { formatUsd } from "@/lib/points/math";
-import { amountLabel, MAX_QUESTIONS, pointsForAmount } from "@/lib/points/amounts";
-import { ALLOWED_IMAGE_TYPES, DENOMINATION_ROWS, MAX_IMAGES_PER_SAVE, suggestedPoints, variantRowCount } from "@/lib/points/prize-form";
+import type { CatalogResult } from "@/lib/fulfillment/tremendous/catalog";
+import { isGiftCardProduct } from "@/lib/fulfillment/tremendous/catalog-items";
+import { MAX_QUESTIONS } from "@/lib/points/amounts";
+import { CATEGORIES, CATEGORY_LABELS } from "@/lib/points/catalogue";
+import { ALLOWED_IMAGE_TYPES, savedGiftCardProduct, variantRowCount } from "@/lib/points/prize-form";
 
 export const WIZARD_STEPS = ["Type", "Details", "Photos", "Cost & options", "Publish"] as const;
 
@@ -21,24 +22,65 @@ export function WizardSteps({ current }: { current: number }) {
   );
 }
 
+/** Why the gift card list isn't there, in plain words (the details are on Settings). */
+export const GIFT_CARD_LIST_OFF_TEXT = "Gift cards are bought by hand for now. Turn on the gift card list in Settings to choose one.";
+export const GIFT_CARD_LIST_ERROR_TEXT = "Couldn't load the gift card list right now. Saving keeps the card this one has.";
+export const GIFT_CARD_LIST_STALE_TEXT = "The gift card list may be out of date.";
+
 /**
- * Every field of the add / edit prize form, by section. Rows left empty are ignored. `products`:
- * the Tremendous catalogue, when it loaded, so a gift card's amounts show their product by name.
+ * Every field of the add / edit prize form, by section. Rows left empty are ignored. Gift cards:
+ * `catalog` is the gift card list (loaded on the server; nothing is fetched when it's off), and
+ * the chosen card is sent with the form in new and edit mode alike (GiftCardEditor).
  */
 export function PrizeFields({
   type,
   prize,
   dollarsPerPoint,
-  products,
+  catalog = null,
+  refreshCatalog,
 }: {
   type: PrizeType;
   prize?: Prize;
   dollarsPerPoint: number;
-  products?: readonly CatalogProduct[];
+  catalog?: CatalogResult | null;
+  refreshCatalog?: (prev: ActionResult, formData: FormData) => Promise<ActionResult>;
+}) {
+  const fields = <Fields type={type} prize={prize} dollarsPerPoint={dollarsPerPoint} catalog={catalog} refreshCatalog={refreshCatalog} />;
+  if (type !== "gift_card") return fields;
+  const products = catalog?.state === "ok" ? catalog.products.filter(isGiftCardProduct) : null;
+  return (
+    <GiftCardProvider products={products} initialId={savedGiftCardProduct(prize)}>
+      {fields}
+    </GiftCardProvider>
+  );
+}
+
+function Fields({
+  type,
+  prize,
+  dollarsPerPoint,
+  catalog,
+  refreshCatalog,
+}: {
+  type: PrizeType;
+  prize?: Prize;
+  dollarsPerPoint: number;
+  catalog: CatalogResult | null;
+  refreshCatalog?: (prev: ActionResult, formData: FormData) => Promise<ActionResult>;
 }) {
   const denominations = (prize?.denominations ?? []).filter((d) => d.isActive);
   const variants = (prize?.variants ?? []).filter((v) => v.isActive);
-  const example = suggestedPoints(2500, dollarsPerPoint);
+  // A legacy card with a different product on some amounts, and none for all of them.
+  const mixed = Boolean(prize && !savedGiftCardProduct(prize) && denominations.some((d) => d.tremendousProductId));
+  const listNote =
+    catalog === null || (catalog.state === "ok" && !catalog.warning)
+      ? null
+      : catalog.state === "off"
+        ? GIFT_CARD_LIST_OFF_TEXT
+        : catalog.state === "ok"
+          ? GIFT_CARD_LIST_STALE_TEXT
+          : GIFT_CARD_LIST_ERROR_TEXT;
+  const canRefresh = catalog?.state === "ok" || catalog?.state === "error";
   return (
     <>
       <input type="hidden" name="type" value={type} />
@@ -49,6 +91,9 @@ export function PrizeFields({
           <span className="step-number">2</span> Details
         </legend>
         <div className="form-grid">
+          {type === "gift_card" ? (
+            <GiftCardChooser mode={prize ? "edit" : "new"} note={listNote} mixed={mixed} refresh={canRefresh ? refreshCatalog : undefined} />
+          ) : null}
           <label className="field full">
             <span>Name</span>
             <input name="name" required maxLength={120} defaultValue={prize?.name ?? ""} placeholder={NAME_PLACEHOLDER[type]} />
@@ -86,23 +131,18 @@ export function PrizeFields({
         <legend>
           <span className="step-number">3</span> Photos
         </legend>
-        <p className="muted small">
-          Uploads go to Supabase Storage (PNG, JPEG, WebP or GIF, up to 2 MB each, {MAX_IMAGES_PER_SAVE} at a time).{" "}
-          {type === "gift_card"
-            ? "Picking a gift card from the catalog fills in its card image from Tremendous as the image link."
-            : "Use your own photos or generic images, not other companies' logos."}
-        </p>
+        <p className="muted small">PNG or JPG, up to 2 MB.</p>
         <div className="form-grid">
           <label className="field full">
             <span>Upload photos</span>
             <input type="file" name="images" multiple accept={Object.keys(ALLOWED_IMAGE_TYPES).join(",")} />
           </label>
           <label className="field">
-            <span>…or an image link (optional)</span>
+            <span>Or an image link</span>
             <input name="imageUrl" type="url" placeholder="https://…" />
           </label>
           <label className="field">
-            <span>Describe the photo (for screen readers)</span>
+            <span>Photo description</span>
             <input name="imageAlt" maxLength={200} placeholder="e.g. Navy T-shirt, front" />
           </label>
         </div>
@@ -112,122 +152,15 @@ export function PrizeFields({
         <legend>
           <span className="step-number">4</span> Cost &amp; options
         </legend>
-        <p className="muted small">
-          Budget rate: 1 point = {formatUsd(dollarsPerPoint)}
-          {example ? `, so a $25 value is about ${example} points` : ""}. Change it in Settings.
-        </p>
         {type === "gift_card" ? (
-          <>
-            {/* New gift cards default to any amount; existing ones keep what they have. */}
-            <fieldset className="mode-toggle">
-              <legend>Amounts</legend>
-              <label className="mode-option">
-                <input type="radio" name="amountMode" value="any" defaultChecked={(prize?.amountMode ?? (prize ? "fixed" : "any")) === "any"} />
-                <span>
-                  <strong>Any amount in a range</strong>
-                  <span className="muted small">
-                    They type the amount; it costs the amount ÷ the point value, rounded up to whole points
-                    {pointsForAmount(2000, dollarsPerPoint) ? ` ($20 = ${pointsForAmount(2000, dollarsPerPoint)} points)` : ""}.
-                  </span>
-                </span>
-              </label>
-              <label className="mode-option">
-                <input type="radio" name="amountMode" value="fixed" defaultChecked={(prize?.amountMode ?? (prize ? "fixed" : "any")) === "fixed"} />
-                <span>
-                  <strong>Fixed amounts</strong>
-                  <span className="muted small">Only the amounts listed below, each with its own point cost.</span>
-                </span>
-              </label>
-            </fieldset>
-            <div className="form-grid three">
-              <label className="field">
-                <span>Smallest amount (USD)</span>
-                <input name="amountMin" inputMode="decimal" defaultValue={prize?.amountMinCents ? amountLabel(prize.amountMinCents).slice(1) : ""} placeholder="the gift card's minimum" />
-              </label>
-              <label className="field">
-                <span>Largest amount (USD)</span>
-                <input name="amountMax" inputMode="decimal" defaultValue={prize?.amountMaxCents ? amountLabel(prize.amountMaxCents).slice(1) : ""} placeholder="the gift card's maximum" />
-              </label>
-              <label className="field">
-                <span>Gift card (any amount)</span>
-                {prize?.tremendousProductId ? <LinkedProduct id={prize.tremendousProductId} valueCents={prize.amountMinCents ?? 100} products={products} /> : <span className="muted small">Pick it from the catalog above</span>}
-              </label>
-            </div>
-            <p className="muted small">
-              Any amount: leave the range empty to use the gift card&apos;s own minimum and maximum from the catalog, or set a narrower one.
-              Fixed amounts: list them below.
-            </p>
-            <table className="rows-table">
-              <thead>
-                <tr>
-                  <th>Amount (USD)</th>
-                  <th>Point cost</th>
-                  {prize ? <th>Gift card</th> : null}
-                </tr>
-              </thead>
-              <tbody>
-                {Array.from({ length: DENOMINATION_ROWS }, (_, i) => {
-                  const d = denominations[i];
-                  return (
-                    <tr key={i}>
-                      <td>
-                        {d ? <input type="hidden" name={`denom.${i}.id`} value={d.id} /> : null}
-                        <input name={`denom.${i}.amount`} inputMode="decimal" defaultValue={d ? formatDenomination(d.valueCents).slice(1) : ""} placeholder={i === 0 ? "10" : ""} aria-label={`Amount ${i + 1}`} />
-                      </td>
-                      <td>
-                        <input name={`denom.${i}.points`} inputMode="numeric" defaultValue={d?.pointCost ?? ""} placeholder={i === 0 ? String(suggestedPoints(1000, dollarsPerPoint) ?? "") : ""} aria-label={`Point cost ${i + 1}`} />
-                      </td>
-                      {prize ? <td>{d ? <LinkedProduct id={d.tremendousProductId} valueCents={d.valueCents} products={products} /> : null}</td> : null}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-            <p className="muted small">
-              With Tremendous on, every amount needs a gift card from the catalog (Choose from catalog, above); approving a request
-              then buys it and sends the link. With Tremendous off, gift cards are bought by hand and this isn&apos;t used.
-            </p>
-            <details className="advanced">
-              <summary>Advanced: type a Tremendous product ID</summary>
-              <p className="muted small">
-                Only if a gift card isn&apos;t in the catalog. A product ID typed here wins over the catalog pick for that amount;
-                clear it to use the pick.
-              </p>
-              <label className="field">
-                <span>Any amount</span>
-                <input
-                  name="anyProduct"
-                  maxLength={20}
-                  pattern="[A-Za-z0-9]{4,20}"
-                  autoComplete="off"
-                  spellCheck={false}
-                  defaultValue={prize?.tremendousProductId ?? ""}
-                  placeholder="e.g. ABCD1234"
-                  aria-label="Tremendous product ID for any amount"
-                />
-              </label>
-              <div className="advanced-ids">
-                {Array.from({ length: DENOMINATION_ROWS }, (_, i) => {
-                  const d = denominations[i];
-                  return (
-                    <label className="field" key={i}>
-                      <span>{d ? `${formatDenomination(d.valueCents)} amount` : `Amount ${i + 1}`}</span>
-                      <input
-                        name={`denom.${i}.product`}
-                        maxLength={20}
-                        pattern="[A-Za-z0-9]{4,20}"
-                        autoComplete="off"
-                        spellCheck={false}
-                        defaultValue={d?.tremendousProductId ?? ""}
-                        placeholder="e.g. ABCD1234"
-                        aria-label={`Tremendous product ID for amount ${i + 1}`}
-                      />
-                    </label>
-                  );
-                })}
-              </div>
-            </details>
-          </>
+          <GiftCardAmounts
+            // New gift cards default to any amount; existing ones keep what they have.
+            initialMode={prize ? (prize.amountMode ?? "fixed") : "any"}
+            minCents={prize?.amountMinCents ?? null}
+            maxCents={prize?.amountMaxCents ?? null}
+            denominations={denominations}
+            dollarsPerPoint={dollarsPerPoint}
+          />
         ) : (
           <div className="form-grid">
             <label className="field">
@@ -246,8 +179,7 @@ export function PrizeFields({
         {type === "custom" ? (
           <>
             <p className="small">
-              <strong>Questions when it&apos;s redeemed</strong> (optional, up to {MAX_QUESTIONS}): e.g. a size or a colour. List choices with
-              commas for a pick list, or leave them empty for a short answer. Admins see the answers on the request.
+              <strong>Questions</strong> (optional, up to {MAX_QUESTIONS}). Commas make a pick list.
             </p>
             <table className="rows-table">
               <thead>
@@ -282,7 +214,7 @@ export function PrizeFields({
           <>
             <div className="quick-fill">
               <p className="small">
-                <strong>Quick fill:</strong> list sizes and colors to add every combination at once.
+                <strong>Quick fill:</strong> every size and color at once.
               </p>
               <div className="form-grid three">
                 <label className="field">
@@ -332,7 +264,7 @@ export function PrizeFields({
                 })}
               </tbody>
             </table>
-            <p className="muted small">Clear a row to retire that size and color; past orders keep it.</p>
+            <p className="muted small">Clear a row to retire it.</p>
           </>
         ) : null}
       </fieldset>
@@ -343,14 +275,14 @@ export function PrizeFields({
         </legend>
         <div className="form-grid">
           <label className="check full">
-            <input type="checkbox" name="isPublished" defaultChecked={prize?.isPublished ?? true} /> Show it in the prize shop
+            <input type="checkbox" name="isPublished" defaultChecked={prize?.isPublished ?? true} /> Show in shop
           </label>
           <label className="field">
-            <span>Order in the shop (lower first)</span>
-            <input name="sortOrder" inputMode="numeric" defaultValue={prize?.sortOrder ?? 10} />
+            <span>Order</span>
+            <input name="sortOrder" inputMode="numeric" defaultValue={prize?.sortOrder ?? 10} aria-describedby="sort-order-hint" />
+            <span id="sort-order-hint" className="muted small">Lower comes first.</span>
           </label>
         </div>
-        <p className="muted small">Type: {TYPE_LABELS[type]}. A prize&apos;s type can&apos;t change later; duplicate it to start a new one.</p>
       </fieldset>
     </>
   );
@@ -362,23 +294,3 @@ const NAME_PLACEHOLDER: Record<PrizeType, string> = {
   apparel: "e.g. Team hoodie",
   donation: "e.g. Donate to a local food bank",
 };
-
-/** An amount's Tremendous product: logo and name from the catalogue, or the raw ID if it isn't loaded. */
-function LinkedProduct({ id, valueCents, products }: { id: string | null; valueCents: number; products?: readonly CatalogProduct[] }) {
-  if (!id) return <span className="muted small">Not linked</span>;
-  const product = products?.find((p) => p.id === id);
-  if (!product) {
-    return (
-      <span className="small">
-        <code>{id}</code>
-        {products ? <span className="muted"> (not in the catalog)</span> : null}
-      </span>
-    );
-  }
-  return (
-    <span className="linked-product small">
-      <ProductLogo product={product} /> {product.name}
-      {amountAllowed(product, valueCents) ? null : <span className="result error"> Not sold at this amount</span>}
-    </span>
-  );
-}

@@ -1,8 +1,10 @@
 /**
  * The admin "Add prize" / edit form, parsed and validated without touching the database. Field
  * names: name, description, brand, category, pointCost, stock, isPublished, sortOrder;
- * denom.N.{id,amount,points,product}; catalogProduct (a gift card picked from the Tremendous
- * catalogue: used for every amount without its own product ID); variant.N.{id,size,color,stock};
+ * denom.N.{id,amount,points}; catalogProduct (the gift card chosen in the form, new and edit: used
+ * for any amount and for every amount without its own product ID; `anyProduct` and
+ * denom.N.product, typed IDs, are still read for older forms but no longer shown);
+ * variant.N.{id,size,color,stock};
  * quickSizes / quickColors / quickStock to fill a size × color grid in one go.
  */
 import type { Prize, PrizeCategory, PrizeType } from "@/lib/domain/types";
@@ -34,6 +36,11 @@ export const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 export const MAX_IMAGES_PER_SAVE = 4;
 
 export type FormReader = (name: string) => string;
+
+/** Any amount, with no gift card chosen (in the form or saved). */
+export const CHOOSE_GIFT_CARD_TEXT = "Choose a gift card first.";
+/** The chosen gift card isn't in the (loaded) list anymore. */
+export const GIFT_CARD_GONE_TEXT = "That gift card isn't in the list anymore. Choose another one.";
 export type PrizeFormResult = { ok: true; input: PrizeInput } | { ok: false; message: string };
 
 export function isPrizeType(value: string): value is PrizeType {
@@ -115,7 +122,7 @@ export function parsePrizeForm(type: PrizeType, read: FormReader): PrizeFormResu
   let amount: Pick<PrizeInput, "amountMode" | "amountMinCents" | "amountMaxCents" | "tremendousProductId"> = {};
   if (type === "gift_card") {
     const picked = normalizeProductId(read("catalogProduct"));
-    if (picked && !TREMENDOUS_ID.test(picked)) return { ok: false, message: "Pick the gift card from the catalog again (that product ID isn't valid)." };
+    if (picked && !TREMENDOUS_ID.test(picked)) return { ok: false, message: "Choose the gift card again (that one isn't valid)." };
     const mode = read("amountMode").trim() || "fixed";
     if (mode !== "fixed" && mode !== "any") return { ok: false, message: "Pick fixed amounts or any amount." };
     if (mode === "any") {
@@ -123,10 +130,10 @@ export function parsePrizeForm(type: PrizeType, read: FormReader): PrizeFormResu
       const maxText = read("amountMax").trim();
       const min = minText ? parseDollars(minText) : null;
       const max = maxText ? parseDollars(maxText) : null;
-      if ((minText && min === null) || (maxText && max === null)) return { ok: false, message: "The smallest and largest amounts are dollar values like 5 or 12.50 (up to $1,000,000)." };
-      if (min !== null && max !== null && min > max) return { ok: false, message: "The smallest amount can't be more than the largest." };
+      if ((minText && min === null) || (maxText && max === null)) return { ok: false, message: "The lowest and highest amounts are dollar values like 5 or 12.50 (up to $1,000,000)." };
+      if (min !== null && max !== null && min > max) return { ok: false, message: "The lowest amount can't be more than the highest." };
       const typed = normalizeProductId(read("anyProduct"));
-      if (typed && !TREMENDOUS_ID.test(typed)) return { ok: false, message: "A Tremendous product ID is 4 to 20 letters and digits (e.g. ABCD1234), or leave it empty." };
+      if (typed && !TREMENDOUS_ID.test(typed)) return { ok: false, message: "A gift card ID is 4 to 20 letters and digits (e.g. ABCD1234), or leave it empty." };
       // Empty range ends are filled from the catalog when the prize is saved (savePrizeAction).
       amount = { amountMode: "any", amountMinCents: min, amountMaxCents: max, ...(typed || picked ? { tremendousProductId: typed ?? picked } : {}) };
     } else {
@@ -147,7 +154,7 @@ export function parsePrizeForm(type: PrizeType, read: FormReader): PrizeFormResu
       if (pointCostN === null) return { ok: false, message: `Amount ${i + 1}: set its point cost (a whole number).` };
       if (denominations.some((d) => d.valueCents === valueCents)) return { ok: false, message: "Each gift card amount can only be listed once." };
       if (product && !TREMENDOUS_ID.test(product)) {
-        return { ok: false, message: `Amount ${i + 1}: a Tremendous product ID is 4 to 20 letters and digits (e.g. ABCD1234), or leave it empty.` };
+        return { ok: false, message: `Amount ${i + 1}: a gift card ID is 4 to 20 letters and digits (e.g. ABCD1234), or leave it empty.` };
       }
       const id = read(`denom.${i}.id`).trim();
       denominations.push({ ...(id ? { id } : {}), valueCents, pointCost: pointCostN, isActive: true, tremendousProductId: product ?? picked });
@@ -224,6 +231,26 @@ export function parsePrizeForm(type: PrizeType, read: FormReader): PrizeFormResu
       ...(questions !== undefined ? { questions } : {}),
     },
   };
+}
+
+/**
+ * The one gift card product every active amount uses, or null (no amounts, none linked, or a
+ * legacy card with a different product on some amounts).
+ */
+export function sharedDenominationProduct(prize: Pick<Prize, "denominations">): string | null {
+  const ids = new Set(prize.denominations.filter((d) => d.isActive).map((d) => d.tremendousProductId));
+  if (ids.size !== 1) return null;
+  return [...ids][0] ?? null;
+}
+
+/**
+ * The gift card a saved prize uses (what the edit form starts with and Save falls back to): the
+ * any-amount product, else the one shared by all its active amounts. A card saved with fixed
+ * amounts keeps its product on the amounts only, so switching it to any amount finds it here.
+ */
+export function savedGiftCardProduct(prize: Pick<Prize, "tremendousProductId" | "denominations"> | null | undefined): string | null {
+  if (!prize) return null;
+  return prize.tremendousProductId ?? sharedDenominationProduct(prize);
 }
 
 /** The prize as it is now, as a save input (same rows by id, stock unchanged): change one thing and save. */

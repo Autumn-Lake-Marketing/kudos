@@ -2221,9 +2221,68 @@ th {
   font-weight: 600;
 }
 
-/* Gift cards: "Choose from catalog" (Tremendous). */
-.catalog-card .toolbar {
-  margin-bottom: 0.25rem;
+/* Gift cards: one line with the chosen card ("Gift card: X · Change"), the list opens in place. */
+.gift-card-chooser {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.gift-card-chooser p {
+  margin: 0;
+}
+
+.gift-card-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.4rem;
+}
+
+.gift-card-line > span {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  overflow-wrap: anywhere;
+}
+
+.gift-card-list {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+}
+
+.gift-card-list[hidden] {
+  display: none;
+}
+
+/* A button that reads like a link (Change, Refresh). */
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.link-button:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+/* Gift card amounts: only the chosen mode's fields show (their own display would beat [hidden]). */
+.form-grid[hidden],
+.rows-table[hidden] {
+  display: none;
+}
+
+.rows-table .result {
+  display: block;
+  margin-top: 0.2rem;
 }
 
 .catalog-picker {
@@ -2235,30 +2294,6 @@ th {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
   gap: 0.75rem;
-}
-
-.catalog-panel {
-  display: grid;
-  gap: 0.5rem;
-  outline: none;
-}
-
-.catalog-panel p,
-.catalog-current {
-  margin: 0;
-}
-
-.catalog-chosen {
-  display: grid;
-  gap: 0.5rem;
-  padding: 0.75rem 1rem;
-  border: 1px solid var(--brand);
-  border-radius: var(--radius);
-  background: var(--brand-wash);
-}
-
-.catalog-chosen .notice {
-  margin: 0;
 }
 
 .catalog-grid {
@@ -2329,44 +2364,6 @@ th {
   display: inline-grid;
   place-items: center;
   background: var(--brand-wash);
-}
-
-.linked-product {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.15rem 0.35rem;
-}
-
-/* A gift card's amounts with their product: room for the logo and name on one line. */
-.rows-table:has(.linked-product) {
-  max-width: 760px;
-}
-
-@media (min-width: 641px) {
-  .rows-table td:has(> .linked-product) {
-    min-width: 12rem;
-  }
-}
-
-/* Hand-typed product IDs: tucked away, for gift cards the catalog doesn't list. */
-.advanced {
-  margin-top: 0.75rem;
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius);
-  padding: 0.5rem 0.75rem;
-}
-
-.advanced summary {
-  cursor: pointer;
-  color: var(--ink-2);
-  font-size: 0.85rem;
-}
-
-.advanced-ids {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(10rem, 100%), 1fr));
-  gap: 0.5rem 0.75rem;
 }
 
 @media (max-width: 640px) {

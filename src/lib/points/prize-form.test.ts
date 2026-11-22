@@ -8,6 +8,8 @@ import {
   parseDollars,
   parseImageUrl,
   parsePrizeForm,
+  savedGiftCardProduct,
+  sharedDenominationProduct,
   suggestedPoints,
   variantRowCount,
 } from "./prize-form";
@@ -94,7 +96,7 @@ describe("parsePrizeForm", () => {
     for (const bad of ["abc", "TOO-LONG-AND-DASHED", "has space", "X".repeat(21)]) {
       expect(parsePrizeForm("gift_card", reader({ ...base, "denom.0.amount": "10", "denom.0.points": "100", "denom.0.product": bad })), bad).toMatchObject({
         ok: false,
-        message: expect.stringMatching(/Tremendous product ID is 4 to 20 letters and digits/),
+        message: expect.stringMatching(/gift card ID is 4 to 20 letters and digits/),
       });
     }
     // A product id on its own row still needs the amount and points.
@@ -208,5 +210,55 @@ describe("helpers", () => {
     expect(parseImageUrl("http://images.example.com/a.png")).toMatchObject({ ok: false });
     expect(parseImageUrl("//evil.example.com/a.png")).toMatchObject({ ok: false });
     expect(parseImageUrl("javascript:alert(1)")).toMatchObject({ ok: false });
+  });
+});
+
+describe("edit then save a gift card: the chosen card is always sent (giftfix)", () => {
+  const flowers = "R9A68O19ERNZ";
+  const base = { name: "Flowers US gift card", brand: "Example Flowers", "denom.0.id": "d10", "denom.0.amount": "10", "denom.0.points": "100", "denom.1.id": "d50", "denom.1.amount": "50", "denom.1.points": "500" };
+  const card = (over: Partial<Prize>): Pick<Prize, "tremendousProductId" | "denominations"> => ({
+    tremendousProductId: null,
+    denominations: [
+      { id: "d10", prizeId: "p", valueCents: 1000, pointCost: 100, isActive: true, sortOrder: 0, tremendousProductId: flowers },
+      { id: "d50", prizeId: "p", valueCents: 5000, pointCost: 500, isActive: true, sortOrder: 1, tremendousProductId: flowers },
+    ],
+    ...over,
+  });
+
+  it("the saved card: the any-amount product, else the one every active amount shares", () => {
+    expect(savedGiftCardProduct(card({ tremendousProductId: "FAKECOFFEE1" }))).toBe("FAKECOFFEE1");
+    // The 1800Flowers shape: fixed, product only on its amounts.
+    expect(savedGiftCardProduct(card({}))).toBe(flowers);
+    const mixed = card({});
+    mixed.denominations[1] = { ...mixed.denominations[1]!, tremendousProductId: "FAKEBOOKS01" };
+    expect(savedGiftCardProduct(mixed)).toBeNull();
+    expect(sharedDenominationProduct({ denominations: [] })).toBeNull();
+    expect(savedGiftCardProduct(null)).toBeNull();
+  });
+
+  it("(a) an any-amount card saved untouched keeps its card and range", () => {
+    const result = parsePrizeForm("gift_card", reader({ ...base, amountMode: "any", amountMin: "5", amountMax: "100", catalogProduct: "FAKECOFFEE1" }));
+    expect(result).toMatchObject({ ok: true, input: { amountMode: "any", amountMinCents: 500, amountMaxCents: 10000, tremendousProductId: "FAKECOFFEE1" } });
+  });
+
+  it("(b) the 1800Flowers shape switched to any amount with an empty range sends its card (the range is filled on save)", () => {
+    const result = parsePrizeForm("gift_card", reader({ ...base, amountMode: "any", catalogProduct: flowers }));
+    expect(result).toMatchObject({ ok: true, input: { amountMode: "any", amountMinCents: null, amountMaxCents: null, tremendousProductId: flowers } });
+  });
+
+  it("(c) another card chosen in the edit form is what's saved, for any amount and every amount", () => {
+    const result = parsePrizeForm("gift_card", reader({ ...base, amountMode: "fixed", catalogProduct: "FAKEBOOKS01" }));
+    expect(result.ok && result.input.denominations.map((d) => d.tremendousProductId)).toEqual(["FAKEBOOKS01", "FAKEBOOKS01"]);
+    const any = parsePrizeForm("gift_card", reader({ ...base, amountMode: "any", catalogProduct: "FAKEBOOKS01" }));
+    expect(any).toMatchObject({ ok: true, input: { tremendousProductId: "FAKEBOOKS01" } });
+  });
+
+  it("(d) any → fixed with amounts: the amounts get the chosen card", () => {
+    const result = parsePrizeForm("gift_card", reader({ ...base, amountMode: "fixed", catalogProduct: "FAKECOFFEE1", amountMin: "5", amountMax: "100" }));
+    expect(result).toMatchObject({ ok: true, input: { amountMode: "fixed" } });
+    expect(result.ok && result.input.denominations.map((d) => [d.valueCents, d.tremendousProductId])).toEqual([
+      [1000, "FAKECOFFEE1"],
+      [5000, "FAKECOFFEE1"],
+    ]);
   });
 });

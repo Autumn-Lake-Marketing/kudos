@@ -172,7 +172,8 @@ export function denominationProblem(
   }
   for (const [id, amounts] of byProduct) {
     const product = products.find((p) => p.id === id);
-    if (!product) return `Product ${id} isn't a US-dollar product in the Tremendous catalog. Pick the gift card from the catalog instead.`;
+    // Shown in the prize editor: plain words, no product id.
+    if (!product) return "That gift card isn't in the list anymore. Choose another one.";
     const problem = amountProblem(product, amounts);
     if (problem) return problem;
   }
