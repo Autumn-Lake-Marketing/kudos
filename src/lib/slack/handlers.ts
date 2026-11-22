@@ -18,6 +18,7 @@ import { ensurePeople, savePersonFromEvent, slackUserToPerson } from "@/lib/peop
 import { hasAdminRole, periodPhrase } from "@/lib/points/giving";
 import { pointsPhrase } from "@/lib/points/math";
 import { givingAllowance, givingFor } from "@/lib/points/service";
+import { slackJson } from "./blockkit";
 import { SlackApiError, type SlackUser } from "./client";
 import {
   BALANCE_COMMAND,
@@ -33,7 +34,7 @@ import { escapeMrkdwn, joinNames, mention } from "./mrkdwn";
 import type { Block } from "./client";
 import { openRedeemModal, placeFromSlack, PRIZE_SELECT, redrawRedeemModal, submitRedeemModal } from "./redeem";
 import { handleRedemptionButton } from "./redemption-buttons";
-import { isRedeemOpen, pointsReply, prizesReply } from "./shop";
+import { isRedeemOpen, pointsReply, prizesReply, redeemButtonPrizeId } from "./shop";
 import { clickedTemplateId, kudosModal, kudosModalAfterTemplate, readKudosModal, type KudosModalView, type ModalPoints } from "./views";
 
 export interface SlackHandlerDeps extends KudosDeps {
@@ -50,7 +51,7 @@ export const ALREADY_SENT_TEXT = ":white_check_mark: That kudos was already sent
 export const STILL_SENDING_TEXT = ":hourglass_flowing_sand: Working on it…";
 const SOMETHING_WRONG_TEXT = "Sorry, something went wrong sending your kudos. Please try again.";
 
-const ephemeral = (text: string, blocks?: Block[]) => Response.json({ response_type: "ephemeral", text, ...(blocks ? { blocks } : {}) });
+const ephemeral = (text: string, blocks?: Block[]) => slackJson({ response_type: "ephemeral", text, ...(blocks ? { blocks } : {}) });
 const ack = () => new Response(null, { status: 200 });
 
 /** Who the help is for: what they can do, by the same rules as the form, the balance and the site. */
@@ -404,7 +405,7 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
     // trigger id lasts 3 seconds).
     const action = payload.actions?.[0];
     if (isRedeemOpen(action?.action_id) && userId) {
-      await openRedeemModal(deps, { slackUserId: userId, triggerId: payload.trigger_id ?? "", prizeId: action?.value || null });
+      await openRedeemModal(deps, { slackUserId: userId, triggerId: payload.trigger_id ?? "", prizeId: redeemButtonPrizeId(action?.value) });
       return ack();
     }
   }

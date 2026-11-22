@@ -22,14 +22,21 @@ import { activeDenominations, formatDenomination, isInStock, isVisibleInShop, mi
 import { pointsPhrase } from "@/lib/points/math";
 import { pointsSnapshot } from "@/lib/points/service";
 import { approvalPlan, handleNewRequest } from "@/lib/redemptions/approvals";
+import { clip, plainText, slackJson } from "./blockkit";
 import type { Block } from "./client";
 import type { SlackHandlerDeps } from "./handlers";
 import { REDEEM_CONFIRM_CALLBACK_ID, REDEEM_MODAL_CALLBACK_ID } from "./ids";
 import { escapeMrkdwn } from "./mrkdwn";
 import { OUTSIDER_POINTS_TEXT, POINTS_OFF_TEXT } from "./shop";
 
-const plain = (text: string) => ({ type: "plain_text" as const, text: text.slice(0, 150), emoji: true });
-const option = (text: string, value: string) => ({ text: plain(text.slice(0, 75)), value });
+const plain = (text: string) => plainText(text, 150);
+/** A select option: `name · suffix`, the name shortened with "…" so it fits Slack's 75. */
+const option = (name: string, value: string, suffix = "") => {
+  const room = 75 - suffix.length;
+  return { text: plainText((name.length > room ? `${clip(name, room - 1)}…` : name) + suffix, 75), value };
+};
+/** Slack shows at most 100 options in a select. */
+const MAX_OPTIONS = 100;
 
 export const PRIZE_BLOCK = "redeem_prize";
 export const PRIZE_SELECT = "redeem_prize_select";
@@ -69,7 +76,7 @@ function costText(prize: Prize, dollarsPerPoint: number): string {
 /** The fields for one prize: an amount, a listed amount, its questions, or just its cost. */
 function prizeFields(prize: Prize, ctx: ModalContext): Block[] {
   const blocks: Block[] = [];
-  if (prize.description) blocks.push({ type: "context", elements: [{ type: "mrkdwn", text: escapeMrkdwn(prize.description.slice(0, 280)) }] });
+  if (prize.description) blocks.push({ type: "context", elements: [{ type: "mrkdwn", text: escapeMrkdwn(clip(prize.description, 280)) }] });
   const range = amountRange(prize);
   if (range) {
     blocks.push({
@@ -80,7 +87,7 @@ function prizeFields(prize: Prize, ctx: ModalContext): Block[] {
       element: { type: "plain_text_input", action_id: INPUT, placeholder: plain(`e.g. ${amountLabel(Math.min(Math.max(2000, range.minCents), range.maxCents))}`) },
     });
   } else if (prize.type === "gift_card") {
-    const options = activeDenominations(prize).map((d) => option(`${formatDenomination(d.valueCents)} · ${pointsPhrase(d.pointCost)}`, d.id));
+    const options = activeDenominations(prize).slice(0, MAX_OPTIONS).map((d) => option(`${formatDenomination(d.valueCents)} · ${pointsPhrase(d.pointCost)}`, d.id));
     blocks.push({ type: "input", block_id: DENOMINATION_BLOCK(prize.id), label: plain("Amount"), element: { type: "static_select", action_id: INPUT, placeholder: plain("Pick an amount"), options } });
   } else {
     const left = prize.stock !== null ? ` · ${prize.stock} left` : "";
@@ -89,17 +96,41 @@ function prizeFields(prize: Prize, ctx: ModalContext): Block[] {
   questionsOf(prize).forEach((q, i) => {
     const element =
       q.choices.length > 0
-        ? { type: "static_select", action_id: INPUT, placeholder: plain("Pick one"), options: q.choices.slice(0, 100).map((c) => option(c, c)) }
+        ? { type: "static_select", action_id: INPUT, placeholder: plain("Pick one"), options: q.choices.slice(0, MAX_OPTIONS).map((c) => option(c, c)) }
         : { type: "plain_text_input", action_id: INPUT, max_length: 200 };
     blocks.push({ type: "input", block_id: ANSWER_BLOCK(prize.id, i), label: plain(q.label), optional: !q.required, element });
   });
   return blocks;
 }
 
-/** The redeem modal, with `selected` (a prize id) picked, or none yet. */
+export const NOTHING_TO_REDEEM_TEXT = "Nothing you can redeem in Slack right now.";
+
+function shopContext(text: string): Block {
+  const shop = appLink("/prizes");
+  return { type: "context", elements: [{ type: "mrkdwn", text: `${shop ? `<${shop}|The prize shop>` : "The prize shop on the Kudos site"} ${text}` }] };
+}
+
+/** Nothing to pick (none in stock, or all of them ship): a short note and the shop link, no select. */
+export function nothingToRedeemModal(): Block {
+  return {
+    type: "modal",
+    callback_id: REDEEM_MODAL_CALLBACK_ID,
+    title: plain("Redeem a reward"),
+    close: plain("Close"),
+    blocks: [{ type: "section", text: { type: "mrkdwn", text: NOTHING_TO_REDEEM_TEXT } }, shopContext("has everything, including things we ship.")],
+  };
+}
+
+/**
+ * The redeem modal, with `selected` (a prize id) picked, or none yet. Slack's select holds 100
+ * options: the first 100 (cheapest first), with a picked prize past them moved to the top.
+ */
 export function redeemModal(ctx: ModalContext, selected: string | null): Block {
-  const choices = ctx.prizes.slice(0, 100);
-  const prize = choices.find((p) => p.id === selected) ?? null;
+  if (ctx.prizes.length === 0) return nothingToRedeemModal();
+  const prize = ctx.prizes.find((p) => p.id === selected) ?? null;
+  const first = ctx.prizes.slice(0, MAX_OPTIONS);
+  const choices = prize && !first.includes(prize) ? [prize, ...first.slice(0, MAX_OPTIONS - 1)] : first;
+  const optionOf = (p: Prize) => option(p.name, p.id, ` · ${costText(p, ctx.dollarsPerPoint)}`);
   const blocks: Block[] = [
     { type: "section", text: { type: "mrkdwn", text: `You have *${pointsPhrase(ctx.available)}* to spend.` } },
     {
@@ -112,14 +143,13 @@ export function redeemModal(ctx: ModalContext, selected: string | null): Block {
         type: "static_select",
         action_id: PRIZE_SELECT,
         placeholder: plain("Pick a reward"),
-        options: choices.map((p) => option(`${p.name} · ${costText(p, ctx.dollarsPerPoint)}`, p.id)),
-        ...(prize ? { initial_option: option(`${prize.name} · ${costText(prize, ctx.dollarsPerPoint)}`, prize.id) } : {}),
+        options: choices.map(optionOf),
+        ...(prize ? { initial_option: optionOf(prize) } : {}),
       },
     },
   ];
   if (prize) blocks.push(...prizeFields(prize, ctx));
-  const shop = appLink("/prizes");
-  blocks.push({ type: "context", elements: [{ type: "mrkdwn", text: `${shop ? `<${shop}|The prize shop>` : "The prize shop on the Kudos site"} has everything, including things we ship.` }] });
+  blocks.push(shopContext("has everything, including things we ship."));
   return {
     type: "modal",
     callback_id: REDEEM_MODAL_CALLBACK_ID,
@@ -153,7 +183,6 @@ export async function openRedeemModal(deps: SlackHandlerDeps, input: { slackUser
   if (!input.triggerId) return;
   const me = await whoIsRedeeming(deps, input.slackUserId);
   if (!me.ok) return deps.slack.openView(input.triggerId, noticeModal("Redeem a reward", me.text));
-  if (me.ctx.prizes.length === 0) return deps.slack.openView(input.triggerId, noticeModal("Redeem a reward", "There's nothing to redeem in Slack right now. Check the prize shop on the Kudos site."));
   const picked = input.prizeId && me.ctx.prizes.some((p) => p.id === input.prizeId) ? input.prizeId : null;
   await deps.slack.openView(input.triggerId, redeemModal(me.ctx, picked));
 }
@@ -174,11 +203,8 @@ const stateValue = (view: RedeemView, block: string, action = INPUT): string => 
 export async function redrawRedeemModal(deps: SlackHandlerDeps, slackUserId: string, view: RedeemView): Promise<void> {
   if (!view.id) return;
   const me = await whoIsRedeeming(deps, slackUserId);
-  const next = !me.ok
-    ? noticeModal("Redeem a reward", me.text)
-    : me.ctx.prizes.length === 0
-      ? noticeModal("Redeem a reward", "There's nothing to redeem in Slack right now. Check the prize shop on the Kudos site.")
-      : redeemModal(me.ctx, stateValue(view, PRIZE_BLOCK, PRIZE_SELECT) || null);
+  // No prizes left: redeemModal() says so (no empty select).
+  const next = !me.ok ? noticeModal("Redeem a reward", me.text) : redeemModal(me.ctx, stateValue(view, PRIZE_BLOCK, PRIZE_SELECT) || null);
   try {
     await deps.slack.updateView({ viewId: view.id, hash: view.hash, view: next });
   } catch (error) {
@@ -270,8 +296,8 @@ export function confirmView(prize: Prize, plan: PlanMetadata, cost: number, avai
 export async function submitRedeemModal(deps: SlackHandlerDeps, slackUserId: string, view: RedeemView): Promise<Response> {
   const checked = await review(deps, slackUserId, view);
   if (!checked.ok && "errors" in checked) return Response.json({ response_action: "errors", errors: checked.errors });
-  if (!checked.ok) return Response.json({ response_action: "update", view: noticeModal("Redeem a reward", checked.notice) });
-  return Response.json({ response_action: "update", view: confirmView(checked.prize, checked.plan, checked.cost, checked.available, checked.auto) });
+  if (!checked.ok) return slackJson({ response_action: "update", view: noticeModal("Redeem a reward", checked.notice) });
+  return slackJson({ response_action: "update", view: confirmView(checked.prize, checked.plan, checked.cost, checked.available, checked.auto) });
 }
 
 function readPlan(view: RedeemView): PlanMetadata | null {
@@ -296,7 +322,7 @@ function readPlan(view: RedeemView): PlanMetadata | null {
 /** Place request: the checkout (one per confirm view), then the DMs and approval mode after Slack is answered. */
 export async function placeFromSlack(deps: SlackHandlerDeps, slackUserId: string, view: RedeemView): Promise<Response> {
   const plan = readPlan(view);
-  const done = (title: string, text: string) => Response.json({ response_action: "update", view: noticeModal(title, text) });
+  const done = (title: string, text: string) => slackJson({ response_action: "update", view: noticeModal(title, text) });
   if (!plan) return done("Redeem a reward", "This form is out of date. Open it again from `/kudos-prizes`.");
   const me = await whoIsRedeeming(deps, slackUserId);
   if (!me.ok) return done("Redeem a reward", me.text);

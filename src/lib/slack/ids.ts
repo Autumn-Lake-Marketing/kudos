@@ -16,7 +16,7 @@ export const APPROVE_ACTION_ID = "kudos_redemption_approve";
 export const DECLINE_ACTION_ID = "kudos_redemption_decline";
 export const MARK_REDEEMED_ACTION_ID = "kudos_redemption_mark_redeemed";
 export const CANCEL_ACTION_ID = "kudos_redemption_cancel";
-/** "Redeem" on /kudos-prizes and "Redeem another reward" (value = a prize id, or empty). */
+/** "Redeem" on /kudos-prizes and "Redeem another reward" (value = a prize id; no value = nothing picked). */
 export const REDEEM_OPEN_ACTION_ID = "kudos_redeem_open";
 /** The Slack redeem modal: pick a prize and its options, then confirm. */
 export const REDEEM_MODAL_CALLBACK_ID = "kudos_redeem_modal";
