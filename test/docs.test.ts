@@ -80,6 +80,11 @@ describe("vercel.json crons", () => {
     expect(config.git?.deploymentEnabled?.["feat/kudos-slack-approve"]).toBe(false);
   });
 
+  it("the gift card fix branch never deploys on its own either", () => {
+    const config = JSON.parse(read("vercel.json")) as { git?: { deploymentEnabled?: Record<string, boolean> } };
+    expect(config.git?.deploymentEnabled?.["feat/kudos-giftfix"]).toBe(false);
+  });
+
   it("the super admins migration is documented for staging (README, supabase/README.md) and in CLAUDE.md", () => {
     const file = "20261117000200_kudos_super_admins.sql";
     expect(existsSync(path.join(root, "supabase", "migrations", file))).toBe(true);
