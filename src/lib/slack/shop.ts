@@ -8,6 +8,7 @@ import { periodPhrase, UNLIMITED_GIVING_TEXT } from "@/lib/points/giving";
 import { pointsPhrase } from "@/lib/points/math";
 import { pointsSnapshot } from "@/lib/points/service";
 import { formatCalendarDate } from "@/lib/time/zoned";
+import { clip, plainText } from "./blockkit";
 import type { Block, SlackClient } from "./client";
 import { REDEEM_OPEN_ACTION_ID, SLASH_COMMAND } from "./ids";
 import { escapeMrkdwn } from "./mrkdwn";
@@ -40,7 +41,7 @@ export async function prizesReply(deps: { store: KudosStore; slack: SlackClient 
   const { text, listed } = await pointsReplyParts(deps, slackUserId, "prizes", now);
   const buttons = redeemButtons(listed.filter((p) => !requiresShipping(p)));
   if (buttons.length === 0) return { text };
-  return { text, blocks: [{ type: "section", text: { type: "mrkdwn", text: text.slice(0, 3000) } }, ...buttons] };
+  return { text, blocks: [{ type: "section", text: { type: "mrkdwn", text: clip(text, 3000) } }, ...buttons] };
 }
 
 async function pointsReplyParts(
@@ -96,9 +97,18 @@ async function pointsReplyParts(
   return { text: lines.join("\n"), listed };
 }
 
-const plain = (text: string) => ({ type: "plain_text" as const, text: text.slice(0, 75), emoji: true });
+/** "Redeem: <name>", the name shortened with "…" so the button text stays within Slack's 75. */
+function redeemLabel(name: string): string {
+  const prefix = "Redeem: ";
+  const room = 75 - prefix.length;
+  return prefix + (name.length > room ? `${clip(name, room - 1)}…` : name);
+}
 
-/** "Redeem" buttons for /kudos-prizes (one per listed prize, plus "Redeem a reward"). */
+/**
+ * "Redeem" buttons for /kudos-prizes (one per listed prize, plus "Redeem a reward"). A prize's
+ * button carries its id; "Redeem a reward" carries no value at all (Slack refuses an empty one,
+ * and that refused the whole reply: `invalid_command_response`), which means nothing picked.
+ */
 export function redeemButtons(prizes: readonly Prize[]): Block[] {
   if (prizes.length === 0) return [];
   return [
@@ -106,8 +116,8 @@ export function redeemButtons(prizes: readonly Prize[]): Block[] {
       type: "actions",
       block_id: "redeem_buttons",
       elements: [
-        ...prizes.slice(0, 4).map((p) => ({ type: "button", text: plain(`Redeem: ${p.name}`.slice(0, 75)), action_id: `${REDEEM_OPEN_ACTION_ID}:${p.id}`.slice(0, 255), value: p.id })),
-        { type: "button", text: plain("Redeem a reward"), action_id: REDEEM_OPEN_ACTION_ID, value: "", style: "primary" },
+        ...prizes.slice(0, 4).map((p) => ({ type: "button", text: plainText(redeemLabel(p.name)), action_id: `${REDEEM_OPEN_ACTION_ID}:${p.id}`, value: p.id })),
+        { type: "button", text: plainText("Redeem a reward"), action_id: REDEEM_OPEN_ACTION_ID, style: "primary" },
       ],
     },
   ];
@@ -116,5 +126,11 @@ export function redeemButtons(prizes: readonly Prize[]): Block[] {
 /** Whether an action id is one of the "Redeem" buttons. */
 export function isRedeemOpen(actionId: string | undefined): boolean {
   return actionId === REDEEM_OPEN_ACTION_ID || Boolean(actionId?.startsWith(`${REDEEM_OPEN_ACTION_ID}:`));
+}
+
+/** The prize a "Redeem" button preselects, or null ("Redeem a reward", "Redeem another reward"). */
+export function redeemButtonPrizeId(value: string | undefined | null): string | null {
+  const id = (value ?? "").trim();
+  return id ? id : null;
 }
 

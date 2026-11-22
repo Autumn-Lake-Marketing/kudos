@@ -1,27 +1,24 @@
 // @vitest-environment jsdom
-import { act, createElement } from "react";
+import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ActionResult } from "@/app/admin/actions";
 import { CatalogPicker } from "@/components/admin/CatalogPicker";
+import { GiftCardAmounts, GiftCardChooser, GiftCardProvider } from "@/components/admin/GiftCardEditor";
 import { toCatalogProduct, type CatalogProduct } from "@/lib/fulfillment/tremendous/catalog-items";
 import { FakeTremendous } from "./fake-tremendous";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const products = new FakeTremendous().products.map(toCatalogProduct) as CatalogProduct[];
-let container: HTMLDivElement;
+let container: HTMLFormElement;
 let root: Root;
 
 beforeEach(() => {
-  container = document.createElement("div");
+  // The prize form: the chooser lives inside it, next to the fields it fills in.
+  container = document.createElement("form");
   document.body.appendChild(container);
   root = createRoot(container);
-  window.requestAnimationFrame = (cb) => {
-    cb(0);
-    return 0;
-  };
-  HTMLElement.prototype.scrollIntoView = () => {};
 });
 
 afterEach(() => {
@@ -30,66 +27,40 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-/** The new-prize form the picker fills in (it lives outside it, like on the page). */
-function prizeForm() {
-  const form = document.createElement("form");
-  form.id = "prize-form";
-  form.innerHTML = `
-    <input name="name" /><input name="brand" /><textarea name="description"></textarea>
-    <input name="imageUrl" /><input name="imageAlt" />
-    <input name="denom.0.amount" /><input name="denom.1.amount" />`;
-  document.body.appendChild(form);
-  return form;
-}
-const field = (form: HTMLFormElement, name: string) => form.elements.namedItem(name) as HTMLInputElement;
 const buttons = (label: RegExp) => [...container.querySelectorAll("button")].filter((b) => label.test(b.textContent ?? ""));
 const chooseButton = (name: string) => buttons(new RegExp(`^(Choose|Chosen) ${name}$`))[0]!;
+const toggle = () => container.querySelector<HTMLButtonElement>(".gift-card-line button")!;
+/** The one-line summary as read aloud (the logo is decorative). */
+const line = () => {
+  const copy = container.querySelector(".gift-card-line")!.cloneNode(true) as HTMLElement;
+  copy.querySelectorAll('[aria-hidden="true"], img').forEach((el) => el.remove());
+  return copy.textContent!.trim();
+};
+const named = <T extends Element = HTMLInputElement>(name: string) => container.querySelector<T & Element>(`[name="${name}"]`) as unknown as T;
 function type(input: HTMLInputElement, value: string) {
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
   setter.call(input, value);
   input.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-describe("CatalogPicker on a new gift card", () => {
-  it("choosing fills in the empty fields and links the product to the form", () => {
-    const form = prizeForm();
-    field(form, "brand").value = "Typed by the admin";
-    act(() => root.render(createElement(CatalogPicker, { products, mode: "new", formId: "prize-form" })));
-    act(() => chooseButton("Example Coffee eGift").click());
-    expect(field(form, "name").value).toBe("Example Coffee eGift");
-    expect(field(form, "brand").value).toBe("Typed by the admin");
-    expect((form.elements.namedItem("description") as HTMLTextAreaElement).value).toBe("Good for coffee & pastries at any example café.");
-    expect(field(form, "imageUrl").value).toBe("https://images.example.com/fake/coffee-card.png");
-    const hidden = container.querySelector<HTMLInputElement>('input[name="catalogProduct"]')!;
-    expect(hidden.getAttribute("form")).toBe("prize-form");
-    expect(hidden.value).toBe("FAKECOFFEE1");
-    expect(new FormData(form).get("catalogProduct")).toBe("FAKECOFFEE1");
-    expect(chooseButton("Example Coffee eGift").getAttribute("aria-pressed")).toBe("true");
-  });
+/** The details fields a new gift card fills in, plus the chooser (and the amounts, when asked). */
+function editor(props: { mode: "new" | "edit"; initialId?: string | null; mixed?: boolean; amounts?: ReactNode; refresh?: (p: ActionResult, f: FormData) => Promise<ActionResult> }) {
+  return createElement(
+    GiftCardProvider,
+    { products, initialId: props.initialId ?? null },
+    createElement(GiftCardChooser, { mode: props.mode, mixed: props.mixed, refresh: props.refresh }),
+    createElement("input", { name: "name", defaultValue: props.mode === "edit" ? "Saved name" : "" }),
+    createElement("input", { name: "brand", defaultValue: "" }),
+    createElement("textarea", { name: "description", defaultValue: "" }),
+    createElement("input", { name: "imageUrl", defaultValue: "" }),
+    createElement("input", { name: "imageAlt", defaultValue: "" }),
+    props.amounts ?? null,
+  );
+}
 
-  it("choosing another replaces what it filled, but never what the admin typed", () => {
-    const form = prizeForm();
-    act(() => root.render(createElement(CatalogPicker, { products, mode: "new", formId: "prize-form" })));
-    act(() => chooseButton("Example Coffee eGift").click());
-    field(form, "description").value = "Our own words";
-    act(() => chooseButton("Example Books Card").click());
-    expect(field(form, "name").value).toBe("Example Books Card");
-    expect(field(form, "description").value).toBe("Our own words");
-    expect(new FormData(form).get("catalogProduct")).toBe("FAKEBOOKS01");
-  });
-
-  it("warns about typed amounts the product doesn't sell", () => {
-    const form = prizeForm();
-    act(() => root.render(createElement(CatalogPicker, { products, mode: "new", formId: "prize-form" })));
-    act(() => chooseButton("Example Books Card").click());
-    act(() => type(field(form, "denom.0.amount"), "25"));
-    expect(container.textContent).not.toContain("isn't available");
-    act(() => type(field(form, "denom.1.amount"), "3000"));
-    expect(container.textContent).toContain("Example Books Card allows $10–$50; $3,000 isn't available.");
-  });
-
+describe("CatalogPicker (the list)", () => {
   it("search and category narrow the list; Enter in the search box doesn't submit anything", () => {
-    act(() => root.render(createElement(CatalogPicker, { products, mode: "new", formId: "prize-form" })));
+    act(() => root.render(createElement(CatalogPicker, { products, onChoose: () => {} })));
     const search = container.querySelector<HTMLInputElement>('input[type="search"]')!;
     act(() => type(search, "books"));
     expect(container.querySelectorAll(".catalog-item")).toHaveLength(1);
@@ -107,28 +78,145 @@ describe("CatalogPicker on a new gift card", () => {
     });
     expect([...container.querySelectorAll(".catalog-item strong")].map((s) => s.textContent)).toEqual(["Example Prepaid Card"]);
   });
+
+  it("no word about the vendor in the list", () => {
+    act(() => root.render(createElement(CatalogPicker, { products, onChoose: () => {} })));
+    expect(container.textContent).not.toMatch(/Tremendous/);
+  });
 });
 
-describe("CatalogPicker on an existing gift card", () => {
-  it("shows the current product, and choosing opens 'Use this gift card' for all amounts or one", async () => {
-    const calls: FormData[] = [];
-    const apply = async (_prev: ActionResult, fd: FormData): Promise<ActionResult> => {
-      calls.push(fd);
-      return { ok: true, message: "Every amount now uses Example Prepaid Card." };
-    };
-    const amounts = [
-      { id: "d10", valueCents: 1000 },
-      { id: "d25", valueCents: 2500 },
-    ];
-    act(() => root.render(createElement(CatalogPicker, { products, mode: "edit", prizeId: "p1", amounts, chosenId: "FAKECOFFEE1", apply })));
-    expect(container.textContent).toContain("Every amount uses Example Coffee eGift ($5–$100).");
-    expect(buttons(/Use this gift card/)).toHaveLength(0);
+describe("a new gift card", () => {
+  it("starts with the list open; choosing fills in the empty details, sends the card with the form and closes to one line", () => {
+    act(() => root.render(editor({ mode: "new" })));
+    named("brand").value = "Typed by the admin";
+    expect(toggle().getAttribute("aria-expanded")).toBe("true");
+    expect(container.querySelector("#gift-card-list")!.hasAttribute("hidden")).toBe(false);
+    expect(new FormData(container).get("catalogProduct")).toBeNull();
+
+    act(() => chooseButton("Example Coffee eGift").click());
+    expect(named("name").value).toBe("Example Coffee eGift");
+    expect(named("brand").value).toBe("Typed by the admin");
+    expect(named<HTMLTextAreaElement>("description").value).toBe("Good for coffee & pastries at any example café.");
+    expect(named("imageUrl").value).toBe("https://images.example.com/fake/coffee-card.png");
+    expect(new FormData(container).get("catalogProduct")).toBe("FAKECOFFEE1");
+    expect(line()).toBe("Gift card: Example Coffee eGift ($5–$100) · Change");
+    expect(toggle().getAttribute("aria-expanded")).toBe("false");
+    expect(container.querySelector("#gift-card-list")!.hasAttribute("hidden")).toBe(true);
+    expect(document.activeElement).toBe(toggle());
+  });
+
+  it("choosing another replaces what it filled, but never what the admin typed", () => {
+    act(() => root.render(editor({ mode: "new" })));
+    act(() => chooseButton("Example Coffee eGift").click());
+    named<HTMLTextAreaElement>("description").value = "Our own words";
+    act(() => toggle().click());
+    act(() => chooseButton("Example Books Card").click());
+    expect(named("name").value).toBe("Example Books Card");
+    expect(named<HTMLTextAreaElement>("description").value).toBe("Our own words");
+    expect(new FormData(container).get("catalogProduct")).toBe("FAKEBOOKS01");
+  });
+});
+
+describe("editing a gift card", () => {
+  it("shows one line with the saved card, pre-filled in the form; Change opens the list and moves focus to the search", () => {
+    act(() => root.render(editor({ mode: "edit", initialId: "FAKECOFFEE1" })));
+    expect(line()).toBe("Gift card: Example Coffee eGift ($5–$100) · Change");
+    expect(new FormData(container).get("catalogProduct")).toBe("FAKECOFFEE1");
+    expect(container.querySelector(".catalog-item")).toBeNull();
+    const change = toggle();
+    expect(change.getAttribute("aria-expanded")).toBe("false");
+    expect(change.getAttribute("aria-controls")).toBe("gift-card-list");
+
+    act(() => change.click());
+    expect(toggle().getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(container.querySelector('input[type="search"]'));
+    expect(chooseButton("Example Coffee eGift").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("choosing another card changes what Save sends, and keeps the saved details", () => {
+    act(() => root.render(editor({ mode: "edit", initialId: "FAKECOFFEE1" })));
+    act(() => toggle().click());
     act(() => chooseButton("Example Prepaid Card").click());
-    const scope = container.querySelector<HTMLSelectElement>('select[name="scope"]')!;
-    expect([...scope.options].map((o) => o.textContent)).toEqual(["All amounts", "$10 only", "$25 only"]);
-    await act(async () => buttons(/Use this gift card/)[0]!.click());
-    expect(calls).toHaveLength(1);
-    expect(Object.fromEntries(calls[0]!.entries())).toEqual({ prizeId: "p1", productId: "FAKEVISA001", scope: "all" });
-    expect(container.textContent).toContain("Every amount now uses Example Prepaid Card.");
+    expect(new FormData(container).get("catalogProduct")).toBe("FAKEVISA001");
+    expect(line()).toBe("Gift card: Example Prepaid Card ($1–$2,000) · Change");
+    expect(named("name").value).toBe("Saved name");
+    expect(named("imageUrl").value).toBe("");
+  });
+
+  it("a legacy card with a different product on some amounts says so, and sends no card until one is chosen", () => {
+    act(() => root.render(editor({ mode: "edit", mixed: true })));
+    expect(line()).toBe("Gift card: a different one for some amounts · Change");
+    expect(new FormData(container).get("catalogProduct")).toBeNull();
+  });
+
+  it("Refresh reloads the list and says how it went", async () => {
+    const refresh = async (): Promise<ActionResult> => ({ ok: true, message: "Catalog refreshed: 3 gift cards." });
+    act(() => root.render(editor({ mode: "edit", initialId: "FAKECOFFEE1", refresh })));
+    act(() => toggle().click());
+    await act(async () => buttons(/^Refresh$/)[0]!.click());
+    expect(container.textContent).toContain("Catalog refreshed: 3 gift cards.");
+  });
+});
+
+describe("when the gift card list didn't load", () => {
+  it("Refresh is still there (next to the note), so the list comes back without a reload (review r2)", async () => {
+    let calls = 0;
+    const refresh = async (): Promise<ActionResult> => ((calls += 1), { ok: false, message: "Couldn't load the Tremendous catalog." });
+    act(() =>
+      root.render(
+        createElement(GiftCardProvider, { products: null, initialId: "FAKECOFFEE1" }, createElement(GiftCardChooser, { mode: "edit", note: "Couldn't load the gift card list right now.", refresh })),
+      ),
+    );
+    expect(new FormData(container).get("catalogProduct")).toBe("FAKECOFFEE1");
+    await act(async () => buttons(/^Refresh$/)[0]!.click());
+    expect(calls).toBe(1);
+    // The vendor's own message isn't shown here.
+    expect(container.textContent).toContain("Couldn't refresh the list. Try again later.");
+    expect(container.textContent).not.toMatch(/Tremendous/);
+  });
+});
+
+describe("gift card amounts", () => {
+  const amounts = (initialMode: "any" | "fixed", extra: Partial<Parameters<typeof GiftCardAmounts>[0]> = {}) =>
+    createElement(GiftCardAmounts, {
+      initialMode,
+      minCents: null,
+      maxCents: null,
+      denominations: [
+        { id: "d10", valueCents: 1000, pointCost: 100 },
+        { id: "d50", valueCents: 5000, pointCost: 500 },
+      ],
+      dollarsPerPoint: 0.1,
+      ...extra,
+    });
+  const table = () => container.querySelector("table.rows-table")!;
+  const range = () => named("amountMin").closest(".form-grid")!;
+  const radio = (value: string) => container.querySelector<HTMLInputElement>(`input[name="amountMode"][value="${value}"]`)!;
+
+  it("Any amount: the range shows (the card's own limits as placeholders), the fixed table is hidden; switching needs no reload", () => {
+    act(() => root.render(editor({ mode: "edit", initialId: "FAKEBOOKS01", amounts: amounts("any") })));
+    expect(table().hasAttribute("hidden")).toBe(true);
+    expect(range().hasAttribute("hidden")).toBe(false);
+    expect(named("amountMin").placeholder).toBe("10");
+    expect(named("amountMax").placeholder).toBe("50");
+    expect(container.textContent).toContain("Lowest ($)");
+    expect(container.textContent).toContain("Highest ($)");
+
+    act(() => radio("fixed").click());
+    expect(table().hasAttribute("hidden")).toBe(false);
+    expect(range().hasAttribute("hidden")).toBe(true);
+    expect(new FormData(container).get("amountMode")).toBe("fixed");
+    expect(new FormData(container).get("denom.1.amount")).toBe("50");
+  });
+
+  it("Fixed amounts: the table, no product column; an amount the chosen card doesn't sell gets a short warning", () => {
+    act(() => root.render(editor({ mode: "edit", initialId: "FAKEBOOKS01", amounts: amounts("fixed") })));
+    expect(range().hasAttribute("hidden")).toBe(true);
+    expect([...table().querySelectorAll("th")].map((th) => th.textContent)).toEqual(["Amount ($)", "Points"]);
+    expect(container.textContent).not.toContain("Not sold by this card");
+    act(() => type(named("denom.2.amount"), "100"));
+    expect(container.textContent).toContain("Not sold by this card");
+    // A live points suggestion for the typed amount (at $0.10 a point).
+    expect(named("denom.2.points").placeholder).toBe("1000");
   });
 });

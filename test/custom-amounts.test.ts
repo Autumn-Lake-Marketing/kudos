@@ -274,7 +274,7 @@ describe("admin: any-amount gift cards", () => {
 
   it("any amount needs a gift card product", async () => {
     const result = await actions.savePrizeAction(null, form({ ...base, amountMode: "any", amountMin: "5", amountMax: "50" }));
-    expect(result).toMatchObject({ ok: false, message: expect.stringMatching(/Pick the gift card from the catalog/) });
+    expect(result).toEqual({ ok: false, message: "Choose a gift card first." });
   });
 
   it("fixed amounts still need at least one listed amount", async () => {

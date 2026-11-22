@@ -20,6 +20,7 @@ import {
   type CatalogProduct,
 } from "@/lib/fulfillment/tremendous/catalog-items";
 import { parsePrizeForm } from "@/lib/points/prize-form";
+import { GIFT_CARD_LIST_ERROR_TEXT, GIFT_CARD_LIST_OFF_TEXT } from "@/components/admin/PrizeFields";
 import { buildFakeData } from "@/lib/seed/fake-data";
 import { FAKE_KEY, FakeTremendous, TREMENDOUS_ON } from "./fake-tremendous";
 
@@ -133,7 +134,7 @@ describe("catalog products (pure)", () => {
   it("checks a whole prize: unknown products and amounts out of range", () => {
     const products = fake.products.map(toCatalogProduct) as CatalogProduct[];
     expect(denominationProblem([{ valueCents: 2500, tremendousProductId: "FAKECOFFEE1" }, { valueCents: 2500, tremendousProductId: null }], products)).toBeNull();
-    expect(denominationProblem([{ valueCents: 2500, tremendousProductId: "NOSUCHPROD1" }], products)).toMatch(/^Product NOSUCHPROD1 isn't a US-dollar product/);
+    expect(denominationProblem([{ valueCents: 2500, tremendousProductId: "NOSUCHPROD1" }], products)).toBe("That gift card isn't in the list anymore. Choose another one.");
     expect(denominationProblem([{ valueCents: 20000, tremendousProductId: "FAKECOFFEE1" }], products)).toBe("Example Coffee eGift allows $5–$100; $200 isn't available.");
   });
 
@@ -268,7 +269,7 @@ describe("the prize form takes the catalog pick", () => {
   it("an empty row stays empty, and a broken pick is refused", () => {
     const result = parsePrizeForm("gift_card", read({ ...base, catalogProduct: "FAKECOFFEE1" }));
     expect(result.ok && result.input.denominations).toHaveLength(2);
-    expect(parsePrizeForm("gift_card", read({ ...base, catalogProduct: "bad id!" }))).toMatchObject({ ok: false, message: expect.stringMatching(/Pick the gift card from the catalog again/) });
+    expect(parsePrizeForm("gift_card", read({ ...base, catalogProduct: "bad id!" }))).toMatchObject({ ok: false, message: expect.stringMatching(/Choose the gift card again/) });
   });
 });
 
@@ -277,17 +278,23 @@ describe("gift card prize pages", () => {
   const editPage = async (id = coffeeCard().id) =>
     renderToStaticMarkup(await EditPrizePage({ params: Promise.resolve({ id }), searchParams: Promise.resolve({}) }));
 
-  it("Tremendous off: the friendly notice, no HTTP, and product IDs only under a closed Advanced", async () => {
+  /** The prize form only (the page header and photos list may name the prize). */
+  const formOf = (html: string) => html.slice(html.indexOf('<form'), html.lastIndexOf("</form>"));
+
+  it("Tremendous off: a short note, no HTTP, and no product ID fields, Advanced or vendor words anywhere in the form", async () => {
     const html = await newPage();
-    expect(html).toContain("Choose from catalog");
-    expect(html).toContain("Turn on Tremendous in Settings to browse the catalog.");
-    expect(html).toMatch(/<details class="advanced"><summary>Advanced: type a Tremendous product ID<\/summary>[\s\S]*name="denom\.0\.product"/);
-    expect(html).not.toContain("Tremendous product ID (optional)");
-    expect(html).not.toContain("Refresh catalog");
+    const form = formOf(html);
+    expect(form).toContain(GIFT_CARD_LIST_OFF_TEXT.replace("'", "&#x27;"));
+    expect(form).toContain("Gift card: <strong>none chosen yet</strong>");
+    // Any amount needs a card from the list, so a new gift card starts on fixed amounts (review r1).
+    expect(form).toContain('<input type="radio" name="amountMode" checked="" value="fixed"/>');
+    expect(form).not.toMatch(/name="(anyProduct|denom\.\d\.product)"/);
+    expect(form).not.toMatch(/Advanced|Budget rate|Tremendous|product ID/i);
+    expect(html).not.toContain("Refresh");
     expect(fake.calls).toHaveLength(0);
   });
 
-  it("Tremendous on: a searchable catalog with logos, names, descriptions and amounts; the key stays on the server", async () => {
+  it("Tremendous on: a new gift card starts with the searchable list (logos, names, descriptions, amounts); the key stays on the server", async () => {
     useEnv(TREMENDOUS_ON);
     const html = await newPage();
     expect(html).toContain("Search gift cards");
@@ -298,13 +305,17 @@ describe("gift card prize pages", () => {
     expect(html).toContain("Good for coffee &amp; pastries at any example café.");
     expect(html).toContain("$5–$100");
     expect(html).toContain("$1–$2,000");
-    expect(html).toContain("Refresh catalog");
+    expect(html).toContain(">Refresh</button>");
+    expect(html).toContain('aria-expanded="true"');
     expect(html).toContain('id="prize-form"');
+    // The list is inside the form now (no separate catalog card above it).
+    expect(html).not.toContain("Choose from catalog");
+    expect(formOf(html)).not.toMatch(/Tremendous/);
     expect(html).not.toContain(FAKE_KEY);
     expect(productCalls()).toBe(1);
   });
 
-  it("the edit page shows each amount's product by logo and name, not a raw ID", async () => {
+  it("the edit page shows the card on one line (logo and name, no raw ID), and the form sends it", async () => {
     useEnv(TREMENDOUS_ON);
     const card = coffeeCard();
     await ctx.store.savePrize(card.id, {
@@ -313,31 +324,36 @@ describe("gift card prize pages", () => {
       variants: [],
     });
     const html = await editPage();
-    expect(html).toMatch(/<span class="linked-product small"><img class="catalog-logo" src="https:\/\/images\.example\.com\/fake\/coffee-logo\.png"[^>]*\/> (<!-- -->)?Example Coffee eGift/);
-    expect(html).toMatch(/Every amount uses (<!-- -->)?<strong>Example Coffee eGift<\/strong>/);
-    // The raw ID only appears as the Advanced field's value.
-    expect(html.match(/FAKECOFFEE1/g)?.length).toBe(card.denominations.filter((d) => d.isActive).length);
-    expect(html).not.toContain("<code>FAKECOFFEE1</code>");
+    expect(html).toMatch(/<p class="gift-card-line"><span><img class="catalog-logo" src="https:\/\/images\.example\.com\/fake\/coffee-logo\.png"[^>]*\/> Gift card: <strong>Example Coffee eGift<\/strong> \(\$5–\$100\)<\/span> <span class="gift-card-action">· <button[^>]*aria-expanded="false"[^>]*>Change<\/button><\/span>/);
+    // Collapsed: no list on the page until Change.
+    expect(html).not.toContain("Search gift cards");
+    // The raw ID only appears as the hidden field the Save form sends.
+    expect(html.match(/FAKECOFFEE1/g)).toEqual(["FAKECOFFEE1"]);
+    expect(html).toContain('<input type="hidden" name="catalogProduct" value="FAKECOFFEE1"/>');
+    expect(html).not.toContain("<code>");
+    expect(formOf(html)).not.toMatch(/Tremendous|Advanced|Budget rate|Not linked/);
     expect(html).not.toContain(FAKE_KEY);
   });
 
-  it("an amount the product doesn't sell is flagged on the edit page", async () => {
+  it("an amount the chosen card doesn't sell is flagged on the edit page", async () => {
     useEnv(TREMENDOUS_ON);
     fake.products[0]!.skus = [{ min: 5, max: 20, currency_code: "USD" }];
     const card = coffeeCard();
     await ctx.store.savePrize(card.id, { ...card, denominations: card.denominations.map((d) => ({ ...d, tremendousProductId: "FAKECOFFEE1" })), variants: [] });
-    expect(await editPage()).toContain("Not sold at this amount");
+    expect(await editPage()).toContain("Not sold by this card");
   });
 
-  it("if the catalog can't load, the page says why and the manual fallback still works", async () => {
+  it("if the catalog can't load, the page says so in plain words and saving keeps the card", async () => {
     useEnv(TREMENDOUS_ON);
     fake.failNext(/GET \/products/, 503);
     const card = coffeeCard();
     await ctx.store.savePrize(card.id, { ...card, denominations: card.denominations.map((d) => ({ ...d, tremendousProductId: "FAKECOFFEE1" })), variants: [] });
     const html = await editPage();
-    expect(html).toContain("Tremendous had a server problem (503) loading the catalog.");
-    expect(html).toContain("<code>FAKECOFFEE1</code>");
-    expect(html).toContain('name="denom.0.product"');
+    expect(html).toContain(GIFT_CARD_LIST_ERROR_TEXT.replace("'", "&#x27;"));
+    expect(html).toContain(">Refresh</button>");
+    expect(html).toContain('<input type="hidden" name="catalogProduct" value="FAKECOFFEE1"/>');
+    expect(html).toContain('name="denom.0.amount"');
+    expect(formOf(html)).not.toMatch(/Tremendous/);
   });
 
   it("other prize types don't load the catalog", async () => {

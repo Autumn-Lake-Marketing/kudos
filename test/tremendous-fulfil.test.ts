@@ -471,7 +471,7 @@ describe("gift card catalog (admin)", () => {
     expect(productsOf()).toEqual(["FAKECOFFEE1", "FAKECOFFEE1"]);
     expect(await actions.savePrizeAction(null, form({ ...fields, "denom.1.amount": "50", "denom.1.product": "NOSUCHPROD1" }))).toMatchObject({
       ok: false,
-      message: expect.stringMatching(/^Product NOSUCHPROD1 isn't a US-dollar product/),
+      message: "That gift card isn't in the list anymore. Choose another one.",
     });
   });
 

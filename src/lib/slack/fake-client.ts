@@ -1,6 +1,11 @@
+import { guardMessage, guardView } from "./blockkit";
 import { SlackApiError, type Block, type RespondMessage, type SlackChannel, type SlackClient, type SlackMessage, type SlackUser } from "./client";
 
-/** Records every call instead of talking to Slack. Used by tests and local demo mode. */
+/**
+ * Records every call instead of talking to Slack. Used by tests and local demo mode. Every
+ * message and view goes through the same Block Kit guard as the real client (in tests a payload
+ * Slack would refuse throws).
+ */
 export class FakeSlackClient implements SlackClient {
   readonly posted: (SlackMessage & { ts: string })[] = [];
   readonly openedViews: { triggerId: string; view: Block }[] = [];
@@ -24,6 +29,7 @@ export class FakeSlackClient implements SlackClient {
   ) {}
 
   async postMessage(message: SlackMessage) {
+    message = guardMessage(message, "chat.postMessage");
     if (this.failPostsTo.has(message.channel)) throw new Error(`fake post to ${message.channel} failed`);
     this.counter += 1;
     const ts = `1700000000.${this.counter.toString().padStart(6, "0")}`;
@@ -32,6 +38,7 @@ export class FakeSlackClient implements SlackClient {
   }
 
   async updateMessage(message: SlackMessage & { ts: string }) {
+    message = guardMessage(message, "chat.update");
     if (this.failUpdatesTo.has(message.channel)) throw new SlackApiError("chat.update", "message_not_found");
     this.updatedMessages.push({ ...message });
     const posted = this.posted.find((p) => p.channel === message.channel && p.ts === message.ts);
@@ -39,10 +46,11 @@ export class FakeSlackClient implements SlackClient {
   }
 
   async openView(triggerId: string, view: Block) {
-    this.openedViews.push({ triggerId, view });
+    this.openedViews.push({ triggerId, view: guardView(view, "views.open") });
   }
 
   async updateView(update: { viewId: string; hash?: string; view: Block }) {
+    update = { ...update, view: guardView(update.view, "views.update") };
     if (this.failUpdatesWith) throw new SlackApiError("views.update", this.failUpdatesWith);
     this.updatedViews.push(update);
   }
@@ -64,7 +72,7 @@ export class FakeSlackClient implements SlackClient {
   }
 
   async respond(responseUrl: string, message: RespondMessage) {
-    this.responses.push({ responseUrl, message });
+    this.responses.push({ responseUrl, message: guardMessage(message, "response_url") });
   }
 
   async getTeamId() {

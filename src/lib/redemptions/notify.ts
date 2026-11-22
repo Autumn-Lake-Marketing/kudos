@@ -20,6 +20,7 @@ import { answersText } from "@/lib/points/amounts";
 import { countedRole, hasAdminRole } from "@/lib/points/giving";
 import { formatUsd, pointsPhrase } from "@/lib/points/math";
 import { isOneStepRedemption, MANUAL_NOTE, redeemsInOneStep } from "@/lib/points/redemptions";
+import { clip } from "@/lib/slack/blockkit";
 import type { Block, SlackClient } from "@/lib/slack/client";
 import { APPROVE_ACTION_ID, CANCEL_ACTION_ID, DECLINE_ACTION_ID, MARK_REDEEMED_ACTION_ID, REDEEM_OPEN_ACTION_ID } from "@/lib/slack/ids";
 import { escapeMrkdwn, mention } from "@/lib/slack/mrkdwn";
@@ -61,12 +62,13 @@ export function slackDate(at: Date, format = "{date_short_pretty} at {time}"): s
   return `<!date^${Math.floor(at.getTime() / 1000)}^${format}|${fallback}>`;
 }
 
-function button(text: string, actionId: string, value: string, style?: "primary" | "danger", confirm?: Block): Block {
+/** A button; `value` is left out when there's nothing to carry (Slack refuses an empty one). */
+function button(text: string, actionId: string, value: string | null, style?: "primary" | "danger", confirm?: Block): Block {
   return {
     type: "button",
     text: { type: "plain_text", text, emoji: true },
     action_id: actionId,
-    value,
+    ...(value ? { value } : {}),
     ...(style ? { style } : {}),
     ...(confirm ? { confirm } : {}),
   };
@@ -82,9 +84,14 @@ function confirmDialog(title: string, text: string, confirm: string, deny: strin
   };
 }
 
-/** "Redeem another reward": opens the Slack redeem modal. */
+/** Escaped text cut to a section's 3,000 characters, without leaving half an `&amp;` at the end. */
+function sectionText(escaped: string): string {
+  return escaped.length <= 3000 ? escaped : clip(escaped, 3000).replace(/&[a-z]{0,4}$/, "");
+}
+
+/** "Redeem another reward": opens the Slack redeem modal with nothing picked (no value). */
 export function redeemAnotherButton(): Block {
-  return button("Redeem another reward", REDEEM_OPEN_ACTION_ID, "", "primary");
+  return button("Redeem another reward", REDEEM_OPEN_ACTION_ID, null, "primary");
 }
 
 // ---------------------------------------------------------------------------
@@ -137,7 +144,7 @@ export function statusDm(r: Redemption, giftCardCode: string | null, options: St
     if (r.trackingUrl) blocks.push({ type: "section", text: { type: "mrkdwn", text: `:link: <${r.trackingUrl}|Track your package>` } });
   }
   if (r.status === "declined" && r.adminNote) {
-    blocks.push({ type: "section", text: { type: "mrkdwn", text: `*Note from the team:* ${escapeMrkdwn(r.adminNote)}` } });
+    blocks.push({ type: "section", text: { type: "mrkdwn", text: sectionText(`*Note from the team:* ${escapeMrkdwn(r.adminNote)}`) } });
   }
   if (r.status === "requested" && options.cancellable) {
     blocks.push({
@@ -286,7 +293,7 @@ export function adminRequestMessage(r: Redemption, ctx: AdminMessageContext): { 
   if (r.shipping) details.push(`Ships to ${escapeMrkdwn(r.shipping.city)}, ${escapeMrkdwn(r.shipping.country)}`);
   if (typeof ctx.balanceUsd === "number" && Number.isFinite(ctx.balanceUsd)) details.push(`Gift card balance: ${formatUsd(ctx.balanceUsd)}`);
   if (details.length > 0) blocks.push({ type: "section", text: { type: "mrkdwn", text: details.join("\n") } });
-  if (ctx.note) blocks.push({ type: "section", text: { type: "mrkdwn", text: escapeMrkdwn(ctx.note) } });
+  if (ctx.note) blocks.push({ type: "section", text: { type: "mrkdwn", text: sectionText(escapeMrkdwn(ctx.note)) } });
 
   const status = adminStatusLines(r, ctx);
   if (status.length > 0) blocks.push({ type: "section", block_id: "status", text: { type: "mrkdwn", text: status.join("\n") } });

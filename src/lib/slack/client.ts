@@ -1,3 +1,5 @@
+import { guardMessage, guardView } from "./blockkit";
+
 /** Block Kit JSON. Kept loose on purpose; builders in cards.ts / views.ts produce it. */
 export type Block = Record<string, unknown>;
 
@@ -123,7 +125,7 @@ export class WebSlackClient implements SlackClient {
 
   async postMessage(message: SlackMessage) {
     const res = await this.call<{ channel: string; ts: string }>("chat.postMessage", {
-      ...message,
+      ...guardMessage(message, "chat.postMessage"),
       unfurl_links: false,
       unfurl_media: false,
     });
@@ -131,15 +133,15 @@ export class WebSlackClient implements SlackClient {
   }
 
   async updateMessage({ ts, ...message }: SlackMessage & { ts: string }) {
-    await this.call("chat.update", { ...message, ts });
+    await this.call("chat.update", { ...guardMessage(message, "chat.update"), ts });
   }
 
   async openView(triggerId: string, view: Block) {
-    await this.call("views.open", { trigger_id: triggerId, view });
+    await this.call("views.open", { trigger_id: triggerId, view: guardView(view, "views.open") });
   }
 
   async updateView({ viewId, hash, view }: { viewId: string; hash?: string; view: Block }) {
-    await this.call("views.update", { view_id: viewId, ...(hash ? { hash } : {}), view });
+    await this.call("views.update", { view_id: viewId, ...(hash ? { hash } : {}), view: guardView(view, "views.update") });
   }
 
   async getPermalink(channel: string, messageTs: string) {
@@ -194,7 +196,7 @@ export class WebSlackClient implements SlackClient {
     await this.fetchImpl(responseUrl, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ response_type: "ephemeral", ...message }),
+      body: JSON.stringify({ response_type: "ephemeral", ...guardMessage(message, "response_url") }),
     });
   }
 }

@@ -1,3 +1,4 @@
+import { slackJson } from "@/lib/slack/blockkit";
 import { getSlackDeps } from "@/lib/slack/deps";
 import { handleInteraction } from "@/lib/slack/handlers";
 import { readVerifiedSlackRequest } from "@/lib/slack/verify";
@@ -28,7 +29,7 @@ export async function POST(request: Request) {
     console.error("interaction failed", error);
     const callback = payload.view?.callback_id;
     if (payload.type === "view_submission" && (callback === REDEEM_MODAL_CALLBACK_ID || callback === REDEEM_CONFIRM_CALLBACK_ID)) {
-      return Response.json({ response_action: "update", view: noticeModal("Redeem a reward", "Sorry, something went wrong. Please try again.") });
+      return slackJson({ response_action: "update", view: noticeModal("Redeem a reward", "Sorry, something went wrong. Please try again.") });
     }
     if (payload.type === "view_submission") {
       // On the message box, wherever it is now (message, or message_<n> after a template click).
