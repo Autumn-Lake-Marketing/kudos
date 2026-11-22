@@ -80,6 +80,15 @@ describe("vercel.json crons", () => {
     expect(config.git?.deploymentEnabled?.["feat/kudos-slack-approve"]).toBe(false);
   });
 
+  it("the gift card fix is documented for staging: no migrations, no Slack app change, screenshots", () => {
+    expect(read("README.md")).toContain("## Gift card editor and `/kudos-prizes` fix for staging (Avi)");
+    expect(read("README.md")).toContain("No database migrations,\nno Slack app or manifest change");
+    for (const shot of ["before-edit-desktop", "after-edit-any-desktop", "after-edit-any-mobile", "after-new-chosen-mobile", "after-edit-fixed-desktop"]) {
+      expect(existsSync(path.join(root, "docs", "screenshots", "giftfix", `${shot}.png`)), shot).toBe(true);
+    }
+    expect(read("CLAUDE.md")).toContain("src/lib/slack/blockkit.ts");
+  });
+
   it("the gift card fix branch never deploys on its own either", () => {
     const config = JSON.parse(read("vercel.json")) as { git?: { deploymentEnabled?: Record<string, boolean> } };
     expect(config.git?.deploymentEnabled?.["feat/kudos-giftfix"]).toBe(false);

@@ -385,14 +385,15 @@ in **Admin → Points**.
   cost, a cost per gift-card amount, or stock per size and color) and publish. Duplicate,
   unpublish or archive (hides it from the shop but keeps its history). The seeded prizes are
   labeled **Example**: edit or archive them. Use your own photos or generic images, not other
-  companies' logos. For a **gift card**, start with **Choose from catalog** (with Tremendous on):
-  search Tremendous's gift cards, filter by category, see each one's logo and the amounts it
-  sells, and pick one. It fills in the name, brand, description and card image, and links it to
-  every amount (see [Gift cards through Tremendous](#gift-cards-through-tremendous-sandbox)).
-  Under **Amounts**, a gift card is either **Any amount in a range** (the default for new ones:
-  the redeemer types the amount; leave the range empty to use the gift card's own minimum and
-  maximum from the catalog, or set a narrower one) or **Fixed amounts** (the list, each with its
-  own point cost, as before). A **custom prize** can have optional **stock** (empty = unlimited;
+  companies' logos. A **gift card** starts with the gift card list at the top of the form (with
+  Tremendous on): search, filter by category, see each card's logo and the amounts it sells, and
+  **Choose** one. It fills in the empty name, brand, description and card image, and the list
+  folds up to one line: "Gift card: Example Coffee eGift ($5–$100) · **Change**". Editing a gift
+  card shows that one line; **Change** opens the list again, and **Save changes** saves whichever
+  card it shows (see [Gift cards through Tremendous](#gift-cards-through-tremendous-sandbox)).
+  Under **Amounts**, pick **Any amount** (they type it; the default for new ones; **Lowest** /
+  **Highest** are optional and default to the card's own limits) or **Fixed amounts** (you list
+  them, each with its points). Only the chosen one's fields show. A **custom prize** can have optional **stock** (empty = unlimited;
   at 0 it shows "Out of stock" and can't be redeemed; a decline or a cancel puts it back) and up
   to three **questions when it's redeemed** (e.g. *Size* with the choices *S, M, L*, required or
   optional); admins see the answers in their Slack DM and on the request.
@@ -484,7 +485,16 @@ its amount (type it for any-amount gift cards; the range is shown), the listed a
 questions, and press **Review**: problems show next to the field. The next screen says "You'll
 spend N points … and have M left"; **Place request** places it (once, however often it's
 pressed) and you get the usual "We got your request" DM. Things that ship to an address are
-redeemed on the site, which asks for it. Out-of-stock prizes aren't offered.
+redeemed on the site, which asks for it. Out-of-stock prizes aren't offered. A prize's own
+**Redeem** button opens the form with it picked; **Redeem a reward** and **Redeem another reward**
+open it with nothing picked. With nothing to redeem in Slack, the form just says so and links the
+shop.
+
+Every message and form Kudos sends to Slack goes through one check first
+(`src/lib/slack/blockkit.ts`): Slack refuses a whole reply over one bad part (an empty button
+value, a select with no options, text over a limit), which shows up as `invalid_command_response`
+with nothing in our logs. Tests fail on any such payload; in production it logs one short line
+(where, and what was wrong, never the text) and sends a fixed copy.
 
 ### Any-amount gift cards
 
@@ -549,24 +559,24 @@ With `KUDOS_TREMENDOUS_ENABLED=1`, approved gift-card requests are bought throug
 `KUDOS_TREMENDOUS_BASE_URL` is set to something else. It only uses the production API
 (`https://api.tremendous.com/api/v2`) if that variable is set to it on purpose.
 
-**One-time setup (admins): pick each gift card from the catalog.** No need to visit Tremendous
-or copy IDs. On a new gift card (**Admin → Prizes → Add prize → Gift card**) or an existing
-one, **Choose from catalog** lists the gift cards Tremendous sells in US dollars (store gift
-cards and prepaid cards), with a search box, a category filter, each card's logo and short
-description, and the amounts it allows (e.g. "$5–$500"):
+**One-time setup (admins): pick each gift card from the list.** No need to visit Tremendous or
+copy IDs. The prize form's gift card list shows the gift cards Tremendous sells in US dollars
+(store gift cards and prepaid cards), with a search box, a category filter, each card's logo and
+short description, and the amounts it allows (e.g. "$5–$500"). The admin screens don't mention
+Tremendous or product IDs; only Settings does.
 
-- **New gift card:** choose one and the form fills in the name, brand, description and card
-  image (only fields you left empty), and every amount you add is linked to it when you save.
-- **Existing gift card:** choose one, then **Use this gift card** for **All amounts** (or one
-  amount). The prize page then shows each amount's gift card by logo and name.
-- **Amounts are checked:** if Tremendous doesn't sell an amount ("Example Books Card allows
-  $10–$50; $100 isn't available"), Kudos says so while you type, and refuses to link or save it.
-- **The catalog is loaded on the server** with the API key (which never reaches the browser) and
-  kept for an hour; **Refresh catalog** reloads it now. With Tremendous off or not set up, the box
-  says "Turn on Tremendous in Settings to browse the catalog." If Tremendous can't be reached, it
-  says why and the last catalog keeps working.
-- **Advanced** (collapsed under the amounts): type a Tremendous product ID by hand, only for a
-  gift card the catalog doesn't list. A typed ID wins over the catalog pick for its amount.
+- **New gift card:** the list is open; choose one and the form fills in the name, brand,
+  description and card image (only fields you left empty). It then folds to one line.
+- **Existing gift card:** one line, "Gift card: … · **Change**". Change opens the list in place;
+  choosing another card and pressing **Save changes** applies it to any amount and every listed
+  amount. Saving without touching anything keeps the card it has. (A card saved with fixed
+  amounts keeps its gift card on the amounts; switching it to **Any amount** finds it there.)
+- **Amounts are checked:** an amount the card doesn't sell shows "Not sold by this card" while you
+  type, and Save refuses it ("Example Books Card allows $10–$50; $100 isn't available").
+- **The list is loaded on the server** with the API key (which never reaches the browser) and
+  kept for an hour; **Refresh** (under the open list) reloads it now. With Tremendous off the form
+  says gift cards are bought by hand for now; if the list can't load, it says so, and saving keeps
+  the card the prize already has.
 
 An amount with no gift card linked can't be ordered while Tremendous is on (the queue says so,
 and nothing is sent). Ordering itself is unchanged.
@@ -699,7 +709,7 @@ Nothing here has been applied or deployed. `vercel.json` turns off automatic Ver
    - **Admin → Analytics → Last 6 months**: the chart's dates read "May", "Jun"…, nothing
      overlaps, and **Export CSV (last 6 months)** downloads `kudos-last-6-months-….csv`. Old
      links like `/admin?weeks=26` still open (as 6 months).
-   - **Admin → Prizes → Add prize → Gift card**: **Choose from catalog**, search "coffee", pick
+   - **Admin → Prizes → Add prize → Gift card**: search the gift card list for "coffee", choose
      one, add amounts and save. (Needs Tremendous on; see above.)
    - **Admin → Redemptions**: approve a **Team lunch** request, then **Mark redeemed**. It shows
      **Redeemed**, the points are spent once, and they get a DM.
@@ -875,12 +885,30 @@ for `feat/kudos-slack-approve`. **The Slack app doesn't need to change**: intera
    - Redeem again and **Cancel request** (site or DM): the points come back and the admins' DMs
      say "Cancelled by the requester".
    - `/kudos-prizes` → **Redeem a reward**: pick something, Review, Place request.
-   - On a gift card prize, pick **Any amount in a range** (with Tremendous on, from the catalog)
+   - On a gift card prize, pick **Any amount** (with Tremendous on, a card from the list)
      and redeem $20 on the site: it shows 200 points and asks you to review first.
    - Settings → Prize requests: try *Approve automatically and tell admins*, and set a low balance
      alert above the sandbox balance to see the one DM (then empty it again).
 
 No new environment variables are needed.
+
+## Gift card editor and `/kudos-prizes` fix for staging (Avi)
+
+Fixes from testing PR #13 on staging, plus a simpler gift card editor. **No database migrations,
+no Slack app or manifest change, no new environment variables**, and `vercel.json` turns off
+automatic Vercel builds for `feat/kudos-giftfix`.
+
+1. **Code only:** merge this branch into the Phase 1 branch so staging redeploys with it.
+2. **Try it:**
+   - Your second (member) account with points: `/kudos-prizes` shows the list with **Redeem**
+     buttons instead of `invalid_command_response`. **Redeem a reward** opens the form with
+     nothing picked; a prize's own button opens it with that prize picked.
+   - **Admin → Prizes → 1800Flowers US gift card**: the form shows "Gift card: 1800Flowers US
+     ($10–$100) · Change". Pick **Any amount**, leave Lowest / Highest empty, **Save changes**: it
+     saves, and reopening shows Any amount with $10–$100 and no amounts table.
+   - Decline a request: the requester's DM now arrives, with **Redeem another reward**.
+
+Screenshots (desktop and phone, before and after) are in `docs/screenshots/giftfix/`.
 
 ## Update the Slack app (Avi)
 
