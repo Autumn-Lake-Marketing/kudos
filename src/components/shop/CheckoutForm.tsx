@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useRef, useState } from "react";
-import { amountHint, amountLabel, parseAmount, pointsForAmount, rangeDollars } from "@/lib/points/amounts";
+import { amountHint, amountInputValue, amountLabel, amountOverBalance, maxClaim, maxClaimHint, parseAmount, pointsForAmount, rangeDollars, shortOfMinText } from "@/lib/points/amounts";
 
 export type CheckoutResult = { ok: false; message: string } | null;
 
@@ -23,6 +23,9 @@ function priceAmount(text: string, choice: AmountChoice): { cents: number; point
   if (cents < choice.minCents || cents > choice.maxCents) return { problem: `Enter an amount from ${rangeDollars(choice.minCents)} to ${rangeDollars(choice.maxCents)}.` };
   const points = pointsForAmount(cents, choice.dollarsPerPoint);
   if (points === null) return { problem: "This gift card can't be priced yet (no point value is set). Ask an admin." };
+  // Over what their points cover: name the most they can claim (the server says the same).
+  const over = amountOverBalance(choice, cents, choice.available, choice.dollarsPerPoint);
+  if (over) return { problem: over };
   const left = choice.available - points;
   if (left < 0) return { problem: `That's ${points.toLocaleString("en-US")} points; you have ${choice.available.toLocaleString("en-US")}.` };
   return { cents, points, left };
@@ -34,6 +37,9 @@ function AmountStep({ choice, busy, disabled }: { choice: AmountChoice; busy: bo
   const [confirmed, setConfirmed] = useState(false);
   const price = priceAmount(text, choice);
   const ok = price !== null && !("problem" in price);
+  // The most their points cover (null: no point value set yet, or they can't redeem at all).
+  const claim = disabled ? null : maxClaim(choice, choice.available, choice.dollarsPerPoint);
+  const short = claim !== null && !claim.ok;
   if (confirmed && ok) {
     return (
       <div className="amount-confirm">
@@ -59,8 +65,13 @@ function AmountStep({ choice, busy, disabled }: { choice: AmountChoice; busy: bo
         <span>Gift card amount (USD)</span>
         {/* Not named: Enter here can't place it before the review step (only the confirm step sends the amount). */}
         <input
+          type="number"
           inputMode="decimal"
+          step="0.01"
+          min={amountInputValue(choice.minCents)}
+          max={claim?.ok ? amountInputValue(claim.maxCents) : amountInputValue(choice.maxCents)}
           autoComplete="off"
+          disabled={short}
           placeholder={`${amountLabel(choice.minCents)} to ${amountLabel(choice.maxCents)}`}
           value={text}
           onChange={(event) => setText(event.target.value)}
@@ -69,10 +80,13 @@ function AmountStep({ choice, busy, disabled }: { choice: AmountChoice; busy: bo
             event.preventDefault();
             if (ok && !disabled) setConfirmed(true);
           }}
-          aria-describedby="amount-hint amount-cost"
+          aria-describedby="amount-max amount-hint amount-cost"
           required
         />
       </label>
+      <p id="amount-max" className={short ? "result error claim-max" : "claim-max"}>
+        {claim === null ? null : claim.ok ? maxClaimHint(choice, claim) : shortOfMinText(claim.pointsNeeded)}
+      </p>
       <p id="amount-hint" className="muted small">
         {amountHint(choice, choice.dollarsPerPoint)}
       </p>
@@ -83,7 +97,7 @@ function AmountStep({ choice, busy, disabled }: { choice: AmountChoice; busy: bo
             ? price.problem
             : `${price.points.toLocaleString("en-US")} points · ${price.left.toLocaleString("en-US")} left after`}
       </p>
-      <button type="button" className="button primary wide" disabled={disabled || !ok} onClick={() => setConfirmed(true)}>
+      <button type="button" className="button primary wide" disabled={disabled || short || !ok} onClick={() => setConfirmed(true)}>
         Review
       </button>
     </div>

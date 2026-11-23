@@ -178,8 +178,21 @@ describe("web checkout with a typed amount", () => {
   it("not enough points says so before anything is saved", async () => {
     await ctx.store.adjustPoints({ personId: maya().id, amount: -4900, reason: "test", actor: ADMIN.email! });
     const left = ctx.store.ledger.length;
-    expect((await submit({ prizeId: anyCard.id, amount: "100" })).message).toMatch(/You need 1,000 points but have 195/);
+    // Over what 195 points cover: the server names the max (it never trusts the page).
+    expect((await submit({ prizeId: anyCard.id, amount: "100" })).message).toBe("You can claim up to $19.50.");
+    expect((await submit({ prizeId: anyCard.id, amount: "19.51" })).message).toBe("You can claim up to $19.50.");
     expect(ctx.store.ledger.length).toBe(left);
+    // Below the card's minimum: how many more points.
+    await ctx.store.adjustPoints({ personId: maya().id, amount: -160, reason: "test", actor: ADMIN.email! });
+    expect((await submit({ prizeId: anyCard.id, amount: "5" })).message).toBe("You need 15 more points for this card.");
+    expect(ctx.store.ledger.length).toBe(left + 1);
+  });
+
+  it("the max itself goes through, at exactly the balance (95 seed + 5,000 − 4,820 = 275 points)", async () => {
+    await ctx.store.adjustPoints({ personId: maya().id, amount: -4820, reason: "test", actor: ADMIN.email! });
+    const placed = await submit({ prizeId: anyCard.id, amount: "27.50" });
+    expect(placed.message).toBeNull();
+    expect(ctx.store.redemptions.find((x) => x.id === placed.id)).toMatchObject({ points: 275, valueCents: 2750 });
   });
 
   it("the same checkout sent twice makes one request", async () => {
@@ -226,6 +239,31 @@ describe("pages", () => {
     expect(checkout).not.toContain('type="submit"');
     // Enter in the amount box can't place it either: the box isn't sent (only the review step sends it).
     expect(checkout).not.toContain('name="amount"');
+  });
+
+  it("the checkout says the most you can claim, sets the box's max, and can't be reviewed below the minimum", async () => {
+    ctx.user = MAYA;
+    await ctx.store.adjustPoints({ personId: maya().id, amount: -4820, reason: "test", actor: ADMIN.email! });
+    const render = async () => renderToStaticMarkup(await CheckoutPage({ params: Promise.resolve({ id: anyCard.id }), searchParams: Promise.resolve({}) }));
+    let page = await render();
+    expect(page).toContain("You can claim up to $27.50 (card range $5–$100).");
+    expect(page).toMatch(/max="27\.50"/);
+    expect(page).toMatch(/min="5"/);
+    const detail = renderToStaticMarkup(await PrizePage({ params: Promise.resolve({ id: anyCard.id }), searchParams: Promise.resolve({}) }));
+    expect(detail).toContain("You can claim up to $27.50 (card range $5–$100).");
+    await ctx.store.adjustPoints({ personId: maya().id, amount: -240, reason: "test", actor: ADMIN.email! });
+    page = await render();
+    expect(page).toContain("You need 15 more points for this card.");
+    expect(page).not.toContain("You can claim up to");
+    expect(page).toMatch(/<button type="button" class="button primary wide" disabled="">Review<\/button>/);
+  });
+
+  it("a sign-in that isn't a teammate gets no claim line (it can't redeem at all; review r1)", async () => {
+    ctx.user = { id: "u-stranger", email: "stranger@example.com", emailVerified: true };
+    const page = renderToStaticMarkup(await CheckoutPage({ params: Promise.resolve({ id: anyCard.id }), searchParams: Promise.resolve({}) }));
+    expect(page).toContain("Gift card amount (USD)");
+    expect(page).not.toContain("more points for this card");
+    expect(page).not.toContain("You can claim up to");
   });
 });
 

@@ -91,6 +91,9 @@ export type TemplateInput = Pick<MessageTemplate, "name" | "emoji" | "templateTe
 // Phase 2: points, prizes and redemptions
 // ---------------------------------------------------------------------------
 
+/** kudos_reorder_prizes()'s refusal: the list sent isn't the current prizes. */
+export const PRIZE_ORDER_CHANGED_TEXT = "The prize list changed. Reload the page and try again";
+
 /**
  * A points rule refused a write (not enough points, out of stock, points turned off…). The
  * message comes from the Postgres function (or MemoryStore's mirror of it) and is safe to show.
@@ -206,7 +209,11 @@ export interface PrizeInput {
   /** Custom prizes: stock shown when the form loaded; unchanged means "keep the current stock". */
   stockWas?: number | null;
   isPublished: boolean;
-  sortOrder: number;
+  /**
+   * Its place in the list. Left out (the prize form no longer sends it): a new prize goes to the
+   * end, an existing one keeps its place. The order is set with reorderPrizes().
+   */
+  sortOrder?: number | null;
   /** Gift cards. Existing denominations left out are deactivated (never deleted). */
   denominations: DenominationInput[];
   /** Apparel. Existing variants left out are deactivated (never deleted). */
@@ -426,6 +433,13 @@ export interface KudosStore {
    */
   savePrize(id: string | null, input: PrizeInput, options?: SavePrizeOptions): Promise<Prize>;
   setPrizeFlags(id: string, flags: { isPublished?: boolean; isArchived?: boolean }): Promise<void>;
+  /**
+   * Admin > Prizes drag and drop: saves the whole order at once (kudos_reorder_prizes(), admins
+   * only, through RLS). `ids` must be exactly the prizes that aren't archived, each once, in their
+   * new order; they get 0..n-1 and archived prizes follow. Anything else is refused with
+   * PRIZE_ORDER_CHANGED_TEXT and nothing changes.
+   */
+  reorderPrizes(ids: readonly string[]): Promise<void>;
   addPrizeImage(prizeId: string, image: PrizeImageInput): Promise<PrizeImage>;
   removePrizeImage(imageId: string): Promise<void>;
   /** Uploads to the kudos-prize-images Storage bucket (admins only). */

@@ -30,6 +30,7 @@ import {
   DUPLICATE_REQUEST_WINDOW_MS,
   POINTS_REQUEST_KEY,
   PointsRuleError,
+  PRIZE_ORDER_CHANGED_TEXT,
   type BulkAdjustmentInput,
   type KudosQuery,
   type KudosStore,
@@ -577,7 +578,7 @@ export class MemoryStore implements KudosStore {
   async listPrizes(query: PrizeQuery = {}) {
     return this.prizes
       .filter((p) => query.includeHidden || (p.isPublished && !p.isArchived))
-      .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name))
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
       .map(clone);
   }
 
@@ -631,7 +632,8 @@ export class MemoryStore implements KudosStore {
       isPublished: input.isPublished,
       isArchived: existing?.isArchived ?? false,
       isExample: existing?.isExample ?? false,
-      sortOrder: input.sortOrder,
+      // No order given: a new prize goes to the end, an edit keeps its place (as save_prize()).
+      sortOrder: input.sortOrder ?? existing?.sortOrder ?? this.prizes.reduce((end, p) => Math.max(end, p.sortOrder + 1), 0),
       denominations,
       variants,
       images: [
@@ -655,6 +657,19 @@ export class MemoryStore implements KudosStore {
     if (existing) Object.assign(existing, prize);
     else this.prizes.push(prize);
     return clone(prize);
+  }
+
+  /** Mirrors kudos_reorder_prizes(): exactly the unarchived prizes, each once; archived ones follow. */
+  async reorderPrizes(ids: readonly string[]) {
+    if (ids.length === 0) throw new PointsRuleError("Send the prizes in their new order");
+    const active = this.prizes.filter((p) => !p.isArchived);
+    const sent = new Set(ids);
+    if (sent.size !== ids.length || active.length !== ids.length || active.some((p) => !sent.has(p.id))) throw new PointsRuleError(PRIZE_ORDER_CHANGED_TEXT);
+    ids.forEach((id, i) => (this.prizes.find((p) => p.id === id)!.sortOrder = i));
+    this.prizes
+      .filter((p) => p.isArchived)
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+      .forEach((p, i) => (p.sortOrder = ids.length + i));
   }
 
   async setPrizeFlags(id: string, flags: { isPublished?: boolean; isArchived?: boolean }) {

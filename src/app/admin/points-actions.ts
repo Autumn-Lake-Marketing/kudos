@@ -7,7 +7,7 @@ import { after } from "next/server";
 import { canManageGiving } from "@/lib/auth/authorize";
 import { assertAdmin, assertSuperAdmin } from "@/lib/auth/guards";
 import { getAdminDeps, getNotificationSlack, getPointsWriter } from "@/lib/data";
-import { BULK_ADJUST_MAX, POINTS_ALREADY_RECORDED, POINTS_FORM_OUT_OF_DATE, POINTS_REQUEST_KEY, PointsRuleError } from "@/lib/data/store";
+import { BULK_ADJUST_MAX, POINTS_ALREADY_RECORDED, POINTS_FORM_OUT_OF_DATE, POINTS_REQUEST_KEY, PointsRuleError, PRIZE_ORDER_CHANGED_TEXT } from "@/lib/data/store";
 import type { KudosStore, PrizeImageInput, PrizeInput } from "@/lib/data/store";
 import type { Prize, Redemption, RedemptionStatus } from "@/lib/domain/types";
 import { checkVendorOrder, fulfil } from "@/lib/fulfillment/fulfil";
@@ -192,6 +192,31 @@ const FLAG_CHANGES = {
   // Restored prizes come back as drafts, so nothing reappears in the shop by surprise.
   unarchive: { isArchived: false, isPublished: false },
 } as const;
+
+/** The most prizes one reorder may send (well past any real catalogue). */
+const MAX_REORDER = 1000;
+
+/**
+ * Admin > Prizes drag and drop: the full new order of the prizes that aren't archived, saved in
+ * one go (kudos_reorder_prizes(): the same set or nothing changes). Admins only, through their
+ * own RLS-scoped store like every other catalogue write. Called with the ids, not a form.
+ */
+export async function reorderPrizesAction(ids: unknown): Promise<ActionResult> {
+  await assertAdmin();
+  if (!Array.isArray(ids) || ids.length === 0 || ids.length > MAX_REORDER || !ids.every((id) => typeof id === "string" && id.length > 0 && id.length <= 64)) {
+    return { ok: false, message: `${PRIZE_ORDER_CHANGED_TEXT}.` };
+  }
+  try {
+    const { store } = await getAdminDeps();
+    await store.reorderPrizes(ids as string[]);
+  } catch (error) {
+    if (error instanceof PointsRuleError) return { ok: false, message: errorMessage(error) };
+    console.error("prize reorder failed", error instanceof Error ? error.message : error);
+    return { ok: false, message: "Couldn't save the new order. Try again." };
+  }
+  revalidateShop();
+  return { ok: true, message: "Saved" };
+}
 
 /** Publish / unpublish / archive (hides it from the shop, keeps its history) / unarchive. */
 export async function setPrizeFlagsAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {

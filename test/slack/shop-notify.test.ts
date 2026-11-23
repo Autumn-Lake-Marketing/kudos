@@ -52,13 +52,21 @@ describe("/kudos balance", () => {
 });
 
 describe("/kudos prizes", () => {
-  it("lists what you can redeem now, cheapest first, with the balance and a shop link", async () => {
+  it("lists what you can redeem now, in the admins' order, with the balance and a shop link", async () => {
     const { deps } = await shop({ balance: 250 });
     const text = (await reply(deps, "prizes", "U0ALICE")).text;
     expect(text).toContain("*250 points* to spend");
-    expect(text).toContain("*You can redeem:*\n• Pick the next team playlist · 50 points\n• Coffee gift card · from 100 points\n• Donate to a local food bank · 100 points\n• Team T-shirt · from 200 points");
+    expect(text).toContain("*You can redeem:*\n• Pick the next team playlist · 50 points\n• Team T-shirt · from 200 points\n• Coffee gift card · from 100 points\n• Donate to a local food bank · 100 points");
     expect(text).toContain("…and 2 more in the shop.");
     expect(text).toContain(`<${SITE}/prizes|Open the prize shop>`);
+  });
+
+  it("follows a new order from Admin > Prizes", async () => {
+    const { deps, store } = await shop({ balance: 250 });
+    const ids = (await store.listPrizes({ includeHidden: true })).filter((p) => !p.isArchived).map((p) => p.id);
+    await store.reorderPrizes([...ids].reverse());
+    const text = (await reply(deps, "prizes", "U0ALICE")).text;
+    expect(text).toContain("*You can redeem:*\n• Donate to a local food bank · 100 points\n• Coffee gift card · from 100 points\n• Team T-shirt · from 200 points\n• Pick the next team playlist · 50 points");
   });
 
   it("points to the closest prize when nothing is affordable yet", async () => {

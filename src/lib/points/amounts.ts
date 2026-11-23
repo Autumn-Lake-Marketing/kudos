@@ -63,6 +63,57 @@ export function pointsForAmount(cents: number, dollarsPerPoint: number): number 
   return Math.ceil((cents * 100) / rate);
 }
 
+/**
+ * The most they can claim on an any-amount card with `available` points: the card's max, or the
+ * largest amount whose price (pointsForAmount(), rounded up) fits the balance, whichever is lower.
+ * In integers: ceil(cents × 100 / rate) ≤ points ⇔ cents ≤ floor(points × rate / 100). So 275
+ * points at $0.10 is $27.50. `short` = the balance doesn't reach the card's minimum (and by how many
+ * points); `null` = no point value is set, so nothing can be priced.
+ */
+export type MaxClaim = { ok: true; maxCents: number } | { ok: false; pointsNeeded: number };
+
+export function maxClaim(range: { minCents: number; maxCents: number }, available: number, dollarsPerPoint: number): MaxClaim | null {
+  const rate = rateUnits(dollarsPerPoint);
+  const minPoints = pointsForAmount(range.minCents, dollarsPerPoint);
+  if (rate === null || minPoints === null) return null;
+  const points = Math.max(0, Math.floor(available));
+  const byBalance = Math.floor((points * rate) / 100);
+  const maxCents = Math.min(range.maxCents, byBalance);
+  if (maxCents < range.minCents) return { ok: false, pointsNeeded: Math.max(1, minPoints - points) };
+  return { ok: true, maxCents };
+}
+
+/** "You can claim up to $27.50 (card range $5–$500)." */
+export function maxClaimHint(range: { minCents: number; maxCents: number }, claim: { maxCents: number }): string {
+  return `You can claim up to ${amountLabel(claim.maxCents)} (card range ${amountLabel(range.minCents)}–${amountLabel(range.maxCents)}).`;
+}
+
+/** "You need 25 more points for this card." */
+export function shortOfMinText(pointsNeeded: number): string {
+  return `You need ${pointsNeeded.toLocaleString("en-US")} more ${pointsNeeded === 1 ? "point" : "points"} for this card.`;
+}
+
+/** An amount over what they can claim: "You can claim up to $27.50." */
+export function overMaxText(claim: { maxCents: number }): string {
+  return `You can claim up to ${amountLabel(claim.maxCents)}.`;
+}
+
+/** "27.50" or "100": a max to prefill an amount box with (no "$", which parseAmount() reads anyway). */
+export function amountInputValue(cents: number): string {
+  return amountLabel(cents).slice(1);
+}
+
+/**
+ * The balance check for a typed amount (after amountProblem() passed): over the max names the max,
+ * below the card's minimum says how many more points; null = they can afford it.
+ */
+export function amountOverBalance(range: { minCents: number; maxCents: number }, cents: number, available: number, dollarsPerPoint: number): string | null {
+  const claim = maxClaim(range, available, dollarsPerPoint);
+  if (claim === null) return null;
+  if (!claim.ok) return shortOfMinText(claim.pointsNeeded);
+  return cents > claim.maxCents ? overMaxText(claim) : null;
+}
+
 /** Why this amount can't be redeemed (the database's wording), or null. */
 export function amountProblem(prize: Pick<Prize, "type" | "amountMode" | "amountMinCents" | "amountMaxCents">, cents: number | null, dollarsPerPoint: number): string | null {
   const range = amountRange(prize);

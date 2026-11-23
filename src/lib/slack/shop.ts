@@ -73,13 +73,14 @@ async function pointsReplyParts(
 
   if (kind === "prizes") {
     const prizes = (await deps.store.listPrizes()).filter(isInStock);
-    const priced = prizes.map((p) => ({ prize: p, cost: minCost(p, settings.dollarsPerPoint) ?? 0 })).sort((a, b) => a.cost - b.cost);
+    // In the admins' order (Admin > Prizes drag and drop), as in the shop and the redeem dropdown.
+    const priced = prizes.map((p) => ({ prize: p, cost: minCost(p, settings.dollarsPerPoint) ?? 0 }));
     const affordable = priced.filter((p) => p.cost <= balance.available);
     lines.push("");
     if (priced.length === 0) {
       lines.push("There are no prizes in the shop yet.");
     } else if (affordable.length === 0) {
-      const cheapest = priced[0]!;
+      const cheapest = priced.reduce((low, p) => (p.cost < low.cost ? p : low));
       lines.push(`Nothing within reach yet. The closest is *${escapeMrkdwn(cheapest.prize.name)}* at ${pointsPhrase(cheapest.cost)}.`);
     } else {
       lines.push("*You can redeem:*");

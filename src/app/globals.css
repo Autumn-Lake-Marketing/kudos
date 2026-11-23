@@ -1589,6 +1589,12 @@ th {
   margin: 0.25rem 0 0.75rem;
 }
 
+/* "You can claim up to $27.50 (card range $5–$500)." */
+.claim-max {
+  margin: 0.25rem 0;
+  font-weight: 600;
+}
+
 .redemption-list {
   list-style: none;
   margin: 0;
@@ -1949,6 +1955,54 @@ th {
   margin: 0.1rem 0 0;
 }
 
+/* Admin > Prizes drag and drop: a handle column in front of each row. */
+.admin-prize-row.sortable {
+  grid-template-columns: auto auto 1fr auto auto;
+  background: var(--surface-raised);
+  position: relative;
+}
+
+.admin-prize-row.sortable.dragging {
+  z-index: 2;
+  box-shadow: var(--shadow);
+  border-radius: 8px;
+}
+
+.drag-handle {
+  display: inline-grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  margin: 0;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-2);
+  cursor: grab;
+  /* The handle drags instead of scrolling the page on touch screens. */
+  touch-action: none;
+}
+
+.drag-handle:hover {
+  border-color: var(--hairline);
+}
+
+.drag-handle:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.admin-prize-row.dragging .drag-handle {
+  cursor: grabbing;
+}
+
+.order-status {
+  min-height: 1.4em;
+  margin: 0.25rem 0;
+  font-weight: 600;
+}
+
 .row-actions {
   display: flex;
   flex-wrap: wrap;
@@ -2056,6 +2110,14 @@ th {
   }
   .admin-prize-row {
     grid-template-columns: auto 1fr;
+  }
+  .admin-prize-row.sortable {
+    grid-template-columns: auto auto 1fr;
+  }
+  .admin-prize-row.sortable > .status-badge,
+  .admin-prize-row.sortable > .row-actions {
+    grid-column: 2 / -1;
+    justify-self: start;
   }
   .variant-row {
     grid-template-columns: 1fr;

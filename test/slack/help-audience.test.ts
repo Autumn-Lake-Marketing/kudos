@@ -263,3 +263,22 @@ describe("the help text itself", () => {
     expect(helpText({ pointsEnabled: false, canGivePoints: true })).not.toContain("+25");
   });
 });
+
+describe("super-only actions never show up in a regular admin's help", () => {
+  // Limits, per-person giving, resets, points by hand, roles, the giving mode and the approval mode.
+  const SUPER_ONLY = /limit|allowance|reset|role|giving mode|admin-only|by hand|adjust|approv|super admin/i;
+
+  it("a regular admin gets the admin link and nothing about super-only actions; a super admin gets the same admin line", async () => {
+    const ctx = await team();
+    await setRole(ctx, "U0ALICE", "admin");
+    await setRole(ctx, "U0BOB", "super_admin");
+    const admin = await help(ctx, "U0ALICE");
+    expect(admin).toContain(ADMIN_LINE);
+    expect(admin).not.toMatch(SUPER_ONLY);
+    const superAdmin = await help(ctx, "U0BOB");
+    expect(superAdmin).toContain(ADMIN_LINE);
+    // Admin-only point giving too: the admin keeps their points line, still nothing super-only.
+    ctx.store.settings.givingMode = "admins_only";
+    expect(await help(ctx, "U0ALICE")).not.toMatch(SUPER_ONLY);
+  });
+});

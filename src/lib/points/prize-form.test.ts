@@ -29,7 +29,6 @@ describe("parsePrizeForm", () => {
         pointCost: 500,
         stock: null,
         isPublished: true,
-        sortOrder: 0,
         denominations: [],
         variants: [],
         // No questions asked at redeem time.

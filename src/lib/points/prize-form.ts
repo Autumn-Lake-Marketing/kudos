@@ -1,6 +1,6 @@
 /**
  * The admin "Add prize" / edit form, parsed and validated without touching the database. Field
- * names: name, description, brand, category, pointCost, stock, isPublished, sortOrder;
+ * names: name, description, brand, category, pointCost, stock, isPublished (the list order is set by drag and drop on Admin > Prizes);
  * denom.N.{id,amount,points}; catalogProduct (the gift card chosen in the form, new and edit: used
  * for any amount and for every amount without its own product ID; `anyProduct` and
  * denom.N.product, typed IDs, are still read for older forms but no longer shown);
@@ -93,10 +93,6 @@ export function parsePrizeForm(type: PrizeType, read: FormReader): PrizeFormResu
   const chosen = read("category");
   if (type === "custom" && !CATEGORIES.includes(chosen as PrizeCategory)) return { ok: false, message: "Pick a shop category." };
   const category = categoryForType(type, chosen as PrizeCategory);
-
-  const sortRaw = read("sortOrder").trim();
-  const sortOrder = sortRaw ? wholeNumber(sortRaw, 0, 9999) : 0;
-  if (sortOrder === null) return { ok: false, message: "Order must be a whole number from 0 to 9999." };
 
   let pointCost: number | null = null;
   if (type !== "gift_card") {
@@ -228,7 +224,8 @@ export function parsePrizeForm(type: PrizeType, read: FormReader): PrizeFormResu
       stock,
       ...(stockWas !== undefined ? { stockWas } : {}),
       isPublished: read("isPublished") === "on",
-      sortOrder,
+      // No order: a new prize goes to the end, an edit keeps its place (drag and drop on Admin >
+      // Prizes sets it). An old form's "sortOrder" is ignored.
       denominations,
       variants,
       ...amount,
@@ -273,7 +270,7 @@ export function prizeInputOf(prize: Prize): PrizeInput {
     stock: prize.stock,
     ...(prize.type === "custom" ? { stockWas: prize.stock } : {}),
     isPublished: prize.isPublished,
-    sortOrder: prize.sortOrder,
+    // Left out: keeps its place in the list.
     denominations: prize.denominations
       .filter((d) => d.isActive)
       .map((d) => ({ id: d.id, valueCents: d.valueCents, pointCost: d.pointCost, isActive: true, tremendousProductId: d.tremendousProductId })),
@@ -296,7 +293,7 @@ export function duplicatePrizeInput(prize: Prize): PrizeInput {
     pointCost: prize.pointCost,
     stock: prize.stock,
     isPublished: false,
-    sortOrder: prize.sortOrder,
+    // Left out: the copy goes to the end of the list.
     denominations: prize.denominations
       .filter((d) => d.isActive)
       .map((d) => ({ valueCents: d.valueCents, pointCost: d.pointCost, isActive: true, tremendousProductId: d.tremendousProductId })),

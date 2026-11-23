@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { ActionForm } from "@/components/ActionForm";
+import { SortablePrizeList } from "@/components/admin/SortablePrizeList";
 import { PrizeImage } from "@/components/shop/PrizeImage";
 import { requireAdminPage } from "@/lib/auth/guards";
 import { getUserStore } from "@/lib/data";
 import type { Prize } from "@/lib/domain/types";
 import { CATEGORY_LABELS, minCost, prizeOptions, TYPE_LABELS } from "@/lib/points/catalogue";
-import { duplicatePrizeAction, setPrizeFlagsAction } from "../points-actions";
+import { duplicatePrizeAction, reorderPrizesAction, setPrizeFlagsAction } from "../points-actions";
 
 export const dynamic = "force-dynamic";
 
@@ -35,8 +36,9 @@ export default async function AdminPrizesPage() {
   const active = prizes.filter((p) => !p.isArchived);
   const archived = prizes.filter((p) => p.isArchived);
 
-  const row = (p: Prize) => (
-    <li key={p.id} className="admin-prize-row">
+  // A row's cells; archived rows are plain, the others get a drag handle (SortablePrizeList).
+  const cells = (p: Prize) => (
+    <>
       <PrizeImage src={urls.get(p.images[0]?.id ?? "")} alt="" type={p.type} className="thumb-image" />
       <div className="admin-prize-name">
         <Link href={`/admin/prizes/${p.id}`}>
@@ -67,6 +69,11 @@ export default async function AdminPrizesPage() {
           <input type="hidden" name="change" value={p.isArchived ? "unarchive" : "archive"} />
         </ActionForm>
       </div>
+    </>
+  );
+  const row = (p: Prize) => (
+    <li key={p.id} className="admin-prize-row">
+      {cells(p)}
     </li>
   );
 
@@ -89,7 +96,11 @@ export default async function AdminPrizesPage() {
       </p>
       <section className="card">
         <h2>Catalogue ({active.length})</h2>
-        {active.length === 0 ? <p className="muted empty">No prizes yet. Add your first one.</p> : <ul className="admin-prize-list">{active.map(row)}</ul>}
+        {active.length === 0 ? (
+          <p className="muted empty">No prizes yet. Add your first one.</p>
+        ) : (
+          <SortablePrizeList prizes={active.map((p) => ({ id: p.id, name: p.name, content: cells(p) }))} save={reorderPrizesAction} />
+        )}
       </section>
       {archived.length > 0 ? (
         <section className="card">
