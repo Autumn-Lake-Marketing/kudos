@@ -122,10 +122,15 @@ describe("super admins in Slack", () => {
     expect(givenBy(store, "U0GIVER")).toBe(25);
   });
 
-  it("every other rule still applies: points off, amounts, yourself", async () => {
+  it("every other rule still applies: points off, the per-person limit, yourself (any amount up to the limit is fine)", async () => {
     const { deps, store } = await withPeople();
     await makeSuper(store);
-    expect((await send(deps, "<@U0ALICE> +30 pts thanks")).text).toBe("Points can be 10, 25 or 50 per person.");
+    // Super give: any whole number up to 100,000 per person, not only the presets.
+    expect((await send(deps, "<@U0ALICE> +100001 pts thanks")).text).toBe("You can give up to 100,000 points per person.");
+    expect(givenBy(store, "U0GIVER")).toBe(0);
+    expect((await send(deps, "<@U0ALICE> +30 pts thanks")).text).toMatch(/^:tada: Kudos sent to <@U0ALICE> with 30 points!/);
+    expect(givenBy(store, "U0GIVER")).toBe(30);
+    store.ledger.length = 0;
     expect((await send(deps, "<@U0GIVER> +10 me")).text).toMatch(/yourself/);
     store.settings.pointsEnabled = false;
     expect((await send(deps, "<@U0ALICE> +10 thanks")).text).toMatch(/Points are turned off/);

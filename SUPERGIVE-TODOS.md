@@ -8,12 +8,37 @@ the fakes). Progress is ticked here after every step.
 
 ## Steps
 - [x] 1. Setup: worktree, branch and base confirmed (`0c6a9f2` = `origin/feat/kudos-phase1`, clean); this checklist; `vercel.json` `git.deploymentEnabled["feat/kudos-super-give"] = false` (checked in `test/docs.test.ts`)
-- [ ] 2. Any amount for super admins (typed field, limits, inline errors, server-side check, `/kudos` text)
-- [ ] 3. Gift card dollar line (rate line, live `views.update`, dollar labels on presets)
+- [x] 2. Any amount for super admins. Slack form: a super admin keeps the preset picker and gets "Or type any amount" under it (`number_input`, `is_decimal_allowed: false`, `min_value: "1"`, optional, block `points_custom`); typed beats preset (`chosenPoints()`); 0, negative, decimals or text get "Enter a whole number of points, 1 or more." and over 100,000 gets "You can give up to 100,000 points per person." as an inline `response_action: errors` on that box, before anything is read or saved. Members and regular admins: unchanged (no typed field, only the presets they can afford). Server: `checkGive()` takes any whole number up to `MAX_POINTS_PER_PERSON` only when `unlimited` (the counted role from the store); `prepareKudos()` refuses a non-preset amount from anyone else with "Points can be 10, 25 or 50 per person." and nothing is written (also when their points would otherwise be left off); `MemoryStore` and **migration `20261123000100_kudos_super_give.sql`** (`create_kudos_with_points()`: presets only, except a counted super admin, who may give 1..100,000 per person; the role is read under the giver's lock). `/kudos @x +37 …`: for a super admin any `+N` is points (`parseKudosCommand(…, { anyAmount })`, only looked up when the text has `+digit`); `@x +37` with no message opens the form with 37 typed in; others keep today's behaviour. Approval flow, the posted card, the recipient's DM and balances use the amount exactly like a preset. Tests: `src/lib/points/super-give.test.ts`, `test/slack/super-give-flow.test.ts`, `test/db/super-give.test.ts` (PGlite); the old "a super admin is held to the presets" expectations in `super-admin.test.ts`, `super-admin-flow.test.ts` and `test/db/roles.test.ts` now expect the new rule (any amount accepted, over 100,000 refused)
+- [x] 3. Gift card dollar line (super admins only), at the bottom of the points section (context block `points_value`): nothing chosen = "Each point is $0.10 in gift cards."; one person "50 points = $5.00 in gift cards (each point is $0.10)."; several "3 people × 50 points = 150 points = $15.00 in gift cards (each point is $0.10)." (`giftCardValueText()`; whole cents rounded down with `centsForPoints()`, which `maxClaim()` now uses too, so there is one conversion; `rateText()` / `moneyText()`). Live: `dispatch_action` on the picker, the typed box (Enter) and the recipients, then `views.update` (`kudosModalRedraw()`, hash kept, `hash_conflict` dropped) with every input on its own block_id and the metadata (template, rev, shortcut context) carried over, the points re-read from the store; template clicks keep the typed amount. Preset labels for super admins: "+50 points ($5.00)". Tests: the same files
 - [ ] 4. Docs, checks green, modal mock screenshots
 - [ ] 5. Pushed; ONE PR into `feat/kudos-phase1`; CI green
 - [ ] 6. Review stack (max 5 rounds, target 9/10)
 
 ## Decisions
+- **Steps 2 and 3 are one commit**: they change the same form builder (`pointsBlocks()`) and the
+  same tests, so splitting them would have left a half-built form in between.
+- **Typed beats preset** when both are filled in (the brief's rule). The typed box's hint says so.
+- **Limit: 100,000 points per person per kudos** (`MAX_POINTS_PER_PERSON`), the same as the
+  point options' own check in the database; 10 people × 100,000 is the most one kudos can carry.
+- **A migration was needed** (the brief expected none): `create_kudos_with_points()` refused every
+  amount that isn't a preset, super admins included. `20261123000100_kudos_super_give.sql` replaces
+  only that function (same signature, same grants, no rows changed). See Needs Avi.
+- **The typed box has `min_value: "1"` but no `max_value`**, so an amount over the limit reaches
+  the server and gets our inline error naming the limit (Slack's own message wouldn't say why).
+- **The typed box redraws on Enter, not on every character**: a `views.update` while someone is
+  typing would take the cursor out of the box. The hint says "Press Enter to see what it's worth."
+  Changing the picker or the people redraws at once.
+- **`/kudos` keeps the `+N` form**: for a super admin every `+N` from 1 is points (so their "+1
+  for the demo" is now 1 point); a bare number with no `+` stays message text for everyone, as
+  today (`@x 3 bugs fixed` must not become 3 points).
+- **A non-preset amount from a member or admin is refused, not left off**, even when their points
+  would otherwise be dropped (switch off / admin-only mode): the brief asks for a clear refusal
+  with nothing written.
+- **No point value set: no dollar line and no dollar labels** (the typed box still shows, without
+  "Press Enter…", and nothing redraws).
+- **Dollar labels on presets for super admins**: "+50 points ($5.00)" fits easily in Slack's 75
+  characters (the longest preset, 100,000, is "+100000 points ($10,000.00)" at $0.10).
+- **The dollar line and labels are super-admin only** (Avi's note); members and regular admins
+  see exactly what they saw before.
 
 ## Needs Avi
