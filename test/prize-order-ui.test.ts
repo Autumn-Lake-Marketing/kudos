@@ -112,6 +112,38 @@ describe("Admin > Prizes drag and drop (SortablePrizeList)", () => {
     expect(status()).toMatch(/Couldn't save the new order\. Try again\. The list is back as it was\./);
   });
 
+  it("a refresh with the same order shows the new row content (Publish → Unpublish without a reload; review r1)", () => {
+    const save = async () => ({ ok: true, message: "Saved" }) as ActionResult;
+    const withButton = (label: string) =>
+      prizes.map((p, i) => (i === 0 ? { ...p, content: createElement("button", { type: "button", className: "flag" }, label) } : p));
+    act(() => root.render(createElement(SortablePrizeList, { prizes: withButton("Publish"), save })));
+    expect(container.querySelector("button.flag")!.textContent).toBe("Publish");
+    act(() => root.render(createElement(SortablePrizeList, { prizes: withButton("Unpublish"), save })));
+    expect(container.querySelector("button.flag")!.textContent).toBe("Unpublish");
+    expect(order()).toEqual(["p1", "p2", "p3"]);
+  });
+
+  it("a new order or a new prize from the server replaces the list", () => {
+    const save = async () => ({ ok: true, message: "Saved" }) as ActionResult;
+    render(save);
+    const added: SortablePrize = { id: "p4", name: "New prize", content: createElement("span", null, "New prize") };
+    act(() => root.render(createElement(SortablePrizeList, { prizes: [prizes[2]!, prizes[0]!, prizes[1]!, added], save })));
+    expect(order()).toEqual(["p3", "p1", "p2", "p4"]);
+    expect(handle("New prize")).toBeTruthy();
+  });
+
+  it("after a saved drop, a refresh with other row content keeps the saved order and shows the new content", async () => {
+    const save = vi.fn(async (_ids: string[]) => ({ ok: true, message: "Saved" }) as ActionResult);
+    render(save);
+    await moveDown("Coffee card", 1);
+    expect(order()).toEqual(["p2", "p1", "p3"]);
+    // The server's answer: the saved order, with Coffee card now published.
+    const refreshed = [prizes[1]!, { ...prizes[0]!, content: createElement("span", { className: "state" }, "In the shop") }, prizes[2]!];
+    act(() => root.render(createElement(SortablePrizeList, { prizes: refreshed, save })));
+    expect(order()).toEqual(["p2", "p1", "p3"]);
+    expect(container.querySelector(".state")!.textContent).toBe("In the shop");
+  });
+
   it("Escape cancels without saving", async () => {
     const save = vi.fn(async () => ({ ok: true, message: "Saved" }) as ActionResult);
     render(save);

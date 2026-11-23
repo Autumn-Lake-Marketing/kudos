@@ -91,13 +91,13 @@ export type TemplateInput = Pick<MessageTemplate, "name" | "emoji" | "templateTe
 // Phase 2: points, prizes and redemptions
 // ---------------------------------------------------------------------------
 
+/** kudos_reorder_prizes()'s refusal: the list sent isn't the current prizes. */
+export const PRIZE_ORDER_CHANGED_TEXT = "The prize list changed. Reload the page and try again";
+
 /**
  * A points rule refused a write (not enough points, out of stock, points turned off…). The
  * message comes from the Postgres function (or MemoryStore's mirror of it) and is safe to show.
  */
-/** kudos_reorder_prizes()'s refusal: the list sent isn't the current prizes. */
-export const PRIZE_ORDER_CHANGED_TEXT = "The prize list changed. Reload the page and try again";
-
 export class PointsRuleError extends Error {
   constructor(message: string) {
     super(message);

@@ -257,6 +257,14 @@ describe("pages", () => {
     expect(page).not.toContain("You can claim up to");
     expect(page).toMatch(/<button type="button" class="button primary wide" disabled="">Review<\/button>/);
   });
+
+  it("a sign-in that isn't a teammate gets no claim line (it can't redeem at all; review r1)", async () => {
+    ctx.user = { id: "u-stranger", email: "stranger@example.com", emailVerified: true };
+    const page = renderToStaticMarkup(await CheckoutPage({ params: Promise.resolve({ id: anyCard.id }), searchParams: Promise.resolve({}) }));
+    expect(page).toContain("Gift card amount (USD)");
+    expect(page).not.toContain("more points for this card");
+    expect(page).not.toContain("You can claim up to");
+  });
 });
 
 describe("admin: any-amount gift cards", () => {

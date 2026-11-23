@@ -8,7 +8,9 @@
  * and buttons click as before.
  *
  * The new order shows at once and is saved on drop with the whole list (reorderPrizesAction());
- * "Saved" confirms it, and a refusal puts the list back as it was with the reason.
+ * "Saved" confirms it, and a refusal puts the list back as it was with the reason. Only the order
+ * is kept here: each row's content (status, buttons) always comes from the latest server render,
+ * so Publish / Archive show their result without a reload.
  */
 import {
   closestCenter,
@@ -67,18 +69,22 @@ function Row({ prize, disabled }: { prize: SortablePrize; disabled: boolean }) {
 }
 
 export function SortablePrizeList({ prizes, save }: { prizes: SortablePrize[]; save: (ids: string[]) => Promise<ActionResult> }) {
-  const [items, setItems] = useState(prizes);
+  const serverOrder = prizes.map((p) => p.id);
+  const [order, setOrder] = useState(serverOrder);
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const [, startTransition] = useTransition();
   const hideSaved = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // A fresh list from the server (after a save, publish or archive) replaces ours.
-  const serverKey = prizes.map((p) => p.id).join(",");
+  // A new order or set of prizes from the server (after a save, a new prize, an archive) replaces
+  // ours, except while our own save is on its way (its answer brings the order back).
+  const serverKey = serverOrder.join(",");
   const [shownKey, setShownKey] = useState(serverKey);
-  if (serverKey !== shownKey) {
+  if (serverKey !== shownKey && status.kind !== "saving") {
     setShownKey(serverKey);
-    setItems(prizes);
+    setOrder(serverOrder);
   }
+  const byId = new Map(prizes.map((p) => [p.id, p]));
+  const items = order.flatMap((id) => byId.get(id) ?? []);
   useEffect(() => () => void (hideSaved.current && clearTimeout(hideSaved.current)), []);
 
   const sensors = useSensors(
@@ -99,15 +105,15 @@ export function SortablePrizeList({ prizes, save }: { prizes: SortablePrize[]; s
 
   function onDragEnd({ active, over }: DragEndEvent) {
     if (!over || active.id === over.id) return;
-    const before = items;
-    const next = arrayMove(before, before.findIndex((p) => p.id === active.id), before.findIndex((p) => p.id === over.id));
-    setItems(next);
+    const before = items.map((p) => p.id);
+    const next = arrayMove(before, before.indexOf(String(active.id)), before.indexOf(String(over.id)));
+    setOrder(next);
     setStatus({ kind: "saving" });
     if (hideSaved.current) clearTimeout(hideSaved.current);
     startTransition(async () => {
       let result: ActionResult;
       try {
-        result = await save(next.map((p) => p.id));
+        result = await save(next);
       } catch {
         result = { ok: false, message: "Couldn't save the new order. Try again." };
       }
@@ -115,7 +121,7 @@ export function SortablePrizeList({ prizes, save }: { prizes: SortablePrize[]; s
         setStatus({ kind: "saved" });
         hideSaved.current = setTimeout(() => setStatus({ kind: "idle" }), 3000);
       } else {
-        setItems(before);
+        setOrder(before);
         setStatus({ kind: "error", message: `${result?.message ?? "Couldn't save the new order."} The list is back as it was.` });
       }
     });

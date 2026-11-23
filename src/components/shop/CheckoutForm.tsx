@@ -37,8 +37,8 @@ function AmountStep({ choice, busy, disabled }: { choice: AmountChoice; busy: bo
   const [confirmed, setConfirmed] = useState(false);
   const price = priceAmount(text, choice);
   const ok = price !== null && !("problem" in price);
-  // The most their points cover (null: no point value set yet).
-  const claim = maxClaim(choice, choice.available, choice.dollarsPerPoint);
+  // The most their points cover (null: no point value set yet, or they can't redeem at all).
+  const claim = disabled ? null : maxClaim(choice, choice.available, choice.dollarsPerPoint);
   const short = claim !== null && !claim.ok;
   if (confirmed && ok) {
     return (
