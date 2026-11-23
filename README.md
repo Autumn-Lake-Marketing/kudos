@@ -366,7 +366,9 @@ claim on a gift card is worked out. With no point value set there is no dollar l
 
 In `/kudos` text a super admin can write any amount after `+`: `/kudos @alex +37 thanks for the
 launch` gives 37 points (a bare number without `+` stays part of the message, as for everyone).
-`/kudos @alex @sam +37` with no message opens the form with 37 typed in.
+`/kudos @alex @sam +37` with no message opens the form with 37 typed in. `+1,500` works too; a
+badly placed comma (`+1,5000`) replies "Write the points as a whole number, like +1500 or +1,500."
+and an amount over 100,000 replies with the limit, with nothing sent.
 
 Members and regular admins see no change: no typed box, no dollar line, only the amounts they can
 afford. The server decides who may give an amount that isn't one of the presets from the
