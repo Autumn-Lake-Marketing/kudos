@@ -4,7 +4,7 @@ import type { Kudos, KudosSource, Person } from "@/lib/domain/types";
 import { ensurePeople, outsider, workspaceOrUnknown } from "@/lib/people/sync";
 import type { AllowancePeriod } from "@/lib/domain/types";
 import { countedGiving, effectiveGiving } from "@/lib/points/giving";
-import { checkGive } from "@/lib/points/math";
+import { checkGive, isPresetAmount, notAnOptionText } from "@/lib/points/math";
 import { givingAllowance } from "@/lib/points/service";
 import { kudosCard, kudosDm } from "@/lib/slack/cards";
 import type { SlackClient } from "@/lib/slack/client";
@@ -27,6 +27,8 @@ export interface KudosDraft {
   contextPermalink: string | null;
   /** Points per recipient Slack id (missing = 0). Optional; plain kudos have none. */
   pointsBySlackId?: Record<string, number>;
+  /** The amount came from the form's "Or type any amount" box (super admins only, even when it equals a preset). */
+  typedPoints?: boolean;
   /** The Slack request this came from (view id / trigger id): saving it twice makes one kudos. */
   slackRequestKey?: string | null;
 }
@@ -121,6 +123,12 @@ export async function prepareKudos(deps: KudosDeps, draft: KudosDraft): Promise<
   let pointsDropped = false;
   // The company giving mode is in `settings`: in admin-only mode a member can't give points.
   const giving = effectiveGiving(settings, totalPoints > 0 ? countedGiving(giver, await deps.store.getPersonGiving(giver.id)) : null);
+  // Only a super admin (their counted role from the database, never what the form showed) may
+  // give an amount that isn't one of the presets. Anyone else is refused, with nothing saved,
+  // even when their points would otherwise be left off.
+  if (totalPoints > 0 && !giving.unlimited && (draft.typedPoints || requestedPoints.some((n) => !isPresetAmount(n, settings.pointOptions)))) {
+    return fail("points", notAnOptionText(settings.pointOptions));
+  }
   const pointsDroppedAdminsOnly = totalPoints > 0 && !giving.canGive && giving.adminsOnly;
   if (totalPoints > 0 && !giving.canGive) {
     // Giving is off for them (their switch, or admin-only point giving): send it as a plain

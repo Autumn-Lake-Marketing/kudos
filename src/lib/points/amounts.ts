@@ -64,6 +64,26 @@ export function pointsForAmount(cents: number, dollarsPerPoint: number): number 
 }
 
 /**
+ * What `points` are worth in gift cards, in whole cents, rounded down (as maxClaim() does:
+ * floor(points × rate / 100)), or null when there's no point value. 50 points at $0.10 = 500.
+ */
+export function centsForPoints(points: number, dollarsPerPoint: number): number | null {
+  const rate = rateUnits(dollarsPerPoint);
+  if (rate === null || !Number.isFinite(points)) return null;
+  return Math.floor((Math.max(0, Math.floor(points)) * rate) / 100);
+}
+
+/** The point value with its own precision (at least 2 decimals, up to 4): "$0.10", "$0.025". */
+export function rateText(dollarsPerPoint: number): string {
+  return `$${dollarsPerPoint.toFixed(4).replace(/0{1,2}$/, "")}`;
+}
+
+/** "$5.00", "$1,500.00": dollars and cents with thousands separators. */
+export function moneyText(cents: number): string {
+  return `$${(cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+/**
  * The most they can claim on an any-amount card with `available` points: the card's max, or the
  * largest amount whose price (pointsForAmount(), rounded up) fits the balance, whichever is lower.
  * In integers: ceil(cents × 100 / rate) ≤ points ⇔ cents ≤ floor(points × rate / 100). So 275
@@ -77,7 +97,7 @@ export function maxClaim(range: { minCents: number; maxCents: number }, availabl
   const minPoints = pointsForAmount(range.minCents, dollarsPerPoint);
   if (rate === null || minPoints === null) return null;
   const points = Math.max(0, Math.floor(available));
-  const byBalance = Math.floor((points * rate) / 100);
+  const byBalance = centsForPoints(points, dollarsPerPoint)!;
   const maxCents = Math.min(range.maxCents, byBalance);
   if (maxCents < range.minCents) return { ok: false, pointsNeeded: Math.max(1, minPoints - points) };
   return { ok: true, maxCents };
@@ -127,7 +147,7 @@ export function amountProblem(prize: Pick<Prize, "type" | "amountMode" | "amount
 /** "Between $5 and $100. Each point is worth $0.10." */
 export function amountHint(range: { minCents: number; maxCents: number }, dollarsPerPoint: number): string {
   // The rate's own precision (up to 4 decimals, at least 2): $0.025 stays $0.025.
-  const rate = dollarsPerPoint > 0 ? ` Each point is worth $${dollarsPerPoint.toFixed(4).replace(/0{1,2}$/, "")}.` : "";
+  const rate = dollarsPerPoint > 0 ? ` Each point is worth ${rateText(dollarsPerPoint)}.` : "";
   return `Between ${amountLabel(range.minCents)} and ${amountLabel(range.maxCents)}.${rate}`;
 }
 

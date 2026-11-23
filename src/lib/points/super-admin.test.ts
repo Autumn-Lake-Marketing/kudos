@@ -122,7 +122,10 @@ describe("allowance summary and give check for a super admin", () => {
     expect(checkGive({ giverId: "sam", recipients: recipients(50, 50, 50), config, remaining: 0, unlimited: true })).toEqual({ ok: true, total: 150 });
     expect(checkGive({ giverId: "sam", recipients: recipients(50), config, remaining: 0, canGive: false, unlimited: true })).toEqual({ ok: true, total: 50 });
     expect(checkGive({ giverId: "sam", recipients: [{ personId: "sam", amount: 10 }], config, remaining: 0, unlimited: true })).toMatchObject({ ok: false, problem: "self" });
-    expect(checkGive({ giverId: "sam", recipients: recipients(30), config, remaining: 0, unlimited: true })).toMatchObject({ ok: false, problem: "not_an_option" });
+    // Super give: any whole number up to the per-person limit, not only the presets.
+    expect(checkGive({ giverId: "sam", recipients: recipients(30), config, remaining: 0, unlimited: true })).toEqual({ ok: true, total: 30 });
+    expect(checkGive({ giverId: "sam", recipients: recipients(100_000), config, remaining: 0, unlimited: true })).toEqual({ ok: true, total: 100_000 });
+    expect(checkGive({ giverId: "sam", recipients: recipients(100_001), config, remaining: 0, unlimited: true })).toMatchObject({ ok: false, problem: "not_an_option" });
     expect(checkGive({ giverId: "sam", recipients: recipients(10), config: { ...config, pointsEnabled: false }, remaining: 0, unlimited: true })).toMatchObject({
       ok: false,
       problem: "points_off",
@@ -156,7 +159,9 @@ describe("MemoryStore mirrors the super admin rules of create_kudos_with_points(
     const s = store();
     await s.setRole("sam", "super_admin");
     await expect(kudos(s, "sam", [10], ["sam"])).rejects.toThrow(/to yourself/);
-    await expect(kudos(s, "sam", [30])).rejects.toThrow(/allowed amounts/);
+    // Super give: any amount up to the limit; over it is refused.
+    await expect(kudos(s, "sam", [100_001])).rejects.toThrow(/up to 100,000 points per person/);
+    await expect(kudos(s, "sam", [30])).resolves.toMatchObject({ created: true });
     s.settings.pointsEnabled = false;
     await expect(kudos(s, "sam", [10])).rejects.toThrow(/Points are turned off/);
   });

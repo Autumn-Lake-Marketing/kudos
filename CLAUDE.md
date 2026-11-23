@@ -173,6 +173,16 @@ lists, nothing from its "Out of scope".
   own rules, super admins stay unlimited. A member's slash points go without points with
   `ADMINS_ONLY_POINTS_LEFT_OFF_TEXT` (the giving-off behavior); `create_kudos_with_points()` refuses
   them too.
+- Super give: a super admin's Slack form has the presets plus "Or type any amount"
+  (`points_custom`, `number_input`, typed beats preset, `chosenPoints()` / `parseTypedPoints()`,
+  1..`MAX_POINTS_PER_PERSON` = 100,000 per person, inline errors) and the gift card line
+  (`points_value`, `giftCardValueText()`; cents via `centsForPoints()`, the conversion
+  `maxClaim()` uses; none without a point value), redrawn with `views.update`
+  (`kudosModalRedraw()`) on `dispatch_action` from the picker, the typed box (Enter only) and the
+  recipients. `/kudos` `+N` is any amount for them (`parseKudosCommand(…, { anyAmount })`). Who may
+  give a non-preset amount is the counted role on save (`checkGive()` `unlimited`,
+  `prepareKudos()`, `MemoryStore`, `create_kudos_with_points()` in
+  `20261123000100_kudos_super_give.sql`), never the form. Members and admins: unchanged.
 - Gift card codes are sealed with `sealGiftCode()` / read with `openGiftCode()`
   (`src/lib/points/gift-codes.ts`, `KUDOS_GIFT_CODE_KEY`); an unreadable one is never shown or
   sent. CSV exports never include street, postal code or phone.

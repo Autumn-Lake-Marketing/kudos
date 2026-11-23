@@ -326,9 +326,10 @@ A super admin or owner can make any active teammate a **super admin** in **Admin
 to undo, yourself included). A super admin:
 
 - **Can give any number of points.** No allowance or reset period applies, and their own giving
-  switch and the company default don't either. Every other rule stays: points must be on, each
-  amount must be one of the point options, never to yourself, guests can't take part, and a
-  repeated Slack request still saves once. Their points go into the ledger like anyone's.
+  switch and the company default don't either, and the amount can be any whole number up to
+  100,000 per person, not only the point options (see "Super admins: any amount" below). Every
+  other rule stays: points must be on, never to yourself, guests can't take part, and a repeated
+  Slack request still saves once. Their points go into the ledger like anyone's.
 - **Has admin access** to the website, like the allowlist, and is one of the only people who can
   change limits, roles and the giving mode (the role counts only while they're an active
   teammate, not a guest or a bot, signed in with Google under the same email).
@@ -342,6 +343,38 @@ It started as the flag `people_giving_settings.is_super_admin` (migration
 (`20261117000300_kudos_roles_and_giving_mode.sql`) turns that flag into the role. Only super
 admins and owners can change it (row level security and the server action both check). Changing
 the role back brings back the person's own allowance settings.
+
+### Super admins: any amount
+
+In the Slack form (`/kudos` on its own, or **Give kudos** from a message's ⋯ menu) a super admin
+sees the usual point amounts and, under them, **Or type any amount**: any whole number from 1 to
+**100,000 for each person**. If both are filled in, the typed amount counts. 0, a negative number
+or a decimal says "Enter a whole number of points, 1 or more." under the box, and more than
+100,000 says "You can give up to 100,000 points per person."; nothing is sent until it's fixed.
+
+Under the points the form always says what it's worth in gift cards, using the point value from
+**Admin → Settings**:
+
+- nothing chosen: "Each point is $0.10 in gift cards."
+- one person: "1 person × 50 points = 50 points = $5.00 in gift cards (each point is $0.10)."
+- several people: "3 people × 50 points = 150 points = $15.00 in gift cards (each point is $0.10)."
+
+The line updates when they pick an amount, change the people, or type an amount and press
+**Enter**; whatever else they filled in (people, message, template) stays. The preset amounts show
+their dollars too ("+50 points ($5.00)"). Cents are rounded down, the same way the most you can
+claim on a gift card is worked out. With no point value set there is no dollar line.
+
+In `/kudos` text a super admin can write any amount after `+`: `/kudos @alex +37 thanks for the
+launch` gives 37 points (a bare number without `+` stays part of the message, as for everyone).
+`/kudos @alex @sam +37` with no message opens the form with 37 typed in. `+1,500` works too; a
+badly placed comma (`+1,5000`) replies "Write the points as a whole number, like +1500 or +1,500."
+and an amount over 100,000 replies with the limit, with nothing sent.
+
+Members and regular admins see no change: no typed box, no dollar line, only the amounts they can
+afford. The server decides who may give an amount that isn't one of the presets from the
+person's role in the database when the kudos is saved, never from what the form showed; anyone
+else gets "Points can be 10, 25 or 50 per person." and nothing is saved. The posted card, the
+recipient's DM, balances and the prize shop treat a typed amount exactly like a preset.
 
 ## Points and the prize shop
 
@@ -952,6 +985,33 @@ environment variables**, and `vercel.json` turns off automatic Vercel builds for
      of it.
 
 Screenshots (desktop and phone) are in `docs/screenshots/roles-ui/`.
+
+## Super admins: any amount, for staging (Avi)
+
+Super admins can type any number of points in Slack and always see what it's worth in gift
+cards ("Super admins: any amount" above). **No Slack app or manifest change** (the form's live
+updates use the interactivity URL the app already has), **no new environment variables**, and
+`vercel.json` turns off automatic Vercel builds for `feat/kudos-super-give`.
+
+1. **Database first.** In the staging Supabase **SQL Editor**, run
+   `20261123000100_kudos_super_give.sql` (live name `kudos_super_give`), after
+   `20261122000100_kudos_prize_order.sql`. It only replaces `create_kudos_with_points()` so a
+   super admin's amount can be any whole number up to 100,000 per person (everyone else still
+   only the presets). It changes no rows and is safe to run twice. (Until it runs, a super
+   admin's typed amount is refused with "Points must be one of the allowed amounts".)
+2. **Then the code:** merge this branch into the Phase 1 branch so staging redeploys with it.
+3. **Try it** as a super admin, with the point value at $0.10:
+   - `/kudos` on its own: under the amounts, "Or type any amount" and "Each point is $0.10 in
+     gift cards." Pick two people and **+50 points ($5.00)**: "2 people × 50 points = 100 points
+     = $10.00 in gift cards (each point is $0.10)." Type 37 and press Enter: the line says 74
+     points = $7.40, and the message you wrote is still there. Send: both get 37 points.
+   - Type 0 or 200000 and Send: the error shows under the box and nothing is sent.
+   - `/kudos @someone +37 thanks`: sent with 37 points.
+   - As a member (not a super admin): the form looks as before, and `/kudos @someone +37 pts`
+     says "Points can be 10, 25 or 50 per person."
+
+Screenshots of the form (mock, rendered from the real view JSON) are in
+`docs/screenshots/super-give/`.
 
 ## Update the Slack app (Avi)
 

@@ -166,6 +166,47 @@ export function optionsPhrase(options: readonly number[]): string {
 export const GIVING_OFF_MESSAGE = "Giving points isn't turned on for you, so kudos can't carry points. Send it without points.";
 
 /**
+ * Super admins may give any whole number of points, not only the presets, up to this many per
+ * person in one kudos (so a typo can't create millions of points). create_kudos_with_points()
+ * has the same limit.
+ */
+export const MAX_POINTS_PER_PERSON = 100_000;
+
+/** "You can give up to 100,000 points per person." */
+export const OVER_MAX_POINTS_TEXT = `You can give up to ${MAX_POINTS_PER_PERSON.toLocaleString("en-US")} points per person.`;
+/** A super admin's `/kudos +N` with a badly placed comma ("+1,5000"). */
+export const POINTS_FORMAT_TEXT = "Write the points as a whole number, like +1500 or +1,500.";
+/** A typed amount that isn't a whole number of 1 or more. */
+export const WHOLE_POINTS_TEXT = "Enter a whole number of points, 1 or more.";
+
+/** One of the company's preset amounts (0, "no points", always is). */
+export function isPresetAmount(amount: number, options: readonly number[]): boolean {
+  return amount === 0 || options.includes(amount);
+}
+
+/** Not one of the presets: the message a member or admin gets for it. */
+export function notAnOptionText(options: readonly number[]): string {
+  return `Points can be ${optionsPhrase(options)} per person.`;
+}
+
+/**
+ * A typed points amount ("37", " 1500 "): empty = none typed (null), a whole number from 1 to
+ * MAX_POINTS_PER_PERSON = that amount, anything else (0, negative, decimals, letters, too big)
+ * = why not. Who may use a typed amount at all is decided on the server (checkGive()).
+ */
+export function parseTypedPoints(raw: string | null | undefined): { ok: true; amount: number | null } | { ok: false; message: string } {
+  const text = (raw ?? "").trim();
+  if (!text) return { ok: true, amount: null };
+  if (!/^\d+$/.test(text)) return { ok: false, message: WHOLE_POINTS_TEXT };
+  const digits = text.replace(/^0+/, "");
+  if (digits.length > String(MAX_POINTS_PER_PERSON).length) return { ok: false, message: OVER_MAX_POINTS_TEXT };
+  const amount = Number(text);
+  if (amount < 1) return { ok: false, message: WHOLE_POINTS_TEXT };
+  if (amount > MAX_POINTS_PER_PERSON) return { ok: false, message: OVER_MAX_POINTS_TEXT };
+  return { ok: true, amount };
+}
+
+/**
  * Can `giverId` attach these per-recipient points? Plain kudos (all zero) always pass, even
  * with points turned off or giving off for them. `remaining` is the giver's allowance left in
  * the current window (`period`, monthly if left out); `canGive` is their giving switch (on if
@@ -189,12 +230,15 @@ export function checkGive(input: {
     return { ok: false, problem: "points_off", message: "Points are turned off right now, so kudos can't carry points. Send it without points." };
   }
   if (input.canGive === false && !input.unlimited) return { ok: false, problem: "giving_off", message: GIVING_OFF_MESSAGE };
-  if (input.recipients.some((r) => !Number.isInteger(r.amount) || r.amount < 0 || (r.amount > 0 && !input.config.pointOptions.includes(r.amount)))) {
-    return {
-      ok: false,
-      problem: "not_an_option",
-      message: `Points can be ${optionsPhrase(input.config.pointOptions)} per person.`,
-    };
+  if (input.recipients.some((r) => !Number.isInteger(r.amount) || r.amount < 0)) {
+    return { ok: false, problem: "not_an_option", message: WHOLE_POINTS_TEXT };
+  }
+  // A super admin (their counted role, read from the database) may give any whole number up to
+  // the limit; everyone else only the presets.
+  if (input.unlimited) {
+    if (input.recipients.some((r) => r.amount > MAX_POINTS_PER_PERSON)) return { ok: false, problem: "not_an_option", message: OVER_MAX_POINTS_TEXT };
+  } else if (input.recipients.some((r) => !isPresetAmount(r.amount, input.config.pointOptions))) {
+    return { ok: false, problem: "not_an_option", message: notAnOptionText(input.config.pointOptions) };
   }
   if (!input.unlimited && total > input.remaining) {
     return {

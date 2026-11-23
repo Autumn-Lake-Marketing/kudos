@@ -126,6 +126,12 @@
     `authenticated` and `service_role`) takes exactly the unarchived prize ids, each once, locks
     every prize row `for no key update`, numbers them in that order and the archived ones after,
     or changes nothing. Keeps every row; safe to run twice.
+  - Super give (super admins type any amount in Slack), **repo file only, not applied anywhere
+    yet**, after the prize order file: `20261123000100_kudos_super_give.sql`. Replaces only
+    `create_kudos_with_points()` (same signature, security invoker, service role only, as
+    before): a counted super admin (active, non-guest, non-bot, role read under the giver's
+    `for no key update` lock) may give any whole number from 1 to 100,000 per person; admins
+    and members still only the preset `point_options`. Changes no rows; safe to run twice.
     Every new function is `security definer` with `search_path = ''`, revoked from `public` and
     `anon`, and granted only where it's called from.
 - `seed.sql` — **fake** staging/local data (15 fictional example.com employees, birthdays,

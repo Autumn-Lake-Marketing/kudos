@@ -21,7 +21,8 @@ const MIGRATION = MIGRATIONS.find((m) => m.file.includes("kudos_prize_order"))!;
 describe("prize order migration (static)", () => {
   it("is a new dated kudos_ migration after the others", () => {
     expect(MIGRATION.file).toBe("20261122000100_kudos_prize_order.sql");
-    expect(MIGRATIONS.at(-1)!.file).toBe(MIGRATION.file);
+    // Only the super give migration (20261123…, which doesn't touch prizes) comes after it.
+    expect(MIGRATIONS.map((m) => m.file).filter((f) => f > MIGRATION.file)).toEqual(["20261123000100_kudos_super_give.sql"]);
   });
 
   it("never deletes rows; the reorder function is not open to anon and locks the prize rows", () => {

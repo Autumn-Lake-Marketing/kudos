@@ -383,6 +383,7 @@ describe("readKudosModal", () => {
       message: "Latest",
       messageBlockId: "message_2",
       points: 10,
+      typedPoints: null,
     });
   });
 

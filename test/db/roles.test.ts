@@ -33,8 +33,8 @@ describe("roles and giving mode migration (static)", () => {
     expect(MIGRATION.file).toMatch(/^\d{14}_kudos_roles_and_giving_mode\.sql$/);
     const files = MIGRATIONS.map((m) => m.file);
     expect(files.indexOf(MIGRATION.file)).toBeGreaterThan(files.indexOf("20261117000200_kudos_super_admins.sql"));
-    // Later builds add migrations after it (the Slack approvals ones, 20261119…; prize order, 20261122…).
-    expect(files.filter((f) => f > MIGRATION.file).every((f) => /^202611(19|22)\d{6}_kudos_\w+\.sql$/.test(f))).toBe(true);
+    // Later builds add migrations after it (the Slack approvals ones, 20261119…; prize order, 20261122…; super give, 20261123…).
+    expect(files.filter((f) => f > MIGRATION.file).every((f) => /^202611(19|22|23)\d{6}_kudos_\w+\.sql$/.test(f))).toBe(true);
   });
 
   it("is safe to run twice: columns and checks are added only if missing", () => {
@@ -291,7 +291,11 @@ describe("roles and giving mode in Postgres (PGlite)", () => {
       expect(await givenBy(BOSS)).toBe(350);
       // Every other check still applies.
       await expect(give(BOSS, [BOSS], [10])).rejects.toThrow(/yourself/);
-      await expect(give(BOSS, [ALICE], [30])).rejects.toThrow(/allowed amounts/);
+      // Super give (20261123000100): any amount up to 100,000 per person; over it is refused.
+      await expect(give(BOSS, [ALICE], [100001])).rejects.toThrow(/up to 100,000 points per person/);
+      expect(await givenBy(BOSS)).toBe(350);
+      await give(BOSS, [ALICE], [30]);
+      expect(await givenBy(BOSS)).toBe(380);
     });
 
     it("a role counts only for an active, non-guest teammate: an admin who left or is a guest is a member here", async () => {

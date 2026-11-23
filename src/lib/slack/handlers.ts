@@ -16,7 +16,7 @@ import { parseKudosCommand, type ParsedKudosCommand } from "@/lib/kudos/parse";
 import { offeredTemplates } from "@/lib/kudos/templates";
 import { ensurePeople, savePersonFromEvent, slackUserToPerson } from "@/lib/people/sync";
 import { hasAdminRole, periodPhrase } from "@/lib/points/giving";
-import { pointsPhrase } from "@/lib/points/math";
+import { MAX_POINTS_PER_PERSON, OVER_MAX_POINTS_TEXT, POINTS_FORMAT_TEXT, pointsPhrase } from "@/lib/points/math";
 import { givingAllowance, givingFor } from "@/lib/points/service";
 import { slackJson } from "./blockkit";
 import { SlackApiError, type SlackUser } from "./client";
@@ -35,7 +35,20 @@ import type { Block } from "./client";
 import { openRedeemModal, placeFromSlack, PRIZE_SELECT, redrawRedeemModal, submitRedeemModal } from "./redeem";
 import { handleRedemptionButton } from "./redemption-buttons";
 import { isRedeemOpen, pointsReply, prizesReply, redeemButtonPrizeId } from "./shop";
-import { clickedTemplateId, kudosModal, kudosModalAfterTemplate, readKudosModal, type KudosModalView, type ModalPoints } from "./views";
+import {
+  chosenPoints,
+  clickedTemplateId,
+  CUSTOM_POINTS_BLOCK_ID,
+  isPointsLineAction,
+  viewHasBlock,
+  kudosModal,
+  kudosModalAfterTemplate,
+  kudosModalRedraw,
+  POINTS_BLOCK_ID,
+  readKudosModal,
+  type KudosModalView,
+  type ModalPoints,
+} from "./views";
 
 export interface SlackHandlerDeps extends KudosDeps {
   /** Run work after Slack has been answered (Slack expects a reply within 3 seconds). */
@@ -116,16 +129,21 @@ function sentText(prepared: PreparedKudos): string {
   return `:tada: Kudos sent to ${joinNames(prepared.recipients.map(mention))}${pointsSummary(prepared)}! It's posted in <#${prepared.channelId}>.${left}${dropped}`;
 }
 
-/** The giver's allowance for the modal's points picker, or null when points are off (for everyone or for them). */
-async function modalPoints(deps: SlackHandlerDeps, giverSlackId: string): Promise<ModalPoints | null> {
-  const settings = await deps.store.getSettings();
+/** The giver and their effective giving (the store's role and settings), or null with points off or for a guest / outsider. */
+async function giverGiving(deps: SlackHandlerDeps, giverSlackId: string, settings: Settings) {
   if (!settings.pointsEnabled) return null;
   const giver = (await ensurePeople(deps, [giverSlackId])).get(giverSlackId);
   // No picker for a guest or someone from another organization (sending is refused with a reason).
   if (!giver || !giver.id || giver.isGuest) return null;
-  const giving = await givingFor(deps.store, giver.id, settings);
-  if (!giving.canGive) return null;
-  const allowance = await givingAllowance(deps.store, giver.id, giving, new Date(), appTimezone());
+  return { giver, giving: await givingFor(deps.store, giver.id, settings) };
+}
+
+/** The giver's allowance for the modal's points picker, or null when points are off (for everyone or for them). */
+async function modalPoints(deps: SlackHandlerDeps, giverSlackId: string): Promise<ModalPoints | null> {
+  const settings = await deps.store.getSettings();
+  const found = await giverGiving(deps, giverSlackId, settings);
+  if (!found || !found.giving.canGive) return null;
+  const allowance = await givingAllowance(deps.store, found.giver.id, found.giving, new Date(), appTimezone());
   return {
     options: settings.pointOptions,
     unlimited: allowance.unlimited === true,
@@ -133,7 +151,18 @@ async function modalPoints(deps: SlackHandlerDeps, giverSlackId: string): Promis
     allowance: allowance.allowance,
     resetsOn: allowance.resetsOn,
     period: allowance.period,
+    dollarsPerPoint: settings.dollarsPerPoint,
   };
+}
+
+/**
+ * `/kudos` text with a `+N` from a super admin: any amount is points, not only the presets. Only
+ * read when there's a `+digit` in the text. This only decides how the text is read; the save
+ * checks the role again from the database and refuses a non-preset amount from anyone else.
+ */
+async function readsAnyAmount(deps: SlackHandlerDeps, giverSlackId: string, settings: Settings, text: string): Promise<boolean> {
+  if (!/\+\d/.test(text)) return false;
+  return (await giverGiving(deps, giverSlackId, settings))?.giving.unlimited === true;
 }
 
 /**
@@ -258,9 +287,11 @@ async function slashWork(deps: SlackHandlerDeps, params: URLSearchParams): Promi
   const giverSlackId = params.get("user_id") ?? "";
   const triggerId = params.get("trigger_id") ?? "";
   const settings = await deps.store.getSettings();
+  const text = params.get("text") ?? "";
+  const anyAmount = !singlePurpose && (await readsAnyAmount(deps, giverSlackId, settings, text));
   const parsed: ParsedKudosCommand = singlePurpose
     ? { kind: singlePurpose, recipientSlackIds: [], pointsBySlackId: {}, message: "" }
-    : parseKudosCommand(params.get("text") ?? "", settings.pointOptions);
+    : parseKudosCommand(text, settings.pointOptions, { anyAmount });
 
   if (parsed.kind === "help") return { reply: helpText(await helpAudience(deps, giverSlackId, settings)) };
   if (parsed.kind === "prizes") {
@@ -268,6 +299,10 @@ async function slashWork(deps: SlackHandlerDeps, params: URLSearchParams): Promi
     return { reply: prizes.text, blocks: prizes.blocks };
   }
   if (parsed.kind === "balance") return { reply: await pointsReply(deps, giverSlackId, parsed.kind) };
+
+  // A super admin's amount that is badly written or over the limit is refused now, before the form opens or anything is saved.
+  if (anyAmount && Object.values(parsed.pointsBySlackId).some((n) => Number.isNaN(n))) return { reply: POINTS_FORMAT_TEXT };
+  if (anyAmount && Object.values(parsed.pointsBySlackId).some((n) => n > MAX_POINTS_PER_PERSON)) return { reply: OVER_MAX_POINTS_TEXT };
 
   // Not enough to send yet: open the form with whatever we understood.
   if (parsed.recipientSlackIds.length === 0 || !parsed.message) {
@@ -369,6 +404,26 @@ async function updateFormForTemplate(deps: SlackHandlerDeps, userId: string, vie
   }
 }
 
+/**
+ * A super admin changed the points (the picker, the typed amount after Enter) or the people:
+ * answered at once, then the form is redrawn with views.update so the gift card line shows the
+ * new total. Everything they entered is kept (each input keeps its block_id); the points come
+ * from the store again. If the form changed in the meantime (hash_conflict), this one is dropped,
+ * as template redraws are: sending it without the hash could undo a newer redraw (a template's
+ * new message box). The line names the amount and people it was worked out for, and the next
+ * change redraws it.
+ */
+async function updateFormForPoints(deps: SlackHandlerDeps, userId: string, view: KudosModalView & { id: string }) {
+  const templates = await deps.store.listTemplates();
+  const updated = kudosModalRedraw(view, templates, await modalPoints(deps, userId));
+  try {
+    await deps.slack.updateView({ viewId: view.id, hash: view.hash, view: updated });
+  } catch (error) {
+    if (error instanceof SlackApiError && error.code === "hash_conflict") return;
+    throw error;
+  }
+}
+
 /** POST /api/slack/interactions (already signature-verified). */
 export async function handleInteraction(deps: SlackHandlerDeps, payload: InteractionPayload): Promise<Response> {
   const startedAt = Date.now();
@@ -391,9 +446,11 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
 
   if (payload.type === "block_actions" && payload.view?.callback_id === KUDOS_MODAL_CALLBACK_ID) {
     const view = payload.view;
-    const templateId = clickedTemplateId(payload.actions?.[0] ?? {});
+    const action = payload.actions?.[0] ?? {};
+    const templateId = clickedTemplateId(action);
     // Answer Slack right away; the redraw happens after the response.
     if (templateId && view.id && userId) deps.defer(() => updateFormForTemplate(deps, userId, { ...view, id: view.id! }, templateId));
+    else if (isPointsLineAction(action) && view.id && userId) deps.defer(() => updateFormForPoints(deps, userId, { ...view, id: view.id! }));
     return ack();
   }
 
@@ -428,6 +485,13 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
     const slackRequestKey = payload.view.id || null;
     const view = payload.view;
     const answers = readKudosModal(view);
+    // A typed amount wins over the preset; one that isn't a whole number from 1 to the limit is
+    // an inline error on its box, before anything is read or saved.
+    const chosen = chosenPoints(answers);
+    if (!chosen.ok) {
+      const blockId = viewHasBlock(view, chosen.blockId) ? chosen.blockId : POINTS_BLOCK_ID;
+      return Response.json({ response_action: "errors", errors: { [blockId]: chosen.error } });
+    }
     // Null: a repeat of a modal already saved (it just closes).
     const work = (async (): Promise<SendOutcome | null> => {
       if (slackRequestKey && (await deps.store.findKudosBySlackRequestKey(slackRequestKey))) return null;
@@ -443,8 +507,10 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
         message: escapeMrkdwn(answers.message),
         source: answers.metadata.source,
         contextPermalink,
-        // The modal's picker is "points for each person".
-        pointsBySlackId: Object.fromEntries(answers.recipientSlackIds.map((id) => [id, answers.points])),
+        // The modal's picker (or a super admin's typed amount) is "points for each person". Only a
+        // super admin's role, read again on save, lets an amount that isn't a preset through.
+        pointsBySlackId: Object.fromEntries(answers.recipientSlackIds.map((id) => [id, chosen.points])),
+        typedPoints: chosen.typed,
         slackRequestKey,
       });
     })();
@@ -468,8 +534,16 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
     const outcome = answer.result;
     if (!outcome) return ack();
     if (!outcome.ok) {
-      // The message box's block_id changes when a template fills it (message_<n>).
-      const blockId = outcome.field === "message" ? answers.messageBlockId : outcome.field;
+      // The message box's block_id changes when a template fills it (message_<n>); a points
+      // problem with a typed amount goes on the typed box.
+      const blockId =
+        outcome.field === "message"
+          ? answers.messageBlockId
+          : outcome.field === "points"
+            ? chosen.typed && viewHasBlock(view, CUSTOM_POINTS_BLOCK_ID)
+              ? CUSTOM_POINTS_BLOCK_ID
+              : POINTS_BLOCK_ID
+            : outcome.field;
       return Response.json({ response_action: "errors", errors: { [blockId]: outcome.error } });
     }
     if (outcome.kudos.created) deferAnnounce(deps, outcome.prepared, outcome.kudos, dm);

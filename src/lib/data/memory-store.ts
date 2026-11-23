@@ -18,7 +18,7 @@ import type {
 import { formatDenomination, variantLabel } from "@/lib/points/catalogue";
 import { openGiftCode, sealGiftCode } from "@/lib/points/gift-codes";
 import { allowanceWindow, countedGiving, countedRole, effectiveGiving, isKudosRole, periodPhrase } from "@/lib/points/giving";
-import { allowanceUsed, balanceOf, leaderboard } from "@/lib/points/math";
+import { allowanceUsed, balanceOf, leaderboard, MAX_POINTS_PER_PERSON, OVER_MAX_POINTS_TEXT } from "@/lib/points/math";
 import { AMOUNT_FORMAT_MESSAGE, amountLabel, amountProblem, checkAnswers, isAnyAmount, pointsForAmount, questionsOf } from "@/lib/points/amounts";
 import { planTransition, redeemsInOneStep, STATUS_TIMESTAMP } from "@/lib/points/redemptions";
 import type { FakeData } from "@/lib/seed/fake-data";
@@ -485,16 +485,19 @@ export class MemoryStore implements KudosStore {
     const total = points.reduce((n, a) => n + a, 0);
     if (total > 0) {
       if (!this.settings.pointsEnabled) throw new PointsRuleError("Points are turned off, so kudos cannot carry points right now");
-      if (points.some((a) => a > 0 && !this.settings.pointOptions.includes(a))) {
-        throw new PointsRuleError(`Points must be one of the allowed amounts (${this.settings.pointOptions.join(", ")})`);
-      }
       const giver = this.people.find((p) => p.id === input.giverId);
       if (!giver) throw new PointsRuleError("Unknown giver");
       const own = this.giving.get(input.giverId);
       // Mirrors create_kudos_with_points(): the role counts only for an active, non-guest, non-bot
-      // teammate. A super admin: no switch, allowance or window. Admin-only point giving: members
-      // are refused; admins keep their switch and allowance.
+      // teammate. A super admin: any whole number up to the limit, no switch, allowance or window.
+      // Everyone else: only the preset amounts. Admin-only point giving: members are refused;
+      // admins keep their switch and allowance.
       const role = countedRole(giver, own);
+      if (role === "super_admin") {
+        if (points.some((a) => a > MAX_POINTS_PER_PERSON)) throw new PointsRuleError(OVER_MAX_POINTS_TEXT.replace(/\.$/, ""));
+      } else if (points.some((a) => a > 0 && !this.settings.pointOptions.includes(a))) {
+        throw new PointsRuleError(`Points must be one of the allowed amounts (${this.settings.pointOptions.join(", ")})`);
+      }
       if (role !== "super_admin") {
         if (this.settings.givingMode === "admins_only" && role !== "admin") {
           throw new PointsRuleError("Only admins can give points right now, so kudos cannot carry points. Send it without points");

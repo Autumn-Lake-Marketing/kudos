@@ -1,6 +1,8 @@
 import type { AllowancePeriod, KudosSource, MessageTemplate } from "@/lib/domain/types";
 import { MAX_MESSAGE_LENGTH, applyTemplate, capText, offeredTemplates } from "@/lib/kudos/templates";
+import { centsForPoints, moneyText, rateText } from "@/lib/points/amounts";
 import { periodPhrase, UNLIMITED_GIVING_TEXT } from "@/lib/points/giving";
+import { isPresetAmount, MAX_POINTS_PER_PERSON, parseTypedPoints } from "@/lib/points/math";
 import { formatCalendarDate, type CalendarDate } from "@/lib/time/zoned";
 import type { Block } from "./client";
 import { KUDOS_MODAL_CALLBACK_ID } from "./ids";
@@ -18,6 +20,13 @@ export const TEMPLATES_BLOCK_ID = "templates";
 export const TEMPLATE_ACTION_PREFIX = "template:";
 export const TEMPLATE_MORE_ACTION_ID = "template_more";
 export const TEMPLATES_HINT = "Start from a template (optional). You can edit it after.";
+
+/** The points picker (presets), a super admin's typed amount under it, and the gift card line. */
+export const POINTS_BLOCK_ID = "points";
+export const CUSTOM_POINTS_BLOCK_ID = "points_custom";
+export const POINTS_VALUE_BLOCK_ID = "points_value";
+export const RECIPIENTS_BLOCK_ID = "recipients";
+export const CUSTOM_POINTS_LABEL = "Or type any amount";
 
 /** State carried through the modal (Slack limits private_metadata to 3000 chars). */
 export interface KudosModalMetadata {
@@ -37,8 +46,10 @@ export interface KudosModalMetadata {
 export interface KudosModalInitial {
   recipientSlackIds?: string[];
   message?: string;
-  /** Points for each person. */
+  /** Points for each person (a preset; for a super admin, any other amount goes in the typed field). */
   points?: number;
+  /** What a super admin typed in "Or type any amount" (kept as typed through a redraw). */
+  typedPoints?: string;
 }
 
 /** The message box's block_id for a revision (0 keeps the original `message`, so open forms still submit). */
@@ -57,19 +68,55 @@ export interface ModalPoints {
   resetsOn: CalendarDate | null;
   /** Monthly if left out. */
   period?: AllowancePeriod;
+  /**
+   * The point value (settings.dollarsPerPoint), for a super admin's gift card line and dollar
+   * labels; 0 or left out = no point value set, so no dollars are shown.
+   */
+  dollarsPerPoint?: number;
 }
 
-function pointsOption(n: number) {
-  return { text: plain(n === 0 ? "No points" : `+${n} points`), value: String(n) };
+/** A point value is set, so dollars can be shown. */
+function hasPointValue(dollarsPerPoint: number | undefined): boolean {
+  return centsForPoints(1, dollarsPerPoint ?? 0) !== null;
+}
+
+/** "+50 points", or with a point value "+50 points ($5.00)" (well within Slack's 75 characters). */
+function pointsOption(n: number, dollarsPerPoint = 0) {
+  if (n === 0) return { text: plain("No points"), value: "0" };
+  const cents = dollarsPerPoint > 0 ? centsForPoints(n, dollarsPerPoint) : null;
+  return { text: plain(`+${n} points${cents === null ? "" : ` (${moneyText(cents)})`}`), value: String(n) };
+}
+
+const pointsWord = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "point" : "points"}`;
+
+/**
+ * What the chosen amount is worth in gift cards, for a super admin's form: "50 points = $5.00 in
+ * gift cards (each point is $0.10)." with nobody picked, "1 person × 50 points = 50 points = …" or
+ * "3 people × 50 points = 150 points = $15.00 in gift cards (each point is $0.10)." Nothing chosen: just the rate. No point value:
+ * null (no line). Cents are whole and rounded down, as maxClaim() rounds.
+ */
+export function giftCardValueText(perPerson: number | null, people: number, dollarsPerPoint: number): string | null {
+  if (!hasPointValue(dollarsPerPoint)) return null;
+  const rate = rateText(dollarsPerPoint);
+  if (!perPerson || perPerson <= 0) return `Each point is ${rate} in gift cards.`;
+  const count = Math.max(0, people);
+  const total = perPerson * Math.max(1, count);
+  const amount = `${pointsWord(total)} = ${moneyText(centsForPoints(total, dollarsPerPoint)!)} in gift cards (each point is ${rate}).`;
+  // Nobody picked yet: just the amount. Otherwise the people too (one included), so a line that is
+  // one change behind (a redraw lost to hash_conflict) says who it was worked out for.
+  return count > 0 ? `${count} ${count === 1 ? "person" : "people"} × ${pointsWord(perPerson)} = ${amount}` : amount;
 }
 
 /**
  * Only amounts they can still afford for one person (every amount for a super admin); the total
  * is checked again on submit.
  */
-function pointsBlock(points: ModalPoints, initial: number | undefined): Block {
+function pointsBlock(points: ModalPoints, initial: number | undefined, live: boolean): Block {
   const affordable = points.options.filter((n) => n === 0 || points.unlimited || n <= points.remaining);
-  const options = (affordable.includes(0) ? affordable : [0, ...affordable]).map(pointsOption);
+  // Dollar labels only for a super admin (Avi's note); members and admins see "+50 points".
+  const rate = points.unlimited && hasPointValue(points.dollarsPerPoint) ? points.dollarsPerPoint! : 0;
+  const option = (n: number) => pointsOption(n, rate);
+  const options = (affordable.includes(0) ? affordable : [0, ...affordable]).map(option);
   const reset = points.resetsOn ? formatCalendarDate(points.resetsOn) : null;
   const when = periodPhrase(points.period ?? "monthly");
   const select: Record<string, unknown> = {
@@ -77,12 +124,14 @@ function pointsBlock(points: ModalPoints, initial: number | undefined): Block {
     action_id: "value",
     placeholder: plain("No points"),
     options,
-    initial_option: pointsOption(initial !== undefined && affordable.includes(initial) ? initial : 0),
+    initial_option: option(initial !== undefined && affordable.includes(initial) ? initial : 0),
   };
   return {
     type: "input",
-    block_id: "points",
+    block_id: POINTS_BLOCK_ID,
     optional: true,
+    // A super admin's choice redraws the gift card line (views.update).
+    ...(live ? { dispatch_action: true } : {}),
     label: plain("Points for each person"),
     hint: plain(
       points.unlimited
@@ -93,6 +142,68 @@ function pointsBlock(points: ModalPoints, initial: number | undefined): Block {
     ),
     element: select,
   };
+}
+
+/**
+ * A super admin's "Or type any amount" (whole numbers from 1; the limit is checked on submit with
+ * an inline error naming it). Enter redraws the gift card line; a redraw while typing would take
+ * the cursor out of the box, so it isn't sent on each character.
+ */
+function customPointsBlock(typed: string | undefined, live: boolean): Block {
+  const element: Record<string, unknown> = {
+    type: "number_input",
+    action_id: "value",
+    is_decimal_allowed: false,
+    min_value: "1",
+    placeholder: plain("Any whole number"),
+  };
+  // Only a valid amount goes back in as the box's value (Slack keeps whatever is in it anyway).
+  const valid = parseTypedPoints(typed);
+  if (valid.ok && valid.amount !== null) element.initial_value = String(valid.amount);
+  if (live) element.dispatch_action_config = { trigger_actions_on: ["on_enter_pressed"] };
+  const limit = `Up to ${MAX_POINTS_PER_PERSON.toLocaleString("en-US")} for each person. If you fill in both, this one counts.`;
+  return {
+    type: "input",
+    block_id: CUSTOM_POINTS_BLOCK_ID,
+    optional: true,
+    ...(live ? { dispatch_action: true } : {}),
+    label: plain(CUSTOM_POINTS_LABEL),
+    hint: plain(live ? `${limit} Press Enter to see what it's worth.` : limit),
+    element,
+  };
+}
+
+/**
+ * The amount for each person the form shows: a valid typed amount wins over the preset; a typed
+ * amount that isn't valid shows no amount (just the rate). 0 = none.
+ */
+function shownAmount(preset: number | undefined, typed: string | undefined): number {
+  const parsed = parseTypedPoints(typed);
+  if (!parsed.ok) return 0;
+  return parsed.amount ?? (preset && preset > 0 ? preset : 0);
+}
+
+/** The points section: the picker; for a super admin also the typed amount and the gift card line. */
+function pointsBlocks(points: ModalPoints, initial: KudosModalInitial): Block[] {
+  if (!points.unlimited) return [pointsBlock(points, initial.points, false)];
+  // A preset goes in the picker; any other amount (e.g. `/kudos @a +37` with no message) is typed.
+  let { points: preset, typedPoints: typed } = initial;
+  if (typed === undefined && preset !== undefined && preset > 0 && !isPresetAmount(preset, points.options)) {
+    typed = String(preset);
+    preset = 0;
+  }
+  const people = Math.min(initial.recipientSlackIds?.length ?? 0, MAX_RECIPIENTS);
+  const line = giftCardValueText(shownAmount(preset, typed), people, points.dollarsPerPoint ?? 0);
+  // Live redraws only when there is a line to keep current (no point value: no line).
+  const live = line !== null;
+  const blocks: Block[] = [pointsBlock(points, preset, live), customPointsBlock(typed, live)];
+  if (line) blocks.push({ type: "context", block_id: POINTS_VALUE_BLOCK_ID, elements: [{ type: "plain_text", text: line, emoji: true }] });
+  return blocks;
+}
+
+/** A super admin's form redraws its gift card line when the people change too ("3 people × …"). */
+function liveRecipients(points: ModalPoints | null): boolean {
+  return Boolean(points?.unlimited && hasPointValue(points.dollarsPerPoint));
 }
 
 function plain(text: string) {
@@ -169,11 +280,17 @@ export function kudosModal(
   if (initial.message) message.initial_value = capText(initial.message);
 
   const blocks: Block[] = [
-    { type: "input", block_id: "recipients", label: plain("Who are you recognizing?"), element: recipients },
+    {
+      type: "input",
+      block_id: RECIPIENTS_BLOCK_ID,
+      ...(liveRecipients(points) ? { dispatch_action: true } : {}),
+      label: plain("Who are you recognizing?"),
+      element: recipients,
+    },
     ...templateBlocks(templates, metadata.templateId),
     { type: "input", block_id: messageBlockId(metadata.rev), label: plain("Your message"), element: message },
   ];
-  if (points) blocks.push(pointsBlock(points, initial.points));
+  if (points) blocks.push(...pointsBlocks(points, initial));
   if (metadata.source === "message_shortcut") {
     blocks.push({ type: "context", elements: [{ type: "mrkdwn", text: "We'll link the message you're recognizing them for." }] });
   }
@@ -198,6 +315,14 @@ export interface KudosModalView {
   callback_id?: string;
   private_metadata?: string;
   state?: { values?: Record<string, Record<string, StateAnswer>> };
+  /** The view's blocks (Slack sends them with view_submission). */
+  blocks?: { block_id?: string }[];
+}
+
+/** Does the submitted view have this block? (Slack only shows an inline error on a block it has.) Without blocks, the state says. */
+export function viewHasBlock(view: KudosModalView, blockId: string): boolean {
+  if (Array.isArray(view.blocks)) return view.blocks.some((b) => b?.block_id === blockId);
+  return blockId in (view.state?.values ?? {});
 }
 
 function readMetadata(view: KudosModalView): KudosModalMetadata {
@@ -238,7 +363,10 @@ export interface KudosModalAnswers {
   message: string;
   /** Where to show a message error (the box's current block_id). */
   messageBlockId: string;
+  /** The preset picked (0 = none). */
   points: number;
+  /** What was typed in "Or type any amount" (trimmed), or null when it's empty or not in the form. */
+  typedPoints: string | null;
 }
 
 /** Pull the user's answers out of a view_submission (or block_actions) payload. */
@@ -252,8 +380,43 @@ export function readKudosModal(view: KudosModalView): KudosModalAnswers {
     templateId: metadata.templateId ?? null,
     message: state[messageBlock]?.value?.value ?? "",
     messageBlockId: messageBlock,
-    points: Number.parseInt(state.points?.value?.selected_option?.value ?? "0", 10) || 0,
+    points: Number.parseInt(state[POINTS_BLOCK_ID]?.value?.selected_option?.value ?? "0", 10) || 0,
+    typedPoints: state[CUSTOM_POINTS_BLOCK_ID]?.value?.value?.trim() || null,
   };
+}
+
+/**
+ * The points for each person a submitted form asks for: the typed amount when one is filled in
+ * (it beats the preset), else the preset. A typed amount that isn't a whole number from 1 to the
+ * limit is an inline error on its box. Whether this person may give it at all (a typed or
+ * non-preset amount is for super admins only) is decided on the server, from the database role.
+ */
+export function chosenPoints(answers: Pick<KudosModalAnswers, "points" | "typedPoints">): { ok: true; points: number; typed: boolean } | { ok: false; blockId: string; error: string } {
+  const typed = parseTypedPoints(answers.typedPoints);
+  if (!typed.ok) return { ok: false, blockId: CUSTOM_POINTS_BLOCK_ID, error: typed.message };
+  if (typed.amount !== null) return { ok: true, points: typed.amount, typed: true };
+  return { ok: true, points: answers.points, typed: false };
+}
+
+/** A change in the form that redraws a super admin's gift card line (the picker, the typed amount, the people). */
+export function isPointsLineAction(action: { block_id?: string }): boolean {
+  return action.block_id === POINTS_BLOCK_ID || action.block_id === CUSTOM_POINTS_BLOCK_ID || action.block_id === RECIPIENTS_BLOCK_ID;
+}
+
+/**
+ * The same form again with everything the person entered (recipients, message, template, the
+ * preset and the typed amount) carried over from `view.state`, every input keeping its block_id
+ * so Slack keeps what's in it, and the gift card line worked out again. `points` comes from the
+ * server (re-read for this person), never from the payload.
+ */
+export function kudosModalRedraw(view: KudosModalView, templates: MessageTemplate[], points: ModalPoints | null): Block {
+  const answers = readKudosModal(view);
+  return kudosModal(
+    templates,
+    answers.metadata,
+    { recipientSlackIds: answers.recipientSlackIds, message: answers.message, points: answers.points, typedPoints: answers.typedPoints ?? undefined },
+    points,
+  );
 }
 
 /** The template a block_actions click picked (a button, or the "More templates…" select). */
@@ -291,7 +454,7 @@ export function kudosModalAfterTemplate(
   return kudosModal(
     templates,
     metadata,
-    { recipientSlackIds: answers.recipientSlackIds, message, points: answers.points },
+    { recipientSlackIds: answers.recipientSlackIds, message, points: answers.points, typedPoints: answers.typedPoints ?? undefined },
     points,
   );
 }

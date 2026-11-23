@@ -26,16 +26,25 @@ const SEPARATOR_BEFORE_MENTION = /^(?:\s|,|&amp;|\band\b)*(?=<@)/i;
 const LEADING_PUNCTUATION = /^[\s:,\-–—]+/;
 // "+25", "+25 pts", "+25 points", ending at a space, comma, colon or the end ("+25%" is text).
 const POINTS = /^\s*\+(\d{1,6})(\s*(?:pts?|points?)\b)?(?=[\s,:;]|$)/i;
+// A super admin's: every digit, so a typo past the limit (`+1000000`) is refused, not message text.
+// The whole run of digits and commas ("+1,500"), ending at a space, a comma that isn't followed
+// by a digit ("+25, thanks"), a colon or the end. So "+100,000" is never read as 100 points, and a
+// badly placed comma ("+1,5000", "+15,00") is never read as its first part.
+const ANY_POINTS = /^\s*\+(\d+(?:,\d+)*)(\s*(?:pts?|points?)\b)?(?=[\s:;]|,(?!\d)|$)/i;
+const WHOLE_OR_THOUSANDS = /^(?:\d+|\d{1,3}(?:,\d{3})+)$/;
 
 /**
  * A `+N` is points when it says so (`+30 pts`) or when N is one of the configured amounts
  * (`+25`). Anything else, like "+1 for the demo", stays in the message, as it did in Phase 1.
+ * For a super admin (`anyAmount`) every `+N` of 1 or more is points: they may give any amount.
  */
-function readPoints(rest: string, options: readonly number[]): { amount: number; length: number } | null {
-  const m = POINTS.exec(rest);
+function readPoints(rest: string, options: readonly number[], anyAmount: boolean): { amount: number; length: number } | null {
+  const m = (anyAmount ? ANY_POINTS : POINTS).exec(rest);
   if (!m) return null;
-  const amount = Number(m[1]);
-  if (!m[2] && !(amount > 0 && options.includes(amount))) return null;
+  // A super admin's badly placed comma is NaN: refused with a reason, never read as a smaller amount.
+  if (anyAmount && !WHOLE_OR_THOUSANDS.test(m[1]!)) return { amount: Number.NaN, length: m[0].length };
+  const amount = Number(m[1]!.replace(/,/g, ""));
+  if (!m[2] && !(amount > 0 && (anyAmount || options.includes(amount)))) return null;
   return { amount, length: m[0].length };
 }
 const SUBCOMMANDS: Record<string, CommandKind> = { help: "help", "?": "help", balance: "balance", prizes: "prizes" };
@@ -44,8 +53,14 @@ const SUBCOMMANDS: Record<string, CommandKind> = { help: "help", "?": "help", ba
  * Parses `/kudos @person [+N] [@person [+N]…] message`.
  * Recipients are the mentions at the start; mentions later in the message stay in the message.
  * `pointOptions` are the admin's point amounts (they decide what a bare `+N` means).
+ * `anyAmount`: the giver is a super admin, so any `+N` is points (the server checks the role
+ * again and refuses an amount that isn't a preset from anyone else, or one over the limit).
  */
-export function parseKudosCommand(text: string, pointOptions: readonly number[] = DEFAULT_POINT_OPTIONS): ParsedKudosCommand {
+export function parseKudosCommand(
+  text: string,
+  pointOptions: readonly number[] = DEFAULT_POINT_OPTIONS,
+  { anyAmount = false }: { anyAmount?: boolean } = {},
+): ParsedKudosCommand {
   let rest = text.trim();
   const empty: ParsedKudosCommand = { kind: "kudos", recipientSlackIds: [], pointsBySlackId: {}, message: "" };
   const sub = SUBCOMMANDS[rest.toLowerCase()];
@@ -61,7 +76,7 @@ export function parseKudosCommand(text: string, pointOptions: readonly number[] 
     const isNew = !recipients.includes(id);
     if (isNew) recipients.push(id);
     rest = rest.slice(m[0].length);
-    const points = readPoints(rest, pointOptions);
+    const points = readPoints(rest, pointOptions, anyAmount);
     if (points) rest = rest.slice(points.length);
     const sep = SEPARATOR_BEFORE_MENTION.exec(rest);
     if (!sep) {
