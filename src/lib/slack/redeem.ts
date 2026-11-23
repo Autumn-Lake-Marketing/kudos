@@ -150,7 +150,8 @@ export function nothingToRedeemModal(): Block {
 
 /**
  * The redeem modal, with `selected` (a prize id) picked, or none yet. Slack's select holds 100
- * options: the first 100 (cheapest first), with a picked prize past them moved to the top.
+ * options: the first 100 in the admins' order (Admin > Prizes), with a picked prize past them
+ * moved to the top.
  */
 export function redeemModal(ctx: ModalContext, selected: string | null): Block {
   if (ctx.prizes.length === 0) return nothingToRedeemModal();

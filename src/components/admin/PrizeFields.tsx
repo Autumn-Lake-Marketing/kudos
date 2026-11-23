@@ -278,11 +278,6 @@ function Fields({
           <label className="check full">
             <input type="checkbox" name="isPublished" defaultChecked={prize?.isPublished ?? true} /> Show in shop
           </label>
-          <label className="field">
-            <span>Order</span>
-            <input name="sortOrder" inputMode="numeric" defaultValue={prize?.sortOrder ?? 10} aria-describedby="sort-order-hint" />
-            <span id="sort-order-hint" className="muted small">Lower comes first.</span>
-          </label>
         </div>
       </fieldset>
     </>

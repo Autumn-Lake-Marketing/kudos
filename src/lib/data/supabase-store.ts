@@ -443,7 +443,8 @@ function prizeColumns(p: PrizeInput) {
     point_cost: p.pointCost,
     stock: p.stock,
     is_published: p.isPublished,
-    sort_order: p.sortOrder,
+    // Left out: a new prize goes to the end, an edit keeps its place (save_prize()).
+    ...(typeof p.sortOrder === "number" ? { sort_order: p.sortOrder } : {}),
     // Left out = keep what's saved (save_prize() only sets the keys it's given).
     ...(p.amountMode !== undefined ? { amount_mode: p.amountMode } : {}),
     ...(p.amountMinCents !== undefined ? { amount_min_cents: p.amountMinCents } : {}),
@@ -1105,6 +1106,10 @@ export class SupabaseStore implements KudosStore {
     if (flags.isPublished !== undefined) patch.is_published = flags.isPublished;
     if (flags.isArchived !== undefined) patch.is_archived = flags.isArchived;
     check(await this.db.from("prizes").update(patch).eq("id", id).select("id").single(), "update prize");
+  }
+
+  async reorderPrizes(ids: readonly string[]) {
+    rpcResult<number>(await this.db.rpc("kudos_reorder_prizes", { p_ids: ids }), "reorder prizes");
   }
 
   async addPrizeImage(prizeId: string, image: PrizeImageInput) {

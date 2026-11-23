@@ -9,7 +9,7 @@ the fakes). Progress is ticked here after every step.
 ## Steps
 - [x] 1. Setup: worktree, branch and base confirmed (`0ef72b0` = `origin/feat/kudos-phase1`, clean); this checklist; `vercel.json` `git.deploymentEnabled["feat/kudos-roles-ui"] = false` (checked in `test/docs.test.ts`)
 - [x] 2. Max claim: `maxClaim()` in `src/lib/points/amounts.ts` (min(card max, floor(points × rate ÷ 100) cents), integer maths, so 275 points at $0.10 = $27.50; `short` with the points still needed below the card minimum; `null` with no point value), plus `maxClaimHint()` / `overMaxText()` / `shortOfMinText()` / `amountOverBalance()`. Slack redeem modal: hint "You can claim up to $27.50 (card range $5–$500).", the amount prefilled with that max; below the minimum no amount box, "You need N more points for this card." and Review refused on the Reward field; over the max an inline `response_action: errors` on the amount naming the max. Web: the same line on the prize page and checkout, the amount box `type="number"` with `min` / `max` (= the max claim), Review disabled below the minimum, and the server action re-checks (`amountOverBalance()`) before the store's own balance check. Fixed amounts unchanged. Tests: `src/lib/points/max-claim.test.ts` (Avi's case, rounding / odd rates / sub-cent rate, cents, card max lower than the balance, below the minimum, no rate), `test/slack/redeem-modal.test.ts`, `test/custom-amounts.test.ts`
-- [ ] 3. `sort_order` migration + store changes + admin-only reorder action + tests; shop, `/kudos-prizes` and the Slack dropdown follow the order (brief §2)
+- [x] 3. Prize order: migration `20261122000100_kudos_prize_order.sql` (backfills `prizes.sort_order` to 0..n-1 in today's order, archived last; `save_prize()`: no order sent = a new prize goes to the end, an edit keeps its place; `kudos_reorder_prizes(uuid[])`: security invoker under the admins-only RLS + an explicit `is_admin()` check, exactly the unarchived prizes each once or nothing changes, every prize row locked `for no key update`, archived ones renumbered after). `reorderPrizes()` in `MemoryStore` (mirrors it) and `SupabaseStore` (the admin's own store); `reorderPrizesAction(ids)` (`assertAdmin()` first). The prize form's "Order" box is gone (an old form's `sortOrder` is ignored; copies go to the end). `/kudos-prizes` lists in the admins' order (the "closest" hint still picks the cheapest); the shop and the redeem dropdown already used `listPrizes()` order. Tests: `test/db/prize-order.test.ts` (PGlite: backfill, admin / super admin, refusals, member / anon, save_prize order), `test/prize-order.test.ts` (store, action for owner / admin / member / signed out, shop, redeem dropdown, new / edit / copy), `test/slack/shop-notify.test.ts`
 - [ ] 4. Drag-and-drop UI on Admin > Prizes (handle, keyboard, touch, Saved / rollback) (brief §2)
 - [ ] 5. Hide super-only controls and notices for regular admins (People, Points, Settings, nav, admin `/kudos-help`); role rendering tests for both roles (brief §3)
 - [ ] 6. README / PR notes; lint, typecheck, test, build green; screenshots desktop + mobile
@@ -23,5 +23,13 @@ the fakes). Progress is ticked here after every step.
   nothing can be reviewed or placed.
 - **The web amount box is now `type="number"`** (step 0.01) so it can carry `min` / `max`; the
   typed text is still read with `parseAmount()` and the server re-checks everything.
+
+- **`prizes.sort_order` already existed** (since `20261110000100`, set by hand with the prize
+  form's "Order" box). The new migration doesn't add the column again; it backfills a unique order
+  and adds the reorder function. The "Order" box is removed, since drag and drop replaces it.
+- **The reorder runs as the admin (security invoker, RLS) like every other catalogue write**
+  (publish, archive), not through the service role.
+- **Archived prizes keep their relative order after the active ones**, so a restored prize comes
+  back at the end of the list.
 
 ## Needs Avi

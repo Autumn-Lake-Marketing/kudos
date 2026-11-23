@@ -82,7 +82,10 @@ describe("opening the redeem modal", () => {
     expect(reply.text).toContain("*You can redeem:*");
     const buttons = JSON.stringify(reply.blocks.find((b) => b.type === "actions"));
     expect(buttons).toContain(`"action_id":"${REDEEM_OPEN_ACTION_ID}"`);
-    expect(buttons).toContain("Redeem: Pick the next team playlist");
+    // The first prizes in the admins' order (Admin > Prizes), not cheapest first.
+    expect(buttons).toContain("Redeem: Any amount card");
+    expect(buttons).toContain("Redeem: Kudos tee");
+    expect(buttons.indexOf("Redeem: Any amount card")).toBeLessThan(buttons.indexOf("Redeem: Kudos tee"));
     expect(buttons).not.toContain("Team T-shirt");
   });
 
