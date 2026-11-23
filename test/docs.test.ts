@@ -113,6 +113,11 @@ describe("vercel.json crons", () => {
     expect(config.git?.deploymentEnabled?.["feat/kudos-roles-ui"]).toBe(false);
   });
 
+  it("the super give branch never deploys on its own either", () => {
+    const config = JSON.parse(read("vercel.json")) as { git?: { deploymentEnabled?: Record<string, boolean> } };
+    expect(config.git?.deploymentEnabled?.["feat/kudos-super-give"]).toBe(false);
+  });
+
   it("the super admins migration is documented for staging (README, supabase/README.md) and in CLAUDE.md", () => {
     const file = "20261117000200_kudos_super_admins.sql";
     expect(existsSync(path.join(root, "supabase", "migrations", file))).toBe(true);
