@@ -937,7 +937,8 @@ environment variables**, and `vercel.json` turns off automatic Vercel builds for
    `20261122000100_kudos_prize_order.sql` (live name `kudos_prize_order`), after the
    `20261119…` files. It numbers the prizes in today's order (archived last), makes new prizes
    go to the end, and adds `kudos_reorder_prizes()` for the drag and drop. It keeps every row and
-   is safe to run twice. (Until it runs, dragging on Admin → Prizes says it couldn't save.)
+   is safe to run twice. (Run it before the code: until it runs, dragging on Admin → Prizes says
+   it couldn't save, and saving a prize's edit form moves that prize to the top.)
 2. **Then the code:** merge this branch into the Phase 1 branch so staging redeploys with it.
 3. **Try it:**
    - With 275 points at $0.10, open an any-amount card ($5–$500) in Slack (`/kudos-prizes` →
