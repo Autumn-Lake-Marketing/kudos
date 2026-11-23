@@ -94,6 +94,20 @@ describe("vercel.json crons", () => {
     expect(config.git?.deploymentEnabled?.["feat/kudos-giftfix"]).toBe(false);
   });
 
+  it("the prize order migration is documented for staging (README, supabase/README.md) and in CLAUDE.md, with no Slack app change", () => {
+    const file = "20261122000100_kudos_prize_order.sql";
+    expect(existsSync(path.join(root, "supabase", "migrations", file))).toBe(true);
+    const readme = read("README.md");
+    const section = readme.slice(readme.indexOf("## Max claim, prize order and admin views for staging (Avi)"));
+    expect(section.length).toBeLessThan(readme.length);
+    expect(section).toContain(file);
+    expect(section).toContain("No Slack app or manifest change, no new");
+    expect(readme).toContain("### Prize order");
+    expect(read("supabase/README.md")).toContain(file);
+    expect(read("CLAUDE.md")).toContain("kudos_reorder_prizes()");
+    expect(read("CLAUDE.md")).toContain("maxClaim()");
+  });
+
   it("the roles UI branch never deploys on its own either", () => {
     const config = JSON.parse(read("vercel.json")) as { git?: { deploymentEnabled?: Record<string, boolean> } };
     expect(config.git?.deploymentEnabled?.["feat/kudos-roles-ui"]).toBe(false);

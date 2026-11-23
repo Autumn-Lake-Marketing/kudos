@@ -117,6 +117,15 @@
     5. `20261119000500_kudos_low_balance.sql`: `settings.low_balance_threshold` /
        `low_balance_alerted_at` (super admins and owners only, through the same trigger) and
        `kudos_low_balance_check()` (service role; one alert per drop below the threshold).
+  - Prize order (Admin → Prizes drag and drop), **repo file only, not applied anywhere yet**,
+    after the files above: `20261122000100_kudos_prize_order.sql`. Backfills
+    `prizes.sort_order` to 0..n-1 in today's order (sort order, name, id; archived last);
+    `save_prize()` (same signature and grants) puts a new prize with no order at the end and
+    keeps an edited one's place; `kudos_reorder_prizes(uuid[])` (security invoker, so the
+    admins-only RLS on `prizes` applies, plus an explicit `is_admin()` check; granted to
+    `authenticated` and `service_role`) takes exactly the unarchived prize ids, each once, locks
+    every prize row `for no key update`, numbers them in that order and the archived ones after,
+    or changes nothing. Keeps every row; safe to run twice.
     Every new function is `security definer` with `search_path = ''`, revoked from `public` and
     `anon`, and granted only where it's called from.
 - `seed.sql` — **fake** staging/local data (15 fictional example.com employees, birthdays,

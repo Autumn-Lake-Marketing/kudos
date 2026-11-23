@@ -297,8 +297,10 @@ then **Save role** and OK):
   out and the first super admin can be named. They give points by their own row's role like
   everyone else (no unlimited giving unless their row is Super admin).
 
-Regular admins see the limits read-only, with "Only super admins can change point limits.", roles
-without the picker, and no Give points forms. A role counts only for an active teammate who isn't a guest or a bot,
+Regular admins don't see what only super admins can do: no role picker or role legend in People
+(the badges, birthdays and start dates stay), only the **Balances** tab in Points (no Give points
+or Who can give), and in Settings no Point giving, limit fields, Prize requests (approval mode)
+or Reset allowances. There are no "only super admins" notes either. A role counts only for an active teammate who isn't a guest or a bot,
 signed in with Google under the same email; guests, bots and people who left can only be
 members. The role is `people_giving_settings.role`; the database checks the same rules
 (`is_admin()`, `is_super_admin_user()`, row level security and a settings trigger), so the
@@ -503,6 +505,21 @@ a point, $20 is 200 points and $20.05 is 201. The checkout shows the cost and wh
 left as you type, then a review step before it's placed. The server checks the amount again (in
 the range, at most two decimals) and works out the points itself; the Tremendous order is for
 exactly the amount typed.
+
+**How much you can claim.** The most you can claim is the card's maximum or the largest amount
+your points cover (points × point value, in whole cents), whichever is lower: 275 points at $0.10
+on a $5–$500 card is **$27.50**. The prize page, the checkout and the Slack redeem form say "You can
+claim up to $27.50 (card range $5–$500)."; Slack fills the amount in with it. Over it, the amount
+is refused with "You can claim up to $27.50." (inline in Slack); with too few points for the
+card's minimum it says "You need N more points for this card." and there's nothing to review.
+
+### Prize order
+
+Drag prizes by their handle (⠿) on **Admin → Prizes** to change the order. It's saved as soon as
+you drop (a short "Saved" shows; if it can't be saved, the list goes back and says why) and is
+the order of the shop, `/kudos-prizes` and the Slack redeem list. Keyboard: Tab to a handle,
+Space, the arrow keys, Space again (Escape cancels). On a phone, press and drag the handle. New
+prizes and copies go to the end. Any admin can reorder.
 
 ### Approval modes
 
@@ -909,6 +926,31 @@ automatic Vercel builds for `feat/kudos-giftfix`.
    - Decline a request: the requester's DM now arrives, with **Redeem another reward**.
 
 Screenshots (desktop and phone, before and after) are in `docs/screenshots/giftfix/`.
+
+## Max claim, prize order and admin views for staging (Avi)
+
+Three changes from testing PR #14 on staging. **No Slack app or manifest change, no new
+environment variables**, and `vercel.json` turns off automatic Vercel builds for
+`feat/kudos-roles-ui`.
+
+1. **Database first.** In the staging Supabase **SQL Editor**, run
+   `20261122000100_kudos_prize_order.sql` (live name `kudos_prize_order`), after the
+   `20261119…` files. It numbers the prizes in today's order (archived last), makes new prizes
+   go to the end, and adds `kudos_reorder_prizes()` for the drag and drop. It keeps every row and
+   is safe to run twice. (Until it runs, dragging on Admin → Prizes says it couldn't save.)
+2. **Then the code:** merge this branch into the Phase 1 branch so staging redeploys with it.
+3. **Try it:**
+   - With 275 points at $0.10, open an any-amount card ($5–$500) in Slack (`/kudos-prizes` →
+     Redeem): it says "You can claim up to $27.50 (card range $5–$500)." with 27.50 filled in.
+     Type 100 and Review: "You can claim up to $27.50." under the amount. The site says the same.
+   - **Admin → Prizes:** drag a prize up by its handle; "Saved" shows, and the shop and
+     `/kudos-prizes` follow the new order.
+   - Make a teammate **Admin** (not Super admin) and sign in as them: People has no role picker,
+     Points has only Balances, Settings has no Point giving, limits, Prize requests or Reset
+     allowances, and nothing says "only super admins". Your super admin account still sees all
+     of it.
+
+Screenshots (desktop and phone) are in `docs/screenshots/roles-ui/`.
 
 ## Update the Slack app (Avi)
 

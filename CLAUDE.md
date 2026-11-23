@@ -87,6 +87,11 @@ lists, nothing from its "Out of scope".
 - Admin analytics ranges are `4w` / `3m` / `6m` / `12m` (`src/lib/analytics/ranges.ts`,
   `?range=`; old `?weeks=N` maps to the smallest covering range). Say "Last 6 months", never a
   week count. Chart axis labels come from `axisLabels()` (`src/lib/analytics/axis.ts`).
+- Prize order: `prizes.sort_order`, set only by drag and drop on Admin > Prizes
+  (`SortablePrizeList`, @dnd-kit) → `reorderPrizesAction(ids)` (`assertAdmin()`) →
+  `reorderPrizes()` / `kudos_reorder_prizes()` (exactly the unarchived prizes, all or nothing).
+  New prizes and copies go to the end, edits keep their place (the form sends no order).
+  `listPrizes()` order drives the shop, `/kudos-prizes` and the Slack redeem dropdown.
 - Home page lists start short and grow with "Show more" (`?feed=` / `?received=` / `?given=`,
   `src/lib/home/feed.ts`).
 - Nav links use `NavLink` (`aria-current="page"`, `isActivePath()` in `src/lib/nav/active.ts`).
@@ -153,7 +158,9 @@ lists, nothing from its "Out of scope".
   `UNLIMITED_GIVING_TEXT`, never the numbers). Only owners and super admins change limits, per-
   person giving, resets, roles, the giving mode and points by hand (`adjustPointsAction`,
   `bulkAdjustPointsAction`): actions call `assertSuperAdmin()` (pages use
-  `canManageGiving(user)` and show regular admins read-only with `ONLY_SUPER_ADMINS_LIMITS_TEXT`);
+  `canManageGiving(user)` and don't render those controls, sections or any "only super admins"
+  note for regular admins: People without role controls, Points with only Balances, Settings
+  without Point giving / limits / Prize requests / Reset allowances; `test/roles-ui.test.ts`);
   the database checks `is_super_admin_user()` (RLS on `people_giving_settings` and on `people`
   writes, since roles are matched through the people row; the
   `settings_giving_guard` trigger on the settings row's giving columns). `savePersonGiving()` never
@@ -183,7 +190,10 @@ lists, nothing from its "Out of scope".
   while Tremendous is on.
 - Any-amount gift cards: `prizes.amount_mode = 'any'` with a range and a prize-level
   `tremendous_product_id`; points = ceil(amount ÷ `dollars_per_point`) (`pointsForAmount()` in
-  `src/lib/points/amounts.ts`, integer maths; the database prices it again). Redeem-time questions
+  `src/lib/points/amounts.ts`, integer maths; the database prices it again). The most they can
+  claim is `maxClaim()` (min(card max, floor(points × rate ÷ 100) cents)), shown as
+  `maxClaimHint()` on the prize page, checkout and Slack modal (prefilled there); over it
+  `amountOverBalance()` names the max (Slack inline error, the checkout action re-checks). Redeem-time questions
   are `prizes.questions`, answers `redemptions.answers` (`checkAnswers()` mirrors the database).
 - Cancel: status `cancelled`, only by the requester while `requested`, through
   `kudos_cancel_redemption()` (their session) or `kudos_cancel_redemption_for()` (service role,
