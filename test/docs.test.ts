@@ -113,6 +113,21 @@ describe("vercel.json crons", () => {
     expect(config.git?.deploymentEnabled?.["feat/kudos-roles-ui"]).toBe(false);
   });
 
+  it("super give (any amount, the gift card line) is documented: README, staging steps, supabase/README.md, CLAUDE.md", () => {
+    const file = "20261123000100_kudos_super_give.sql";
+    expect(existsSync(path.join(root, "supabase", "migrations", file))).toBe(true);
+    const readme = read("README.md");
+    expect(readme).toContain("### Super admins: any amount");
+    const section = readme.slice(readme.indexOf("## Super admins: any amount, for staging (Avi)"));
+    expect(section.length).toBeLessThan(readme.length);
+    expect(section).toContain(file);
+    expect(section).toContain("No Slack app or manifest change");
+    expect(section).toContain("no new environment variables");
+    expect(read("supabase/README.md")).toContain(file);
+    expect(read("CLAUDE.md")).toContain("giftCardValueText()");
+    expect(read("CLAUDE.md")).toContain("MAX_POINTS_PER_PERSON");
+  });
+
   it("the super give branch never deploys on its own either", () => {
     const config = JSON.parse(read("vercel.json")) as { git?: { deploymentEnabled?: Record<string, boolean> } };
     expect(config.git?.deploymentEnabled?.["feat/kudos-super-give"]).toBe(false);
