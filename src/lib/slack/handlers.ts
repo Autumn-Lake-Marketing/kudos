@@ -16,7 +16,7 @@ import { parseKudosCommand, type ParsedKudosCommand } from "@/lib/kudos/parse";
 import { offeredTemplates } from "@/lib/kudos/templates";
 import { ensurePeople, savePersonFromEvent, slackUserToPerson } from "@/lib/people/sync";
 import { hasAdminRole, periodPhrase } from "@/lib/points/giving";
-import { pointsPhrase } from "@/lib/points/math";
+import { MAX_POINTS_PER_PERSON, OVER_MAX_POINTS_TEXT, pointsPhrase } from "@/lib/points/math";
 import { givingAllowance, givingFor } from "@/lib/points/service";
 import { slackJson } from "./blockkit";
 import { SlackApiError, type SlackUser } from "./client";
@@ -40,6 +40,7 @@ import {
   clickedTemplateId,
   CUSTOM_POINTS_BLOCK_ID,
   isPointsLineAction,
+  viewHasBlock,
   kudosModal,
   kudosModalAfterTemplate,
   kudosModalRedraw,
@@ -298,6 +299,9 @@ async function slashWork(deps: SlackHandlerDeps, params: URLSearchParams): Promi
   }
   if (parsed.kind === "balance") return { reply: await pointsReply(deps, giverSlackId, parsed.kind) };
 
+  // A super admin's amount over the limit is refused now, rather than opening the form without it.
+  if (Object.values(parsed.pointsBySlackId).some((n) => n > MAX_POINTS_PER_PERSON)) return { reply: OVER_MAX_POINTS_TEXT };
+
   // Not enough to send yet: open the form with whatever we understood.
   if (parsed.recipientSlackIds.length === 0 || !parsed.message) {
     const amounts = new Set(Object.values(parsed.pointsBySlackId));
@@ -402,16 +406,18 @@ async function updateFormForTemplate(deps: SlackHandlerDeps, userId: string, vie
  * A super admin changed the points (the picker, the typed amount after Enter) or the people:
  * answered at once, then the form is redrawn with views.update so the gift card line shows the
  * new total. Everything they entered is kept (each input keeps its block_id); the points come
- * from the store again. If the form changed in the meantime (hash_conflict), this one is dropped.
+ * from the store again. Two quick changes carry the same hash, so the second one's update gets
+ * hash_conflict once the first has landed: it is the newer state (its payload has every value as
+ * it is now), so it is sent once more without the hash instead of being dropped.
  */
 async function updateFormForPoints(deps: SlackHandlerDeps, userId: string, view: KudosModalView & { id: string }) {
-  const templates = await deps.store.listTemplates({ includeInactive: true });
+  const templates = await deps.store.listTemplates();
   const updated = kudosModalRedraw(view, templates, await modalPoints(deps, userId));
   try {
     await deps.slack.updateView({ viewId: view.id, hash: view.hash, view: updated });
   } catch (error) {
-    if (error instanceof SlackApiError && error.code === "hash_conflict") return;
-    throw error;
+    if (!(error instanceof SlackApiError && error.code === "hash_conflict")) throw error;
+    await deps.slack.updateView({ viewId: view.id, view: updated });
   }
 }
 
@@ -479,7 +485,10 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
     // A typed amount wins over the preset; one that isn't a whole number from 1 to the limit is
     // an inline error on its box, before anything is read or saved.
     const chosen = chosenPoints(answers);
-    if (!chosen.ok) return Response.json({ response_action: "errors", errors: { [chosen.blockId]: chosen.error } });
+    if (!chosen.ok) {
+      const blockId = viewHasBlock(view, chosen.blockId) ? chosen.blockId : POINTS_BLOCK_ID;
+      return Response.json({ response_action: "errors", errors: { [blockId]: chosen.error } });
+    }
     // Null: a repeat of a modal already saved (it just closes).
     const work = (async (): Promise<SendOutcome | null> => {
       if (slackRequestKey && (await deps.store.findKudosBySlackRequestKey(slackRequestKey))) return null;
@@ -524,7 +533,13 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
       // The message box's block_id changes when a template fills it (message_<n>); a points
       // problem with a typed amount goes on the typed box.
       const blockId =
-        outcome.field === "message" ? answers.messageBlockId : outcome.field === "points" ? (chosen.typed ? CUSTOM_POINTS_BLOCK_ID : POINTS_BLOCK_ID) : outcome.field;
+        outcome.field === "message"
+          ? answers.messageBlockId
+          : outcome.field === "points"
+            ? chosen.typed && viewHasBlock(view, CUSTOM_POINTS_BLOCK_ID)
+              ? CUSTOM_POINTS_BLOCK_ID
+              : POINTS_BLOCK_ID
+            : outcome.field;
       return Response.json({ response_action: "errors", errors: { [blockId]: outcome.error } });
     }
     if (outcome.kudos.created) deferAnnounce(deps, outcome.prepared, outcome.kudos, dm);

@@ -214,6 +214,19 @@ describe("sending the form", () => {
     }
   });
 
+  it("a refusal goes on a block the submitted view has: a typed amount in a view without the typed box is reported on the picker", async () => {
+    const { deps, store } = await withPeople();
+    const forged = submission({ typed: "37", preset: "0" }) as unknown as { view: Record<string, unknown> };
+    forged.view.blocks = [{ block_id: "recipients" }, { block_id: "message" }, { block_id: "points" }];
+    const res = await handleInteraction(deps, forged as unknown as Parameters<typeof handleInteraction>[1]);
+    expect(await res.json()).toEqual({ response_action: "errors", errors: { points: "Points can be 10, 25 or 50 per person." } });
+    forged.view.id = "V-forged-2";
+    (forged.view.state as { values: Record<string, unknown> }).values.points_custom = { value: { type: "number_input", value: "0" } };
+    const bad = await handleInteraction(deps, forged as unknown as Parameters<typeof handleInteraction>[1]);
+    expect(await bad.json()).toEqual({ response_action: "errors", errors: { points: "Enter a whole number of points, 1 or more." } });
+    expect(store.kudos).toHaveLength(0);
+  });
+
   it("the server decides from the role now, not the form: a super admin demoted with the form open is refused", async () => {
     const { deps, store, slack } = await withPeople();
     await setRole(store, "super_admin");
@@ -285,13 +298,27 @@ describe("keeping the gift card line current (block_actions → views.update)", 
     expect(block(view, "points_value")).toBeUndefined();
   });
 
-  it("a hash conflict (the form changed meanwhile) is dropped quietly", async () => {
+  it("two quick changes share a hash: the second (newer) one isn't lost to hash_conflict, it's sent again without the hash", async () => {
     const { deps, store, slack, flush } = await withPeople();
     await setRole(store, "super_admin");
-    slack.failUpdatesWith = "hash_conflict";
+    // The first change landed, so the hash both payloads carry is now stale.
+    await handleInteraction(deps, change("recipients", { users: ["U0ALICE"], preset: "25" }));
+    await flush();
+    slack.staleHashes.add("h1");
+    await handleInteraction(deps, change("recipients", { users: ["U0ALICE", "U0BOB"], preset: "25" }));
+    await flush();
+    expect(slack.updatedViews.map((u) => [u.hash, lineOf(u.view)])).toEqual([
+      ["h1", "25 points = $2.50 in gift cards (each point is $0.10)."],
+      [undefined, "2 people × 25 points = 50 points = $5.00 in gift cards (each point is $0.10)."],
+    ]);
+  });
+
+  it("any other Slack error is not swallowed", async () => {
+    const { deps, store, slack, flush } = await withPeople();
+    await setRole(store, "super_admin");
+    slack.failUpdatesWith = "not_found";
     await handleInteraction(deps, change("points", { preset: "25" }));
-    await expect(flush()).resolves.toBeUndefined();
-    expect(slack.updatedViews).toHaveLength(0);
+    await expect(flush()).rejects.toThrow(/not_found/);
   });
 
   it("a template click keeps a super admin's typed amount and shows the line", async () => {
@@ -322,6 +349,18 @@ describe("/kudos text with a custom number", () => {
     expect(store.kudos.find((k) => k.message.includes("demo"))!.message).toBe("thanks for the demo");
   });
 
+  it("a super admin's amount past the limit is refused, however many digits, and with or without a message (nothing is opened or saved)", async () => {
+    const { deps, store, slack, flush } = await withPeople();
+    await setRole(store, "super_admin");
+    for (const text of ["<@U0ALICE> +1000000 thanks", "<@U0ALICE> +99999999999999999999999 pts thanks", "<@U0ALICE> +100001", "<@U0ALICE> <@U0BOB> +1000000"]) {
+      expect((await send(deps, text)).text, text).toBe("You can give up to 100,000 points per person.");
+    }
+    await flush();
+    expect(slack.openedViews).toHaveLength(0);
+    expect(store.kudos).toHaveLength(0);
+    expect(given(store)).toEqual([]);
+  });
+
   it("a super admin with just people and +N opens the form with the amount typed in", async () => {
     const { deps, store, slack } = await withPeople();
     await setRole(store, "super_admin");
@@ -338,5 +377,10 @@ describe("/kudos text with a custom number", () => {
     await flush();
     expect(given(store)).toEqual([]);
     expect(store.kudos.at(-1)!.message).toBe("+37 thanks");
+    // A member's long +N is still message text, as before.
+    expect((await send(deps, "<@U0ALICE> +1234567 for the demo")).text).toMatch(/^:tada: Kudos sent to <@U0ALICE>! /);
+    await flush();
+    expect(store.kudos.at(-1)!.message).toBe("+1234567 for the demo");
+    expect(given(store)).toEqual([]);
   });
 });

@@ -75,6 +75,11 @@ export interface ModalPoints {
   dollarsPerPoint?: number;
 }
 
+/** A point value is set, so dollars can be shown. */
+function hasPointValue(dollarsPerPoint: number | undefined): boolean {
+  return centsForPoints(1, dollarsPerPoint ?? 0) !== null;
+}
+
 /** "+50 points", or with a point value "+50 points ($5.00)" (well within Slack's 75 characters). */
 function pointsOption(n: number, dollarsPerPoint = 0) {
   if (n === 0) return { text: plain("No points"), value: "0" };
@@ -91,7 +96,7 @@ const pointsWord = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "poi
  * null (no line). Cents are whole and rounded down, as maxClaim() rounds.
  */
 export function giftCardValueText(perPerson: number | null, people: number, dollarsPerPoint: number): string | null {
-  if (!(dollarsPerPoint > 0) || centsForPoints(1, dollarsPerPoint) === null) return null;
+  if (!hasPointValue(dollarsPerPoint)) return null;
   const rate = rateText(dollarsPerPoint);
   if (!perPerson || perPerson <= 0) return `Each point is ${rate} in gift cards.`;
   const count = Math.max(1, people);
@@ -107,7 +112,7 @@ export function giftCardValueText(perPerson: number | null, people: number, doll
 function pointsBlock(points: ModalPoints, initial: number | undefined, live: boolean): Block {
   const affordable = points.options.filter((n) => n === 0 || points.unlimited || n <= points.remaining);
   // Dollar labels only for a super admin (Avi's note); members and admins see "+50 points".
-  const rate = points.unlimited ? (points.dollarsPerPoint ?? 0) : 0;
+  const rate = points.unlimited && hasPointValue(points.dollarsPerPoint) ? points.dollarsPerPoint! : 0;
   const option = (n: number) => pointsOption(n, rate);
   const options = (affordable.includes(0) ? affordable : [0, ...affordable]).map(option);
   const reset = points.resetsOn ? formatCalendarDate(points.resetsOn) : null;
@@ -195,7 +200,7 @@ function pointsBlocks(points: ModalPoints, initial: KudosModalInitial): Block[] 
 
 /** A super admin's form redraws its gift card line when the people change too ("3 people × …"). */
 function liveRecipients(points: ModalPoints | null): boolean {
-  return Boolean(points?.unlimited && (points.dollarsPerPoint ?? 0) > 0);
+  return Boolean(points?.unlimited && hasPointValue(points.dollarsPerPoint));
 }
 
 function plain(text: string) {
@@ -307,6 +312,14 @@ export interface KudosModalView {
   callback_id?: string;
   private_metadata?: string;
   state?: { values?: Record<string, Record<string, StateAnswer>> };
+  /** The view's blocks (Slack sends them with view_submission). */
+  blocks?: { block_id?: string }[];
+}
+
+/** Does the submitted view have this block? (Slack only shows an inline error on a block it has.) Without blocks, the state says. */
+export function viewHasBlock(view: KudosModalView, blockId: string): boolean {
+  if (Array.isArray(view.blocks)) return view.blocks.some((b) => b?.block_id === blockId);
+  return blockId in (view.state?.values ?? {});
 }
 
 function readMetadata(view: KudosModalView): KudosModalMetadata {

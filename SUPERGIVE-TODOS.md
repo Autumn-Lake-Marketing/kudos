@@ -13,6 +13,7 @@ the fakes). Progress is ticked here after every step.
 - [x] 4. README ("### Super admins: any amount", the Super admins bullet, "## Super admins: any amount, for staging (Avi)"), `supabase/README.md`, CLAUDE.md conventions, `test/docs.test.ts`. **Migration: `20261123000100_kudos_super_give.sql` (the brief expected none; see Decisions). Slack manifest: no change (`dispatch_action` uses the interactivity URL the app already has). New env vars: none.** Local: lint ✓, typecheck ✓, `npm test` ✓ (1,557 passed, 23 skipped: the multi-connection Postgres suite without `KUDOS_TEST_DATABASE_URL`), build ✓. Screenshots (desktop 1640 + phone 390) in `docs/screenshots/super-give/`: the Slack form mock rendered from the real `kudosModal()` JSON (super admin opened with the rate line, 2 people + "+50 points ($5.00)", 3 people with 37 typed, 200000 refused inline, a member's unchanged form); no server, network or real Slack
 - [x] 5. Pushed; ONE PR into `feat/kudos-phase1`: https://github.com/AutumnAvi/kudos/pull/16; CI `checks` green on `208f577`
 - [ ] 6. Review stack (max 5 rounds, target 9/10)
+  - Round 1 (`b3ddbf6`): Opus 9 · Codex 8 · Gemini Neon 8 · Grok 7. Fixed: a super admin's `+N` takes every digit, so `+1000000` is refused instead of posted as message text (Opus F3, Grok F1, Neon F1); `/kudos @x +100001` with no message replies with the limit instead of opening the form without it (Codex F2, Grok F2); two quick changes share a hash, so the newer redraw got `hash_conflict` and was dropped, leaving an old line: it is now sent once more without the hash (Codex F1, Grok F4); a refusal goes on a block the submitted view has (Grok F3); one "has a point value" check (Neon F2); the points redraw reads only active templates (Neon F3). Declined: Opus F1 (Enter-only redraw for the typed box is a logged decision; the hint says so and the line names the amount it was worked out for); Opus F2 (noted in the PR: a member's non-preset `+N pts` is refused, not sent without points, per the brief)
 
 ## Decisions
 - **Steps 2 and 3 are one commit**: they change the same form builder (`pointsBlocks()`) and the
@@ -31,6 +32,12 @@ the fakes). Progress is ticked here after every step.
 - **`/kudos` keeps the `+N` form**: for a super admin every `+N` from 1 is points (so their "+1
   for the demo" is now 1 point); a bare number with no `+` stays message text for everyone, as
   today (`@x 3 bugs fixed` must not become 3 points).
+- **A points redraw that gets `hash_conflict` is sent once more without the hash.** Two quick
+  changes carry the same hash; the second payload holds every value as it is now, so it should
+  win. Rare leftovers: if the requests land out of order the older line can show until the next
+  change (the line names the amount and people it was worked out for, so it is visibly out of
+  date), and a template click within the same second can be undone (click it again). Template
+  redraws still drop a conflict, as before.
 - **A non-preset amount from a member or admin is refused, not left off**, even when their points
   would otherwise be dropped (switch off / admin-only mode): the brief asks for a clear refusal
   with nothing written.

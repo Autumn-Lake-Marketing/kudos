@@ -12,6 +12,8 @@ export class FakeSlackClient implements SlackClient {
   readonly updatedViews: { viewId: string; hash?: string; view: Block }[] = [];
   /** Make views.update fail with this Slack error code (e.g. "hash_conflict"). */
   failUpdatesWith: string | null = null;
+  /** views.update with one of these hashes fails with hash_conflict (the form changed since); without a hash it goes through. */
+  readonly staleHashes = new Set<string>();
   readonly responses: { responseUrl: string; message: RespondMessage }[] = [];
   /** chat.update calls, in order. */
   readonly updatedMessages: (SlackMessage & { ts: string })[] = [];
@@ -52,6 +54,7 @@ export class FakeSlackClient implements SlackClient {
   async updateView(update: { viewId: string; hash?: string; view: Block }) {
     update = { ...update, view: guardView(update.view, "views.update") };
     if (this.failUpdatesWith) throw new SlackApiError("views.update", this.failUpdatesWith);
+    if (update.hash !== undefined && this.staleHashes.has(update.hash)) throw new SlackApiError("views.update", "hash_conflict");
     this.updatedViews.push(update);
   }
 
