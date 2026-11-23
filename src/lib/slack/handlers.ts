@@ -16,7 +16,7 @@ import { parseKudosCommand, type ParsedKudosCommand } from "@/lib/kudos/parse";
 import { offeredTemplates } from "@/lib/kudos/templates";
 import { ensurePeople, savePersonFromEvent, slackUserToPerson } from "@/lib/people/sync";
 import { hasAdminRole, periodPhrase } from "@/lib/points/giving";
-import { MAX_POINTS_PER_PERSON, OVER_MAX_POINTS_TEXT, pointsPhrase } from "@/lib/points/math";
+import { MAX_POINTS_PER_PERSON, OVER_MAX_POINTS_TEXT, POINTS_FORMAT_TEXT, pointsPhrase } from "@/lib/points/math";
 import { givingAllowance, givingFor } from "@/lib/points/service";
 import { slackJson } from "./blockkit";
 import { SlackApiError, type SlackUser } from "./client";
@@ -300,7 +300,8 @@ async function slashWork(deps: SlackHandlerDeps, params: URLSearchParams): Promi
   }
   if (parsed.kind === "balance") return { reply: await pointsReply(deps, giverSlackId, parsed.kind) };
 
-  // A super admin's amount over the limit is refused now, rather than opening the form without it.
+  // A super admin's amount that is badly written or over the limit is refused now, before the form opens or anything is saved.
+  if (anyAmount && Object.values(parsed.pointsBySlackId).some((n) => Number.isNaN(n))) return { reply: POINTS_FORMAT_TEXT };
   if (anyAmount && Object.values(parsed.pointsBySlackId).some((n) => n > MAX_POINTS_PER_PERSON)) return { reply: OVER_MAX_POINTS_TEXT };
 
   // Not enough to send yet: open the form with whatever we understood.

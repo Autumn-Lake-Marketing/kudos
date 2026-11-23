@@ -130,7 +130,8 @@ describe("the form: super admins get a typed amount and the gift card line; memb
 
   it("the line has the chosen or typed amount × the number of people", () => {
     const view = (initial: Parameters<typeof kudosModal>[2]) => kudosModal([], { source: "modal" }, initial, superPoints);
-    expect(lineOf(view({ recipientSlackIds: ["U0ALICE"], points: 50 }))).toBe("50 points = $5.00 in gift cards (each point is $0.10).");
+    expect(lineOf(view({ recipientSlackIds: ["U0ALICE"], points: 50 }))).toBe("1 person × 50 points = 50 points = $5.00 in gift cards (each point is $0.10).");
+    expect(lineOf(view({ points: 50 }))).toBe("50 points = $5.00 in gift cards (each point is $0.10).");
     expect(lineOf(view({ recipientSlackIds: ["U0ALICE", "U0BOB", "U0CARA"], points: 50 }))).toBe(
       "3 people × 50 points = 150 points = $15.00 in gift cards (each point is $0.10).",
     );
@@ -142,7 +143,7 @@ describe("the form: super admins get a typed amount and the gift card line; memb
     expect(lineOf(view({ recipientSlackIds: ["U0ALICE"], points: 50, typedPoints: "0" }))).toBe("Each point is $0.10 in gift cards.");
     // An odd point value.
     expect(lineOf(kudosModal([], { source: "modal" }, { recipientSlackIds: ["U0ALICE"], typedPoints: "37" }, { ...superPoints, dollarsPerPoint: 0.025 }))).toBe(
-      "37 points = $0.92 in gift cards (each point is $0.025).",
+      "1 person × 37 points = 37 points = $0.92 in gift cards (each point is $0.025).",
     );
     // The line counts at most the 10 people the picker keeps.
     const eleven = Array.from({ length: 11 }, (_, i) => `U${i}`);
@@ -295,7 +296,7 @@ describe("keeping the gift card line current (block_actions → views.update)", 
     await handleInteraction(deps, change("points", { users: ["U0ALICE"], preset: "0" }));
     await flush();
     expect(slack.updatedViews.map((u) => lineOf(u.view))).toEqual([
-      "25 points = $2.50 in gift cards (each point is $0.10).",
+      "1 person × 25 points = 25 points = $2.50 in gift cards (each point is $0.10).",
       "3 people × 25 points = 75 points = $7.50 in gift cards (each point is $0.10).",
       "Each point is $0.10 in gift cards.",
     ]);
@@ -340,7 +341,7 @@ describe("keeping the gift card line current (block_actions → views.update)", 
     const view = slack.updatedViews[0]!.view;
     expect(block(view, "message_1")!.element!.initial_value).toBe(template.templateText);
     expect(block(view, "points_custom")!.element!.initial_value).toBe("37");
-    expect(lineOf(view)).toBe("37 points = $3.70 in gift cards (each point is $0.10).");
+    expect(lineOf(view)).toBe("1 person × 37 points = 37 points = $3.70 in gift cards (each point is $0.10).");
   });
 });
 
@@ -376,6 +377,20 @@ describe("/kudos text with a custom number", () => {
     await flush();
     expect(given(store).sort((a, b) => a - b)).toEqual([25, 1500]);
     expect(store.kudos.at(-1)!.message).toBe("thanks");
+  });
+
+  it("a super admin's badly placed comma is refused with a reason, never read as a smaller amount", async () => {
+    const { deps, store, slack, flush } = await withPeople();
+    await setRole(store, "super_admin");
+    for (const text of ["<@U0ALICE> +1,5000 thanks", "<@U0ALICE> +15,00 thanks", "<@U0ALICE> +100,0000", "<@U0ALICE> +1000,000 thanks", "<@U0ALICE> +10,000,0000 thanks"]) {
+      expect((await send(deps, text)).text, text).toBe("Write the points as a whole number, like +1500 or +1,500.");
+    }
+    // Punctuation straight after the number keeps today's rule (the +N is message text), never a smaller amount.
+    expect((await send(deps, "<@U0ALICE> +1,500. thanks")).text).toMatch(/^:tada: Kudos sent to <@U0ALICE>! /);
+    await flush();
+    expect(slack.openedViews).toHaveLength(0);
+    expect(given(store)).toEqual([]);
+    expect(store.kudos.map((k) => k.message)).toEqual(["+1,500. thanks"]);
   });
 
   it("a super admin with just people and +N opens the form with the amount typed in", async () => {

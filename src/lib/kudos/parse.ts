@@ -27,8 +27,11 @@ const LEADING_PUNCTUATION = /^[\s:,\-–—]+/;
 // "+25", "+25 pts", "+25 points", ending at a space, comma, colon or the end ("+25%" is text).
 const POINTS = /^\s*\+(\d{1,6})(\s*(?:pts?|points?)\b)?(?=[\s,:;]|$)/i;
 // A super admin's: every digit, so a typo past the limit (`+1000000`) is refused, not message text.
-// Thousands separators count too ("+1,500"), so "+100,000" is never read as 100 points.
-const ANY_POINTS = /^\s*\+(\d{1,3}(?:,\d{3})+|\d+)(\s*(?:pts?|points?)\b)?(?=[\s,:;]|$)/i;
+// The whole run of digits and commas ("+1,500"), ending at a space, a comma that isn't followed
+// by a digit ("+25, thanks"), a colon or the end. So "+100,000" is never read as 100 points, and a
+// badly placed comma ("+1,5000", "+15,00") is never read as its first part.
+const ANY_POINTS = /^\s*\+(\d+(?:,\d+)*)(\s*(?:pts?|points?)\b)?(?=[\s:;]|,(?!\d)|$)/i;
+const WHOLE_OR_THOUSANDS = /^(?:\d+|\d{1,3}(?:,\d{3})+)$/;
 
 /**
  * A `+N` is points when it says so (`+30 pts`) or when N is one of the configured amounts
@@ -38,6 +41,8 @@ const ANY_POINTS = /^\s*\+(\d{1,3}(?:,\d{3})+|\d+)(\s*(?:pts?|points?)\b)?(?=[\s
 function readPoints(rest: string, options: readonly number[], anyAmount: boolean): { amount: number; length: number } | null {
   const m = (anyAmount ? ANY_POINTS : POINTS).exec(rest);
   if (!m) return null;
+  // A super admin's badly placed comma is NaN: refused with a reason, never read as a smaller amount.
+  if (anyAmount && !WHOLE_OR_THOUSANDS.test(m[1]!)) return { amount: Number.NaN, length: m[0].length };
   const amount = Number(m[1]!.replace(/,/g, ""));
   if (!m[2] && !(amount > 0 && (anyAmount || options.includes(amount)))) return null;
   return { amount, length: m[0].length };

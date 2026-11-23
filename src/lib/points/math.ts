@@ -174,6 +174,8 @@ export const MAX_POINTS_PER_PERSON = 100_000;
 
 /** "You can give up to 100,000 points per person." */
 export const OVER_MAX_POINTS_TEXT = `You can give up to ${MAX_POINTS_PER_PERSON.toLocaleString("en-US")} points per person.`;
+/** A super admin's `/kudos +N` with a badly placed comma ("+1,5000"). */
+export const POINTS_FORMAT_TEXT = "Write the points as a whole number, like +1500 or +1,500.";
 /** A typed amount that isn't a whole number of 1 or more. */
 export const WHOLE_POINTS_TEXT = "Enter a whole number of points, 1 or more.";
 

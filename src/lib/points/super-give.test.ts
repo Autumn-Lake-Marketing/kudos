@@ -54,11 +54,11 @@ describe("what points are worth in gift cards", () => {
   });
 
   it("the line: one person, several people, odd point values, nothing chosen, no point value", () => {
-    expect(giftCardValueText(50, 1, 0.1)).toBe("50 points = $5.00 in gift cards (each point is $0.10).");
+    expect(giftCardValueText(50, 1, 0.1)).toBe("1 person × 50 points = 50 points = $5.00 in gift cards (each point is $0.10).");
     expect(giftCardValueText(50, 0, 0.1)).toBe("50 points = $5.00 in gift cards (each point is $0.10).");
     expect(giftCardValueText(50, 3, 0.1)).toBe("3 people × 50 points = 150 points = $15.00 in gift cards (each point is $0.10).");
     expect(giftCardValueText(37, 2, 0.025)).toBe("2 people × 37 points = 74 points = $1.85 in gift cards (each point is $0.025).");
-    expect(giftCardValueText(1, 1, 0.0333)).toBe("1 point = $0.03 in gift cards (each point is $0.0333).");
+    expect(giftCardValueText(1, 1, 0.0333)).toBe("1 person × 1 point = 1 point = $0.03 in gift cards (each point is $0.0333).");
     expect(giftCardValueText(1500, 10, 1)).toBe("10 people × 1,500 points = 15,000 points = $15,000.00 in gift cards (each point is $1.00).");
     expect(giftCardValueText(0, 3, 0.1)).toBe("Each point is $0.10 in gift cards.");
     expect(giftCardValueText(null, 3, 0.1)).toBe("Each point is $0.10 in gift cards.");

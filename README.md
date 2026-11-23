@@ -356,7 +356,7 @@ Under the points the form always says what it's worth in gift cards, using the p
 **Admin → Settings**:
 
 - nothing chosen: "Each point is $0.10 in gift cards."
-- one person: "50 points = $5.00 in gift cards (each point is $0.10)."
+- one person: "1 person × 50 points = 50 points = $5.00 in gift cards (each point is $0.10)."
 - several people: "3 people × 50 points = 150 points = $15.00 in gift cards (each point is $0.10)."
 
 The line updates when they pick an amount, change the people, or type an amount and press
