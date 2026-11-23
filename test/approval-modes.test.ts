@@ -187,12 +187,14 @@ describe("who can change it", () => {
     expect(ctx.store.settings.lowBalanceAlertedAt).toBeNull();
   });
 
-  it("Settings shows admins the mode read-only, and super admins the form", async () => {
+  it("Settings hides the approval mode card from regular admins entirely, and gives super admins the form", async () => {
     ctx.store.settings.redemptionApprovalMode = "auto_notify";
     ctx.user = as(DANIEL_EMAIL);
     const adminPage = renderToStaticMarkup(await SettingsPage());
-    expect(adminPage).toContain("<strong>Approve automatically and tell admins</strong>:");
-    expect(adminPage).toContain("Only super admins can change how prize requests are approved or the low balance alert.");
+    expect(adminPage).not.toContain("<h2>Prize requests</h2>");
+    expect(adminPage).not.toContain("Approve automatically and tell admins");
+    expect(adminPage).not.toContain("Only super admins");
+    expect(adminPage).not.toContain("Low balance alert");
     expect(adminPage).not.toContain('name="redemptionApprovalMode"');
     ctx.user = as(NOA_EMAIL);
     expect(renderToStaticMarkup(await SettingsPage())).toContain('name="redemptionApprovalMode"');

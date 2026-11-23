@@ -8,7 +8,7 @@ import { getAdminDeps } from "@/lib/data";
 import { formatDateTime } from "@/lib/format";
 import { providerEnv, providerStatuses } from "@/lib/fulfillment/registry";
 import { TremendousGiftCardProvider } from "@/lib/fulfillment/tremendous/provider";
-import { ALLOWANCE_PERIODS, ONLY_SUPER_ADMINS_LIMITS_TEXT, PERIOD_LABELS } from "@/lib/points/giving";
+import { ALLOWANCE_PERIODS, PERIOD_LABELS } from "@/lib/points/giving";
 import { formatUsd, monthWindow, spendEstimate } from "@/lib/points/math";
 import type { SlackChannel } from "@/lib/slack/client";
 import { saveSettingsAction } from "../actions";
@@ -44,6 +44,8 @@ function ChannelField({ name, label, value, channels, optionalLabel }: { name: s
 
 export default async function SettingsPage() {
   const admin = await requireAdminPage("/admin/settings");
+  // Point giving, limits, resets and how prize requests are approved: super admins and owners only.
+  // A regular admin doesn't see those sections at all (the rest of Settings is theirs too).
   const canChangeLimits = canManageGiving(admin);
   const deps = await getAdminDeps();
   const store = deps.store;
@@ -99,7 +101,7 @@ export default async function SettingsPage() {
           </label>
         </ActionForm>
       </section>
-      <GivingModeCard mode={settings.givingMode} canChange={canChangeLimits} />
+      {canChangeLimits ? <GivingModeCard mode={settings.givingMode} /> : null}
       <section className="card">
         <h2>Points &amp; prizes</h2>
         <p className="muted small">
@@ -139,17 +141,7 @@ export default async function SettingsPage() {
                 Admin → Points.{settings.givingMode === "admins_only" ? " With admin-only point giving, these apply to admins only." : ""}
               </p>
             </>
-          ) : (
-            <dl className="read-only-limits">
-              <dt>Giving points, for anyone without their own setting</dt>
-              <dd>{settings.givingEnabledDefault ? "On" : "Off"}</dd>
-              <dt>Default giving allowance (points per person, per reset)</dt>
-              <dd>{settings.monthlyAllowance.toLocaleString("en-US")}</dd>
-              <dt>Allowances reset</dt>
-              <dd>{PERIOD_LABELS[settings.allowancePeriod]}</dd>
-              <dd className="muted small">{ONLY_SUPER_ADMINS_LIMITS_TEXT}</dd>
-            </dl>
-          )}
+          ) : null}
           <label className="field">
             <span>Point options when giving kudos</span>
             <input name="pointOptions" required defaultValue={settings.pointOptions.join(", ")} />
@@ -175,25 +167,20 @@ export default async function SettingsPage() {
           </p>
         </ActionForm>
       </section>
-      <ApprovalModeCard
-        mode={settings.redemptionApprovalMode}
-        threshold={settings.lowBalanceThreshold}
-        canChange={canChangeLimits}
-        tremendousOn={tremendous.isEnabled()}
-      />
-      <section className="card">
-        <h2>Reset allowances</h2>
-        <p className="muted small">
-          Gives everyone a fresh giving allowance starting now (points already given stay given). With the{" "}
-          <em>Manual</em> reset period, this is the only way allowances reset.
-          {settings.allowanceResetAt ? ` Last reset: ${formatDateTime(settings.allowanceResetAt, appTimezone())}.` : ""}
-        </p>
-        {canChangeLimits ? (
-          <ActionForm action={resetAllowancesAction} submitLabel="Reset allowances now" variant="secondary" />
-        ) : (
-          <p className="muted small">{ONLY_SUPER_ADMINS_LIMITS_TEXT}</p>
-        )}
-      </section>
+      {canChangeLimits ? (
+        <>
+          <ApprovalModeCard mode={settings.redemptionApprovalMode} threshold={settings.lowBalanceThreshold} tremendousOn={tremendous.isEnabled()} />
+          <section className="card">
+            <h2>Reset allowances</h2>
+            <p className="muted small">
+              Gives everyone a fresh giving allowance starting now (points already given stay given). With the{" "}
+              <em>Manual</em> reset period, this is the only way allowances reset.
+              {settings.allowanceResetAt ? ` Last reset: ${formatDateTime(settings.allowanceResetAt, appTimezone())}.` : ""}
+            </p>
+            <ActionForm action={resetAllowancesAction} submitLabel="Reset allowances now" variant="secondary" />
+          </section>
+        </>
+      ) : null}
       <section className="card">
         <h2>Fulfillment providers</h2>
         <p className="muted small">

@@ -15,7 +15,6 @@ import {
   countedGiving,
   effectiveGiving,
   GIVING_MODE_LABELS,
-  ONLY_SUPER_ADMINS_LIMITS_TEXT,
   PERIOD_NAMES,
   periodPhrase,
   SUPER_ADMIN_HELP,
@@ -57,8 +56,8 @@ function usedText(a: AllowanceSummary | null): string | null {
 /**
  * One person's giving switch, amount and reset period (blank = the company default). `own`: the
  * same without the company giving mode, so a member's form in admin-only mode shows (and keeps)
- * what applies to them in Everyone point giving. `canEdit`: super admins and owners; everyone else
- * sees it read-only.
+ * what applies to them in Everyone point giving. Super admins and owners only (the tab isn't shown
+ * to regular admins).
  */
 function GivingRow({
   person,
@@ -66,14 +65,12 @@ function GivingRow({
   own,
   allowance,
   defaults,
-  canEdit,
 }: {
   person: Person;
   giving: EffectiveGiving;
   own: EffectiveGiving;
   allowance: AllowanceSummary | null;
   defaults: { amount: number; period: string };
-  canEdit: boolean;
 }) {
   const used = usedText(allowance);
   // A super admin: no switch, amount or period applies (they're kept for if their role changes).
@@ -96,70 +93,63 @@ function GivingRow({
   const summary = giving.adminsOnly
     ? "Giving off: admin-only point giving is on (members still send kudos without points)"
     : `${giving.canGive ? `Giving on · ${used}` : "Giving off: no allowance or points picker; kudos still work"}${giving.own.canGive ? "" : " (company default)"}`;
-  const ownAmount = own.own.allowance ? `${own.allowance} points` : `${defaults.amount} points (default)`;
-  const ownPeriod = own.own.period ? PERIOD_NAMES[own.period] : `${defaults.period} (default)`;
   return (
     <li className="person-row giving-row">
       <div>
         <strong>{person.realName ?? person.displayName}</strong>
         {giving.role === "admin" ? <span className="pill admin">Admin</span> : null}
         <p className="muted small">{summary}</p>
-        {giving.adminsOnly && canEdit ? <p className="muted small">Their settings here apply with everyone point giving.</p> : null}
-        {canEdit ? null : (
-          <p className="muted small">
-            {own.canGive ? `Their limit: ${ownAmount} · resets ${ownPeriod}` : "Their giving switch is off"}
-            {giving.adminsOnly ? " (with everyone point giving)" : ""}.
-          </p>
-        )}
+        {giving.adminsOnly ? <p className="muted small">Their settings here apply with everyone point giving.</p> : null}
       </div>
-      {canEdit ? (
-        <div className="giving-actions">
-          <ActionForm action={savePersonGivingAction} submitLabel="Save" variant="secondary" className="inline-form">
-            <input type="hidden" name="personId" value={person.id} />
-            <label className="check">
-              <input type="checkbox" name="canGive" defaultChecked={own.canGive} /> Giving on
+      <div className="giving-actions">
+        <ActionForm action={savePersonGivingAction} submitLabel="Save" variant="secondary" className="inline-form">
+          <input type="hidden" name="personId" value={person.id} />
+          <label className="check">
+            <input type="checkbox" name="canGive" defaultChecked={own.canGive} /> Giving on
+          </label>
+          <span className="giving-fields">
+            <label className="field">
+              <span>Points per reset</span>
+              <input
+                name="allowance"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                maxLength={6}
+                defaultValue={own.own.allowance ? String(own.allowance) : ""}
+                placeholder={`${defaults.amount} (default)`}
+              />
             </label>
-            <span className="giving-fields">
-              <label className="field">
-                <span>Points per reset</span>
-                <input
-                  name="allowance"
-                  inputMode="numeric"
-                  pattern="[0-9]*"
-                  maxLength={6}
-                  defaultValue={own.own.allowance ? String(own.allowance) : ""}
-                  placeholder={`${defaults.amount} (default)`}
-                />
-              </label>
-              <label className="field">
-                <span>Resets</span>
-                <select name="resetPeriod" defaultValue={own.own.period ? own.period : ""}>
-                  <option value="">Default ({defaults.period})</option>
-                  {ALLOWANCE_PERIODS.map((p) => (
-                    <option key={p} value={p}>
-                      {PERIOD_NAMES[p]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </span>
+            <label className="field">
+              <span>Resets</span>
+              <select name="resetPeriod" defaultValue={own.own.period ? own.period : ""}>
+                <option value="">Default ({defaults.period})</option>
+                {ALLOWANCE_PERIODS.map((p) => (
+                  <option key={p} value={p}>
+                    {PERIOD_NAMES[p]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </span>
+        </ActionForm>
+        {own.canGive ? (
+          <ActionForm action={resetAllowancesAction} submitLabel="Reset now" variant="secondary">
+            <input type="hidden" name="personId" value={person.id} />
           </ActionForm>
-          {own.canGive ? (
-            <ActionForm action={resetAllowancesAction} submitLabel="Reset now" variant="secondary">
-              <input type="hidden" name="personId" value={person.id} />
-            </ActionForm>
-          ) : null}
-        </div>
-      ) : null}
-    </li>
+        ) : null}
+    </div>
+  </li>
   );
 }
 
 export default async function PointsAdminPage({ searchParams }: { searchParams?: Promise<{ tab?: string }> } = {}) {
   const admin = await requireAdminPage("/admin/points");
+  // Giving points by hand and who can give are for super admins and owners only: a regular admin
+  // gets just the balances and history (no other tabs, no read-only forms or notes).
   const canEdit = canManageGiving(admin);
+  const tabs = canEdit ? TABS : TABS.filter((t) => t.id === "balances");
   const requested = (await searchParams)?.tab;
-  const tab: Tab = TABS.some((t) => t.id === requested) ? (requested as Tab) : "balances";
+  const tab: Tab = tabs.some((t) => t.id === requested) ? (requested as Tab) : "balances";
   const store = await getUserStore();
   const timeZone = appTimezone();
   const now = new Date();
@@ -237,14 +227,16 @@ export default async function PointsAdminPage({ searchParams }: { searchParams?:
       </div>
       {!settings.pointsEnabled ? <p className="notice">Points are turned off in Settings, so teammates don&apos;t see any of this right now.</p> : null}
 
-      <nav className="category-tabs" aria-label="Points sections">
-        {TABS.map((t) => (
-          <Link key={t.id} href={`/admin/points?tab=${t.id}`} className={t.id === tab ? "chip selected" : "chip"} aria-current={t.id === tab ? "page" : undefined}>
-            {t.label}
-          </Link>
-        ))}
-      </nav>
-      <p className="muted small">{TABS.find((t) => t.id === tab)!.help}</p>
+      {tabs.length > 1 ? (
+        <nav className="category-tabs" aria-label="Points sections">
+          {tabs.map((t) => (
+            <Link key={t.id} href={`/admin/points?tab=${t.id}`} className={t.id === tab ? "chip selected" : "chip"} aria-current={t.id === tab ? "page" : undefined}>
+              {t.label}
+            </Link>
+          ))}
+        </nav>
+      ) : null}
+      <p className="muted small">{tabs.find((t) => t.id === tab)!.help}</p>
 
       {/* Every section is in the page; only the chosen one shows (links work without JavaScript). */}
       <div id="balances" className="tab-panel" hidden={tab !== "balances"}>
@@ -321,79 +313,74 @@ export default async function PointsAdminPage({ searchParams }: { searchParams?:
         </section>
       </div>
 
-      <div id="give" className="tab-panel" hidden={tab !== "give"}>
-        {canEdit ? (
-          <>
-            <section className="card">
-              <h2>Many people at once</h2>
-              <p className="muted small">Same amount and reason for everyone you pick. One ledger entry each; all of them or none.</p>
-              <BulkPointsForm
-                action={bulkAdjustPointsAction}
-                requestKey={randomUUID()}
-                people={byName.map((p) => ({ id: p.id, name: p.realName ?? p.displayName, email: p.email, available: availableById.get(p.id) ?? 0 }))}
-              />
-            </section>
+      {canEdit ? (
+        <div id="give" className="tab-panel" hidden={tab !== "give"}>
+          <section className="card">
+            <h2>Many people at once</h2>
+            <p className="muted small">Same amount and reason for everyone you pick. One ledger entry each; all of them or none.</p>
+            <BulkPointsForm
+              action={bulkAdjustPointsAction}
+              requestKey={randomUUID()}
+              people={byName.map((p) => ({ id: p.id, name: p.realName ?? p.displayName, email: p.email, available: availableById.get(p.id) ?? 0 }))}
+            />
+          </section>
 
-            <section className="card">
-              <h2>One person</h2>
-              <p className="muted small">Quick fix for one balance. A negative number takes points away (never below zero); the reason is kept.</p>
-              <ActionForm action={adjustPointsAction} submitLabel="Record adjustment" className="inline-form" resetOnSuccess requestKey={randomUUID()}>
-                <label className="field">
-                  <span>Person</span>
-                  <select name="personId" required defaultValue="">
-                    <option value="" disabled>
-                      Pick someone
+          <section className="card">
+            <h2>One person</h2>
+            <p className="muted small">Quick fix for one balance. A negative number takes points away (never below zero); the reason is kept.</p>
+            <ActionForm action={adjustPointsAction} submitLabel="Record adjustment" className="inline-form" resetOnSuccess requestKey={randomUUID()}>
+              <label className="field">
+                <span>Person</span>
+                <select name="personId" required defaultValue="">
+                  <option value="" disabled>
+                    Pick someone
+                  </option>
+                  {active.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.realName ?? p.displayName}
                     </option>
-                    {active.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.realName ?? p.displayName}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="field">
-                  <span>Points (+ or −)</span>
-                  <input name="amount" required inputMode="numeric" pattern="[\+\-]?[0-9]+" placeholder="e.g. 50 or -20" />
-                </label>
-                <label className="field grow">
-                  <span>Reason</span>
-                  <input name="reason" required minLength={3} maxLength={500} placeholder="e.g. Prize never arrived, points back" />
-                </label>
-              </ActionForm>
-            </section>
-          </>
-        ) : (
-          <p className="notice">Only super admins can add or take away points by hand.</p>
-        )}
-      </div>
+                  ))}
+                </select>
+              </label>
+              <label className="field">
+                <span>Points (+ or −)</span>
+                <input name="amount" required inputMode="numeric" pattern="[\+\-]?[0-9]+" placeholder="e.g. 50 or -20" />
+              </label>
+              <label className="field grow">
+                <span>Reason</span>
+                <input name="reason" required minLength={3} maxLength={500} placeholder="e.g. Prize never arrived, points back" />
+              </label>
+            </ActionForm>
+          </section>
+        </div>
+      ) : null}
 
-      <div id="who" className="tab-panel" hidden={tab !== "who"}>
-        <section className="card">
-          <h2>Who can give points</h2>
-          <p className="muted small">
-            <strong>{GIVING_MODE_LABELS[settings.givingMode]}</strong>
-            {settings.givingMode === "admins_only" ? ": only admins and super admins give points right now" : ""}. Company default: giving{" "}
-            {settings.givingEnabledDefault ? "on" : "off"}, {settings.monthlyAllowance} points, {PERIOD_NAMES[settings.allowancePeriod].toLowerCase()} (change it
-            in <Link href="/admin/settings">Settings</Link>). Blank = the default. With giving off they still send kudos and earn and spend
-            points. Super admins (set in <Link href="/admin/people">People</Link>) have no allowance.
-          </p>
-          {canEdit ? null : <p className="notice">{ONLY_SUPER_ADMINS_LIMITS_TEXT}</p>}
-          <ul className="people-list">
-            {byName.map((p) => (
-              <GivingRow
-                key={p.id}
-                person={p}
-                giving={givingById.get(p.id)!}
-                own={ownGivingById.get(p.id)!}
-                allowance={allowanceById.get(p.id) ?? null}
-                defaults={defaults}
-                canEdit={canEdit}
-              />
-            ))}
-          </ul>
-        </section>
-
-      </div>
+      {canEdit ? (
+        <div id="who" className="tab-panel" hidden={tab !== "who"}>
+          <section className="card">
+            <h2>Who can give points</h2>
+            <p className="muted small">
+              <strong>{GIVING_MODE_LABELS[settings.givingMode]}</strong>
+              {settings.givingMode === "admins_only" ? ": only admins and super admins give points right now" : ""}. Company default: giving{" "}
+              {settings.givingEnabledDefault ? "on" : "off"}, {settings.monthlyAllowance} points, {PERIOD_NAMES[settings.allowancePeriod].toLowerCase()} (change it
+              in <Link href="/admin/settings">Settings</Link>). Blank = the default. With giving off they still send kudos and earn and spend
+              points. Super admins (set in <Link href="/admin/people">People</Link>) have no allowance.
+            </p>
+            <ul className="people-list">
+              {byName.map((p) => (
+                <GivingRow
+                  key={p.id}
+                  person={p}
+                  giving={givingById.get(p.id)!}
+                  own={ownGivingById.get(p.id)!}
+                  allowance={allowanceById.get(p.id) ?? null}
+                  defaults={defaults}
+                />
+              ))}
+            </ul>
+          </section>
+        </div>
+      ) : null}
     </main>
   );
 }

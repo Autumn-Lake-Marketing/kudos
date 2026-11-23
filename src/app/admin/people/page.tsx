@@ -19,6 +19,8 @@ export default async function PeoplePage() {
   const [people, celebrations, giving] = await Promise.all([store.listPeople(), store.listCelebrations(), store.listPersonGiving()]);
   // Saved roles (what the picker shows); a role counts only for an active teammate (countedRole()).
   const roles = new Map<string, KudosRole>(giving.flatMap((g) => (isKudosRole(g.role) && g.role !== "member" ? [[g.personId, g.role] as const] : [])));
+  // Roles are changed only by super admins and owners; a regular admin sees no role controls at
+  // all (no picker, legend or "only super admins" note), just the badges and the dates.
   const canChangeRoles = canManageGiving(admin);
   const myEmail = normalizeEmail(admin.email);
   const birthday = new Map(celebrations.filter((c) => c.kind === "birthday").map((c) => [c.personId, formatBirthday(c)]));
@@ -55,14 +57,15 @@ export default async function PeoplePage() {
       <section className="card">
         <h2>Team ({visible.filter((p) => p.isActive).length} active)</h2>
         <p className="muted small">Birthdays are celebrated on Feb 28 in years without a Feb 29. Leave a field empty to remove it.</p>
-        <ul className="muted small role-legend">
-          {KUDOS_ROLES.map((r) => (
-            <li key={r}>
-              <strong>{ROLE_LABELS[r]}:</strong> {ROLE_HELP[r]}
-            </li>
-          ))}
-        </ul>
-        {canChangeRoles ? null : <p className="muted small">Only super admins can change roles.</p>}
+        {canChangeRoles ? (
+          <ul className="muted small role-legend">
+            {KUDOS_ROLES.map((r) => (
+              <li key={r}>
+                <strong>{ROLE_LABELS[r]}:</strong> {ROLE_HELP[r]}
+              </li>
+            ))}
+          </ul>
+        ) : null}
         {visible.length === 0 ? (
           <p className="muted empty">No people yet. Run the Slack user sync.</p>
         ) : (
@@ -79,7 +82,7 @@ export default async function PeoplePage() {
                     <p className="muted small">
                       {p.email ?? "no email"} · {p.slackUserId ? `Slack ${p.slackUserId}` : "not linked to Slack"}
                     </p>
-                    {roles.has(p.id) ? (
+                    {canChangeRoles && roles.has(p.id) ? (
                       <p className="muted small">
                         {countedRole(p, { role: roles.get(p.id) }) !== "member" ? ROLE_HELP[roles.get(p.id)!] : "Has no effect while they're inactive or a guest."}
                       </p>

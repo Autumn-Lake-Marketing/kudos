@@ -277,29 +277,32 @@ describe("Admin > Settings", () => {
     expect(page).not.toContain("Only super admins can change");
   });
 
-  it("a regular admin sees the mode and the limits read-only, with the note, and can still edit the other settings", async () => {
+  it("a regular admin doesn't see the giving mode, the limits or the reset at all (no read-only copy, no note), and can still edit the other settings", async () => {
     await giveRole(DANIEL_EMAIL, "admin");
     ctx.user = as(DANIEL_EMAIL);
     const page = await html(SettingsPage());
-    expect(page).toContain("<strong>Everyone point giving</strong>: Everyone can give points within their limit.");
-    expect(page).toContain("Only super admins can change the giving mode.");
-    expect(page).toContain("Only super admins can change point limits.");
+    expect(page).not.toContain("<h2>Point giving</h2>");
+    expect(page).not.toContain("<h2>Reset allowances</h2>");
+    expect(page).not.toContain("Only super admins");
+    expect(page).not.toContain("read-only-limits");
+    expect(page).not.toContain("Default giving allowance");
     for (const field of ['name="givingMode"', 'name="monthlyAllowance"', 'name="givingEnabledDefault"', 'name="allowancePeriod"', "Reset allowances now"]) {
       expect(page, field).not.toContain(field);
     }
-    expect(page).toMatch(/<dt>Default giving allowance \(points per person, per reset\)<\/dt><dd>100<\/dd>/);
     for (const field of ['name="pointOptions"', 'name="dollarsPerPoint"', 'name="kudosChannelId"']) expect(page, field).toContain(field);
   });
 });
 
 describe("Admin > People for a regular admin", () => {
-  it("shows everyone's role (Admin and Super admin badges) but no picker, and says only super admins change roles", async () => {
+  it("shows everyone's role (Admin and Super admin badges) but no picker, legend or note about who changes roles", async () => {
     await giveRole(DANIEL_EMAIL, "admin");
     await giveRole(MAYA_EMAIL, "super_admin");
     ctx.user = as(DANIEL_EMAIL);
     const page = await html(PeoplePage());
-    expect(page).toContain("Only super admins can change roles.");
+    expect(page).not.toContain("Only super admins");
+    expect(page).not.toContain("role-legend");
     expect(page).not.toContain('name="role"');
+    expect(page).not.toContain("Save role");
     expect(rowFor(page, "Daniel Levi")).toContain('<span class="pill admin">Admin</span>');
     expect(rowFor(page, "Maya Cohen")).toContain('<span class="pill super-admin">Super admin</span>');
     // The dates form is still theirs.
@@ -321,30 +324,32 @@ describe("Admin > Points → Who can give", () => {
     return page.slice(page.indexOf('id="who"'));
   };
 
-  it("a regular admin sees every limit read-only with the note (no switch, amount, period or Reset now)", async () => {
+  it("a regular admin gets no Who can give tab at all (asking for it shows the balances; no limits, switches or note)", async () => {
     await giveRole(DANIEL_EMAIL, "admin");
     await ctx.store.savePersonGiving({ personId: person(MAYA_EMAIL).id, canGive: true, allowance: 40, resetPeriod: "weekly" });
     ctx.user = as(DANIEL_EMAIL);
-    const tab = await whoTab();
-    expect(tab).toContain('<p class="notice">Only super admins can change point limits.</p>');
-    for (const input of ['name="canGive"', 'name="allowance"', 'name="resetPeriod"', "Reset now"]) expect(tab, input).not.toContain(input);
-    expect(rowFor(tab, "Maya Cohen")).toContain("Their limit: 40 points · resets Weekly.");
-    expect(rowFor(tab, "Daniel Levi")).toContain('<span class="pill admin">Admin</span>');
+    const page = await html(PointsAdminPage({ searchParams: Promise.resolve({ tab: "who" }) }));
+    expect(page).not.toContain('id="who"');
+    expect(page).not.toContain("Who can give");
+    expect(page).not.toContain("Only super admins");
+    expect(page).not.toContain("Their limit:");
+    for (const input of ['name="canGive"', 'name="allowance"', 'name="resetPeriod"', "Reset now"]) expect(page, input).not.toContain(input);
+    expect(page).toContain("<h2>Balances</h2>");
   });
 
-  it("a regular admin can't add or take away points by hand (Give points tab); an owner can (review round 1, F2)", async () => {
+  it("a regular admin can't add or take away points by hand (no Give points tab); an owner can (review round 1, F2)", async () => {
     await giveRole(DANIEL_EMAIL, "admin");
     ctx.user = as(DANIEL_EMAIL);
     let page = await html(PointsAdminPage({ searchParams: Promise.resolve({ tab: "give" }) }));
-    let give = page.slice(page.indexOf('id="give"'), page.indexOf('id="who"'));
-    expect(give).toContain("Only super admins can add or take away points by hand.");
-    expect(give).not.toContain("Record adjustment");
-    expect(give).not.toContain('name="amount"');
+    expect(page).not.toContain('id="give"');
+    expect(page).not.toContain("Only super admins");
+    expect(page).not.toContain("Record adjustment");
+    expect(page).not.toContain('name="amount"');
     ctx.user = OWNER;
     page = await html(PointsAdminPage({ searchParams: Promise.resolve({ tab: "give" }) }));
-    give = page.slice(page.indexOf('id="give"'), page.indexOf('id="who"'));
+    const give = page.slice(page.indexOf('id="give"'), page.indexOf('id="who"'));
     expect(give).toContain("Record adjustment");
-    expect(give).not.toContain("Only super admins can add or take away points by hand.");
+    expect(give).not.toContain("Only super admins");
   });
 
   it("a super admin or owner keeps the controls", async () => {
