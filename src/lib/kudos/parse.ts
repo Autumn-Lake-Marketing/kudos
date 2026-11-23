@@ -27,7 +27,8 @@ const LEADING_PUNCTUATION = /^[\s:,\-–—]+/;
 // "+25", "+25 pts", "+25 points", ending at a space, comma, colon or the end ("+25%" is text).
 const POINTS = /^\s*\+(\d{1,6})(\s*(?:pts?|points?)\b)?(?=[\s,:;]|$)/i;
 // A super admin's: every digit, so a typo past the limit (`+1000000`) is refused, not message text.
-const ANY_POINTS = /^\s*\+(\d+)(\s*(?:pts?|points?)\b)?(?=[\s,:;]|$)/i;
+// Thousands separators count too ("+1,500"), so "+100,000" is never read as 100 points.
+const ANY_POINTS = /^\s*\+(\d{1,3}(?:,\d{3})+|\d+)(\s*(?:pts?|points?)\b)?(?=[\s,:;]|$)/i;
 
 /**
  * A `+N` is points when it says so (`+30 pts`) or when N is one of the configured amounts
@@ -37,7 +38,7 @@ const ANY_POINTS = /^\s*\+(\d+)(\s*(?:pts?|points?)\b)?(?=[\s,:;]|$)/i;
 function readPoints(rest: string, options: readonly number[], anyAmount: boolean): { amount: number; length: number } | null {
   const m = (anyAmount ? ANY_POINTS : POINTS).exec(rest);
   if (!m) return null;
-  const amount = Number(m[1]);
+  const amount = Number(m[1]!.replace(/,/g, ""));
   if (!m[2] && !(amount > 0 && (anyAmount || options.includes(amount)))) return null;
   return { amount, length: m[0].length };
 }

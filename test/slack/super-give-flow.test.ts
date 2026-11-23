@@ -144,6 +144,9 @@ describe("the form: super admins get a typed amount and the gift card line; memb
     expect(lineOf(kudosModal([], { source: "modal" }, { recipientSlackIds: ["U0ALICE"], typedPoints: "37" }, { ...superPoints, dollarsPerPoint: 0.025 }))).toBe(
       "37 points = $0.92 in gift cards (each point is $0.025).",
     );
+    // The line counts at most the 10 people the picker keeps.
+    const eleven = Array.from({ length: 11 }, (_, i) => `U${i}`);
+    expect(lineOf(view({ recipientSlackIds: eleven, points: 50 }))).toBe("10 people × 50 points = 500 points = $50.00 in gift cards (each point is $0.10).");
     // A non-preset amount handed to the form (e.g. `/kudos @a +37` with no message) goes in the typed box.
     const handed = view({ recipientSlackIds: ["U0ALICE"], points: 37 });
     expect(block(handed, "points_custom")!.element!.initial_value).toBe("37");
@@ -236,6 +239,16 @@ describe("sending the form", () => {
     expect(store.kudos).toHaveLength(0);
   });
 
+  it("a typed amount from a member or admin is refused even when it equals a preset (the typed box is for super admins)", async () => {
+    for (const role of ["member", "admin"] as const) {
+      const { deps, store, flush } = await withPeople();
+      await setRole(store, role);
+      expect(await submit(deps, { typed: "25" }), role).toEqual({ response_action: "errors", errors: { points_custom: "Points can be 10, 25 or 50 per person." } });
+      await flush();
+      expect(store.kudos, role).toHaveLength(0);
+    }
+  });
+
   it("a member with points switched off who forges a non-preset amount is refused too (not sent without points)", async () => {
     const { deps, store } = await withPeople();
     await store.savePersonGiving({ personId: personId(store, "U0GIVER"), canGive: false, allowance: null, resetPeriod: null });
@@ -298,19 +311,13 @@ describe("keeping the gift card line current (block_actions → views.update)", 
     expect(block(view, "points_value")).toBeUndefined();
   });
 
-  it("two quick changes share a hash: the second (newer) one isn't lost to hash_conflict, it's sent again without the hash", async () => {
+  it("a redraw whose hash is stale (the form changed meanwhile) is dropped, never sent without the hash (it could undo a template)", async () => {
     const { deps, store, slack, flush } = await withPeople();
     await setRole(store, "super_admin");
-    // The first change landed, so the hash both payloads carry is now stale.
-    await handleInteraction(deps, change("recipients", { users: ["U0ALICE"], preset: "25" }));
-    await flush();
     slack.staleHashes.add("h1");
-    await handleInteraction(deps, change("recipients", { users: ["U0ALICE", "U0BOB"], preset: "25" }));
-    await flush();
-    expect(slack.updatedViews.map((u) => [u.hash, lineOf(u.view)])).toEqual([
-      ["h1", "25 points = $2.50 in gift cards (each point is $0.10)."],
-      [undefined, "2 people × 25 points = 50 points = $5.00 in gift cards (each point is $0.10)."],
-    ]);
+    await handleInteraction(deps, change("points", { preset: "25" }));
+    await expect(flush()).resolves.toBeUndefined();
+    expect(slack.updatedViews).toHaveLength(0);
   });
 
   it("any other Slack error is not swallowed", async () => {
@@ -361,6 +368,16 @@ describe("/kudos text with a custom number", () => {
     expect(given(store)).toEqual([]);
   });
 
+  it("a super admin's thousands separators are read: +1,500 is 1,500 points and +100,001 is over the limit (never 100 points)", async () => {
+    const { deps, store, flush } = await withPeople();
+    await setRole(store, "super_admin");
+    expect((await send(deps, "<@U0ALICE> +100,001 thanks")).text).toBe("You can give up to 100,000 points per person.");
+    expect((await send(deps, "<@U0ALICE> +1,500 <@U0BOB> +25, thanks")).text).toMatch(/with 1,525 points in all!/);
+    await flush();
+    expect(given(store).sort((a, b) => a - b)).toEqual([25, 1500]);
+    expect(store.kudos.at(-1)!.message).toBe("thanks");
+  });
+
   it("a super admin with just people and +N opens the form with the amount typed in", async () => {
     const { deps, store, slack } = await withPeople();
     await setRole(store, "super_admin");
@@ -377,6 +394,8 @@ describe("/kudos text with a custom number", () => {
     await flush();
     expect(given(store)).toEqual([]);
     expect(store.kudos.at(-1)!.message).toBe("+37 thanks");
+    // A member's explicit +N pts past the limit gets the preset refusal, not the super admin limit.
+    expect((await send(deps, "<@U0ALICE> +100001 pts thanks")).text).toBe("Points can be 10, 25 or 50 per person.");
     // A member's long +N is still message text, as before.
     expect((await send(deps, "<@U0ALICE> +1234567 for the demo")).text).toMatch(/^:tada: Kudos sent to <@U0ALICE>! /);
     await flush();

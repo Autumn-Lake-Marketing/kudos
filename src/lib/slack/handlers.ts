@@ -288,9 +288,10 @@ async function slashWork(deps: SlackHandlerDeps, params: URLSearchParams): Promi
   const triggerId = params.get("trigger_id") ?? "";
   const settings = await deps.store.getSettings();
   const text = params.get("text") ?? "";
+  const anyAmount = !singlePurpose && (await readsAnyAmount(deps, giverSlackId, settings, text));
   const parsed: ParsedKudosCommand = singlePurpose
     ? { kind: singlePurpose, recipientSlackIds: [], pointsBySlackId: {}, message: "" }
-    : parseKudosCommand(text, settings.pointOptions, { anyAmount: await readsAnyAmount(deps, giverSlackId, settings, text) });
+    : parseKudosCommand(text, settings.pointOptions, { anyAmount });
 
   if (parsed.kind === "help") return { reply: helpText(await helpAudience(deps, giverSlackId, settings)) };
   if (parsed.kind === "prizes") {
@@ -300,7 +301,7 @@ async function slashWork(deps: SlackHandlerDeps, params: URLSearchParams): Promi
   if (parsed.kind === "balance") return { reply: await pointsReply(deps, giverSlackId, parsed.kind) };
 
   // A super admin's amount over the limit is refused now, rather than opening the form without it.
-  if (Object.values(parsed.pointsBySlackId).some((n) => n > MAX_POINTS_PER_PERSON)) return { reply: OVER_MAX_POINTS_TEXT };
+  if (anyAmount && Object.values(parsed.pointsBySlackId).some((n) => n > MAX_POINTS_PER_PERSON)) return { reply: OVER_MAX_POINTS_TEXT };
 
   // Not enough to send yet: open the form with whatever we understood.
   if (parsed.recipientSlackIds.length === 0 || !parsed.message) {
@@ -406,9 +407,10 @@ async function updateFormForTemplate(deps: SlackHandlerDeps, userId: string, vie
  * A super admin changed the points (the picker, the typed amount after Enter) or the people:
  * answered at once, then the form is redrawn with views.update so the gift card line shows the
  * new total. Everything they entered is kept (each input keeps its block_id); the points come
- * from the store again. Two quick changes carry the same hash, so the second one's update gets
- * hash_conflict once the first has landed: it is the newer state (its payload has every value as
- * it is now), so it is sent once more without the hash instead of being dropped.
+ * from the store again. If the form changed in the meantime (hash_conflict), this one is dropped,
+ * as template redraws are: sending it without the hash could undo a newer redraw (a template's
+ * new message box). The line names the amount and people it was worked out for, and the next
+ * change redraws it.
  */
 async function updateFormForPoints(deps: SlackHandlerDeps, userId: string, view: KudosModalView & { id: string }) {
   const templates = await deps.store.listTemplates();
@@ -416,8 +418,8 @@ async function updateFormForPoints(deps: SlackHandlerDeps, userId: string, view:
   try {
     await deps.slack.updateView({ viewId: view.id, hash: view.hash, view: updated });
   } catch (error) {
-    if (!(error instanceof SlackApiError && error.code === "hash_conflict")) throw error;
-    await deps.slack.updateView({ viewId: view.id, view: updated });
+    if (error instanceof SlackApiError && error.code === "hash_conflict") return;
+    throw error;
   }
 }
 
@@ -507,6 +509,7 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
         // The modal's picker (or a super admin's typed amount) is "points for each person". Only a
         // super admin's role, read again on save, lets an amount that isn't a preset through.
         pointsBySlackId: Object.fromEntries(answers.recipientSlackIds.map((id) => [id, chosen.points])),
+        typedPoints: chosen.typed,
         slackRequestKey,
       });
     })();

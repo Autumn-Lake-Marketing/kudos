@@ -190,7 +190,8 @@ function pointsBlocks(points: ModalPoints, initial: KudosModalInitial): Block[] 
     typed = String(preset);
     preset = 0;
   }
-  const line = giftCardValueText(shownAmount(preset, typed), initial.recipientSlackIds?.length ?? 0, points.dollarsPerPoint ?? 0);
+  const people = Math.min(initial.recipientSlackIds?.length ?? 0, MAX_RECIPIENTS);
+  const line = giftCardValueText(shownAmount(preset, typed), people, points.dollarsPerPoint ?? 0);
   // Live redraws only when there is a line to keep current (no point value: no line).
   const live = line !== null;
   const blocks: Block[] = [pointsBlock(points, preset, live), customPointsBlock(typed, live)];

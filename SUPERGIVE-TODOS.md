@@ -14,6 +14,7 @@ the fakes). Progress is ticked here after every step.
 - [x] 5. Pushed; ONE PR into `feat/kudos-phase1`: https://github.com/AutumnAvi/kudos/pull/16; CI `checks` green on `208f577`
 - [ ] 6. Review stack (max 5 rounds, target 9/10)
   - Round 1 (`b3ddbf6`): Opus 9 · Codex 8 · Gemini Neon 8 · Grok 7. Fixed: a super admin's `+N` takes every digit, so `+1000000` is refused instead of posted as message text (Opus F3, Grok F1, Neon F1); `/kudos @x +100001` with no message replies with the limit instead of opening the form without it (Codex F2, Grok F2); two quick changes share a hash, so the newer redraw got `hash_conflict` and was dropped, leaving an old line: it is now sent once more without the hash (Codex F1, Grok F4); a refusal goes on a block the submitted view has (Grok F3); one "has a point value" check (Neon F2); the points redraw reads only active templates (Neon F3). Declined: Opus F1 (Enter-only redraw for the typed box is a logged decision; the hint says so and the line names the amount it was worked out for); Opus F2 (noted in the PR: a member's non-preset `+N pts` is refused, not sent without points, per the brief)
+  - Round 2 (`bd24161`): Opus 9 · Codex 8 · Gemini Neon 8 · Grok 8. Fixed: the round 1 hashless retry could undo a newer template redraw, so a conflicting points redraw is dropped again (Codex F1, Opus F5); a typed amount equal to a preset is still refused from a member or admin (Codex F3); the over-limit reply only for a super admin's text (Opus F4, Neon F4, Grok F6); `+1,500` / `+100,000` read with their thousands (Grok F5); the line counts at most 10 people (Grok F7)
 
 ## Decisions
 - **Steps 2 and 3 are one commit**: they change the same form builder (`pointsBlocks()`) and the
@@ -32,12 +33,17 @@ the fakes). Progress is ticked here after every step.
 - **`/kudos` keeps the `+N` form**: for a super admin every `+N` from 1 is points (so their "+1
   for the demo" is now 1 point); a bare number with no `+` stays message text for everyone, as
   today (`@x 3 bugs fixed` must not become 3 points).
-- **A points redraw that gets `hash_conflict` is sent once more without the hash.** Two quick
-  changes carry the same hash; the second payload holds every value as it is now, so it should
-  win. Rare leftovers: if the requests land out of order the older line can show until the next
-  change (the line names the amount and people it was worked out for, so it is visibly out of
-  date), and a template click within the same second can be undone (click it again). Template
-  redraws still drop a conflict, as before.
+- **A points redraw that gets `hash_conflict` is dropped**, as template redraws are. Round 1
+  tried sending it again without the hash; round 2 showed that can undo a newer template redraw
+  (the template's new message box and the words typed after it), which is worse than a line that
+  is one change behind. Slack's views.update has no way to read the current form, so the newest
+  of two changes within the same second can lose; the line names the amount and the number of
+  people it was worked out for (so it is visibly behind), each preset shows its own dollars, and
+  the next change redraws it.
+- **A typed amount is for super admins even when it equals a preset**: the form marks it as
+  typed and the server refuses it from anyone else.
+- **A super admin's `+N` reads thousands separators** (`+1,500`), so `+100,000` is never 100
+  points; members keep today's `+N` (no separators).
 - **A non-preset amount from a member or admin is refused, not left off**, even when their points
   would otherwise be dropped (switch off / admin-only mode): the brief asks for a clear refusal
   with nothing written.

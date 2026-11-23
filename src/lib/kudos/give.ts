@@ -27,6 +27,8 @@ export interface KudosDraft {
   contextPermalink: string | null;
   /** Points per recipient Slack id (missing = 0). Optional; plain kudos have none. */
   pointsBySlackId?: Record<string, number>;
+  /** The amount came from the form's "Or type any amount" box (super admins only, even when it equals a preset). */
+  typedPoints?: boolean;
   /** The Slack request this came from (view id / trigger id): saving it twice makes one kudos. */
   slackRequestKey?: string | null;
 }
@@ -124,7 +126,7 @@ export async function prepareKudos(deps: KudosDeps, draft: KudosDraft): Promise<
   // Only a super admin (their counted role from the database, never what the form showed) may
   // give an amount that isn't one of the presets. Anyone else is refused, with nothing saved,
   // even when their points would otherwise be left off.
-  if (totalPoints > 0 && !giving.unlimited && requestedPoints.some((n) => !isPresetAmount(n, settings.pointOptions))) {
+  if (totalPoints > 0 && !giving.unlimited && (draft.typedPoints || requestedPoints.some((n) => !isPresetAmount(n, settings.pointOptions)))) {
     return fail("points", notAnOptionText(settings.pointOptions));
   }
   const pointsDroppedAdminsOnly = totalPoints > 0 && !giving.canGive && giving.adminsOnly;
