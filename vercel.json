@@ -19,7 +19,8 @@
       "feat/kudos-slack-approve": false,
       "feat/kudos-giftfix": false,
       "feat/kudos-roles-ui": false,
-      "feat/kudos-super-give": false
+      "feat/kudos-super-give": false,
+      "feat/kudos-round1": false
     }
   }
 }
