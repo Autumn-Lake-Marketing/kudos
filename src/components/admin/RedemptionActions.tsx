@@ -170,6 +170,14 @@ export function RedemptionActions({ r, prize, vendor, linkBlocker }: { r: Redemp
             </ActionForm>
           );
         }
+        if ((to === "ordered" || to === "shipped") && prize?.type === "premium_gift") {
+          // Ordered and shipped from the Order queue (order number, what we paid, tracking).
+          return (
+            <p key={to} className="small">
+              <Link href="/admin/rewards/orders">{to === "ordered" ? "Order it in the Order queue →" : "Add the tracking in the Order queue →"}</Link>
+            </p>
+          );
+        }
         if (to === "ordered" && vendor && r.providerStatus === "failed" && r.providerRef) {
           return (
             <p key={to} className="muted small">

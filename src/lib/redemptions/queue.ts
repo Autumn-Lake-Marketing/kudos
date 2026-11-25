@@ -13,6 +13,10 @@ import { MANUAL_NOTE, REDEEM_LABEL, REDEMPTION_STATUSES, redeemsInOneStep } from
 import { awaitsLinkDelivery } from "./deliver";
 
 export const QUEUE_FILTERS = ["needs-action", "in-progress", "done", "all"] as const;
+
+/** A premium gift's next step lives in Admin > Rewards > Order queue. */
+export const ORDER_IN_QUEUE_TEXT = "Order it in the Order queue";
+export const SHIP_IN_QUEUE_TEXT = "Add the tracking in the Order queue";
 export type QueueFilter = (typeof QUEUE_FILTERS)[number];
 export type QueueStage = Exclude<QueueFilter, "all">;
 
@@ -74,6 +78,9 @@ export interface QueueContext {
 
 export function primaryAction(r: Redemption, ctx: QueueContext): PrimaryAction | null {
   const giftCard = ctx.prize?.type === "gift_card";
+  // A premium gift is ordered and shipped from the Order queue (order number, what we paid,
+  // tracking), so the list has no one-click order or ship step for it.
+  if (ctx.prize?.type === "premium_gift" && (r.status === "approved" || r.status === "ordered")) return null;
   const oneStep = redeemsInOneStep(ctx.prize?.type);
   // A custom prize or donation is handed over by an admin: one step, from approved (or from an
   // older request that was marked ordered before this step existed).
@@ -111,6 +118,8 @@ export function primaryAction(r: Redemption, ctx: QueueContext): PrimaryAction |
 /** Why the list has no button for this one (shown in the row, with a link to its page). */
 export function needsAttention(r: Redemption, ctx: QueueContext): string | null {
   if (primaryAction(r, ctx) !== null || queueStage(r) === "done") return null;
+  if (ctx.prize?.type === "premium_gift" && r.status === "approved") return ORDER_IN_QUEUE_TEXT;
+  if (ctx.prize?.type === "premium_gift" && r.status === "ordered") return SHIP_IN_QUEUE_TEXT;
   if (r.status === "approved" && r.providerStatus === "failed") return `${ctx.vendor ?? "The vendor"} order didn't go through`;
   if (r.status === "approved" && vendorOrderOpen(r)) {
     const name = r.provider.charAt(0).toUpperCase() + r.provider.slice(1);

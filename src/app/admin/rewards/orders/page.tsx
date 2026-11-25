@@ -1,0 +1,201 @@
+import Link from "next/link";
+import { ActionForm } from "@/components/ActionForm";
+import { requireAdminPage } from "@/lib/auth/guards";
+import { appTimezone } from "@/lib/config";
+import { getUserStore } from "@/lib/data";
+import type { GiftOrder, PrizeType, ShippingAddress } from "@/lib/domain/types";
+import { formatDate } from "@/lib/format";
+import { centsText } from "@/lib/points/premium";
+import { ORDER_STAGE_LABELS, ORDER_STAGES, orderQueueRows, parseOrderStage, trackingText, type OrderQueueRow } from "@/lib/premium/queue";
+import { deliveredOrderAction, recordOrderAction, shipOrderAction } from "../actions";
+
+export const dynamic = "force-dynamic";
+
+function Address({ a }: { a: ShippingAddress | null }) {
+  if (!a) return <span className="muted">No address</span>;
+  return (
+    <address className="address small">
+      {a.name}
+      <br />
+      {a.line1}
+      {a.line2 ? (
+        <>
+          <br />
+          {a.line2}
+        </>
+      ) : null}
+      <br />
+      {[a.city, a.region, a.postalCode].filter(Boolean).join(", ")}
+      <br />
+      {a.country}
+      {a.phone ? (
+        <>
+          <br />
+          {a.phone}
+        </>
+      ) : null}
+    </address>
+  );
+}
+
+function OrderForms({ row }: { row: OrderQueueRow }) {
+  const r = row.redemption;
+  if (row.stage === "to_order") {
+    return (
+      <ActionForm action={recordOrderAction} submitLabel="Mark ordered" className="order-form">
+        <input type="hidden" name="id" value={r.id} />
+        <label className="field">
+          <span>Order number</span>
+          <input name="orderNumber" required maxLength={120} />
+        </label>
+        <label className="field">
+          <span>Actual paid (USD, tax and shipping in)</span>
+          <input name="actualPaid" required inputMode="decimal" placeholder={row.sourcing?.currentCostCents ? (row.sourcing.currentCostCents / 100).toFixed(2) : ""} />
+        </label>
+      </ActionForm>
+    );
+  }
+  if (row.stage === "ordered") {
+    return (
+      <ActionForm action={shipOrderAction} submitLabel="Mark shipped" className="order-form">
+        <input type="hidden" name="id" value={r.id} />
+        <label className="field">
+          <span>Tracking link</span>
+          <input name="trackingUrl" type="url" maxLength={1000} placeholder="https://" />
+        </label>
+        <label className="field">
+          <span>Tracking number</span>
+          <input name="trackingNumber" maxLength={120} />
+        </label>
+        <label className="field">
+          <span>Carrier</span>
+          <input name="trackingCarrier" maxLength={60} placeholder="UPS, USPS, FedEx…" />
+        </label>
+      </ActionForm>
+    );
+  }
+  if (row.stage === "shipped") {
+    return (
+      <ActionForm action={deliveredOrderAction} submitLabel="Mark delivered" variant="secondary" className="row-action">
+        <input type="hidden" name="id" value={r.id} />
+      </ActionForm>
+    );
+  }
+  return null;
+}
+
+function OrderDetails({ order, row }: { order: GiftOrder | null; row: OrderQueueRow }) {
+  const tracking = trackingText(row.redemption);
+  return (
+    <p className="small">
+      {order ? (
+        <>
+          Order <strong>{order.orderNumber}</strong> · paid {centsText(order.actualPaidCents)}
+        </>
+      ) : null}
+      {tracking ? <> · {tracking}</> : null}
+      {row.redemption.trackingUrl ? (
+        <>
+          {" "}
+          ·{" "}
+          <a href={row.redemption.trackingUrl} target="_blank" rel="noreferrer noopener">
+            Tracking ↗
+          </a>
+        </>
+      ) : null}
+    </p>
+  );
+}
+
+/**
+ * Admin > Rewards > Order queue: approved premium gift (and apparel) requests to buy by hand, then
+ * ship. Who, what, where, the buy link and today's cost; the person ordering enters the order number
+ * and what we paid (admin-only), then the tracking, which the member gets in a Slack DM.
+ */
+export default async function OrderQueuePage({ searchParams }: { searchParams: Promise<{ stage?: string }> }) {
+  await requireAdminPage("/admin/rewards/orders");
+  const filter = parseOrderStage((await searchParams).stage);
+  const store = await getUserStore();
+  const [redemptions, prizes, people, sourcing, orders] = await Promise.all([
+    store.listRedemptions({ statuses: ["approved", "ordered", "shipped", "delivered"] }),
+    store.listPrizes({ includeHidden: true }),
+    store.listPeople(),
+    store.listPrizeSourcing(),
+    store.listGiftOrders(),
+  ]);
+  const types = new Map<string, PrizeType>(prizes.map((p) => [p.id, p.type]));
+  const bySourcing = new Map(sourcing.map((s) => [s.prizeId, s]));
+  const byOrder = new Map(orders.flatMap((o) => (o.redemptionId ? [[o.redemptionId, o] as const] : [])));
+  const all = orderQueueRows(redemptions, types, bySourcing, byOrder, "all");
+  const shown = filter === "all" ? all : all.filter((r) => r.stage === filter);
+  if (filter === "delivered" || filter === "all") shown.reverse();
+  const peopleById = new Map(people.map((p) => [p.id, p]));
+  const timeZone = appTimezone();
+
+  return (
+    <main>
+      <div className="toolbar">
+        <h1>Order queue</h1>
+        <div className="toolbar-end">
+          <Link className="button secondary" href="/admin/redemptions">
+            All requests
+          </Link>
+        </div>
+      </div>
+      <p className="muted">
+        Approved gifts to buy and ship by hand. Order it from the buy link, then enter the order number and what you paid (only admins see
+        those). Add the tracking when it ships: they get a Slack DM with it.
+      </p>
+      <nav className="category-tabs" aria-label="Filter orders">
+        {[...ORDER_STAGES, "all" as const].map((s) => (
+          <Link key={s} href={`/admin/rewards/orders?stage=${s}`} className={s === filter ? "chip selected" : "chip"} aria-current={s === filter ? "page" : undefined}>
+            {s === "all" ? "All" : ORDER_STAGE_LABELS[s]} <span>{s === "all" ? all.length : all.filter((r) => r.stage === s).length}</span>
+          </Link>
+        ))}
+      </nav>
+      {shown.length === 0 ? (
+        <p className="card muted empty">Nothing here{filter === "to_order" ? ". Nothing waiting to be ordered. 🎉" : "."}</p>
+      ) : (
+        <ul className="order-list">
+          {shown.map((row) => {
+            const r = row.redemption;
+            const person = peopleById.get(r.personId);
+            return (
+              <li key={r.id} className="card order-card">
+                <div className="order-card-head">
+                  <div>
+                    <h2>{r.prizeName}</h2>
+                    <p className="muted small">
+                      For <strong>{person?.realName ?? person?.displayName ?? "Unknown"}</strong> · {r.points.toLocaleString("en-US")} points · approved{" "}
+                      {r.approvedAt ? formatDate(r.approvedAt, timeZone) : "—"}
+                    </p>
+                  </div>
+                  <span className="pill">{ORDER_STAGE_LABELS[row.stage]}</span>
+                </div>
+                <div className="order-card-body">
+                  <Address a={r.shipping} />
+                  <div className="small">
+                    {row.sourcing?.buyUrl ? (
+                      <a href={row.sourcing.buyUrl} target="_blank" rel="noreferrer noopener" className="button secondary small">
+                        Buy at {row.sourcing.supplier ?? "the store"} ↗
+                      </a>
+                    ) : (
+                      <span className="muted">No buy link yet</span>
+                    )}
+                    <p>
+                      Cost now <strong>{centsText(row.sourcing?.currentCostCents ?? row.sourcing?.regularCostCents)}</strong>
+                      {row.sourcing?.buyNote ? <span className="muted"> · {row.sourcing.buyNote}</span> : null}
+                    </p>
+                    <OrderDetails order={row.order} row={row} />
+                    <Link href={`/admin/redemptions/${r.id}`}>Request details →</Link>
+                  </div>
+                  <OrderForms row={row} />
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </main>
+  );
+}

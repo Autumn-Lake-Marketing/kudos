@@ -354,7 +354,13 @@ export async function transitionRedemptionAction(_prev: ActionResult, formData: 
   try {
     const writer = await getPointsWriter();
     const id = text(formData, "id");
-    const before = (await writer.getRedemption(id))?.status ?? null;
+    const current = await writer.getRedemption(id);
+    const before = current?.status ?? null;
+    // A premium gift is ordered and shipped from the Order queue, which records the order number,
+    // what we paid and the tracking (kudos_record_gift_order() / kudos_ship_gift()).
+    if ((to === "ordered" || to === "shipped") && current && (await writer.getPrize(current.prizeId))?.type === "premium_gift") {
+      return { ok: false, message: "Order and ship premium gifts from Rewards → Order queue (it records the order number, what you paid and the tracking)." };
+    }
     // A decision on a waiting request (Approve, or the Decline drawn while it was waiting): the same
     // row-locked step as the Slack buttons, so an admin here and one in Slack can't both act (the
     // second is told who did). Declining an approved one on purpose (its page showed "approved")

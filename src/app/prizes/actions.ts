@@ -10,7 +10,7 @@ import { cancelOwnRedemption, getNotificationSlack, getPointsWriter, getUserStor
 import { PointsRuleError } from "@/lib/data/store";
 import type { ShippingAddress } from "@/lib/domain/types";
 import { amountOverBalance, amountProblem, amountRange, checkAnswers, isAnyAmount, parseAmount, pointsForAmount, questionsOf } from "@/lib/points/amounts";
-import { findOption, parseShipping, requiresShipping, SHIPPING_FIELDS } from "@/lib/points/catalogue";
+import { findOption, isVisibleInShop, parseShipping, requiresShipping, SHIPPING_FIELDS } from "@/lib/points/catalogue";
 import { balanceOf, checkRedeem } from "@/lib/points/math";
 import { afterCancel, CANCEL_NOT_YOURS_TEXT, handleNewRequest, notCancelledText } from "@/lib/redemptions/approvals";
 
@@ -49,7 +49,7 @@ export async function requestRedemptionAction(_prev: CheckoutResult, formData: F
   };
 
   const prize = await store.getPrize(text(formData, "prizeId"));
-  if (!prize || !prize.isPublished || prize.isArchived) return { ok: false, message: "That prize isn't available anymore." };
+  if (!prize || !isVisibleInShop(prize)) return { ok: false, message: prize?.stockHidden ? "That gift is out of stock right now." : "That prize isn't available anymore." };
   // Any-amount gift cards: the typed amount, priced here only for a friendlier message (the
   // database prices it again; nothing the browser says it costs is used).
   let amountCents: number | null = null;

@@ -1,3 +1,5 @@
+import { SalePrice } from "@/components/shop/SalePrice";
+import { isSaleActive } from "@/lib/points/premium";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Header } from "@/components/Header";
@@ -110,13 +112,20 @@ export default async function PrizesPage({ searchParams }: { searchParams: Promi
                       <PrizeImage src={urls.get(p.images[0]?.id ?? "")} alt={p.images[0]?.alt ?? ""} type={p.type} />
                       <span className="prize-tag">{CATEGORY_LABELS[p.category]}</span>
                       {p.isExample ? <span className="prize-tag example">Example</span> : null}
+                      {isSaleActive(p) ? <span className="prize-tag sale">Sale</span> : null}
                     </div>
                     <div className="prize-card-body">
                       <h2>{p.name}</h2>
                       {p.brand ? <p className="muted small">{p.brand}</p> : null}
                       <p className="prize-cost">
-                        {several ? <span className="muted">from </span> : null}
-                        <strong>{cost.toLocaleString("en-US")}</strong> pts
+                        {isSaleActive(p) ? (
+                          <SalePrice prize={p} />
+                        ) : (
+                          <>
+                            {several ? <span className="muted">from </span> : null}
+                            <strong>{cost.toLocaleString("en-US")}</strong> pts
+                          </>
+                        )}
                       </p>
                       <p className="prize-status small">
                         {!inStock ? (
