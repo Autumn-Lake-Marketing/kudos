@@ -358,6 +358,28 @@ describe("review round 1 fixes", () => {
     expect(ctx.store.priceReviews.filter((r) => r.prizeId === id && r.status === "pending")).toHaveLength(0);
   });
 
+  it("points on a gift with no buying details keep their reason; an untouched cost box writes nothing", async () => {
+    ctx.user = HEAD;
+    const id = gift("yeti-rambler-20-oz-tumbler").id;
+    ctx.store.sourcing.delete(id);
+    expect(await actions.saveGiftPointsAction({ ok: false, message: "" }, form({ prizeId: id, points: "400", reason: "No price yet" }))).toMatchObject({ ok: true });
+    expect(ctx.store.sourcing.get(id)).toMatchObject({ pointsOverrideReason: "No price yet" });
+    await actions.recordPriceCheckAction({ ok: false, message: "" }, form({ prizeId: id, observed: "40", stockStatus: "in_stock" }));
+    expect(ctx.store.priceReviews.filter((r) => r.prizeId === id && r.status === "pending")).toHaveLength(1);
+    // The buying details form re-sent with its cost box as it was opened: the waiting review stays.
+    expect(await actions.saveSourcingAction({ ok: false, message: "" }, form({ prizeId: id, supplier: "Example Shop", regularCost: "", regularCostWas: "" }))).toMatchObject({ ok: true });
+    expect(ctx.store.priceReviews.filter((r) => r.prizeId === id && r.status === "pending")).toHaveLength(1);
+  });
+
+  it("a second Mark delivered on the request page says it's already delivered", async () => {
+    const { transitionRedemptionAction } = await import("@/app/admin/points-actions");
+    const id = await approvedJbl();
+    await actions.recordOrderAction({ ok: false, message: "" }, form({ id, orderNumber: "A-1", actualPaid: "139.95" }));
+    await actions.shipOrderAction({ ok: false, message: "" }, form({ id, trackingNumber: "1Z", trackingCarrier: "UPS" }));
+    expect(await transitionRedemptionAction({ ok: false, message: "" }, form({ id, to: "delivered" }))).toMatchObject({ ok: true });
+    expect(await transitionRedemptionAction({ ok: false, message: "" }, form({ id, to: "delivered" }))).toMatchObject({ ok: true, message: "Already delivered. Nothing changed." });
+  });
+
   it("tracking links can't break Slack's link format", async () => {
     const { parseTrackingUrl } = await import("@/lib/points/catalogue");
     expect(parseTrackingUrl("https://track.example.com/a|b")).toEqual({ ok: true, url: "https://track.example.com/a%7Cb" });

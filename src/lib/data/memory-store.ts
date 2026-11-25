@@ -1135,13 +1135,19 @@ export class MemoryStore implements KudosStore {
       prize.salePointCost = null;
       prize.saleEndsAt = null;
     }
-    for (const r of this.priceReviews) if (r.prizeId === prize.id && r.status === "pending") r.status = "superseded";
-    prize.pointCost = input.points;
-    const src = this.sourcing.get(prize.id);
-    if (src) {
-      src.pointsOverrideReason = input.reason?.trim().slice(0, 500) || null;
-      src.updatedBy = input.actor.trim().slice(0, 320);
+    if (prize.pointCost !== input.points) {
+      for (const r of this.priceReviews) if (r.prizeId === prize.id && r.status === "pending") r.status = "superseded";
+      prize.pointCost = input.points;
     }
+    // The reason, on the buying details (made now if there are none yet).
+    const src = this.sourcing.get(prize.id) ?? {
+      prizeId: prize.id, seedKey: null, buyUrl: null, supplier: null, buyNote: null, tier: null, regularCostCents: null, currentCostCents: null,
+      priceSource: null, stockStatus: "unknown" as const, onSale: false, lastCheckedAt: null, compareCoins: null, notes: null, pointsOverrideReason: null, updatedBy: null, updatedAt: null,
+    };
+    src.pointsOverrideReason = input.reason?.trim().slice(0, 500) || null;
+    src.updatedBy = input.actor.trim().slice(0, 320);
+    src.updatedAt = this.now();
+    this.sourcing.set(prize.id, src);
   }
 
   /** Mirrors kudos_set_regular_cost(). */

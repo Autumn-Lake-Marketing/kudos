@@ -219,7 +219,7 @@ lists, nothing from its "Out of scope".
   rule: `premiumPoints()` in `src/lib/points/premium.ts` = `kudos_points_for_cost()` (integers,
   round up to 5; markup `settings.premium_markup`, super admins only via `assertSuperAdmin()` and
   `settings_giving_guard`). Price jumps only open a review (`kudos_record_price_check()`); points
-  change only by an admin (`setPrizePoints()` with a reason when not the suggestion, or accepting a
+  change only by an admin (`setGiftPoints()` / `kudos_set_gift_points()` with a reason when not the suggestion, or accepting a
   review). Order queue: `kudos_record_gift_order()` (approved → ordered, one spend) and
   `kudos_ship_gift()` (tracking, shipped DM); `transitionRedemptionAction` refuses ordered/shipped
   for premium gifts. Direct gifts never touch the ledger. Spend report: `spendReport()`

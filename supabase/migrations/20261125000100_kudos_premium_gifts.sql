@@ -324,7 +324,11 @@ revoke all on table public.prize_price_checks from anon;
 revoke all on table public.prize_price_reviews from anon;
 revoke all on table public.gift_orders from anon;
 -- Members never delete or truncate these; writes that change state go through the functions.
+-- Admins' own writes to the buying details are the form's columns only: the regular cost, the
+-- points reason, the current cost and the stock change only in the locked functions.
 revoke delete, truncate on table public.prize_sourcing from authenticated;
+revoke update on table public.prize_sourcing from authenticated;
+grant update (prize_id, buy_url, supplier, buy_note, tier, compare_coins, notes, updated_by) on table public.prize_sourcing to authenticated;
 revoke insert, update, delete, truncate on table public.prize_price_checks from authenticated;
 revoke insert, update, delete, truncate on table public.prize_price_reviews from authenticated;
 revoke insert, update, delete, truncate on table public.gift_orders from authenticated;
@@ -571,10 +575,15 @@ begin
     end if;
     update public.prizes z set sale_point_cost = null, sale_ends_at = null where z.id = prize.id;
   end if;
-  update public.prize_price_reviews r set status = 'superseded' where r.prize_id = prize.id and r.status = 'pending';
-  update public.prizes z set point_cost = p_points where z.id = prize.id;
-  update public.prize_sourcing s set points_override_reason = left(nullif(btrim(coalesce(p_reason, '')), ''), 500), updated_by = left(actor, 320)
-  where s.prize_id = prize.id;
+  -- New points only: a waiting review was worked out against the old ones.
+  if prize.point_cost is distinct from p_points then
+    update public.prize_price_reviews r set status = 'superseded' where r.prize_id = prize.id and r.status = 'pending';
+    update public.prizes z set point_cost = p_points where z.id = prize.id;
+  end if;
+  -- The reason, on the gift's buying details (made now if it has none yet).
+  insert into public.prize_sourcing (prize_id, points_override_reason, updated_by)
+  values (prize.id, left(nullif(btrim(coalesce(p_reason, '')), ''), 500), left(actor, 320))
+  on conflict (prize_id) do update set points_override_reason = excluded.points_override_reason, updated_by = excluded.updated_by;
   return p_points;
 end;
 $$;

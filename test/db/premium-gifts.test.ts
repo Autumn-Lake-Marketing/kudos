@@ -346,6 +346,24 @@ describe("premium gift shelf (PGlite)", () => {
       expect((await svc<{ r: { changed: boolean } }>("select public.kudos_set_regular_cost($1, 5000, 'head@example.com') as r", [GIFT])).rows[0]!.r.changed).toBe(true);
       expect(await pending()).toBe(0);
       expect((await read()).regular_cost_cents).toBe(5000);
+      // The same points again (only the reason changed) leave a waiting review alone.
+      await open();
+      expect(await pending()).toBe(1);
+      await svc("select public.kudos_set_gift_points($1, 777, 'Better reason', 'head@example.com')", [GIFT]);
+      expect(await pending()).toBe(1);
+      expect((await read()).points_override_reason).toBe("Better reason");
+      // A gift with no buying details yet still keeps the reason (the row is made).
+      await asSuper("insert into public.prizes (id, type, category, name, brand, point_cost) values ('82000000-0000-4000-8000-000000000098', 'premium_gift', 'premium_gifts', 'New gift', 'X', 100)");
+      await svc("select public.kudos_set_gift_points('82000000-0000-4000-8000-000000000098', 120, 'No price yet', 'head@example.com')");
+      expect((await asSuper<{ points_override_reason: string }>("select points_override_reason from public.prize_sourcing where prize_id = '82000000-0000-4000-8000-000000000098'")).rows[0]!.points_override_reason).toBe("No price yet");
+      await asSuper("delete from public.prize_sourcing where prize_id = '82000000-0000-4000-8000-000000000098'");
+      await asSuper("delete from public.prizes where id = '82000000-0000-4000-8000-000000000098'");
+      // Admins can't write the regular cost or the reason directly (only the form's columns).
+      await actAs(db, HEAD_EMAIL);
+      await expect(db.query("update public.prize_sourcing set regular_cost_cents = 1 where prize_id = $1", [GIFT])).rejects.toThrow(/permission denied/);
+      await expect(db.query("update public.prize_sourcing set points_override_reason = 'x' where prize_id = $1", [GIFT])).rejects.toThrow(/permission denied/);
+      await expect(db.query("update public.prize_sourcing set stock_status = 'in_stock' where prize_id = $1", [GIFT])).rejects.toThrow(/permission denied/);
+      await actAsSuperuser(db);
       // A running sale must stay below the points; an ended one is cleared.
       await expect(svc("select public.kudos_set_gift_points($1, 1000, null, 'head@example.com')", [SALE_GIFT])).rejects.toThrow(/Its sale is 1500 points/);
       await actAs(db, MEMBER_EMAIL);

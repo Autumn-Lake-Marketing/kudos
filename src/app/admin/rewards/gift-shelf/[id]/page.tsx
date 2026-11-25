@@ -142,6 +142,7 @@ export default async function GiftShelfItemPage({ params }: { params: Promise<{ 
           <label className="field">
             <span>Regular cost (USD)</span>
             <input name="regularCost" inputMode="decimal" defaultValue={dollars(sourcing?.regularCostCents)} />
+            <input type="hidden" name="regularCostWas" value={sourcing?.regularCostCents ?? ""} />
           </label>
           <label className="field">
             <span>Price group</span>

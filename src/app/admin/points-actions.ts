@@ -359,6 +359,10 @@ export async function transitionRedemptionAction(_prev: ActionResult, formData: 
     const id = text(formData, "id");
     const current = await writer.getRedemption(id);
     const before = current?.status ?? null;
+    // A premium gift's second "Mark delivered" (a double click, a stale tab) changes nothing; say so.
+    if (to === "delivered" && before === "delivered" && current && (await writer.getPrize(current.prizeId))?.type === "premium_gift") {
+      return { ok: true, message: "Already delivered. Nothing changed." };
+    }
     // A premium gift is ordered and shipped from the Order queue, which records the order number,
     // what we paid and the tracking (kudos_record_gift_order() / kudos_ship_gift()).
     // (Delivered too while it isn't shipped: that would skip the tracking and the member's DM.)

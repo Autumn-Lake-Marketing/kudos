@@ -15,9 +15,9 @@ import type { ActionResult } from "../actions";
 
 // Admin > Rewards: the Gift shelf (buying details, points, sales, price checks and reviews) and the
 // Order queue (order number, what we paid, tracking). Every action starts with assertAdmin(), or
-// assertSuperAdmin() for the markup. The buying details, points and sales save through the admin's
-// own RLS-scoped store (admins-only policies); price checks, reviews and orders go through the
-// service-role functions, which lock the rows they change.
+// assertSuperAdmin() for the markup. The buying details and sales save through the admin's own
+// RLS-scoped store (admins-only policies); points, the regular cost, price checks, reviews and
+// orders go through the service-role functions, which lock the rows they change.
 
 const text = (formData: FormData, name: string) => formData.get(name)?.toString().trim() ?? "";
 const optional = (formData: FormData, name: string, max: number) => text(formData, name).slice(0, max) || null;
@@ -74,7 +74,9 @@ export async function saveSourcingAction(_prev: ActionResult, formData: FormData
       notes: optional(formData, "notes", 2000),
       actor: admin.email,
     });
-    await (await getPointsWriter()).setRegularCost({ prizeId, cents: regular, actor: admin.email });
+    // Only when the admin changed the box (a form opened before a price check mustn't put an old cost back).
+    const was = text(formData, "regularCostWas");
+    if (was !== (regular === null ? "" : String(regular))) await (await getPointsWriter()).setRegularCost({ prizeId, cents: regular, actor: admin.email });
   } catch (error) {
     return { ok: false, message: `Couldn't save: ${errorMessage(error)}` };
   }
