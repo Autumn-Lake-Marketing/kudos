@@ -103,6 +103,10 @@ export interface Settings {
   lowBalanceThreshold: number | null;
   /** When admins were last told it went below (null = armed: the next drop alerts). */
   lowBalanceAlertedAt: Date | null;
+  /** Premium gifts: points = ceil_to_5(regular cost × markup ÷ dollarsPerPoint). Super admins only. */
+  premiumMarkup: number;
+  /** A regular price that moves more than this (percent) goes to an admin review. Super admins only. */
+  priceReviewThresholdPct: number;
 }
 
 /** How often a giving allowance resets: calendar periods in KUDOS_TIMEZONE, or only by an admin. */
@@ -179,8 +183,8 @@ export interface LedgerEntry {
 // Prize catalogue
 // ---------------------------------------------------------------------------
 
-export type PrizeType = "custom" | "gift_card" | "apparel" | "donation";
-export type PrizeCategory = "gift_cards" | "apparel" | "experiences" | "give_back";
+export type PrizeType = "custom" | "gift_card" | "apparel" | "donation" | "premium_gift";
+export type PrizeCategory = "gift_cards" | "apparel" | "experiences" | "give_back" | "premium_gifts";
 
 export interface PrizeDenomination {
   id: string;
@@ -260,6 +264,88 @@ export interface Prize {
   tremendousProductId?: string | null;
   /** Asked when it's redeemed (custom prizes; up to 3). Missing = none. */
   questions?: PrizeQuestion[];
+  /** Premium gifts: the sale price in points (active while saleEndsAt is null or in the future). */
+  salePointCost?: number | null;
+  saleEndsAt?: Date | null;
+  /** Hidden from the shop by a price check (out of stock or discontinued); not archived. */
+  stockHidden?: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Premium gift shelf (admin only: never sent to member pages, Slack member views or member JSON)
+// ---------------------------------------------------------------------------
+
+export type StockStatus = "in_stock" | "out_of_stock" | "discontinued" | "unknown";
+
+/** How we buy a premium gift (table prize_sourcing; admins only, RLS). */
+export interface PrizeSourcing {
+  prizeId: string;
+  /** The starter shelf's key (the seed never adds an item twice). */
+  seedKey: string | null;
+  buyUrl: string | null;
+  supplier: string | null;
+  /** What exactly to buy ("MagSlider lid, Black"). */
+  buyNote: string | null;
+  tier: string | null;
+  /** The usual price, in US cents (the points are worked out from it). */
+  regularCostCents: number | null;
+  /** The last price seen, in US cents. */
+  currentCostCents: number | null;
+  priceSource: string | null;
+  stockStatus: StockStatus;
+  onSale: boolean;
+  lastCheckedAt: Date | null;
+  /** The old rewards platform's price for the same item, in its coins (100 coins = $10), for the savings report. */
+  compareCoins: number | null;
+  notes: string | null;
+  /** Why an admin set points other than the suggested ones (null = the suggestion). */
+  pointsOverrideReason: string | null;
+  updatedBy: string | null;
+  updatedAt: Date | null;
+}
+
+/** One price check (append-only history). */
+export interface PriceCheck {
+  id: string;
+  prizeId: string;
+  checkedAt: Date;
+  observedCents: number | null;
+  regularCents: number | null;
+  stockStatus: StockStatus;
+  onSale: boolean;
+  source: string | null;
+  checkedBy: "admin" | "bot";
+  actor: string | null;
+  note: string | null;
+}
+
+export type PriceReviewStatus = "pending" | "accepted" | "dismissed" | "superseded";
+
+/** A regular price change waiting for an admin (points never change on their own). */
+export interface PriceReview {
+  id: string;
+  prizeId: string;
+  priceCheckId: string | null;
+  oldCostCents: number | null;
+  newCostCents: number;
+  oldPoints: number | null;
+  newPoints: number;
+  status: PriceReviewStatus;
+  createdAt: Date;
+  decidedAt: Date | null;
+  decidedBy: string | null;
+}
+
+/** What we ordered for a premium gift request or a direct gift (admins only). */
+export interface GiftOrder {
+  id: string;
+  redemptionId: string | null;
+  directGiftId: string | null;
+  orderNumber: string;
+  /** What we actually paid, in US cents. */
+  actualPaidCents: number;
+  orderedBy: string;
+  orderedAt: Date;
 }
 
 // ---------------------------------------------------------------------------
@@ -337,4 +423,7 @@ export interface Redemption {
   /** Gift cards: the Tremendous product and face value when it was requested (the order buys these). */
   tremendousProductId?: string | null;
   valueCents?: number | null;
+  /** Physical items: the tracking number and carrier (the link is trackingUrl). */
+  trackingNumber?: string | null;
+  trackingCarrier?: string | null;
 }

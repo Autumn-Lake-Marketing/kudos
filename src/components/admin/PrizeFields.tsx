@@ -4,7 +4,7 @@ import type { Prize, PrizeType } from "@/lib/domain/types";
 import type { CatalogResult } from "@/lib/fulfillment/tremendous/catalog";
 import { isGiftCardProduct } from "@/lib/fulfillment/tremendous/catalog-items";
 import { MAX_QUESTIONS } from "@/lib/points/amounts";
-import { CATEGORIES, CATEGORY_LABELS } from "@/lib/points/catalogue";
+import { CATEGORY_LABELS, CUSTOM_CATEGORIES } from "@/lib/points/catalogue";
 import { ALLOWED_IMAGE_TYPES, savedGiftCardProduct, variantRowCount } from "@/lib/points/prize-form";
 
 export const WIZARD_STEPS = ["Type", "Details", "Photos", "Cost & options", "Publish"] as const;
@@ -108,7 +108,7 @@ function Fields({
             <label className="field">
               <span>Shop category</span>
               <select name="category" defaultValue={prize?.category ?? "experiences"}>
-                {CATEGORIES.map((c) => (
+                {CUSTOM_CATEGORIES.map((c) => (
                   <option key={c} value={c}>
                     {CATEGORY_LABELS[c]}
                   </option>
@@ -289,4 +289,5 @@ const NAME_PLACEHOLDER: Record<PrizeType, string> = {
   gift_card: "e.g. Coffee gift card",
   apparel: "e.g. Team hoodie",
   donation: "e.g. Donate to a local food bank",
+  premium_gift: "e.g. Insulated travel tumbler",
 };

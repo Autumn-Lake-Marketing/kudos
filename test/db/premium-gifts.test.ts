@@ -1,0 +1,399 @@
+import type { PGlite } from "@electric-sql/pglite";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { readMigrations, stripComments } from "./migrations";
+import { actAs, actAsAnon, actAsSuperuser, createDatabase } from "./pglite";
+import { PREMIUM_ADMIN_TABLES } from "./tables";
+
+// Round 1: the premium gift shelf. Admin-only buying data behind RLS, the points rule, price
+// checks, reviews, the premium checkout and the order queue functions, on a real Postgres (PGlite).
+
+const MIGRATIONS = readMigrations();
+const MIGRATION = MIGRATIONS.find((m) => m.file.includes("kudos_premium_gifts"))!;
+
+const P = (n: number) => `81000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
+const MEMBER = P(1);
+const HEAD = P(2); // admin role (not super)
+const BOSS = P(3); // super admin role
+const MEMBER_EMAIL = "pg.member@example.com";
+const HEAD_EMAIL = "pg.head@example.com";
+const BOSS_EMAIL = "pg.boss@example.com";
+const GIFT = "82000000-0000-4000-8000-000000000001";
+const SALE_GIFT = "82000000-0000-4000-8000-000000000002";
+const HIDDEN_GIFT = "82000000-0000-4000-8000-000000000003";
+
+const ADDRESS = {
+  name: "Pat Example",
+  line1: "1 Example Road",
+  line2: null,
+  city: "Sampletown",
+  region: null,
+  postal_code: "00001",
+  country: "Example Country",
+  phone: "+1 555 0100",
+};
+
+describe("premium gifts migration (static)", () => {
+  const sql = stripComments(MIGRATION.sql);
+
+  it("is a dated kudos_ migration after super give", () => {
+    expect(MIGRATION.file).toBe("20261125000100_kudos_premium_gifts.sql");
+    const files = MIGRATIONS.map((m) => m.file);
+    expect(files.indexOf(MIGRATION.file)).toBeGreaterThan(files.indexOf("20261123000100_kudos_super_give.sql"));
+  });
+
+  it("every new function is security definer with an empty search_path and no grant to anon or members", () => {
+    const fns = [...sql.matchAll(/create\s+or\s+replace\s+function\s+public\.(\w+)\(([\s\S]*?)\$\$([\s\S]*?)\$\$;/gi)];
+    const names = fns.map((m) => m[1]!);
+    for (const fn of ["kudos_points_for_cost", "kudos_record_price_check", "kudos_decide_price_review", "kudos_record_gift_order", "kudos_ship_gift", "kudos_request_redemption", "kudos_append_only"]) {
+      expect(names).toContain(fn);
+      const m = fns.find((f) => f[1] === fn)!;
+      expect(m[2], fn).toMatch(/security\s+definer\s+set\s+search_path\s*=\s*''/i);
+      expect(sql, fn).toMatch(new RegExp(`revoke\\s+(execute|all)\\s+on\\s+function\\s+public\\.${fn}\\([^)]*\\)\\s+from\\s+public,\\s*anon,\\s*authenticated`, "i"));
+      expect(sql, fn).not.toMatch(new RegExp(`grant\\s+execute\\s+on\\s+function\\s+public\\.${fn}\\([^)]*\\)\\s+to\\s+[^;]*(anon|authenticated)`, "i"));
+    }
+  });
+
+  it("never deletes rows or drops tables or columns, and doesn't touch the ledger", () => {
+    expect(sql).not.toMatch(/\bdelete\s+from\b|\btruncate\s+(table\s+)?public\b|\bdrop\s+(table|column)\b/i);
+    expect(sql).not.toMatch(/update\s+public\.points_ledger/i);
+  });
+
+  it("revokes anon from every admin-only table", () => {
+    for (const t of PREMIUM_ADMIN_TABLES) expect(sql).toMatch(new RegExp(`revoke\\s+all\\s+on\\s+table\\s+public\\.${t}\\s+from\\s+anon`, "i"));
+  });
+});
+
+describe("premium gift shelf (PGlite)", () => {
+  let db: PGlite;
+  let ownerEmail: string;
+
+  async function svc<T = Record<string, unknown>>(text: string, params: unknown[] = []) {
+    await actAsSuperuser(db);
+    await db.exec("set role service_role");
+    try {
+      return await db.query<T>(text, params);
+    } finally {
+      await actAsSuperuser(db);
+    }
+  }
+
+  async function asSuper<T = Record<string, unknown>>(text: string, params: unknown[] = []) {
+    await actAsSuperuser(db);
+    return db.query<T>(text, params);
+  }
+
+  const points = async (person: string) =>
+    (await svc<{ n: number }>("select public.points_available($1) as n", [person])).rows[0]!.n;
+
+  async function checkout(prize: string, shipping: unknown, key: string) {
+    const res = await svc<{ r: { created: boolean; redemption: { id: string; points: number; ship_line1: string | null } } }>(
+      "select public.kudos_request_redemption($1, $2, null, null, $3::jsonb, $4) as r",
+      [MEMBER, prize, shipping === null ? null : JSON.stringify(shipping), key],
+    );
+    return res.rows[0]!.r;
+  }
+
+  beforeAll(async () => {
+    db = await createDatabase({ seed: true });
+    ownerEmail = (await db.query<{ email: string }>("select email from public.admin_allowlist order by email limit 1")).rows[0]!.email;
+    await db.query(
+      `insert into public.people (id, email, display_name, is_active) values
+        ($1, $4, 'Pat Member', true), ($2, $5, 'Hal Head', true), ($3, $6, 'Bea Boss', true)`,
+      [MEMBER, HEAD, BOSS, MEMBER_EMAIL, HEAD_EMAIL, BOSS_EMAIL],
+    );
+    await db.query(`insert into public.people_giving_settings (person_id, role) values ($1, 'admin'), ($2, 'super_admin')`, [HEAD, BOSS]);
+    await db.query(
+      `insert into public.prizes (id, type, category, name, description, brand, point_cost, is_published, sale_point_cost, sale_ends_at, stock_hidden) values
+        ($1, 'premium_gift', 'premium_gifts', 'Travel tumbler', 'Keeps coffee hot.', 'Example Co', 375, true, null, null, false),
+        ($2, 'premium_gift', 'premium_gifts', 'Speaker', 'Loud.', 'Example Co', 1695, true, 1500, now() + interval '3 days', false),
+        ($3, 'premium_gift', 'premium_gifts', 'Gone gadget', 'Sold out.', 'Example Co', 500, true, null, null, true)`,
+      [GIFT, SALE_GIFT, HIDDEN_GIFT],
+    );
+    await db.query(
+      `insert into public.prize_sourcing (prize_id, buy_url, supplier, regular_cost_cents, current_cost_cents, stock_status, compare_coins) values
+        ($1, 'https://shop.example.com/tumbler', 'Example Shop', 3500, 3500, 'in_stock', null),
+        ($2, 'https://shop.example.com/speaker', 'Example Shop', 15824, 13995, 'in_stock', 2750),
+        ($3, 'https://shop.example.com/gone', 'Example Shop', 4600, null, 'out_of_stock', null)`,
+      [GIFT, SALE_GIFT, HIDDEN_GIFT],
+    );
+    await db.query(`insert into public.points_ledger (kind, person_id, amount, reason, created_by) values ('adjust', $1, 5000, 'Test balance', 'test@example.com')`, [MEMBER]);
+  }, 60_000);
+
+  afterAll(async () => {
+    await db?.close();
+  });
+
+  describe("the points rule (kudos_points_for_cost)", () => {
+    it("rounds up to the nearest 5 in integers: YETI $35 → 375, JBL Charge 6 $158.24 → 1695", async () => {
+      const rule = async (cents: number | null, markup = 1.07, rate = 0.1) =>
+        (await svc<{ n: number | null }>("select public.kudos_points_for_cost($1, $2, $3) as n", [cents, markup, rate])).rows[0]!.n;
+      expect(await rule(3500)).toBe(375);
+      expect(await rule(15824)).toBe(1695);
+      expect(await rule(13995)).toBe(1500);
+      expect(await rule(2250)).toBe(245);
+      expect(await rule(84999)).toBe(9095);
+      // Exactly on a multiple of 5 stays there: $50 at ×1.00 = 500.
+      expect(await rule(5000, 1)).toBe(500);
+      expect(await rule(1, 1)).toBe(5);
+      // 20 points = $1.
+      expect(await rule(3500, 1.07, 0.05)).toBe(750);
+      expect(await rule(null)).toBeNull();
+      expect(await rule(3500, 1.07, 0)).toBeNull();
+    });
+
+    it("is not callable by members or anon", async () => {
+      await actAs(db, MEMBER_EMAIL);
+      await expect(db.query("select public.kudos_points_for_cost(3500, 1.07, 0.1)")).rejects.toThrow(/permission denied/);
+      await actAsAnon(db);
+      await expect(db.query("select public.kudos_points_for_cost(3500, 1.07, 0.1)")).rejects.toThrow(/permission denied/);
+      await actAsSuperuser(db);
+    });
+  });
+
+  describe("admin-only data (RLS)", () => {
+    it("a member's JWT reads zero rows from every admin-only table and can't write them", async () => {
+      await svc("select public.kudos_record_price_check($1, 3500, null, 'in_stock', false, 'https://shop.example.com/tumbler', 'admin', 'test@example.com', null)", [GIFT]);
+      await actAs(db, MEMBER_EMAIL);
+      for (const t of PREMIUM_ADMIN_TABLES) expect((await db.query(`select * from public.${t}`)).rows, t).toHaveLength(0);
+      await expect(db.query("insert into public.prize_sourcing (prize_id, supplier) values ($1, 'Sneaky')", [GIFT])).rejects.toThrow(/row-level security|permission denied/);
+      expect((await db.query("update public.prize_sourcing set supplier = 'Sneaky'")).affectedRows).toBe(0);
+      await expect(db.query("delete from public.prize_sourcing")).rejects.toThrow(/permission denied/);
+      await expect(db.query("insert into public.prize_price_checks (prize_id, stock_status, checked_by) values ($1, 'in_stock', 'admin')", [GIFT])).rejects.toThrow(/permission denied/);
+      await expect(db.query("update public.prize_price_reviews set status = 'accepted'")).rejects.toThrow(/permission denied/);
+      await expect(db.query("insert into public.gift_orders (order_number, actual_paid_cents, ordered_by) values ('X', 1, 'me')")).rejects.toThrow(/permission denied/);
+      // And none of the functions that write them.
+      await expect(db.query("select public.kudos_record_price_check($1, 1, null, 'in_stock', false, null, 'admin', 'me', null)", [GIFT])).rejects.toThrow(/permission denied/);
+      await expect(db.query("select public.kudos_decide_price_review(gen_random_uuid(), true, 'me')")).rejects.toThrow(/permission denied/);
+      await expect(db.query("select public.kudos_record_gift_order(gen_random_uuid(), 'X', 1, 'me')")).rejects.toThrow(/permission denied/);
+      await expect(db.query("select public.kudos_ship_gift(gen_random_uuid(), null, '1Z', 'UPS', 'me')")).rejects.toThrow(/permission denied/);
+    });
+
+    it("anon can't even read them (no grant)", async () => {
+      await actAsAnon(db);
+      for (const t of PREMIUM_ADMIN_TABLES) await expect(db.query(`select * from public.${t}`), t).rejects.toThrow(/permission denied/);
+      await actAsSuperuser(db);
+    });
+
+    it("the member's shop rows carry no supplier fields, and a stock-hidden gift isn't there at all", async () => {
+      await actAs(db, MEMBER_EMAIL);
+      const rows = (await db.query<Record<string, unknown>>("select * from public.prizes where type = 'premium_gift'")).rows;
+      expect(rows.map((r) => r.id).sort()).toEqual([GIFT, SALE_GIFT]);
+      for (const row of rows) {
+        for (const key of ["buy_url", "supplier", "regular_cost_cents", "current_cost_cents", "price_source", "stock_status", "last_checked_at", "compare_coins", "actual_paid_cents", "order_number"]) {
+          expect(row, key).not.toHaveProperty(key);
+        }
+      }
+      expect((await db.query("select * from public.prize_images where prize_id = $1", [HIDDEN_GIFT])).rows).toHaveLength(0);
+    });
+
+    it("a regular admin and a super admin read and update the buying details; an owner too", async () => {
+      for (const email of [HEAD_EMAIL, BOSS_EMAIL, ownerEmail]) {
+        await actAs(db, email);
+        expect((await db.query("select * from public.prize_sourcing")).rows.length, email).toBe(3);
+        expect((await db.query("select * from public.prize_price_checks")).rows.length, email).toBeGreaterThan(0);
+        expect((await db.query("update public.prize_sourcing set notes = 'Checked' where prize_id = $1", [GIFT])).affectedRows, email).toBe(1);
+        expect((await db.query("select * from public.prizes where id = $1", [HIDDEN_GIFT])).rows, email).toHaveLength(1);
+      }
+      await actAsSuperuser(db);
+    });
+  });
+
+  describe("the markup is super-admin only", () => {
+    it("a regular admin can't change it (database guard); a super admin and an owner can", async () => {
+      await actAs(db, HEAD_EMAIL);
+      await expect(db.query("update public.settings set premium_markup = 1.2")).rejects.toThrow(/Only super admins can change the premium gift markup/);
+      await expect(db.query("update public.settings set price_review_threshold_pct = 50")).rejects.toThrow(/Only super admins/);
+      // Other settings still save for a regular admin.
+      expect((await db.query("update public.settings set kudos_channel_id = 'C0HEAD'")).affectedRows).toBe(1);
+      await actAs(db, BOSS_EMAIL);
+      expect((await db.query("update public.settings set premium_markup = 1.1")).affectedRows).toBe(1);
+      await actAs(db, ownerEmail);
+      expect((await db.query("update public.settings set premium_markup = 1.07")).affectedRows).toBe(1);
+      await actAs(db, MEMBER_EMAIL);
+      expect((await db.query("update public.settings set premium_markup = 2")).affectedRows).toBe(0);
+      await actAsSuperuser(db);
+      expect((await db.query<{ m: string }>("select premium_markup::text as m from public.settings")).rows[0]!.m).toBe("1.0700");
+      await expect(db.query("update public.settings set premium_markup = 0.9")).rejects.toThrow(/check/);
+    });
+  });
+
+  describe("price checks", () => {
+    it("record a history row and update the current cost, stock and last checked", async () => {
+      const res = await svc<{ r: { check: { id: string; observed_cents: number }; review: unknown; hidden: boolean } }>(
+        "select public.kudos_record_price_check($1, 3299, null, 'in_stock', true, 'https://shop.example.com/tumbler', 'bot', 'price-bot', null) as r",
+        [GIFT],
+      );
+      expect(res.rows[0]!.r.check.observed_cents).toBe(3299);
+      // A sale price isn't a regular price: no review.
+      expect(res.rows[0]!.r.review).toBeNull();
+      expect(res.rows[0]!.r.hidden).toBe(false);
+      const src = (await asSuper<{ current_cost_cents: number; on_sale: boolean; last_checked_at: string | null; regular_cost_cents: number }>("select * from public.prize_sourcing where prize_id = $1", [GIFT])).rows[0]!;
+      expect(src).toMatchObject({ current_cost_cents: 3299, on_sale: true, regular_cost_cents: 3500 });
+      expect(src.last_checked_at).not.toBeNull();
+    });
+
+    it("history is append-only", async () => {
+      await expect(svc("update public.prize_price_checks set observed_cents = 1")).rejects.toThrow(/append-only/);
+      await expect(svc("delete from public.prize_price_checks")).rejects.toThrow(/append-only/);
+      await expect(asSuper("update public.prize_price_checks set observed_cents = 1")).rejects.toThrow(/append-only/);
+    });
+
+    it("out of stock or discontinued hides the gift from the shop (not archived); in stock shows it again", async () => {
+      await svc("select public.kudos_record_price_check($1, null, null, 'out_of_stock', false, null, 'admin', 'test@example.com', null)", [GIFT]);
+      let prize = (await asSuper<{ stock_hidden: boolean; is_archived: boolean; is_published: boolean }>("select * from public.prizes where id = $1", [GIFT])).rows[0]!;
+      expect(prize).toMatchObject({ stock_hidden: true, is_archived: false, is_published: true });
+      await actAs(db, MEMBER_EMAIL);
+      expect((await db.query("select * from public.prizes where id = $1", [GIFT])).rows).toHaveLength(0);
+      await expect(checkout(GIFT, ADDRESS, "out-of-stock-check-0001")).rejects.toThrow(/out of stock right now/);
+      await svc("select public.kudos_record_price_check($1, null, null, 'discontinued', false, null, 'admin', 'test@example.com', null)", [GIFT]);
+      // Unknown leaves it as it is.
+      await svc("select public.kudos_record_price_check($1, null, null, 'unknown', false, null, 'bot', 'price-bot', null)", [GIFT]);
+      expect((await asSuper<{ stock_hidden: boolean }>("select stock_hidden from public.prizes where id = $1", [GIFT])).rows[0]!.stock_hidden).toBe(true);
+      await svc("select public.kudos_record_price_check($1, 3500, null, 'in_stock', false, null, 'admin', 'test@example.com', null)", [GIFT]);
+      prize = (await asSuper<{ stock_hidden: boolean; is_archived: boolean; is_published: boolean }>("select * from public.prizes where id = $1", [GIFT])).rows[0]!;
+      expect(prize.stock_hidden).toBe(false);
+      await expect(svc("select public.kudos_record_price_check($1, null, null, 'in_stock', false, null, 'admin', 'x', null)", [GIFT])).rejects.toThrow(/Enter the price you saw/);
+      await expect(svc("select public.kudos_record_price_check($1, 1, null, 'in_stock', false, null, 'someone', 'x', null)", [GIFT])).rejects.toThrow(/an admin or the bot/);
+    });
+
+    it("a regular price jump opens a review and changes nothing by itself; accept sets the new points", async () => {
+      const res = await svc<{ r: { review: { id: string; old_points: number; new_points: number; old_cost_cents: number; new_cost_cents: number; status: string } } }>(
+        "select public.kudos_record_price_check($1, 4000, null, 'in_stock', false, null, 'bot', 'price-bot', null) as r",
+        [GIFT],
+      );
+      const review = res.rows[0]!.r.review;
+      expect(review).toMatchObject({ old_points: 375, new_points: 430, old_cost_cents: 3500, new_cost_cents: 4000, status: "pending" });
+      // Members' points never change by themselves.
+      expect((await asSuper<{ point_cost: number }>("select point_cost from public.prizes where id = $1", [GIFT])).rows[0]!.point_cost).toBe(375);
+      expect((await asSuper<{ regular_cost_cents: number }>("select regular_cost_cents from public.prize_sourcing where prize_id = $1", [GIFT])).rows[0]!.regular_cost_cents).toBe(3500);
+
+      // A newer jump supersedes the waiting one (one pending review per gift).
+      const newer = (await svc<{ r: { review: { id: string; new_points: number } } }>(
+        "select public.kudos_record_price_check($1, 4200, null, 'in_stock', false, null, 'bot', 'price-bot', null) as r",
+        [GIFT],
+      )).rows[0]!.r.review;
+      expect(newer.new_points).toBe(450);
+      expect((await asSuper<{ status: string }>("select status from public.prize_price_reviews where id = $1", [review.id])).rows[0]!.status).toBe("superseded");
+      expect((await svc<{ r: { decided: boolean } }>("select public.kudos_decide_price_review($1, true, 'head@example.com') as r", [review.id])).rows[0]!.r.decided).toBe(false);
+
+      const accepted = (await svc<{ r: { decided: boolean; review: { status: string; decided_by: string } } }>("select public.kudos_decide_price_review($1, true, 'head@example.com') as r", [newer.id])).rows[0]!.r;
+      expect(accepted).toMatchObject({ decided: true, review: { status: "accepted", decided_by: "head@example.com" } });
+      expect((await asSuper<{ point_cost: number }>("select point_cost from public.prizes where id = $1", [GIFT])).rows[0]!.point_cost).toBe(450);
+      expect((await asSuper<{ regular_cost_cents: number }>("select regular_cost_cents from public.prize_sourcing where prize_id = $1", [GIFT])).rows[0]!.regular_cost_cents).toBe(4200);
+      // A second click does nothing.
+      expect((await svc<{ r: { decided: boolean } }>("select public.kudos_decide_price_review($1, false, 'boss@example.com') as r", [newer.id])).rows[0]!.r.decided).toBe(false);
+    });
+
+    it("dismiss leaves the points; a small move that doesn't change the points just updates the regular cost", async () => {
+      const review = (await svc<{ r: { review: { id: string } } }>(
+        "select public.kudos_record_price_check($1, 9999, null, 'in_stock', false, null, 'bot', 'price-bot', null) as r",
+        [GIFT],
+      )).rows[0]!.r.review;
+      await svc("select public.kudos_decide_price_review($1, false, 'head@example.com')", [review.id]);
+      expect((await asSuper<{ point_cost: number }>("select point_cost from public.prizes where id = $1", [GIFT])).rows[0]!.point_cost).toBe(450);
+      // $42.00 → $42.01: still 450 points and under 10%: no review.
+      const small = (await svc<{ r: { review: unknown } }>(
+        "select public.kudos_record_price_check($1, 4201, null, 'in_stock', false, null, 'bot', 'price-bot', null) as r",
+        [GIFT],
+      )).rows[0]!.r;
+      expect(small.review).toBeNull();
+      expect((await asSuper<{ regular_cost_cents: number }>("select regular_cost_cents from public.prize_sourcing where prize_id = $1", [GIFT])).rows[0]!.regular_cost_cents).toBe(4201);
+    });
+
+    it("a gift with no buying details is refused", async () => {
+      await asSuper("insert into public.prizes (id, type, category, name, brand, point_cost) values ('82000000-0000-4000-8000-000000000099', 'premium_gift', 'premium_gifts', 'Bare', 'X', 10)");
+      await expect(svc("select public.kudos_record_price_check('82000000-0000-4000-8000-000000000099', 100, null, 'in_stock', false, null, 'admin', 'x', null)")).rejects.toThrow(/buying details first/);
+    });
+  });
+
+  describe("checkout, order queue and shipping", () => {
+    it("a premium gift needs a shipping address", async () => {
+      await expect(checkout(GIFT, null, "premium-no-address-0001")).rejects.toThrow(/shipping address is required/);
+      await expect(checkout(GIFT, { ...ADDRESS, phone: "" }, "premium-no-address-0002")).rejects.toThrow(/shipping address is required/);
+    });
+
+    it("is priced on the server at the sale points while the sale is on, else the regular points", async () => {
+      const before = await points(MEMBER);
+      const sale = await checkout(SALE_GIFT, ADDRESS, "premium-sale-checkout-01");
+      expect(sale.created).toBe(true);
+      expect(sale.redemption.points).toBe(1500);
+      expect(sale.redemption.ship_line1).toBe("1 Example Road");
+      expect(await points(MEMBER)).toBe(before - 1500);
+      // The sale ended: the regular points.
+      await asSuper("update public.prizes set sale_ends_at = now() - interval '1 minute' where id = $1", [SALE_GIFT]);
+      await asSuper("update public.redemptions set requested_at = now() - interval '2 minutes' where id = $1", [sale.redemption.id]);
+      const regular = await checkout(SALE_GIFT, ADDRESS, "premium-sale-checkout-02");
+      expect(regular.redemption.points).toBe(1695);
+      // Options are refused.
+      await expect(svc("select public.kudos_request_redemption($1, $2, gen_random_uuid(), null, $3::jsonb, 'premium-with-option-01')", [MEMBER, GIFT, JSON.stringify(ADDRESS)])).rejects.toThrow(/no options/);
+    });
+
+    it("a sale can't cost more than the regular points, and only premium gifts have one", async () => {
+      await expect(asSuper("update public.prizes set sale_point_cost = 2000 where id = $1", [SALE_GIFT])).rejects.toThrow(/prizes_sale_check/);
+      await expect(asSuper("update public.prizes set sale_point_cost = 5 where type = 'custom'")).rejects.toThrow(/prizes_sale_check/);
+    });
+
+    it("approve → order (order number + actual paid, admin-only) → shipped with tracking; points spent once", async () => {
+      const placed = await checkout(GIFT, ADDRESS, "premium-order-flow-0001");
+      const id = placed.redemption.id;
+      await expect(svc("select public.kudos_record_gift_order($1, 'ORDER-1', 3745, 'head@example.com')", [id])).rejects.toThrow(/Only approved requests/);
+      await svc("select public.kudos_act_on_redemption($1, 'approve', 'head@example.com', null, null)", [id]);
+      await expect(svc("select public.kudos_ship_gift($1, null, '1Z999', 'UPS', 'head@example.com')", [id])).rejects.toThrow(/Record the order first/);
+      const ordered = (await svc<{ r: { ordered: boolean; redemption: { status: string }; order: { order_number: string; actual_paid_cents: number } } }>(
+        "select public.kudos_record_gift_order($1, ' ORDER-1 ', 3745, 'head@example.com') as r",
+        [id],
+      )).rows[0]!.r;
+      expect(ordered).toMatchObject({ ordered: true, redemption: { status: "ordered" }, order: { order_number: "ORDER-1", actual_paid_cents: 3745 } });
+      // Correcting the details doesn't spend again.
+      const again = (await svc<{ r: { ordered: boolean } }>("select public.kudos_record_gift_order($1, 'ORDER-1B', 3800, 'head@example.com') as r", [id])).rows[0]!.r;
+      expect(again.ordered).toBe(false);
+      const spends = await asSuper<{ n: number }>("select count(*)::int as n from public.points_ledger where redemption_id = $1 and kind = 'spend'", [id]);
+      expect(spends.rows[0]!.n).toBe(1);
+      expect((await asSuper<{ actual_paid_cents: number; order_number: string }>("select * from public.gift_orders where redemption_id = $1", [id])).rows[0]).toMatchObject({ actual_paid_cents: 3800, order_number: "ORDER-1B" });
+
+      await expect(svc("select public.kudos_ship_gift($1, 'http://track.example.com/1', null, null, 'head@example.com')", [id])).rejects.toThrow(/https/);
+      await expect(svc("select public.kudos_ship_gift($1, null, null, 'UPS', 'head@example.com')", [id])).rejects.toThrow(/tracking link or a tracking number/);
+      const shipped = (await svc<{ r: { shipped: boolean; redemption: { status: string; tracking_number: string; tracking_carrier: string; tracking_url: string } } }>(
+        "select public.kudos_ship_gift($1, 'https://track.example.com/1Z999', '1Z999', 'UPS', 'head@example.com') as r",
+        [id],
+      )).rows[0]!.r;
+      expect(shipped).toMatchObject({ shipped: true, redemption: { status: "shipped", tracking_number: "1Z999", tracking_carrier: "UPS", tracking_url: "https://track.example.com/1Z999" } });
+      // The member sees their tracking, but not the order number or what we paid.
+      await actAs(db, MEMBER_EMAIL);
+      const mine = (await db.query<Record<string, unknown>>("select * from public.redemptions where id = $1", [id])).rows[0]!;
+      expect(mine.tracking_number).toBe("1Z999");
+      expect(mine).not.toHaveProperty("actual_paid_cents");
+      expect(mine).not.toHaveProperty("order_number");
+      expect((await db.query("select * from public.gift_orders")).rows).toHaveLength(0);
+      await actAsSuperuser(db);
+      // Correcting the tracking doesn't move it again.
+      expect((await svc<{ r: { shipped: boolean } }>("select public.kudos_ship_gift($1, null, '1Z998', 'UPS', 'head@example.com') as r", [id])).rows[0]!.r.shipped).toBe(false);
+    });
+
+    it("decline and cancel still refund a premium gift's points", async () => {
+      const before = await points(MEMBER);
+      await asSuper("update public.redemptions set requested_at = now() - interval '5 minutes' where prize_id = $1", [GIFT]);
+      const a = await checkout(GIFT, ADDRESS, "premium-decline-000001");
+      expect(await points(MEMBER)).toBe(before - 450);
+      await svc("select public.kudos_act_on_redemption($1, 'decline', 'head@example.com', null, 'Out of stock')", [a.redemption.id]);
+      expect(await points(MEMBER)).toBe(before);
+      await asSuper("update public.redemptions set requested_at = now() - interval '5 minutes' where prize_id = $1", [GIFT]);
+      const b = await checkout(GIFT, ADDRESS, "premium-cancel-0000001");
+      await svc("select public.kudos_cancel_redemption_for($1, $2)", [b.redemption.id, MEMBER]);
+      expect(await points(MEMBER)).toBe(before);
+    });
+
+    it("gift cards can't be put through the order queue", async () => {
+      const card = (await asSuper<{ id: string }>("select id from public.prizes where type = 'gift_card' limit 1")).rows[0]!.id;
+      const r = (await asSuper<{ id: string }>("select id from public.redemptions where prize_id = $1 limit 1", [card])).rows[0];
+      expect(r).toBeDefined();
+      await expect(svc("select public.kudos_record_gift_order($1, 'X', 100, 'head@example.com')", [r!.id])).rejects.toThrow(/Only premium gifts and apparel/);
+    });
+  });
+
+  it("the migration is safe to run twice", async () => {
+    await actAsSuperuser(db);
+    await db.exec(MIGRATION.sql);
+    expect((await db.query<{ n: number }>("select count(*)::int as n from public.prize_sourcing")).rows[0]!.n).toBe(3);
+  });
+});

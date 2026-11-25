@@ -24,9 +24,14 @@ const MIGRATION = MIGRATIONS.find((m) => m.file.includes("kudos_super_give"))!;
 describe("super give migration (static)", () => {
   const sql = stripComments(MIGRATION.sql);
 
-  it("is a new dated kudos_ migration, the last one, with the live name kudos_super_give", () => {
+  it("is a new dated kudos_ migration, the last one before round 1, with the live name kudos_super_give", () => {
     expect(MIGRATION.file).toBe("20261123000100_kudos_super_give.sql");
-    expect(MIGRATIONS.at(-1)!.file).toBe(MIGRATION.file);
+    // Only the round 1 migrations (20261125…) come after it, and none of them replaces create_kudos_with_points().
+    const later = MIGRATIONS.filter((m) => m.file > MIGRATION.file);
+    for (const m of later) {
+      expect(m.file).toMatch(/^20261125\d{6}_kudos_\w+\.sql$/);
+      expect(stripComments(m.sql), m.file).not.toMatch(/function\s+public\.create_kudos_with_points/i);
+    }
   });
 
   it("only replaces create_kudos_with_points() (same signature, service role only) and changes no rows", () => {

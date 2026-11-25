@@ -25,9 +25,16 @@ import type {
   RedemptionApprovalMode,
   RedemptionStatus,
   Settings,
+  GiftOrder,
+  PriceCheck,
+  PriceReview,
+  PriceReviewStatus,
+  PrizeSourcing,
+  StockStatus,
 } from "@/lib/domain/types";
 import { openGiftCode, sealGiftCode } from "@/lib/points/gift-codes";
 import { isAllowancePeriod, isGivingMode, isKudosRole } from "@/lib/points/giving";
+import { DEFAULT_PREMIUM_MARKUP, DEFAULT_PRICE_REVIEW_THRESHOLD_PCT } from "@/lib/points/premium";
 import { denominationKey, stockToSave, syncChildren, variantKey } from "./prize-sync";
 import {
   PointsRuleError,
@@ -57,6 +64,11 @@ import {
   type SavedKudos,
   type SlackPersonInput,
   type TemplateInput,
+  type GiftOrderInput,
+  type PriceCheckInput,
+  type PriceCheckResult,
+  type PrizeSourcingInput,
+  type ShipGiftInput,
 } from "./store";
 
 interface PersonRow {
@@ -128,6 +140,9 @@ interface SettingsRow {
   /** numeric (or missing before the low balance migration). */
   low_balance_threshold?: number | string | null;
   low_balance_alerted_at?: string | null;
+  /** numeric (or missing before the premium gifts migration: 1.07 and 10). */
+  premium_markup?: number | string | null;
+  price_review_threshold_pct?: number | null;
 }
 
 interface PersonGivingRow {
@@ -218,6 +233,10 @@ interface PrizeRow {
   amount_max_cents?: number | null;
   tremendous_product_id?: string | null;
   questions?: unknown;
+  /** Missing before the premium gifts migration. */
+  sale_point_cost?: number | null;
+  sale_ends_at?: string | null;
+  stock_hidden?: boolean | null;
   prize_denominations?: DenominationRow[];
   prize_variants?: VariantRow[];
   prize_images?: ImageRow[];
@@ -264,6 +283,134 @@ interface RedemptionRow {
   decided_by_person_id?: string | null;
   currency?: string | null;
   answers?: unknown;
+  /** Missing before the premium gifts migration. */
+  tracking_number?: string | null;
+  tracking_carrier?: string | null;
+}
+
+interface SourcingRow {
+  prize_id: string;
+  seed_key: string | null;
+  buy_url: string | null;
+  supplier: string | null;
+  buy_note: string | null;
+  tier: string | null;
+  regular_cost_cents: number | null;
+  current_cost_cents: number | null;
+  price_source: string | null;
+  stock_status: StockStatus;
+  on_sale: boolean;
+  last_checked_at: string | null;
+  compare_coins: number | null;
+  notes: string | null;
+  points_override_reason: string | null;
+  updated_by: string | null;
+  updated_at: string | null;
+}
+
+interface PriceCheckRow {
+  id: string;
+  prize_id: string;
+  checked_at: string;
+  observed_cents: number | null;
+  regular_cents: number | null;
+  stock_status: StockStatus;
+  on_sale: boolean;
+  source: string | null;
+  checked_by: "admin" | "bot";
+  actor: string | null;
+  note: string | null;
+}
+
+interface PriceReviewRow {
+  id: string;
+  prize_id: string;
+  price_check_id: string | null;
+  old_cost_cents: number | null;
+  new_cost_cents: number;
+  old_points: number | null;
+  new_points: number;
+  status: PriceReviewStatus;
+  created_at: string;
+  decided_at: string | null;
+  decided_by: string | null;
+}
+
+interface GiftOrderRow {
+  id: string;
+  redemption_id: string | null;
+  /** Missing before the direct gifts migration. */
+  direct_gift_id?: string | null;
+  order_number: string;
+  actual_paid_cents: number;
+  ordered_by: string;
+  ordered_at: string;
+}
+
+function toSourcing(r: SourcingRow): PrizeSourcing {
+  return {
+    prizeId: r.prize_id,
+    seedKey: r.seed_key,
+    buyUrl: r.buy_url,
+    supplier: r.supplier,
+    buyNote: r.buy_note,
+    tier: r.tier,
+    regularCostCents: r.regular_cost_cents,
+    currentCostCents: r.current_cost_cents,
+    priceSource: r.price_source,
+    stockStatus: r.stock_status,
+    onSale: r.on_sale,
+    lastCheckedAt: r.last_checked_at ? new Date(r.last_checked_at) : null,
+    compareCoins: r.compare_coins,
+    notes: r.notes,
+    pointsOverrideReason: r.points_override_reason,
+    updatedBy: r.updated_by,
+    updatedAt: r.updated_at ? new Date(r.updated_at) : null,
+  };
+}
+
+function toPriceCheck(r: PriceCheckRow): PriceCheck {
+  return {
+    id: r.id,
+    prizeId: r.prize_id,
+    checkedAt: new Date(r.checked_at),
+    observedCents: r.observed_cents,
+    regularCents: r.regular_cents,
+    stockStatus: r.stock_status,
+    onSale: r.on_sale,
+    source: r.source,
+    checkedBy: r.checked_by,
+    actor: r.actor,
+    note: r.note,
+  };
+}
+
+function toPriceReview(r: PriceReviewRow): PriceReview {
+  return {
+    id: r.id,
+    prizeId: r.prize_id,
+    priceCheckId: r.price_check_id,
+    oldCostCents: r.old_cost_cents,
+    newCostCents: r.new_cost_cents,
+    oldPoints: r.old_points,
+    newPoints: r.new_points,
+    status: r.status,
+    createdAt: new Date(r.created_at),
+    decidedAt: r.decided_at ? new Date(r.decided_at) : null,
+    decidedBy: r.decided_by,
+  };
+}
+
+function toGiftOrder(r: GiftOrderRow): GiftOrder {
+  return {
+    id: r.id,
+    redemptionId: r.redemption_id,
+    directGiftId: r.direct_gift_id ?? null,
+    orderNumber: r.order_number,
+    actualPaidCents: r.actual_paid_cents,
+    orderedBy: r.ordered_by,
+    orderedAt: new Date(r.ordered_at),
+  };
 }
 
 const APPROVAL_MODES: readonly RedemptionApprovalMode[] = ["manual", "auto_notify", "auto_silent"];
@@ -381,6 +528,9 @@ function toPrize(r: PrizeRow): Prize {
     amountMaxCents: r.amount_max_cents ?? null,
     tremendousProductId: r.tremendous_product_id ?? null,
     questions: toQuestions(r.questions),
+    salePointCost: r.sale_point_cost ?? null,
+    saleEndsAt: date(r.sale_ends_at ?? null),
+    stockHidden: r.stock_hidden === true,
   };
 }
 
@@ -430,6 +580,8 @@ function toRedemption(r: RedemptionRow): Redemption {
     decidedByPersonId: r.decided_by_person_id ?? null,
     currency: r.currency ?? null,
     answers: toAnswers(r.answers),
+    trackingNumber: r.tracking_number ?? null,
+    trackingCarrier: r.tracking_carrier ?? null,
   };
 }
 
@@ -567,6 +719,8 @@ function toSettings(r: SettingsRow): Settings {
       : "manual",
     lowBalanceThreshold: r.low_balance_threshold === null || r.low_balance_threshold === undefined ? null : Number(r.low_balance_threshold),
     lowBalanceAlertedAt: date(r.low_balance_alerted_at ?? null),
+    premiumMarkup: r.premium_markup === null || r.premium_markup === undefined ? DEFAULT_PREMIUM_MARKUP : Number(r.premium_markup),
+    priceReviewThresholdPct: r.price_review_threshold_pct ?? DEFAULT_PRICE_REVIEW_THRESHOLD_PCT,
   };
 }
 
@@ -591,6 +745,8 @@ function settingsColumns(s: Partial<Settings>): Partial<SettingsRow> {
   if (s.leaderboardEnabled !== undefined) out.leaderboard_enabled = s.leaderboardEnabled;
   if (s.dollarsPerPoint !== undefined) out.dollars_per_point = s.dollarsPerPoint;
   if (s.fulfillmentChannelId !== undefined) out.fulfillment_channel_id = s.fulfillmentChannelId;
+  if (s.premiumMarkup !== undefined) out.premium_markup = s.premiumMarkup;
+  if (s.priceReviewThresholdPct !== undefined) out.price_review_threshold_pct = s.priceReviewThresholdPct;
   return out;
 }
 
@@ -1045,7 +1201,9 @@ export class SupabaseStore implements KudosStore {
       const q = this.db.from("prizes").select(PRIZE_SELECT).order("sort_order").order("name").order("id");
       return query.includeHidden ? q : q.eq("is_published", true).eq("is_archived", false);
     });
-    return rows.map(toPrize);
+    // A gift hidden for stock stays out of the shop (filtered here, so a database without the
+    // premium gifts migration still reads: the column is just missing).
+    return rows.filter((r) => query.includeHidden || r.stock_hidden !== true).map(toPrize);
   }
 
   async getPrize(id: string) {
@@ -1329,5 +1487,120 @@ export class SupabaseStore implements KudosStore {
       "check low balance",
     );
     return { check: done.result, claimedAt: date(done.alerted_at) };
+  }
+  // ---------------------------------------------------------------------------
+  // Premium gift shelf (RLS: admins only)
+  // ---------------------------------------------------------------------------
+
+  async listPrizeSourcing() {
+    return (await allRows<SourcingRow>("list gift sourcing", () => this.db.from("prize_sourcing").select("*").order("prize_id"))).map(toSourcing);
+  }
+
+  async getPrizeSourcing(prizeId: string) {
+    const row = check(await this.db.from("prize_sourcing").select("*").eq("prize_id", prizeId).limit(1), "read gift sourcing") as SourcingRow[];
+    return row[0] ? toSourcing(row[0]) : null;
+  }
+
+  async savePrizeSourcing(input: PrizeSourcingInput) {
+    const row = {
+      prize_id: input.prizeId,
+      buy_url: input.buyUrl,
+      supplier: input.supplier,
+      buy_note: input.buyNote,
+      tier: input.tier,
+      regular_cost_cents: input.regularCostCents,
+      compare_coins: input.compareCoins,
+      notes: input.notes,
+      points_override_reason: input.pointsOverrideReason,
+      updated_by: input.actor,
+    };
+    return toSourcing(check(await this.db.from("prize_sourcing").upsert(row, { onConflict: "prize_id" }).select("*").single(), "save gift sourcing") as SourcingRow);
+  }
+
+  async setPrizePoints(prizeId: string, pointCost: number) {
+    check(await this.db.from("prizes").update({ point_cost: pointCost }).eq("id", prizeId).eq("type", "premium_gift").select("id").single(), "set gift points");
+  }
+
+  async setPrizeSale(prizeId: string, sale: { salePointCost: number | null; saleEndsAt: Date | null }) {
+    const patch = { sale_point_cost: sale.salePointCost, sale_ends_at: sale.salePointCost === null ? null : (sale.saleEndsAt?.toISOString() ?? null) };
+    check(await this.db.from("prizes").update(patch).eq("id", prizeId).select("id").single(), "set gift sale");
+  }
+
+  async recordPriceCheck(input: PriceCheckInput): Promise<PriceCheckResult> {
+    const done = rpcResult<{ check: PriceCheckRow; review: PriceReviewRow | null; hidden: boolean }>(
+      await this.db.rpc("kudos_record_price_check", {
+        p_prize_id: input.prizeId,
+        p_observed_cents: input.observedCents,
+        p_regular_cents: input.regularCents,
+        p_stock_status: input.stockStatus,
+        p_on_sale: input.onSale,
+        p_source: input.source,
+        p_checked_by: input.checkedBy,
+        p_actor: input.actor,
+        p_note: input.note,
+      }),
+      "record price check",
+    );
+    return { check: toPriceCheck(done.check), review: done.review ? toPriceReview(done.review) : null, hidden: done.hidden === true };
+  }
+
+  async listPriceChecks(query: { prizeId?: string; limit?: number } = {}) {
+    let q = this.db.from("prize_price_checks").select("*").order("checked_at", { ascending: false }).order("id");
+    if (query.prizeId) q = q.eq("prize_id", query.prizeId);
+    return (check(await q.limit(Math.min(query.limit ?? 50, PAGE_SIZE)), "list price checks") as PriceCheckRow[]).map(toPriceCheck);
+  }
+
+  async listPriceReviews(query: { statuses?: PriceReviewStatus[]; prizeId?: string } = {}) {
+    const rows = await allRows<PriceReviewRow>("list price reviews", () => {
+      let q = this.db.from("prize_price_reviews").select("*").order("created_at", { ascending: false }).order("id");
+      if (query.statuses) q = q.in("status", query.statuses);
+      if (query.prizeId) q = q.eq("prize_id", query.prizeId);
+      return q;
+    });
+    return rows.map(toPriceReview);
+  }
+
+  async decidePriceReview(input: { reviewId: string; accept: boolean; actor: string }) {
+    const done = rpcResult<{ decided: boolean; review: PriceReviewRow }>(
+      await this.db.rpc("kudos_decide_price_review", { p_review_id: input.reviewId, p_accept: input.accept, p_actor: input.actor }),
+      "decide price review",
+    );
+    return { decided: done.decided, review: toPriceReview(done.review) };
+  }
+
+  async listGiftOrders(query: { redemptionIds?: string[] } = {}) {
+    if (query.redemptionIds && query.redemptionIds.length === 0) return [];
+    const rows = await allRows<GiftOrderRow>("list gift orders", () => {
+      const q = this.db.from("gift_orders").select("*").order("ordered_at", { ascending: false }).order("id");
+      return query.redemptionIds ? q.in("redemption_id", query.redemptionIds) : q;
+    });
+    return rows.map(toGiftOrder);
+  }
+
+  async recordGiftOrder(input: GiftOrderInput) {
+    const done = rpcResult<{ ordered: boolean; redemption: RedemptionRow; order: GiftOrderRow }>(
+      await this.db.rpc("kudos_record_gift_order", {
+        p_redemption_id: input.redemptionId,
+        p_order_number: input.orderNumber,
+        p_actual_paid_cents: input.actualPaidCents,
+        p_actor: input.actor,
+      }),
+      "record gift order",
+    );
+    return { ordered: done.ordered, redemption: toRedemption(done.redemption), order: toGiftOrder(done.order) };
+  }
+
+  async shipGift(input: ShipGiftInput) {
+    const done = rpcResult<{ shipped: boolean; redemption: RedemptionRow }>(
+      await this.db.rpc("kudos_ship_gift", {
+        p_redemption_id: input.redemptionId,
+        p_tracking_url: input.trackingUrl,
+        p_tracking_number: input.trackingNumber,
+        p_tracking_carrier: input.trackingCarrier,
+        p_actor: input.actor,
+      }),
+      "ship gift",
+    );
+    return { shipped: done.shipped, redemption: toRedemption(done.redemption) };
   }
 }

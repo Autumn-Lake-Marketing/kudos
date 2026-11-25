@@ -20,9 +20,15 @@ import type {
   RedemptionAnswer,
   RedemptionStatus,
   AmountMode,
+  GiftOrder,
+  PriceCheck,
+  PriceReview,
+  PriceReviewStatus,
   PrizeQuestion,
+  PrizeSourcing,
   Settings,
   ShippingAddress,
+  StockStatus,
 } from "@/lib/domain/types";
 import type { LeaderboardRow } from "@/lib/points/math";
 
@@ -340,6 +346,69 @@ export interface ProviderAttemptInput {
   message: string | null;
 }
 
+// ---------------------------------------------------------------------------
+// Round 1: the premium gift shelf (admin-only data)
+// ---------------------------------------------------------------------------
+
+/** The Gift shelf's buying details (prize_sourcing). Price checks set the current cost and stock. */
+export interface PrizeSourcingInput {
+  prizeId: string;
+  buyUrl: string | null;
+  supplier: string | null;
+  buyNote: string | null;
+  tier: string | null;
+  regularCostCents: number | null;
+  compareCoins: number | null;
+  notes: string | null;
+  /** Why the points differ from the suggestion (null = they don't). */
+  pointsOverrideReason: string | null;
+  /** Admin email. */
+  actor: string;
+}
+
+/** One price check (kudos_record_price_check()). */
+export interface PriceCheckInput {
+  prizeId: string;
+  /** The price seen, in cents (null: none to see, e.g. out of stock). */
+  observedCents: number | null;
+  /** The regular price, when the check saw one (a price seen off sale counts as regular). */
+  regularCents: number | null;
+  stockStatus: StockStatus;
+  onSale: boolean;
+  source: string | null;
+  checkedBy: "admin" | "bot";
+  /** Admin email or the bot's name. */
+  actor: string | null;
+  note: string | null;
+}
+
+export interface PriceCheckResult {
+  check: PriceCheck;
+  /** A review it opened (the points or a big move), or null. */
+  review: PriceReview | null;
+  /** Hidden from the shop after the check (out of stock or discontinued). */
+  hidden: boolean;
+}
+
+/** The order for an approved premium gift or apparel request (kudos_record_gift_order()). */
+export interface GiftOrderInput {
+  redemptionId: string;
+  orderNumber: string;
+  /** What we paid, in cents (tax and shipping included). */
+  actualPaidCents: number;
+  /** Admin email. */
+  actor: string;
+}
+
+/** Shipped, with tracking (kudos_ship_gift()): a link and/or a number with its carrier. */
+export interface ShipGiftInput {
+  redemptionId: string;
+  trackingUrl: string | null;
+  trackingNumber: string | null;
+  trackingCarrier: string | null;
+  actor: string;
+}
+
 /**
  * Everything the app reads and writes. Implemented by SupabaseStore (production) and
  * MemoryStore (tests and local demo mode).
@@ -495,4 +564,31 @@ export interface KudosStore {
   checkLowBalance(balance: number): Promise<LowBalanceReading>;
   /** Re-arms the alert only if it's still the claim made at `claimedAt` (nobody could be told). */
   releaseLowBalanceAlert(claimedAt: Date): Promise<void>;
+
+  // Premium gift shelf. Admin-only data (RLS: admins only); the admin's own store reads it and saves
+  // the buying details, prices and sales; checks, reviews and orders go through the service-role
+  // functions after assertAdmin(). Never sent to member pages, Slack member views or member JSON.
+  /** Every gift's buying details (admins). */
+  listPrizeSourcing(): Promise<PrizeSourcing[]>;
+  getPrizeSourcing(prizeId: string): Promise<PrizeSourcing | null>;
+  /** Saves the buying details (insert or update; current cost, stock and last checked are left to price checks). */
+  savePrizeSourcing(input: PrizeSourcingInput): Promise<PrizeSourcing>;
+  /** A premium gift's points (an admin's choice; the reason goes on its buying details). */
+  setPrizePoints(prizeId: string, pointCost: number): Promise<void>;
+  /** Starts, changes or ends (null) a premium gift's sale. */
+  setPrizeSale(prizeId: string, sale: { salePointCost: number | null; saleEndsAt: Date | null }): Promise<void>;
+  /** Records a price check: history, current cost and stock, the shop hide, and a review if the points would change. */
+  recordPriceCheck(input: PriceCheckInput): Promise<PriceCheckResult>;
+  /** Newest first. */
+  listPriceChecks(query?: { prizeId?: string; limit?: number }): Promise<PriceCheck[]>;
+  /** Newest first. */
+  listPriceReviews(query?: { statuses?: PriceReviewStatus[]; prizeId?: string }): Promise<PriceReview[]>;
+  /** Accept (the gift gets the new points) or dismiss a waiting review; decided = false if it was no longer waiting. */
+  decidePriceReview(input: { reviewId: string; accept: boolean; actor: string }): Promise<{ decided: boolean; review: PriceReview }>;
+  /** Order details (admins). */
+  listGiftOrders(query?: { redemptionIds?: string[] }): Promise<GiftOrder[]>;
+  /** Saves the order number and what we paid; an approved request becomes ordered (its one spend). */
+  recordGiftOrder(input: GiftOrderInput): Promise<{ ordered: boolean; redemption: Redemption; order: GiftOrder }>;
+  /** Saves tracking; an ordered request becomes shipped (shipped = true only for that move). */
+  shipGift(input: ShipGiftInput): Promise<{ shipped: boolean; redemption: Redemption }>;
 }

@@ -2,7 +2,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { actAs, actAsAnon, actAsSuperuser, createDatabase } from "./pglite";
 import { readMigrations, stripComments } from "./migrations";
-import { ALL_TABLES } from "./tables";
+import { ALL_TABLES, NO_ANON_TABLES } from "./tables";
 
 const EXPECTED_TABLES = ALL_TABLES;
 
@@ -78,6 +78,11 @@ describe("migrations + seed (PGlite)", () => {
   it("gives anonymous visitors nothing", async () => {
     await actAsAnon(db);
     for (const table of EXPECTED_TABLES.map((t) => (t === "values" ? `"values"` : t))) {
+      // The round 1 admin-only tables have no anon grant at all: even reading them is refused.
+      if (NO_ANON_TABLES.includes(table)) {
+        await expect(db.query(`select * from public.${table}`), table).rejects.toThrow(/permission denied/);
+        continue;
+      }
       const res = await db.query(`select * from public.${table}`);
       expect(res.rows, table).toHaveLength(0);
     }

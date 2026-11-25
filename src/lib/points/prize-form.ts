@@ -11,7 +11,7 @@ import type { Prize, PrizeCategory, PrizeType } from "@/lib/domain/types";
 import { MAX_DENOMINATION_CENTS, type DenominationInput, type PrizeInput, type VariantInput } from "@/lib/data/store";
 import { normalizeProductId, TREMENDOUS_ID } from "@/lib/fulfillment/tremendous/config";
 import { parseQuestions } from "./amounts";
-import { CATEGORIES, categoryForType, PRIZE_TYPES } from "./catalogue";
+import { CUSTOM_CATEGORIES, categoryForType, PRIZE_TYPES } from "./catalogue";
 
 export const DENOMINATION_ROWS = 6;
 /** Empty variant rows shown on a new apparel prize (quick fill covers bigger grids). */
@@ -91,7 +91,7 @@ export function parsePrizeForm(type: PrizeType, read: FormReader): PrizeFormResu
   if (type === "donation" && !brand) return { ok: false, message: "Add the charity the points go to." };
 
   const chosen = read("category");
-  if (type === "custom" && !CATEGORIES.includes(chosen as PrizeCategory)) return { ok: false, message: "Pick a shop category." };
+  if (type === "custom" && !CUSTOM_CATEGORIES.includes(chosen as PrizeCategory)) return { ok: false, message: "Pick a shop category." };
   const category = categoryForType(type, chosen as PrizeCategory);
 
   let pointCost: number | null = null;
