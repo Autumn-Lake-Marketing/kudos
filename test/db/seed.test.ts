@@ -146,7 +146,9 @@ describe("Phase 2 seed in Postgres (PGlite)", () => {
 
   it("loads the catalogue, ledger and redemptions", async () => {
     const count = async (table: string) => (await db.query<{ n: number }>(`select count(*)::int as n from public.${table}`)).rows[0]!.n;
-    expect(await count("prizes")).toBe(6);
+    // The six example prizes from the seed (the 30 premium gifts come from the starter shelf migration).
+    expect(await count("prizes where type <> 'premium_gift'")).toBe(6);
+    expect(await count("prizes where type = 'premium_gift'")).toBe(30);
     expect(await count("prize_denominations")).toBe(3);
     expect(await count("prize_variants")).toBe(8);
     expect(await count("points_ledger")).toBe(data.ledger.length);

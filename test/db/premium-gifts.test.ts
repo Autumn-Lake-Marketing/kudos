@@ -189,7 +189,9 @@ describe("premium gift shelf (PGlite)", () => {
     it("a regular admin and a super admin read and update the buying details; an owner too", async () => {
       for (const email of [HEAD_EMAIL, BOSS_EMAIL, ownerEmail]) {
         await actAs(db, email);
-        expect((await db.query("select * from public.prize_sourcing")).rows.length, email).toBe(3);
+        expect((await db.query("select * from public.prize_sourcing where prize_id = any($1)", [[GIFT, SALE_GIFT, HIDDEN_GIFT]])).rows.length, email).toBe(3);
+        // And the 30 starter shelf gifts' details.
+        expect((await db.query("select * from public.prize_sourcing where seed_key is not null")).rows.length, email).toBe(30);
         expect((await db.query("select * from public.prize_price_checks")).rows.length, email).toBeGreaterThan(0);
         expect((await db.query("update public.prize_sourcing set notes = 'Checked' where prize_id = $1", [GIFT])).affectedRows, email).toBe(1);
         expect((await db.query("select * from public.prizes where id = $1", [HIDDEN_GIFT])).rows, email).toHaveLength(1);
@@ -394,6 +396,6 @@ describe("premium gift shelf (PGlite)", () => {
   it("the migration is safe to run twice", async () => {
     await actAsSuperuser(db);
     await db.exec(MIGRATION.sql);
-    expect((await db.query<{ n: number }>("select count(*)::int as n from public.prize_sourcing")).rows[0]!.n).toBe(3);
+    expect((await db.query<{ n: number }>("select count(*)::int as n from public.prize_sourcing where seed_key is null")).rows[0]!.n).toBe(3);
   });
 });
