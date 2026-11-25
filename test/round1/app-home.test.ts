@@ -82,6 +82,16 @@ describe("App Home", () => {
     expect((ctx.slack.openedViews.at(-1)!.view as { callback_id: string }).callback_id).toBe(GIVE_ALL_CALLBACK_ID);
   });
 
+  it("a shout-out Slack refuses gives its claim back, so trying again posts it", async () => {
+    const submit = () =>
+      handleInteraction(ctx.deps, { type: "view_submission", user: { id: "U0ALICE" }, view: { id: "V0FAIL", callback_id: GIVE_ALL_CALLBACK_ID, state: { values: { shoutout_message: { value: { value: "Go team" } } } } } } as never);
+    ctx.slack.failPostsTo.add(KUDOS_CHANNEL);
+    expect(await (await submit()).json()).toMatchObject({ response_action: "errors" });
+    ctx.slack.failPostsTo.delete(KUDOS_CHANNEL);
+    expect(JSON.stringify(await (await submit()).json())).toContain(SHOUTOUT_POSTED_TEXT);
+    expect(ctx.slack.postsTo(KUDOS_CHANNEL)).toHaveLength(1);
+  });
+
   it("Give Kudos to All posts one shout-out in the kudos channel, no points, once per form", async () => {
     const submit = (message: string, id = "V0ALL") =>
       handleInteraction(ctx.deps, { type: "view_submission", user: { id: "U0ALICE" }, view: { id, callback_id: GIVE_ALL_CALLBACK_ID, state: { values: { shoutout_message: { value: { value: message } } } } } } as never);

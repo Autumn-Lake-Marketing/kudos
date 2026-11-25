@@ -55,7 +55,8 @@ function OrderForms({ row }: { row: OrderQueueRow }) {
       </div>
     );
   }
-  if (row.stage === "to_order") {
+  // To order, or marked ordered on its own page (apparel) without the order details yet.
+  if (row.stage === "to_order" || (row.stage === "ordered" && !row.order)) {
     return (
       <ActionForm action={recordOrderAction} submitLabel="Mark ordered" className="order-form">
         {ids}

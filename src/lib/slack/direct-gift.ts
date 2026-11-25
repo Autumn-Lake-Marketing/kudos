@@ -132,7 +132,9 @@ export async function submitDirectGiftAddress(deps: SlackHandlerDeps, slackUserI
   const { giftId, input } = readAddressView(view);
   const parsed = parseShipping(input);
   if (!parsed.ok) {
-    const field = SHIPPING_FIELDS.find((f) => parsed.message.startsWith(f.label.replace(/ \(.*\)$/, ""))) ?? SHIPPING_FIELDS[0];
+    const field = /phone/i.test(parsed.message)
+      ? SHIPPING_FIELDS.find((f) => f.key === "phone")!
+      : (SHIPPING_FIELDS.find((f) => parsed.message.startsWith(f.label.replace(/ \(.*\)$/, ""))) ?? SHIPPING_FIELDS[0]);
     return Response.json({ response_action: "errors", errors: { [block(field.key)]: parsed.message } });
   }
   const me = (await ensurePeople(deps, [slackUserId])).get(slackUserId);

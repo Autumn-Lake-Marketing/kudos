@@ -529,6 +529,7 @@ function toAnswers(value: unknown): RedemptionAnswer[] | null {
 }
 
 const PAGE_SIZE = 1000;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** What a non-member sees: points off, nothing else. */
 const NO_POINTS_CONFIG: PointsConfig = {
   pointsEnabled: false,
@@ -955,6 +956,11 @@ export class SupabaseStore implements KudosStore {
     const res = await this.db.from("kudos").select("*, kudos_recipients(person_id)").eq("slack_request_key", key).maybeSingle();
     if (res.error) throw new Error(`find kudos: ${res.error.message}`);
     return res.data ? toKudos(res.data as KudosRow) : null;
+  }
+
+  async releaseSlackEvent(eventId: string) {
+    const res = await this.db.from("slack_event_receipts").delete().eq("event_id", eventId);
+    if (res.error) throw new Error(`release event: ${res.error.message}`);
   }
 
   async claimSlackEvent(eventId: string) {
@@ -1716,6 +1722,7 @@ export class SupabaseStore implements KudosStore {
   }
 
   async getDirectGift(id: string) {
+    if (!UUID.test(id)) return null;
     const rows = check(await this.db.from("direct_gifts").select("*").eq("id", id).limit(1), "read direct gift") as DirectGiftRow[];
     return rows[0] ? toDirectGift(rows[0]) : null;
   }
@@ -1792,6 +1799,8 @@ export class SupabaseStore implements KudosStore {
   }
 
   async getKudosType(id: string) {
+    // An id from a Slack payload may be anything; only a uuid can match (and PostgREST refuses the rest).
+    if (!UUID.test(id)) return null;
     const rows = check(await this.db.from("kudos_types").select("*").eq("id", id).limit(1), "read kudos type") as KudosTypeRow[];
     return rows[0] ? toKudosType(rows[0]) : null;
   }

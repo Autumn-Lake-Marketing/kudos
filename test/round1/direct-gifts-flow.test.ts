@@ -161,6 +161,23 @@ describe("direct gifts", () => {
     expect(await html(DirectGiftsPage())).toContain("Delivered");
   });
 
+  it("Ask them in Slack is refused when they can't get a DM (enter the address instead)", async () => {
+    const bob = ctx.store.people.find((p) => p.slackUserId === "U0BOB")!;
+    bob.slackUserId = null;
+    const refused = await actions.sendDirectGiftAction({ ok: false, message: "" }, form({ requestKey: crypto.randomUUID(), personId: bob.id, prizeId: SPEAKER.id, addressMode: "slack" }));
+    expect(refused).toMatchObject({ ok: false });
+    expect(refused!.message).toMatch(/Enter their address instead/);
+    expect(ctx.store.directGifts).toHaveLength(0);
+  });
+
+  it("a phone in the wrong format is an error on the phone box", async () => {
+    await send({ addressMode: "slack" });
+    const gift = ctx.store.directGifts[0]!;
+    const values = Object.fromEntries(Object.entries({ ...ADDRESS, phone: "call me maybe" }).map(([k, v]) => [`address_${k}`, { value: { value: v } }]));
+    const res = await handleInteraction(deps, { type: "view_submission", user: { id: "U0ALICE" }, view: { callback_id: DIRECT_GIFT_ADDRESS_CALLBACK_ID, private_metadata: JSON.stringify({ giftId: gift.id }), state: { values } } } as never);
+    expect(Object.keys(((await res.json()) as { errors: Record<string, string> }).errors)).toEqual(["address_phone"]);
+  });
+
   it("a double submit makes one gift; members can't send", async () => {
     const key = crypto.randomUUID();
     const f = () => form({ requestKey: key, personId: alice, prizeId: SPEAKER.id, addressMode: "slack" });

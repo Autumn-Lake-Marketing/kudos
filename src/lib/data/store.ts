@@ -469,6 +469,8 @@ export interface KudosStore {
   findKudosBySlackRequestKey(key: string): Promise<Kudos | null>;
   /** True the first time a Slack Events API event id is seen (claim_slack_event()); false for a retry. */
   claimSlackEvent(eventId: string): Promise<boolean>;
+  /** Gives a claim back when the work it guarded failed, so a retry can do it (service role only). */
+  releaseSlackEvent(eventId: string): Promise<void>;
   setKudosSlackMessage(kudosId: string, channelId: string, ts: string): Promise<void>;
   /** Newest first. */
   listKudos(query?: KudosQuery): Promise<Kudos[]>;

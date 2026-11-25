@@ -1,3 +1,4 @@
+import { trackingText } from "@/lib/premium/queue";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cancelRedemptionAction } from "@/app/prizes/actions";
@@ -114,12 +115,15 @@ export default async function RedemptionPage({
           </section>
         ) : null}
 
-        {redemption.trackingUrl ? (
+        {redemption.trackingUrl || trackingText(redemption) ? (
           <section className="card">
             <h2>Tracking</h2>
-            <a href={redemption.trackingUrl} target="_blank" rel="noopener noreferrer nofollow">
-              Track your package ↗
-            </a>
+            {trackingText(redemption) ? <p>{trackingText(redemption)}</p> : null}
+            {redemption.trackingUrl ? (
+              <a href={redemption.trackingUrl} target="_blank" rel="noopener noreferrer nofollow">
+                Track your package ↗
+              </a>
+            ) : null}
           </section>
         ) : null}
 

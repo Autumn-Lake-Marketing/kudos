@@ -281,3 +281,70 @@ describe("the prize editor for a premium gift", () => {
     expect(page).toContain("/admin/rewards/gift-shelf");
   });
 });
+
+describe("review round 1 fixes", () => {
+  async function approvedJbl() {
+    const placed = (await checkout(gift("jbl-charge-6"))) as { ok: true; id: string };
+    await ctx.store.actOnRedemption({ redemptionId: placed.id, action: "approve", actor: HEAD.email! });
+    ctx.user = HEAD;
+    return placed.id;
+  }
+
+  it("the prize editor keeps a premium gift's points (they change only on the Gift shelf)", async () => {
+    const { savePrizeAction } = await import("@/app/admin/points-actions");
+    ctx.user = OWNER;
+    const g = gift("yeti-rambler-20-oz-tumbler");
+    const f = new FormData();
+    for (const [k, v] of Object.entries({ id: g.id, type: "premium_gift", name: "YETI Rambler", description: "Hot or cold.", brand: "YETI", pointCost: "1", isPublished: "on" })) f.set(k, v);
+    expect(await savePrizeAction({ ok: false, message: "" }, f)).toMatchObject({ ok: true });
+    expect(gift("yeti-rambler-20-oz-tumbler")).toMatchObject({ name: "YETI Rambler", pointCost: 375 });
+  });
+
+  it("a second Mark ordered keeps the first order and says who placed it", async () => {
+    const id = await approvedJbl();
+    await actions.recordOrderAction({ ok: false, message: "" }, form({ id, orderNumber: "FIRST-1", actualPaid: "139.95" }));
+    const second = await actions.recordOrderAction({ ok: false, message: "" }, form({ id, orderNumber: "SECOND-2", actualPaid: "140" }));
+    expect(second!.message).toBe(`Already ordered by ${HEAD.email} (order FIRST-1, paid $139.95). Nothing changed.`);
+    expect(ctx.store.giftOrders).toHaveLength(1);
+  });
+
+  it("a premium gift can't be marked delivered before it's shipped from the queue", async () => {
+    const { transitionRedemptionAction } = await import("@/app/admin/points-actions");
+    const id = await approvedJbl();
+    await actions.recordOrderAction({ ok: false, message: "" }, form({ id, orderNumber: "A-1", actualPaid: "139.95" }));
+    expect((await transitionRedemptionAction({ ok: false, message: "" }, form({ id, to: "delivered" })))!.message).toMatch(/Order queue/);
+    expect(ctx.store.redemptions.find((r) => r.id === id)!.status).toBe("ordered");
+  });
+
+  it("apparel ordered on its own page shows the order form in the queue", async () => {
+    const tee = ctx.store.prizes.find((p) => p.type === "apparel" && p.isPublished)!;
+    const variant = tee.variants.find((v) => v.isActive && v.stock > 0)!;
+    ctx.user = MAYA;
+    const r = await ctx.store.requestRedemption({ personId: person(MAYA.email!).id, prizeId: tee.id, denominationId: null, variantId: variant.id, shipping: { ...ADDRESS, line2: null, region: null } });
+    await ctx.store.actOnRedemption({ redemptionId: r.id, action: "approve", actor: "x@example.com" });
+    await ctx.store.transitionRedemption({ redemptionId: r.id, to: "ordered", actor: "x@example.com" });
+    ctx.user = HEAD;
+    const page = await html(OrderQueuePage({ searchParams: Promise.resolve({ stage: "ordered" }) }));
+    const card = page.slice(page.indexOf(tee.name));
+    expect(card.slice(0, card.indexOf("</li>"))).toContain('name="orderNumber"');
+    expect(await actions.recordOrderAction({ ok: false, message: "" }, form({ id: r.id, orderNumber: "TEE-9", actualPaid: "15" }))).toMatchObject({ ok: true, message: "Order details saved." });
+    expect(await actions.shipOrderAction({ ok: false, message: "" }, form({ id: r.id, trackingNumber: "T9", trackingCarrier: "Example Post" }))).toMatchObject({ ok: true });
+  });
+
+  it("the member's request page and the admin's show a tracking number without a link", async () => {
+    const { default: RedemptionPage } = await import("@/app/redemptions/[id]/page");
+    const id = await approvedJbl();
+    await actions.recordOrderAction({ ok: false, message: "" }, form({ id, orderNumber: "A-1", actualPaid: "139.95" }));
+    await actions.shipOrderAction({ ok: false, message: "" }, form({ id, trackingNumber: "1Z999", trackingCarrier: "UPS" }));
+    ctx.user = MAYA;
+    expect(await html(RedemptionPage({ params: Promise.resolve({ id }), searchParams: Promise.resolve({}) } as never))).toContain("UPS 1Z999");
+  });
+
+  it("an ended sale doesn't hold the points up", async () => {
+    ctx.user = HEAD;
+    const g = gift("jbl-charge-6");
+    g.saleEndsAt = new Date(Date.now() - 60_000);
+    expect(await actions.saveGiftPointsAction({ ok: false, message: "" }, form({ prizeId: g.id, points: "1400", reason: "Clearance" }))).toMatchObject({ ok: true });
+    expect(gift("jbl-charge-6")).toMatchObject({ pointCost: 1400, salePointCost: null });
+  });
+});

@@ -306,6 +306,10 @@ export class MemoryStore implements KudosStore {
     return kudos ? { ...kudos, recipientIds: [...kudos.recipientIds] } : null;
   }
 
+  async releaseSlackEvent(eventId: string) {
+    this.slackEvents.delete(eventId);
+  }
+
   async claimSlackEvent(eventId: string) {
     if (this.slackEvents.has(eventId)) return false;
     this.slackEvents.add(eventId);
@@ -1148,6 +1152,11 @@ export class MemoryStore implements KudosStore {
     const src = this.sourcing.get(prize.id);
     if (!src) throw new PointsRuleError("Add the gift's buying details first");
     const trim = (v: string | null) => v?.trim() || null;
+    // The database refuses the whole check (nothing written) when the new regular price is too big for points.
+    const seenRegular = input.regularCents ?? (input.onSale ? null : input.observedCents);
+    if (seenRegular !== null && seenRegular !== src.regularCostCents && prize.type === "premium_gift" && (premiumPoints(seenRegular, this.settings.premiumMarkup, this.settings.dollarsPerPoint) ?? 0) > 1_000_000) {
+      throw new PointsRuleError("That regular price would be more than 1,000,000 points. Check the price you entered");
+    }
     const check: PriceCheck = {
       id: newId(),
       prizeId: prize.id,
@@ -1172,6 +1181,10 @@ export class MemoryStore implements KudosStore {
 
     let review: PriceReview | null = null;
     const regular = input.regularCents ?? (input.onSale ? null : input.observedCents);
+    // A waiting review for another regular price is out of date now.
+    if (regular !== null && prize.type === "premium_gift") {
+      for (const r of this.priceReviews) if (r.prizeId === prize.id && r.status === "pending" && r.newCostCents !== regular) r.status = "superseded";
+    }
     if (regular !== null && regular !== src.regularCostCents && prize.type === "premium_gift") {
       const points = premiumPoints(regular, this.settings.premiumMarkup, this.settings.dollarsPerPoint);
       const old = src.regularCostCents;
@@ -1259,12 +1272,11 @@ export class MemoryStore implements KudosStore {
     const type = this.prizes.find((p) => p.id === r.prizeId)?.type;
     if (type !== "premium_gift" && type !== "apparel") throw new PointsRuleError("Only premium gifts and apparel are ordered from the Order queue");
     if (!["approved", "ordered", "shipped", "delivered"].includes(r.status)) throw new PointsRuleError(`Only approved requests can be ordered (this one is ${r.status})`);
-    let order = this.giftOrders.find((o) => o.redemptionId === r.id);
-    if (order) Object.assign(order, { orderNumber: number, actualPaidCents: input.actualPaidCents });
-    else {
-      order = { id: newId(), redemptionId: r.id, directGiftId: null, orderNumber: number, actualPaidCents: input.actualPaidCents, orderedBy: actor.slice(0, 320), orderedAt: this.now() };
-      this.giftOrders.push(order);
-    }
+    // One order per request: a second "Mark ordered" never replaces it.
+    const first = this.giftOrders.find((o) => o.redemptionId === r.id);
+    if (first) return { ordered: false, redemption: clone(r), order: clone(first) };
+    const order: GiftOrder = { id: newId(), redemptionId: r.id, directGiftId: null, orderNumber: number, actualPaidCents: input.actualPaidCents, orderedBy: actor.slice(0, 320), orderedAt: this.now() };
+    this.giftOrders.push(order);
     let ordered = false;
     if (r.status === "approved") {
       this.transition({ redemptionId: r.id, to: "ordered", actor, note: null, trackingUrl: null, giftCardCode: null, providerRef: null });
@@ -1376,12 +1388,10 @@ export class MemoryStore implements KudosStore {
     const g = this.directGifts.find((x) => x.id === input.giftId);
     if (!g) throw new PointsRuleError("That direct gift doesn't exist");
     if (!["to_order", "ordered", "shipped", "delivered"].includes(g.status)) throw new PointsRuleError(`It can't be ordered yet (it's ${g.status.replace(/_/g, " ")})`);
-    let order = this.giftOrders.find((o) => o.directGiftId === g.id);
-    if (order) Object.assign(order, { orderNumber: number, actualPaidCents: input.actualPaidCents });
-    else {
-      order = { id: newId(), redemptionId: null, directGiftId: g.id, orderNumber: number, actualPaidCents: input.actualPaidCents, orderedBy: actor.slice(0, 320), orderedAt: this.now() };
-      this.giftOrders.push(order);
-    }
+    const first = this.giftOrders.find((o) => o.directGiftId === g.id);
+    if (first) return { ordered: false, gift: publicGift(g), order: clone(first) };
+    const order: GiftOrder = { id: newId(), redemptionId: null, directGiftId: g.id, orderNumber: number, actualPaidCents: input.actualPaidCents, orderedBy: actor.slice(0, 320), orderedAt: this.now() };
+    this.giftOrders.push(order);
     let ordered = false;
     if (g.status === "to_order") {
       g.status = "ordered";

@@ -90,11 +90,22 @@ describe("MemoryStore: premium gifts", () => {
     await store.actOnRedemption({ redemptionId: r.id, action: "approve", actor: "head@example.com" });
     const ordered = await store.recordGiftOrder({ redemptionId: r.id, orderNumber: " A1 ", actualPaidCents: 3745, actor: "head@example.com" });
     expect(ordered).toMatchObject({ ordered: true, redemption: { status: "ordered" }, order: { orderNumber: "A1", actualPaidCents: 3745 } });
-    expect((await store.recordGiftOrder({ redemptionId: r.id, orderNumber: "A2", actualPaidCents: 3800, actor: "head@example.com" })).ordered).toBe(false);
+    // A second "Mark ordered" keeps the first order.
+    expect(await store.recordGiftOrder({ redemptionId: r.id, orderNumber: "A2", actualPaidCents: 3800, actor: "other@example.com" })).toMatchObject({ ordered: false, order: { orderNumber: "A1", actualPaidCents: 3745 } });
     expect(store.ledger.filter((e) => e.redemptionId === r.id && e.kind === "spend")).toHaveLength(1);
     const shipped = await store.shipGift({ redemptionId: r.id, trackingUrl: null, trackingNumber: "1Z999", trackingCarrier: "UPS", actor: "head@example.com" });
     expect(shipped).toMatchObject({ shipped: true, redemption: { status: "shipped", trackingNumber: "1Z999", trackingCarrier: "UPS" } });
-    expect((await store.listGiftOrders({ redemptionIds: [r.id] }))[0]).toMatchObject({ orderNumber: "A2", actualPaidCents: 3800 });
+    expect((await store.listGiftOrders({ redemptionIds: [r.id] }))[0]).toMatchObject({ orderNumber: "A1", actualPaidCents: 3745 });
+  });
+
+  it("a waiting review goes stale when the price goes back; a price too big for points is refused", async () => {
+    const gift = await withSourcing(premium());
+    const jump = await store.recordPriceCheck({ prizeId: gift.id, observedCents: 4000, regularCents: null, stockStatus: "in_stock", onSale: false, source: null, checkedBy: "bot", actor: "bot", note: null });
+    await store.recordPriceCheck({ prizeId: gift.id, observedCents: 3500, regularCents: null, stockStatus: "in_stock", onSale: false, source: null, checkedBy: "bot", actor: "bot", note: null });
+    expect(store.priceReviews.find((r) => r.id === jump.review!.id)!.status).toBe("superseded");
+    const checks = store.priceChecks.length;
+    await expect(store.recordPriceCheck({ prizeId: gift.id, observedCents: 99_999_999, regularCents: null, stockStatus: "out_of_stock", onSale: false, source: null, checkedBy: "bot", actor: "bot", note: null })).rejects.toThrow(/1,000,000 points/);
+    expect(store.priceChecks.length).toBe(checks);
   });
 
   it("a sale must be below the regular points; points can't go under a running sale", async () => {

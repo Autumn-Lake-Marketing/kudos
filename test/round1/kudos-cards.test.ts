@@ -153,7 +153,8 @@ describe("the card picture route", () => {
     await handleInteraction(deps, submission(WIN) as never);
     await flush();
     const k = store.kudos[0]!;
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("<svg/>", { headers: { "content-type": "image/svg+xml" } }));
+    // Built-in art is read from public/kudos-types, never fetched.
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
     const res = await cardRoute(new Request(`https://kudos-staging.example.com/api/cards/${k.cardToken}`), { params: Promise.resolve({ token: k.cardToken! }) });
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("image/png");
@@ -164,7 +165,7 @@ describe("the card picture route", () => {
     expect(tree).toContain("Big win");
     expect(tree).toContain("#C98A00");
     expect(tree).toContain("data:image/svg+xml;base64,");
-    expect(fetchSpy.mock.calls[0]![0].toString()).toBe("https://kudos-staging.example.com/kudos-types/trophy.svg");
+    expect(fetchSpy).not.toHaveBeenCalled();
     expect(og.rendered[0]!.options).toMatchObject({ width: 1000, height: 420 });
     fetchSpy.mockRestore();
 
@@ -176,6 +177,21 @@ describe("the card picture route", () => {
     await flush();
     const plain = store.kudos[1]!;
     expect((await cardRoute(new Request("https://x.example.com"), { params: Promise.resolve({ token: plain.cardToken! }) })).status).toBe(404);
+  });
+
+  it("fetches card images only from our own Storage bucket (no other host, no redirects)", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://project.supabase.example.com");
+    const { cardImageData } = await import("@/lib/kudos/card-image-data");
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "image/PNG; charset=binary" } }));
+    for (const src of ["https://169.254.169.254/latest/meta-data", "https://evil.example.com/x.png", "http://project.supabase.example.com/storage/v1/object/public/kudos-type-images/a.png", "https://project.supabase.example.com/storage/v1/object/public/kudos-prize-images/a.png", "/kudos-types/../../.env", "/kudos-types/missing.svg"]) {
+      expect(await cardImageData(src), src).toBeNull();
+    }
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(await cardImageData("https://project.supabase.example.com/storage/v1/object/public/kudos-type-images/types/a.png")).toBe("data:image/png;base64,AQID");
+    expect(fetchSpy.mock.calls[0]![1]).toMatchObject({ redirect: "error" });
+    fetchSpy.mockResolvedValueOnce(new Response("x", { headers: { "content-type": "text/html" } }));
+    expect(await cardImageData("https://project.supabase.example.com/storage/v1/object/public/kudos-type-images/types/b.png")).toBeNull();
+    fetchSpy.mockRestore();
   });
 
   it("cardImageUrl / cardModel", () => {

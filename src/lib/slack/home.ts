@@ -9,6 +9,7 @@
  * channel. No points and no recipients, so it isn't a kudos in anyone's history or totals.
  */
 import { appLink, appTimezone } from "@/lib/config";
+import type { Person } from "@/lib/domain/types";
 import type { AllowanceSummary } from "@/lib/points/math";
 import { periodPhrase, UNLIMITED_GIVING_TEXT } from "@/lib/points/giving";
 import { pointsPhrase } from "@/lib/points/math";
@@ -100,13 +101,19 @@ export function homeView(data: HomeData): Block {
   return { type: "home", blocks };
 }
 
+/** The teammate behind a Slack user, or null for guests, other organizations, bots and people who left. */
+async function teammate(deps: SlackHandlerDeps, slackUserId: string): Promise<Person | null> {
+  const me = (await ensurePeople(deps, [slackUserId])).get(slackUserId);
+  if (!me?.id || me.isGuest || !me.isActive || me.isBot) return null;
+  const teamId = me.slackTeamId ? await workspaceOrUnknown(deps.slack) : null;
+  return outsider(me, teamId ?? null) ? null : me;
+}
+
 /** What the home view shows for this Slack user, from the store (service role, after Slack's signature). */
 export async function homeData(deps: SlackHandlerDeps, slackUserId: string, now: Date = new Date()): Promise<HomeData> {
   const none: HomeData = { member: false, pointsEnabled: false, allowance: null, available: 0, isAdmin: false };
-  const me = (await ensurePeople(deps, [slackUserId])).get(slackUserId);
-  if (!me?.id || me.isGuest || !me.isActive || me.isBot) return none;
-  const teamId = me.slackTeamId ? await workspaceOrUnknown(deps.slack) : null;
-  if (outsider(me, teamId ?? null)) return none;
+  const me = await teammate(deps, slackUserId);
+  if (!me) return none;
   const settings = await deps.store.getSettings();
   const [snapshot, isAdmin] = await Promise.all([
     settings.pointsEnabled ? pointsSnapshot(deps.store, me.id, now, appTimezone(), settings) : Promise.resolve(null),
@@ -163,6 +170,7 @@ export function giveAllModal(): Block {
 }
 
 export const SHOUTOUT_POSTED_TEXT = "Posted. Thanks for cheering the team on!";
+export const SHOUTOUT_FAILED_TEXT = "Slack didn't take the post. Try again in a moment.";
 
 function notice(text: string): Block {
   return { type: "modal", title: plainText("Kudos to everyone", 24), close: plainText("Close"), blocks: [section(text)] };
@@ -176,22 +184,29 @@ export async function submitGiveAll(
 ): Promise<Response> {
   const message = (view.state?.values?.[MESSAGE_BLOCK]?.value?.value ?? "").trim();
   if (!message) return Response.json({ response_action: "errors", errors: { [MESSAGE_BLOCK]: "Add a short message for the team." } });
-  const data = await homeData(deps, slackUserId);
-  if (!data.member) return slackJson({ response_action: "update", view: notice(HOME_OUTSIDER_TEXT) });
+  const me = await teammate(deps, slackUserId);
+  if (!me) return slackJson({ response_action: "update", view: notice(HOME_OUTSIDER_TEXT) });
   const settings = await deps.store.getSettings();
   if (!settings.kudosChannelId) return slackJson({ response_action: "update", view: notice("Kudos isn't connected to a channel yet. Ask an admin to choose one in Kudos admin → Settings.") });
-  // Once per form: a resubmit (Slack's retry) keeps the same view id.
-  if (view.id && !(await deps.store.claimSlackEvent(`shoutout:${view.id}`))) return slackJson({ response_action: "update", view: notice(SHOUTOUT_POSTED_TEXT) });
-  const me = (await deps.store.getPeopleBySlackIds([slackUserId]))[0]!;
+  // Once per form: a resubmit keeps the same view id. A failed post gives the claim back, so trying
+  // again posts it (and "Posted" is only ever said after a post went through).
+  const claim = view.id ? `shoutout:${view.id}` : null;
+  if (claim && !(await deps.store.claimSlackEvent(claim))) return slackJson({ response_action: "update", view: notice(SHOUTOUT_POSTED_TEXT) });
   const headline = `:loudspeaker: ${mention(me)} gave kudos to the whole team`;
-  await deps.slack.postMessage({
-    channel: settings.kudosChannelId,
-    text: headline,
-    blocks: [
-      section(`*${headline}*`),
-      section(quote(escapeMrkdwn(message))),
-      { type: "context", elements: [{ type: "mrkdwn", text: "Recognize someone with `/kudos`" }] },
-    ],
-  });
+  try {
+    await deps.slack.postMessage({
+      channel: settings.kudosChannelId,
+      text: headline,
+      blocks: [
+        section(`*${headline}*`),
+        section(quote(escapeMrkdwn(message))),
+        { type: "context", elements: [{ type: "mrkdwn", text: "Recognize someone with `/kudos`" }] },
+      ],
+    });
+  } catch (error) {
+    console.error("shout-out post failed", error instanceof Error ? error.message : typeof error);
+    if (claim) await deps.store.releaseSlackEvent(claim);
+    return Response.json({ response_action: "errors", errors: { [MESSAGE_BLOCK]: SHOUTOUT_FAILED_TEXT } });
+  }
   return slackJson({ response_action: "update", view: notice(SHOUTOUT_POSTED_TEXT) });
 }

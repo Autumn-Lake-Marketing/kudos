@@ -116,6 +116,23 @@ create policy prize_images_select on public.prize_images
     ))
   );
 
+-- The prize photos in Storage follow the same rule (members read photos of shop prizes only).
+drop policy if exists kudos_prize_images_select on storage.objects;
+create policy kudos_prize_images_select on storage.objects
+  for select to authenticated
+  using (
+    bucket_id = 'kudos-prize-images'
+    and (
+      public.is_admin()
+      or (public.is_member() and exists (
+        select 1
+        from public.prize_images i
+        join public.prizes p on p.id = i.prize_id
+        where i.storage_path = objects.name and p.is_published and not p.is_archived and not p.stock_hidden
+      ))
+    )
+  );
+
 -- ---------------------------------------------------------------------------
 -- 6. settings: the markup (and the review threshold), super admins only
 -- ---------------------------------------------------------------------------
@@ -436,8 +453,17 @@ begin
 
   -- The regular price this check says: given, or the price seen when it isn't a sale.
   v_regular := coalesce(p_regular_cents, case when not coalesce(p_on_sale, false) then p_observed_cents end);
+  -- A waiting review for another regular price is out of date now (the price moved again, or went
+  -- back): it can't be accepted any more.
+  if v_regular is not null and prize.type = 'premium_gift' then
+    update public.prize_price_reviews r set status = 'superseded'
+    where r.prize_id = p_prize_id and r.status = 'pending' and r.new_cost_cents is distinct from v_regular;
+  end if;
   if v_regular is not null and v_regular is distinct from src.regular_cost_cents and prize.type = 'premium_gift' then
     v_points := public.kudos_points_for_cost(v_regular, cfg.premium_markup, cfg.dollars_per_point);
+    if v_points > 1000000 then
+      raise exception 'That regular price would be more than 1,000,000 points. Check the price you entered';
+    end if;
     v_jump := src.regular_cost_cents is null
       or abs(v_regular - src.regular_cost_cents)::bigint * 100 > src.regular_cost_cents::bigint * cfg.price_review_threshold_pct;
     if v_points is not null and (v_points is distinct from prize.point_cost or v_jump) then
@@ -479,16 +505,18 @@ begin
   if p_accept is null then
     raise exception 'Accept or dismiss';
   end if;
-  select * into rev from public.prize_price_reviews r where r.id = p_review_id for update;
+  -- The gift first, then the review: the same order as kudos_record_price_check() (no deadlock).
+  select * into rev from public.prize_price_reviews r where r.id = p_review_id;
   if not found then
     raise exception 'That price review doesn''t exist';
   end if;
+  perform 1 from public.prizes z where z.id = rev.prize_id for update;
+  select * into rev from public.prize_price_reviews r where r.id = p_review_id for update;
   if rev.status <> 'pending' then
     return jsonb_build_object('decided', false, 'review', to_jsonb(rev));
   end if;
 
   if p_accept then
-    perform 1 from public.prizes z where z.id = rev.prize_id for update;
     update public.prizes z set
       point_cost = rev.new_points,
       sale_point_cost = case when z.sale_point_cost >= rev.new_points then null else z.sale_point_cost end,
@@ -512,8 +540,9 @@ revoke execute on function public.kudos_decide_price_review(uuid, boolean, text)
 grant execute on function public.kudos_decide_price_review(uuid, boolean, text) to service_role;
 
 -- The order for a premium gift (or apparel) request: the order number and what we actually paid.
--- An approved request moves to ordered (its hold becomes the one spend); an ordered, shipped or
--- delivered one only has its details corrected. {"ordered": true when this call placed it, …}.
+-- An approved request moves to ordered (its hold becomes the one spend); one already ordered
+-- elsewhere (apparel from its own page) gets its order recorded. A request that already has an
+-- order keeps it: {"ordered": false, "order": the first one}. {"ordered": true when this call placed it}.
 create or replace function public.kudos_record_gift_order(
   p_redemption_id uuid,
   p_order_number text,
@@ -555,9 +584,13 @@ begin
     raise exception 'Only approved requests can be ordered (this one is %)', r.status;
   end if;
 
+  -- One order per request: a second "Mark ordered" (another admin, an old page) never replaces it.
+  select * into ord from public.gift_orders o where o.redemption_id = r.id;
+  if found then
+    return jsonb_build_object('ordered', false, 'redemption', to_jsonb(r), 'order', to_jsonb(ord));
+  end if;
   insert into public.gift_orders (redemption_id, order_number, actual_paid_cents, ordered_by)
   values (r.id, number, p_actual_paid_cents, left(actor, 320))
-  on conflict (redemption_id) do update set order_number = excluded.order_number, actual_paid_cents = excluded.actual_paid_cents
   returning * into ord;
 
   if r.status = 'approved' then

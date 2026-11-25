@@ -9,7 +9,7 @@ import { PointsRuleError, type KudosStore } from "@/lib/data/store";
 import type { DirectGift, Redemption, ShippingAddress } from "@/lib/domain/types";
 import { parseShipping, parseTrackingUrl, SHIPPING_FIELDS } from "@/lib/points/catalogue";
 import { directGiftDm, directGiftStatusDm, dmDirectGift } from "@/lib/slack/direct-gift";
-import { isStockStatus, parseCents, parseMarkup, parseSaleEnd, premiumPoints } from "@/lib/points/premium";
+import { centsText, isSaleActive, isStockStatus, parseCents, parseMarkup, parseSaleEnd, premiumPoints } from "@/lib/points/premium";
 import { notifyRequester, refreshAdminMessages } from "@/lib/redemptions/notify";
 import type { ActionResult } from "../actions";
 
@@ -100,7 +100,9 @@ export async function saveGiftPointsAction(_prev: ActionResult, formData: FormDa
     const override = suggested === null || points !== suggested;
     if (override && reason.length < 3) return { ok: false, message: `These aren't the suggested points${suggested ? ` (${suggested.toLocaleString("en-US")})` : ""}, so say why (a few words).` };
     if (prize.salePointCost !== null && prize.salePointCost !== undefined && points <= prize.salePointCost) {
-      return { ok: false, message: `Its sale is ${prize.salePointCost.toLocaleString("en-US")} points; end the sale or keep the points above it.` };
+      if (isSaleActive(prize)) return { ok: false, message: `Its sale is ${prize.salePointCost.toLocaleString("en-US")} points; end the sale or keep the points above it.` };
+      // A sale that has ended doesn't hold the points up: clear it first.
+      await store.setPrizeSale(prizeId, { salePointCost: null, saleEndsAt: null });
     }
     await store.setPrizePoints(prizeId, points);
     await store.savePrizeSourcing({
@@ -256,6 +258,11 @@ function followUpGift(writer: KudosStore, gift: DirectGift, message: { text: str
 
 const isDirect = (formData: FormData) => text(formData, "kind") === "direct";
 
+/** A second "Mark ordered" (another admin, an old page): the first order stays. */
+function alreadyOrderedText(order: { orderNumber: string; actualPaidCents: number; orderedBy: string }): string {
+  return `Already ordered by ${order.orderedBy} (order ${order.orderNumber}, paid ${centsText(order.actualPaidCents)}). Nothing changed.`;
+}
+
 /** Placed the order: the order number and what we paid. An approved request becomes ordered (its points are spent). */
 export async function recordOrderAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
   const admin = await assertAdmin();
@@ -270,7 +277,7 @@ export async function recordOrderAction(_prev: ActionResult, formData: FormData)
       const done = await writer.recordDirectGiftOrder({ giftId: id, orderNumber, actualPaidCents: paid, actor: admin.email });
       if (done.ordered) followUpGift(writer, done.gift, directGiftStatusDm(done.gift));
       revalidateGifts();
-      return { ok: true, message: done.ordered ? "Ordered. They'll get a Slack DM. No points were spent (it's a direct gift)." : "Order details updated." };
+      return { ok: true, message: done.ordered ? "Ordered. They'll get a Slack DM. No points were spent (it's a direct gift)." : alreadyOrderedText(done.order) };
     } catch (error) {
       return { ok: false, message: errorMessage(error) };
     }
@@ -284,7 +291,11 @@ export async function recordOrderAction(_prev: ActionResult, formData: FormData)
     return { ok: false, message: errorMessage(error) };
   }
   revalidateOrder(id);
-  return { ok: true, message: done.ordered ? `Ordered. ${done.redemption.points.toLocaleString("en-US")} points are now spent; they'll get a Slack DM.` : "Order details updated." };
+  if (!done.ordered && done.order.orderNumber !== orderNumber.trim()) return { ok: true, message: alreadyOrderedText(done.order) };
+  return {
+    ok: true,
+    message: done.ordered ? `Ordered. ${done.redemption.points.toLocaleString("en-US")} points are now spent; they'll get a Slack DM.` : "Order details saved.",
+  };
 }
 
 /** Shipped: a tracking link and/or a number with its carrier. The member gets a DM with them. */
@@ -379,6 +390,13 @@ export async function sendDirectGiftAction(_prev: ActionResult, formData: FormDa
   let done;
   try {
     const writer = await getPointsWriter();
+    // "Ask them in Slack" needs a DM that can reach them; otherwise the gift would wait for ever.
+    if (!shipping) {
+      const recipient = await writer.getPerson(personId);
+      if (!recipient?.slackUserId || !getNotificationSlack()) {
+        return { ok: false, message: "We can't DM them in Slack (no Slack account linked, or Slack isn't connected). Enter their address instead." };
+      }
+    }
     const me = await writer.getPersonByEmail(admin.email);
     done = await writer.createDirectGift({ personId, prizeId, shipping, note: optional(formData, "note", 500), actor: admin.email, actorPersonId: me?.id ?? null, requestKey });
     if (done.created) followUpGift(writer, done.gift, directGiftDm(done.gift, me));

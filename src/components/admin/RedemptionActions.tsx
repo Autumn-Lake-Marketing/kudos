@@ -1,3 +1,4 @@
+import { trackingText } from "@/lib/premium/queue";
 import Link from "next/link";
 import { ActionForm } from "@/components/ActionForm";
 import { checkVendorOrderAction, redeemRedemptionAction, sendGiftCardLinkAction, transitionRedemptionAction } from "@/app/admin/points-actions";
@@ -170,6 +171,8 @@ export function RedemptionActions({ r, prize, vendor, linkBlocker }: { r: Redemp
             </ActionForm>
           );
         }
+        // Not delivered before it's shipped (the queue's "Add the tracking" link above covers it).
+        if (to === "delivered" && r.status !== "shipped" && prize?.type === "premium_gift") return null;
         if ((to === "ordered" || to === "shipped") && prize?.type === "premium_gift") {
           // Ordered and shipped from the Order queue (order number, what we paid, tracking).
           return (
@@ -282,12 +285,14 @@ export function RedemptionFacts({ r, prize, timeZone }: { r: Redemption; prize: 
           {s.line2 ? `, ${s.line2}` : ""}, {[s.city, s.region, s.postalCode].filter(Boolean).join(" ")}, {s.country} · {s.phone}
         </address>
       ) : null}
-      {r.trackingUrl ? (
+      {r.trackingUrl || trackingText(r) ? (
         <p className="small">
-          Tracking:{" "}
-          <a href={r.trackingUrl} target="_blank" rel="noopener noreferrer nofollow">
-            {r.trackingUrl}
-          </a>
+          Tracking: {trackingText(r) ? `${trackingText(r)} ` : null}
+          {r.trackingUrl ? (
+            <a href={r.trackingUrl} target="_blank" rel="noopener noreferrer nofollow">
+              {r.trackingUrl}
+            </a>
+          ) : null}
         </p>
       ) : null}
       {prize?.type === "gift_card" && r.shippedAt && !awaitsLinkDelivery(r) ? (

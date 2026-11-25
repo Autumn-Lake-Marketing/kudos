@@ -171,10 +171,22 @@ function Fields({
           />
         ) : (
           <div className="form-grid">
-            <label className="field">
-              <span>Point cost{type === "apparel" ? " (every size and color)" : ""}</span>
-              <input name="pointCost" required inputMode="numeric" pattern="[0-9]*" defaultValue={prize?.pointCost ?? ""} placeholder="e.g. 250" />
-            </label>
+            {type === "premium_gift" && prize ? (
+              // A premium gift's points change only on the Gift shelf (the suggestion, or a reason) or by a price review.
+              <p className="field">
+                <span>Point cost</span>
+                <strong>{(prize.pointCost ?? 0).toLocaleString("en-US")} points</strong>
+                <input type="hidden" name="pointCost" value={prize.pointCost ?? ""} />
+                <span className="muted small">
+                  Change it on <Link href={`/admin/rewards/gift-shelf/${prize.id}`}>Gift shelf</Link>.
+                </span>
+              </p>
+            ) : (
+              <label className="field">
+                <span>Point cost{type === "apparel" ? " (every size and color)" : ""}</span>
+                <input name="pointCost" required inputMode="numeric" pattern="[0-9]*" defaultValue={prize?.pointCost ?? ""} placeholder="e.g. 250" />
+              </label>
+            )}
             {type === "custom" ? (
               <label className="field">
                 <span>Stock (empty = unlimited)</span>

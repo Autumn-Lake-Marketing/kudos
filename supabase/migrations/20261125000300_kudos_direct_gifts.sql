@@ -215,7 +215,8 @@ $$;
 revoke execute on function public.kudos_confirm_direct_gift_address(uuid, uuid, jsonb) from public, anon, authenticated;
 grant execute on function public.kudos_confirm_direct_gift_address(uuid, uuid, jsonb) to service_role;
 
--- Ordered: the order number and what we paid. to_order -> ordered; later only corrects the details.
+-- Ordered: the order number and what we paid. to_order -> ordered; a gift that already has its
+-- order keeps it ({"ordered": false, "order": the first one}).
 create or replace function public.kudos_record_direct_gift_order(p_gift_id uuid, p_order_number text, p_actual_paid_cents integer, p_actor text)
 returns jsonb
 language plpgsql
@@ -245,9 +246,13 @@ begin
   if g.status not in ('to_order', 'ordered', 'shipped', 'delivered') then
     raise exception 'It can''t be ordered yet (it''s %)', replace(g.status, '_', ' ');
   end if;
+  -- One order per gift: a second "Mark ordered" never replaces the first.
+  select * into ord from public.gift_orders o where o.direct_gift_id = g.id;
+  if found then
+    return jsonb_build_object('ordered', false, 'gift', to_jsonb(g), 'order', to_jsonb(ord));
+  end if;
   insert into public.gift_orders (direct_gift_id, order_number, actual_paid_cents, ordered_by)
   values (g.id, number, p_actual_paid_cents, left(actor, 320))
-  on conflict (direct_gift_id) do update set order_number = excluded.order_number, actual_paid_cents = excluded.actual_paid_cents
   returning * into ord;
   if g.status = 'to_order' then
     update public.direct_gifts d set status = 'ordered', ordered_at = now() where d.id = g.id returning * into g;
