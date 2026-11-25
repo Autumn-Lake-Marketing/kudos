@@ -269,3 +269,15 @@ describe("Admin > Rewards > Order queue", () => {
     await expect(OrderQueuePage({ searchParams: Promise.resolve({}) })).rejects.toThrow(/REDIRECT:\/not-allowed/);
   });
 });
+
+describe("the prize editor for a premium gift", () => {
+  it("shows its category and brand, and links to the Gift shelf", async () => {
+    const { default: EditPrizePage } = await import("@/app/admin/prizes/[id]/page");
+    ctx.user = OWNER;
+    const page = renderToStaticMarkup(await EditPrizePage({ params: Promise.resolve({ id: gift("jbl-charge-6").id }), searchParams: Promise.resolve({}) } as never));
+    expect(page).toContain("Shop category: <strong>Premium gifts</strong>");
+    expect(page).toContain('name="brand"');
+    expect(page).toContain('value="JBL"');
+    expect(page).toContain("/admin/rewards/gift-shelf");
+  });
+});

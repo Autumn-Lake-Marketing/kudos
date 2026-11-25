@@ -102,25 +102,24 @@ function OrderForms({ row }: { row: OrderQueueRow }) {
 function OrderDetails({ row }: { row: OrderQueueRow }) {
   const order = row.order;
   const tracking = trackingText(row);
-  return (
-    <p className="small">
-      {order ? (
-        <>
-          Order <strong>{order.orderNumber}</strong> · paid {centsText(order.actualPaidCents)}
-        </>
-      ) : null}
-      {tracking ? <> · {tracking}</> : null}
-      {row.trackingUrl ? (
-        <>
-          {" "}
-          ·{" "}
-          <a href={row.trackingUrl} target="_blank" rel="noreferrer noopener">
-            Tracking ↗
-          </a>
-        </>
-      ) : null}
-    </p>
-  );
+  const parts: React.ReactNode[] = [];
+  if (order) {
+    parts.push(
+      <span key="order">
+        Order <strong>{order.orderNumber}</strong> · paid {centsText(order.actualPaidCents)}
+      </span>,
+    );
+  }
+  if (tracking) parts.push(<span key="tracking">{tracking}</span>);
+  if (row.trackingUrl) {
+    parts.push(
+      <a key="link" href={row.trackingUrl} target="_blank" rel="noreferrer noopener">
+        Tracking ↗
+      </a>,
+    );
+  }
+  if (parts.length === 0) return null;
+  return <p className="small">{parts.flatMap((p, i) => (i === 0 ? [p] : [" · ", p]))}</p>;
 }
 
 /**

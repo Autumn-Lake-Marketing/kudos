@@ -52,6 +52,7 @@ export function KudosItem({ kudos, ctx, id }: { kudos: Kudos; ctx: KudosContext;
   // No template label: the message speaks for itself. A kudos card shows above it (same as Slack).
   const found = kudos.typeId ? ctx.cards?.get(kudos.typeId) : undefined;
   const card = found ? cardModel(kudos, found.type, found.imageUrl, ctx.peopleBySlackId) : null;
+  const message = mrkdwnToPlainText(kudos.message, ctx.peopleBySlackId);
   return (
     <li className="kudos-item" id={id}>
       <Avatar person={giver} />
@@ -62,7 +63,8 @@ export function KudosItem({ kudos, ctx, id }: { kudos: Kudos; ctx: KudosContext;
         {card ? (
           <KudosCard title={card.title} color={card.color} headline={card.headline} imageUrl={card.imageUrl} />
         ) : null}
-        <p className="kudos-message">{mrkdwnToPlainText(kudos.message, ctx.peopleBySlackId)}</p>
+        {/* The card's headline is the first line: the text below only when there's more to read. */}
+        {card && message.trim() === card.headline ? null : <p className="kudos-message">{message}</p>}
         <p className="kudos-meta">
           <time dateTime={kudos.createdAt.toISOString()} className="muted small">
             {timeAgo(kudos.createdAt, ctx.now, ctx.timeZone)}

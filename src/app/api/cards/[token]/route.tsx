@@ -1,6 +1,7 @@
 import { ImageResponse } from "next/og";
 import { getCardReader } from "@/lib/data";
 import { CARD_HEIGHT, CARD_TOKEN, CARD_WIDTH, cardModel } from "@/lib/kudos/card";
+import { cardImage } from "@/lib/kudos/card-image";
 
 export const dynamic = "force-dynamic";
 
@@ -41,19 +42,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
   const model = cardModel(kudos, type, store.kudosTypeImageUrl(type), people);
   const image = await imageData(model.imageUrl, new URL(request.url).origin);
 
-  return new ImageResponse(
-    (
-      <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "space-between", background: model.color, color: model.ink, padding: "48px 56px", fontFamily: "sans-serif" }}>
-        <div style={{ display: "flex", flexDirection: "column", gap: 28, maxWidth: image ? 620 : 880 }}>
-          <div style={{ fontSize: 50, fontWeight: 700, lineHeight: 1.2 }}>{model.headline}</div>
-          <div style={{ display: "flex" }}>
-            <div style={{ border: `3px solid ${model.ink}`, borderRadius: 999, padding: "6px 22px", fontSize: 28, fontWeight: 600 }}>{model.title}</div>
-          </div>
-        </div>
-        {/* eslint-disable-next-line @next/next/no-img-element -- next/og renders plain img elements. */}
-        {image ? <img src={image} width={260} height={260} alt="" style={{ borderRadius: 24 }} /> : null}
-      </div>
-    ),
-    { width: CARD_WIDTH, height: CARD_HEIGHT, headers: { "cache-control": "public, max-age=86400, s-maxage=86400" } },
-  );
+  return new ImageResponse(cardImage(model, image), {
+    width: CARD_WIDTH,
+    height: CARD_HEIGHT,
+    headers: { "cache-control": "public, max-age=86400, s-maxage=86400" },
+  });
 }

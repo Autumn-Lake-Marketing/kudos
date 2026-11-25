@@ -2836,7 +2836,8 @@ th {
     width: min(300px, 86vw);
     box-shadow: var(--shadow);
   }
-  .sidebar-toggle:checked ~ .app-sidebar {
+  .sidebar-toggle:checked ~ .app-sidebar,
+  .app-sidebar:target {
     display: block;
   }
   .sidebar-toggle:focus-visible ~ .site-header .sidebar-open {
@@ -2845,7 +2846,25 @@ th {
   .app-sidebar ~ .page {
     margin-left: auto;
   }
-  .site-user .muted.small {
+  .site-user .muted.small,
+  .site-user .pill {
     display: none;
   }
+  .site-header-inner {
+    gap: 0.6rem;
+    padding: 0.6rem 0.9rem;
+    flex-wrap: nowrap;
+  }
+  .app-sidebar {
+    top: 53px;
+  }
+}
+
+.shelf-table .pill,
+.shelf-table td:nth-child(5) {
+  white-space: nowrap;
+}
+
+.filter-bar .search input {
+  min-width: 15rem;
 }

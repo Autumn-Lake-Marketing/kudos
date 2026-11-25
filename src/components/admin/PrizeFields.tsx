@@ -1,10 +1,11 @@
+import Link from "next/link";
 import type { ActionResult } from "@/app/admin/actions";
 import { GiftCardAmounts, GiftCardChooser, GiftCardProvider } from "@/components/admin/GiftCardEditor";
 import type { Prize, PrizeType } from "@/lib/domain/types";
 import type { CatalogResult } from "@/lib/fulfillment/tremendous/catalog";
 import { isGiftCardProduct } from "@/lib/fulfillment/tremendous/catalog-items";
 import { MAX_QUESTIONS } from "@/lib/points/amounts";
-import { CATEGORY_LABELS, CUSTOM_CATEGORIES } from "@/lib/points/catalogue";
+import { CATEGORY_LABELS, categoryForType, CUSTOM_CATEGORIES } from "@/lib/points/catalogue";
 import { ALLOWED_IMAGE_TYPES, savedGiftCardProduct, variantRowCount } from "@/lib/points/prize-form";
 
 export const WIZARD_STEPS = ["Type", "Details", "Photos", "Cost & options", "Publish"] as const;
@@ -103,6 +104,11 @@ function Fields({
               <span>{type === "gift_card" ? "Brand" : "Charity"}</span>
               <input name="brand" required maxLength={120} defaultValue={prize?.brand ?? ""} placeholder={type === "gift_card" ? "e.g. a local coffee shop" : "e.g. a local food bank"} />
             </label>
+          ) : type === "premium_gift" ? (
+            <label className="field full">
+              <span>Brand (optional)</span>
+              <input name="brand" maxLength={120} defaultValue={prize?.brand ?? ""} placeholder="The maker, shown under the name" />
+            </label>
           ) : null}
           {type === "custom" ? (
             <label className="field">
@@ -117,7 +123,8 @@ function Fields({
             </label>
           ) : (
             <p className="muted small full">
-              Shop category: <strong>{CATEGORY_LABELS[type === "gift_card" ? "gift_cards" : type === "apparel" ? "apparel" : "give_back"]}</strong>
+              Shop category: <strong>{CATEGORY_LABELS[categoryForType(type)]}</strong>
+              {type === "premium_gift" ? <> · buying details, price checks and sales are on <Link href="/admin/rewards/gift-shelf">Gift shelf</Link></> : null}
             </p>
           )}
           <label className="field full">
