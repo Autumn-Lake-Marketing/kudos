@@ -91,7 +91,7 @@ describe("MemoryStore: premium gifts", () => {
     const ordered = await store.recordGiftOrder({ redemptionId: r.id, orderNumber: " A1 ", actualPaidCents: 3745, actor: "head@example.com" });
     expect(ordered).toMatchObject({ ordered: true, redemption: { status: "ordered" }, order: { orderNumber: "A1", actualPaidCents: 3745 } });
     // A second "Mark ordered" keeps the first order.
-    expect(await store.recordGiftOrder({ redemptionId: r.id, orderNumber: "A2", actualPaidCents: 3800, actor: "other@example.com" })).toMatchObject({ ordered: false, order: { orderNumber: "A1", actualPaidCents: 3745 } });
+    expect(await store.recordGiftOrder({ redemptionId: r.id, orderNumber: "A2", actualPaidCents: 3800, actor: "other@example.com" })).toMatchObject({ ordered: false, recorded: false, order: { orderNumber: "A1", actualPaidCents: 3745 } });
     expect(store.ledger.filter((e) => e.redemptionId === r.id && e.kind === "spend")).toHaveLength(1);
     const shipped = await store.shipGift({ redemptionId: r.id, trackingUrl: null, trackingNumber: "1Z999", trackingCarrier: "UPS", actor: "head@example.com" });
     expect(shipped).toMatchObject({ shipped: true, redemption: { status: "shipped", trackingNumber: "1Z999", trackingCarrier: "UPS" } });

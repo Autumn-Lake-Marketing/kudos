@@ -323,6 +323,13 @@ describe("premium gift shelf (PGlite)", () => {
       expect(await checks()).toBe(n);
     });
 
+    it("save_prize() (the general prize form) never changes a premium gift's points", async () => {
+      const before = (await asSuper<{ point_cost: number; name: string }>("select point_cost, name from public.prizes where id = $1", [GIFT])).rows[0]!;
+      const plan = { prize: { type: "premium_gift", category: "premium_gifts", name: "Renamed tumbler", description: "x", brand: "Example Co", point_cost: 1, is_published: true } };
+      await svc("select public.save_prize($1, false, $2::jsonb)", [GIFT, JSON.stringify(plan)]);
+      expect((await asSuper<{ point_cost: number; name: string; brand: string }>("select point_cost, name, brand from public.prizes where id = $1", [GIFT])).rows[0]).toMatchObject({ point_cost: before.point_cost, name: "Renamed tumbler", brand: "Example Co" });
+    });
+
     it("a gift with no buying details is refused", async () => {
       await asSuper("insert into public.prizes (id, type, category, name, brand, point_cost) values ('82000000-0000-4000-8000-000000000099', 'premium_gift', 'premium_gifts', 'Bare', 'X', 10)");
       await expect(svc("select public.kudos_record_price_check('82000000-0000-4000-8000-000000000099', 100, null, 'in_stock', false, null, 'admin', 'x', null)")).rejects.toThrow(/buying details first/);
@@ -368,8 +375,8 @@ describe("premium gift shelf (PGlite)", () => {
       )).rows[0]!.r;
       expect(ordered).toMatchObject({ ordered: true, redemption: { status: "ordered" }, order: { order_number: "ORDER-1", actual_paid_cents: 3745 } });
       // A second "Mark ordered" (another admin, an old page) neither spends again nor replaces the first order.
-      const again = (await svc<{ r: { ordered: boolean; order: { order_number: string } } }>("select public.kudos_record_gift_order($1, 'ORDER-1B', 3800, 'head2@example.com') as r", [id])).rows[0]!.r;
-      expect(again).toMatchObject({ ordered: false, order: { order_number: "ORDER-1" } });
+      const again = (await svc<{ r: { ordered: boolean; recorded: boolean; order: { order_number: string } } }>("select public.kudos_record_gift_order($1, 'ORDER-1B', 3800, 'head2@example.com') as r", [id])).rows[0]!.r;
+      expect(again).toMatchObject({ ordered: false, recorded: false, order: { order_number: "ORDER-1" } });
       const spends = await asSuper<{ n: number }>("select count(*)::int as n from public.points_ledger where redemption_id = $1 and kind = 'spend'", [id]);
       expect(spends.rows[0]!.n).toBe(1);
       expect((await asSuper<{ actual_paid_cents: number; order_number: string }>("select * from public.gift_orders where redemption_id = $1", [id])).rows[0]).toMatchObject({ actual_paid_cents: 3745, order_number: "ORDER-1" });
@@ -412,8 +419,8 @@ describe("premium gift shelf (PGlite)", () => {
       const placed = (await svc<{ r: { redemption: { id: string } } }>("select public.kudos_request_redemption($1, $2, null, $3, $4::jsonb, 'apparel-old-path-0001') as r", [MEMBER, tee.prize_id, tee.id, JSON.stringify(ADDRESS)])).rows[0]!.r.redemption;
       await svc("select public.kudos_act_on_redemption($1, 'approve', 'head@example.com', null, null)", [placed.id]);
       await svc("select public.transition_redemption($1, 'ordered', 'head@example.com', null, null, null, null)", [placed.id]);
-      const recorded = (await svc<{ r: { ordered: boolean; order: { order_number: string } } }>("select public.kudos_record_gift_order($1, 'TEE-1', 1500, 'head@example.com') as r", [placed.id])).rows[0]!.r;
-      expect(recorded).toMatchObject({ ordered: false, order: { order_number: "TEE-1" } });
+      const recorded = (await svc<{ r: { ordered: boolean; recorded: boolean; order: { order_number: string } } }>("select public.kudos_record_gift_order($1, 'TEE-1', 1500, 'head@example.com') as r", [placed.id])).rows[0]!.r;
+      expect(recorded).toMatchObject({ ordered: false, recorded: true, order: { order_number: "TEE-1" } });
       expect((await asSuper<{ n: number }>("select count(*)::int as n from public.points_ledger where redemption_id = $1 and kind = 'spend'", [placed.id])).rows[0]!.n).toBe(1);
       expect((await svc<{ r: { shipped: boolean } }>("select public.kudos_ship_gift($1, null, 'TEE-TRACK', 'Example Post', 'head@example.com') as r", [placed.id])).rows[0]!.r.shipped).toBe(true);
     });

@@ -91,10 +91,11 @@ describe("direct gifts (PGlite)", () => {
     const ready = await create(PAT, GIFT, ADDRESS, "direct-gift-ready-0001", "Thanks for the launch");
     expect(ready).toMatchObject({ created: true, gift: { status: "to_order", ship_line1: "1 Example Road", sent_by: "head@example.com", note: "Thanks for the launch" } });
     expect((await create(PAT, GIFT, ADDRESS, "direct-gift-ready-0001")).created).toBe(false);
-    const waiting = await create(PAT, SHIRT, null, "direct-gift-wait-00001");
+    const waiting = await create(PAT, GIFT, null, "direct-gift-wait-00001");
     expect(waiting.gift).toMatchObject({ status: "awaiting_address", ship_line1: null });
-    // Drafts can be sent; gift cards, bots and half addresses can't.
-    await expect(create(PAT, CARD, null, "direct-gift-card-00001")).rejects.toThrow(/premium gifts or apparel/);
+    // Drafts can be sent; gift cards, apparel (no size or colour on the form), bots and half addresses can't.
+    await expect(create(PAT, CARD, null, "direct-gift-card-00001")).rejects.toThrow(/Direct gifts are premium gifts/);
+    await expect(create(PAT, SHIRT, null, "direct-gift-tee-000001")).rejects.toThrow(/Direct gifts are premium gifts/);
     await expect(create(BOT, GIFT, null, "direct-gift-bot-000001")).rejects.toThrow(/active teammates/);
     await expect(create(PAT, GIFT, { ...ADDRESS, city: " " }, "direct-gift-half-00001")).rejects.toThrow(/whole address/);
     await expect(create(PAT, GIFT, null, "bad key")).rejects.toThrow(/out of date/);
@@ -103,12 +104,13 @@ describe("direct gifts (PGlite)", () => {
   it("spends no points and writes nothing to the ledger, from sending to delivery", async () => {
     const g = (await create(SAM, GIFT, ADDRESS, "direct-gift-flow-00001")).gift;
     await expect(svc("select public.kudos_ship_direct_gift($1, null, '1Z', 'UPS', 'head@example.com')", [g.id])).rejects.toThrow(/Only ordered gifts/);
-    const ordered = (await svc<{ r: { ordered: boolean; gift: Gift; order: { actual_paid_cents: number; direct_gift_id: string; redemption_id: string | null } } }>(
+    const ordered = (await svc<{ r: { ordered: boolean; recorded: boolean; gift: Gift; order: { actual_paid_cents: number; direct_gift_id: string; redemption_id: string | null } } }>(
       "select public.kudos_record_direct_gift_order($1, 'ORDER-9', 13995, 'head@example.com') as r",
       [g.id],
     )).rows[0]!.r;
-    expect(ordered).toMatchObject({ ordered: true, gift: { status: "ordered" }, order: { actual_paid_cents: 13995, direct_gift_id: g.id, redemption_id: null } });
-    expect((await svc<{ r: { ordered: boolean } }>("select public.kudos_record_direct_gift_order($1, 'ORDER-9B', 14000, 'head@example.com') as r", [g.id])).rows[0]!.r.ordered).toBe(false);
+    expect(ordered).toMatchObject({ ordered: true, recorded: true, gift: { status: "ordered" }, order: { actual_paid_cents: 13995, direct_gift_id: g.id, redemption_id: null } });
+    // A second "Mark ordered" keeps the first order.
+    expect((await svc<{ r: { ordered: boolean; recorded: boolean; order: { order_number: string } } }>("select public.kudos_record_direct_gift_order($1, 'ORDER-9B', 14000, 'head@example.com') as r", [g.id])).rows[0]!.r).toMatchObject({ ordered: false, recorded: false, order: { order_number: "ORDER-9" } });
     const shipped = (await svc<{ r: { shipped: boolean; gift: Gift & { tracking_number: string } } }>(
       "select public.kudos_ship_direct_gift($1, 'https://track.example.com/1Z', '1Z', 'UPS', 'head@example.com') as r",
       [g.id],

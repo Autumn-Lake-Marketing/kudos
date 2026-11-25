@@ -2,7 +2,7 @@
 -- README), after 20261125000200_kudos_premium_shelf_seed.sql. Additive and safe to run more than
 -- once; no existing rows change.
 --
--- An admin sends a premium gift (or apparel) straight to a teammate, with no points spent: a
+-- An admin sends a premium gift straight to a teammate, with no points spent: a
 -- direct_gifts row, never a redemption and never a ledger entry (the ledger and the
 -- redemptions.points > 0 rule stay exactly as they are). It goes through the same Order queue and
 -- spend report as premium gift requests, marked "Direct gift" with the sending admin and a note.
@@ -160,8 +160,9 @@ begin
   if not found or prize.is_archived then
     raise exception 'That gift doesn''t exist anymore';
   end if;
-  if prize.type not in ('premium_gift', 'apparel') then
-    raise exception 'Direct gifts are premium gifts or apparel (things we ship)';
+  -- Premium gifts only: apparel would need a size and colour this form doesn't ask for.
+  if prize.type <> 'premium_gift' then
+    raise exception 'Direct gifts are premium gifts';
   end if;
 
   insert into public.direct_gifts (
@@ -249,7 +250,7 @@ begin
   -- One order per gift: a second "Mark ordered" never replaces the first.
   select * into ord from public.gift_orders o where o.direct_gift_id = g.id;
   if found then
-    return jsonb_build_object('ordered', false, 'gift', to_jsonb(g), 'order', to_jsonb(ord));
+    return jsonb_build_object('ordered', false, 'recorded', false, 'gift', to_jsonb(g), 'order', to_jsonb(ord));
   end if;
   insert into public.gift_orders (direct_gift_id, order_number, actual_paid_cents, ordered_by)
   values (g.id, number, p_actual_paid_cents, left(actor, 320))
@@ -258,7 +259,7 @@ begin
     update public.direct_gifts d set status = 'ordered', ordered_at = now() where d.id = g.id returning * into g;
     placed := true;
   end if;
-  return jsonb_build_object('ordered', placed, 'gift', to_jsonb(g), 'order', to_jsonb(ord));
+  return jsonb_build_object('ordered', placed, 'recorded', true, 'gift', to_jsonb(g), 'order', to_jsonb(ord));
 end;
 $$;
 revoke execute on function public.kudos_record_direct_gift_order(uuid, text, integer, text) from public, anon, authenticated;

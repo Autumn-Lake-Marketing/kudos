@@ -219,7 +219,8 @@ export function parseTrackingUrl(text: string): { ok: true; url: string | null }
   try {
     const url = new URL(value);
     if (url.protocol !== "https:" || /\s/.test(value)) throw new Error("not https");
-    return { ok: true, url: url.toString() };
+    // "|" ends a link's address in Slack's <url|label> (and URL() keeps it), so it's encoded.
+    return { ok: true, url: url.toString().replace(/\|/g, "%7C") };
   } catch {
     return { ok: false, message: "Tracking links must start with https://" };
   }

@@ -12,7 +12,7 @@ import { sendDirectGiftAction } from "../actions";
 export const dynamic = "force-dynamic";
 
 /**
- * Admin > Rewards > Direct gifts: send a premium gift (or apparel) straight to a teammate, with no
+ * Admin > Rewards > Direct gifts: send a premium gift straight to a teammate, with no
  * points spent. Enter the address, or let them confirm it in Slack. Every gift then goes through
  * the Order queue and shows in the spend report as a direct gift.
  */
@@ -21,7 +21,8 @@ export default async function DirectGiftsPage() {
   const store = await getUserStore();
   const [people, prizes, gifts] = await Promise.all([store.listPeople(), store.listPrizes({ includeHidden: true }), store.listDirectGifts()]);
   const teammates = people.filter((p) => p.isActive && !p.isBot && !p.isGuest);
-  const sendable = prizes.filter((p) => !p.isArchived && (p.type === "premium_gift" || p.type === "apparel"));
+  // Premium gifts (apparel would need a size and colour this form doesn't ask for).
+  const sendable = prizes.filter((p) => !p.isArchived && p.type === "premium_gift");
   const byId = new Map(people.map((p) => [p.id, p]));
   const timeZone = appTimezone();
 

@@ -542,7 +542,8 @@ grant execute on function public.kudos_decide_price_review(uuid, boolean, text) 
 -- The order for a premium gift (or apparel) request: the order number and what we actually paid.
 -- An approved request moves to ordered (its hold becomes the one spend); one already ordered
 -- elsewhere (apparel from its own page) gets its order recorded. A request that already has an
--- order keeps it: {"ordered": false, "order": the first one}. {"ordered": true when this call placed it}.
+-- order keeps it: {"ordered": false, "recorded": false, "order": the first one}. "ordered": this call
+-- placed it; "recorded": this call saved the order details.
 create or replace function public.kudos_record_gift_order(
   p_redemption_id uuid,
   p_order_number text,
@@ -587,7 +588,7 @@ begin
   -- One order per request: a second "Mark ordered" (another admin, an old page) never replaces it.
   select * into ord from public.gift_orders o where o.redemption_id = r.id;
   if found then
-    return jsonb_build_object('ordered', false, 'redemption', to_jsonb(r), 'order', to_jsonb(ord));
+    return jsonb_build_object('ordered', false, 'recorded', false, 'redemption', to_jsonb(r), 'order', to_jsonb(ord));
   end if;
   insert into public.gift_orders (redemption_id, order_number, actual_paid_cents, ordered_by)
   values (r.id, number, p_actual_paid_cents, left(actor, 320))
@@ -598,7 +599,7 @@ begin
     placed := true;
   end if;
 
-  return jsonb_build_object('ordered', placed, 'redemption', to_jsonb(r), 'order', to_jsonb(ord));
+  return jsonb_build_object('ordered', placed, 'recorded', true, 'redemption', to_jsonb(r), 'order', to_jsonb(ord));
 end;
 $$;
 revoke execute on function public.kudos_record_gift_order(uuid, text, integer, text) from public, anon, authenticated;
@@ -666,6 +667,108 @@ end;
 $$;
 revoke execute on function public.kudos_ship_gift(uuid, text, text, text, text) from public, anon, authenticated;
 grant execute on function public.kudos_ship_gift(uuid, text, text, text, text) to service_role;
+
+-- ---------------------------------------------------------------------------
+-- save_prize(): keeps a premium gift's points (same signature and grants as 20261122000100)
+-- ---------------------------------------------------------------------------
+
+create or replace function public.save_prize(p_prize_id uuid, p_is_new boolean, p_plan jsonb)
+returns uuid
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  p jsonb := p_plan -> 'prize';
+  d jsonb := coalesce(p_plan -> 'denominations', '{}'::jsonb);
+  v jsonb := coalesce(p_plan -> 'variants', '{}'::jsonb);
+  first_image integer;
+begin
+  if p_prize_id is null or p is null then
+    raise exception 'A prize and its id are required';
+  end if;
+
+  if p_is_new then
+    insert into public.prizes (
+      id, type, category, name, description, brand, point_cost, stock, is_published, sort_order,
+      amount_mode, amount_min_cents, amount_max_cents, tremendous_product_id, questions
+    )
+    values (
+      p_prize_id, p ->> 'type', p ->> 'category', p ->> 'name', coalesce(p ->> 'description', ''), p ->> 'brand',
+      (p ->> 'point_cost')::integer, (p ->> 'stock')::integer, coalesce((p ->> 'is_published')::boolean, false),
+      -- No order sent: a new prize goes to the end of the list.
+      coalesce((p ->> 'sort_order')::integer, (select coalesce(max(o.sort_order) + 1, 0) from public.prizes o)),
+      coalesce(p ->> 'amount_mode', 'fixed'), (p ->> 'amount_min_cents')::integer, (p ->> 'amount_max_cents')::integer,
+      p ->> 'tremendous_product_id', coalesce(p -> 'questions', '[]'::jsonb)
+    );
+  else
+    update public.prizes z set
+      type = p ->> 'type',
+      category = p ->> 'category',
+      name = p ->> 'name',
+      description = coalesce(p ->> 'description', ''),
+      brand = p ->> 'brand',
+      -- A premium gift's points change only on the Gift shelf or by a price review, never from the
+      -- general prize form (kept here, under the row lock, so a review accepted meanwhile isn't undone).
+      point_cost = case when z.type = 'premium_gift' then z.point_cost else (p ->> 'point_cost')::integer end,
+      stock = case when p ? 'stock' then (p ->> 'stock')::integer else z.stock end,
+      is_published = coalesce((p ->> 'is_published')::boolean, false),
+      -- No order sent: keep its place (the list's order is set by kudos_reorder_prizes()).
+      sort_order = case when p ? 'sort_order' and p ->> 'sort_order' is not null then (p ->> 'sort_order')::integer else z.sort_order end,
+      amount_mode = case when p ? 'amount_mode' then p ->> 'amount_mode' else z.amount_mode end,
+      amount_min_cents = case when p ? 'amount_min_cents' then (p ->> 'amount_min_cents')::integer else z.amount_min_cents end,
+      amount_max_cents = case when p ? 'amount_max_cents' then (p ->> 'amount_max_cents')::integer else z.amount_max_cents end,
+      tremendous_product_id = case when p ? 'tremendous_product_id' then p ->> 'tremendous_product_id' else z.tremendous_product_id end,
+      questions = case when p ? 'questions' then coalesce(p -> 'questions', '[]'::jsonb) else z.questions end
+    where z.id = p_prize_id;
+    if not found then
+      raise exception 'That prize doesn''t exist anymore';
+    end if;
+  end if;
+
+  -- Gift-card amounts.
+  update public.prize_denominations x set
+    point_cost = (u ->> 'point_cost')::integer,
+    is_active = (u ->> 'is_active')::boolean,
+    sort_order = (u ->> 'sort_order')::integer,
+    tremendous_product_id = case when u ? 'tremendous_product_id' then u ->> 'tremendous_product_id' else x.tremendous_product_id end
+  from jsonb_array_elements(coalesce(d -> 'update', '[]'::jsonb)) u
+  where x.id = (u ->> 'id')::uuid and x.prize_id = p_prize_id;
+  insert into public.prize_denominations (prize_id, value_cents, point_cost, is_active, sort_order, tremendous_product_id)
+  select p_prize_id, (i ->> 'value_cents')::integer, (i ->> 'point_cost')::integer, (i ->> 'is_active')::boolean,
+         (i ->> 'sort_order')::integer, i ->> 'tremendous_product_id'
+  from jsonb_array_elements(coalesce(d -> 'insert', '[]'::jsonb)) i;
+  update public.prize_denominations x set is_active = false
+  where x.prize_id = p_prize_id
+    and x.id in (select (e #>> '{}')::uuid from jsonb_array_elements(coalesce(d -> 'deactivate', '[]'::jsonb)) e);
+
+  -- Apparel sizes and colors (the size and color are the row's key and never change).
+  update public.prize_variants x set
+    is_active = (u ->> 'is_active')::boolean,
+    sort_order = (u ->> 'sort_order')::integer,
+    stock = case when u ? 'stock' then (u ->> 'stock')::integer else x.stock end
+  from jsonb_array_elements(coalesce(v -> 'update', '[]'::jsonb)) u
+  where x.id = (u ->> 'id')::uuid and x.prize_id = p_prize_id;
+  insert into public.prize_variants (prize_id, size, color, stock, is_active, sort_order)
+  select p_prize_id, btrim(i ->> 'size'), btrim(i ->> 'color'), (i ->> 'stock')::integer, (i ->> 'is_active')::boolean,
+         (i ->> 'sort_order')::integer
+  from jsonb_array_elements(coalesce(v -> 'insert', '[]'::jsonb)) i;
+  update public.prize_variants x set is_active = false
+  where x.prize_id = p_prize_id
+    and x.id in (select (e #>> '{}')::uuid from jsonb_array_elements(coalesce(v -> 'deactivate', '[]'::jsonb)) e);
+
+  -- New photos, after the ones it already has.
+  select count(*)::integer into first_image from public.prize_images g where g.prize_id = p_prize_id;
+  insert into public.prize_images (prize_id, storage_path, url, alt, sort_order)
+  select p_prize_id, i ->> 'storage_path', i ->> 'url', coalesce(i ->> 'alt', ''), first_image + (n - 1)::integer
+  from jsonb_array_elements(coalesce(p_plan -> 'images', '[]'::jsonb)) with ordinality as t (i, n);
+
+  return p_prize_id;
+end;
+$$;
+
+revoke execute on function public.save_prize(uuid, boolean, jsonb) from public, anon, authenticated;
+grant execute on function public.save_prize(uuid, boolean, jsonb) to service_role;
 
 -- ---------------------------------------------------------------------------
 -- The checkout: premium gifts too (same signature and grants as 20261119000300)

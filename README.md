@@ -1045,7 +1045,7 @@ points and no end, or an end that hasn't passed. Members never see how we buy it
   and what you actually paid (both admin-only; the points are spent here, once). **Mark shipped**
   asks for a tracking link and/or a tracking number and carrier, and DMs the member in Slack with
   the gift and the tracking. Then **Mark delivered**. Decline and cancel still return the points.
-- **Admin → Rewards → Direct gifts**: send a premium gift (or apparel) straight to someone, no
+- **Admin → Rewards → Direct gifts**: send a premium gift straight to someone, no
   points needed, with an optional note. Enter the address, or pick **Ask them in Slack**: they get
   a DM with **Confirm shipping address** (only they can use it) and the gift waits in the Order
   queue until they do. It's marked "Direct gift" with who sent it.

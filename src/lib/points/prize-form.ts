@@ -219,7 +219,7 @@ export function parsePrizeForm(type: PrizeType, read: FormReader): PrizeFormResu
       category,
       name,
       description,
-      brand: type === "gift_card" || type === "donation" ? brand : null,
+      brand: type === "gift_card" || type === "donation" || type === "premium_gift" ? brand : null,
       pointCost,
       stock,
       ...(stockWas !== undefined ? { stockWas } : {}),

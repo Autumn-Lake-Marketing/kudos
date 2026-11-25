@@ -619,7 +619,9 @@ export interface KudosStore {
   /** Order details (admins). */
   listGiftOrders(query?: { redemptionIds?: string[]; directGiftIds?: string[] }): Promise<GiftOrder[]>;
   /** Saves the order number and what we paid; an approved request becomes ordered (its one spend). */
-  recordGiftOrder(input: GiftOrderInput): Promise<{ ordered: boolean; redemption: Redemption; order: GiftOrder }>;
+  recordGiftOrder(input: GiftOrderInput): Promise<{ ordered: boolean; recorded: boolean; redemption: Redemption; order: GiftOrder }>;
+  /** Hand edits (the regular cost, the points) make any waiting price review out of date. Service role. */
+  supersedePriceReviews(prizeId: string): Promise<void>;
   /** Saves tracking; an ordered request becomes shipped (shipped = true only for that move). */
   shipGift(input: ShipGiftInput): Promise<{ shipped: boolean; redemption: Redemption }>;
 
@@ -631,7 +633,7 @@ export interface KudosStore {
   createDirectGift(input: DirectGiftInput): Promise<{ created: boolean; gift: DirectGift }>;
   /** The recipient's address; confirmed = false once it's past waiting to be ordered. */
   confirmDirectGiftAddress(input: { giftId: string; personId: string; shipping: ShippingAddress }): Promise<{ confirmed: boolean; gift: DirectGift }>;
-  recordDirectGiftOrder(input: { giftId: string; orderNumber: string; actualPaidCents: number; actor: string }): Promise<{ ordered: boolean; gift: DirectGift; order: GiftOrder }>;
+  recordDirectGiftOrder(input: { giftId: string; orderNumber: string; actualPaidCents: number; actor: string }): Promise<{ ordered: boolean; recorded: boolean; gift: DirectGift; order: GiftOrder }>;
   shipDirectGift(input: { giftId: string; trackingUrl: string | null; trackingNumber: string | null; trackingCarrier: string | null; actor: string }): Promise<{ shipped: boolean; gift: DirectGift }>;
   /** Delivered (from ordered or shipped) or cancelled (before it's ordered). */
   finishDirectGift(input: { giftId: string; to: "delivered" | "cancelled"; actor: string }): Promise<{ changed: boolean; gift: DirectGift }>;

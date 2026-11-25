@@ -20,6 +20,9 @@ export async function cardImageData(src: string | null): Promise<string | null> 
       const bytes = await readFile(path.join(process.cwd(), "public", "kudos-types", `${builtin[1]}.svg`));
       return `data:image/svg+xml;base64,${bytes.toString("base64")}`;
     }
+    // Demo mode's in-memory uploads come as data URLs (never from a request).
+    const inline = /^data:(image\/(?:png|jpeg|gif|webp));base64,([A-Za-z0-9+/=]+)$/.exec(src);
+    if (inline) return Buffer.from(inline[2]!, "base64").length <= MAX_IMAGE_BYTES ? src : null;
     const supabase = supabaseUrl();
     if (!supabase) return null;
     const url = new URL(src);

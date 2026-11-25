@@ -1681,7 +1681,7 @@ export class SupabaseStore implements KudosStore {
   }
 
   async recordGiftOrder(input: GiftOrderInput) {
-    const done = rpcResult<{ ordered: boolean; redemption: RedemptionRow; order: GiftOrderRow }>(
+    const done = rpcResult<{ ordered: boolean; recorded?: boolean; redemption: RedemptionRow; order: GiftOrderRow }>(
       await this.db.rpc("kudos_record_gift_order", {
         p_redemption_id: input.redemptionId,
         p_order_number: input.orderNumber,
@@ -1690,7 +1690,12 @@ export class SupabaseStore implements KudosStore {
       }),
       "record gift order",
     );
-    return { ordered: done.ordered, redemption: toRedemption(done.redemption), order: toGiftOrder(done.order) };
+    return { ordered: done.ordered, recorded: done.recorded === true, redemption: toRedemption(done.redemption), order: toGiftOrder(done.order) };
+  }
+
+  async supersedePriceReviews(prizeId: string) {
+    const res = await this.db.from("prize_price_reviews").update({ status: "superseded" }).eq("prize_id", prizeId).eq("status", "pending");
+    if (res.error) throw new Error(`supersede price reviews: ${res.error.message}`);
   }
 
   async shipGift(input: ShipGiftInput) {
@@ -1752,7 +1757,7 @@ export class SupabaseStore implements KudosStore {
   }
 
   async recordDirectGiftOrder(input: { giftId: string; orderNumber: string; actualPaidCents: number; actor: string }) {
-    const done = rpcResult<{ ordered: boolean; gift: DirectGiftRow; order: GiftOrderRow }>(
+    const done = rpcResult<{ ordered: boolean; recorded?: boolean; gift: DirectGiftRow; order: GiftOrderRow }>(
       await this.db.rpc("kudos_record_direct_gift_order", {
         p_gift_id: input.giftId,
         p_order_number: input.orderNumber,
@@ -1761,7 +1766,7 @@ export class SupabaseStore implements KudosStore {
       }),
       "record direct gift order",
     );
-    return { ordered: done.ordered, gift: toDirectGift(done.gift), order: toGiftOrder(done.order) };
+    return { ordered: done.ordered, recorded: done.recorded === true, gift: toDirectGift(done.gift), order: toGiftOrder(done.order) };
   }
 
   async shipDirectGift(input: { giftId: string; trackingUrl: string | null; trackingNumber: string | null; trackingCarrier: string | null; actor: string }) {

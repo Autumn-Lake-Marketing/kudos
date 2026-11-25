@@ -62,6 +62,8 @@ export async function saveSourcingAction(_prev: ActionResult, formData: FormData
     const prize = await store.getPrize(prizeId);
     if (!prize || prize.type !== "premium_gift") return { ok: false, message: "That gift doesn't exist anymore." };
     const existing = await store.getPrizeSourcing(prizeId);
+    // A new regular cost by hand makes a waiting price review out of date.
+    if ((existing?.regularCostCents ?? null) !== regular) await (await getPointsWriter()).supersedePriceReviews(prizeId);
     await store.savePrizeSourcing({
       prizeId,
       buyUrl: buy.url,
@@ -105,6 +107,8 @@ export async function saveGiftPointsAction(_prev: ActionResult, formData: FormDa
       await store.setPrizeSale(prizeId, { salePointCost: null, saleEndsAt: null });
     }
     await store.setPrizePoints(prizeId, points);
+    // Points set by hand: a waiting price review would undo them, so it's out of date.
+    await (await getPointsWriter()).supersedePriceReviews(prizeId);
     await store.savePrizeSourcing({
       prizeId,
       buyUrl: sourcing?.buyUrl ?? null,
@@ -277,7 +281,7 @@ export async function recordOrderAction(_prev: ActionResult, formData: FormData)
       const done = await writer.recordDirectGiftOrder({ giftId: id, orderNumber, actualPaidCents: paid, actor: admin.email });
       if (done.ordered) followUpGift(writer, done.gift, directGiftStatusDm(done.gift));
       revalidateGifts();
-      return { ok: true, message: done.ordered ? "Ordered. They'll get a Slack DM. No points were spent (it's a direct gift)." : alreadyOrderedText(done.order) };
+      return { ok: true, message: done.ordered ? "Ordered. They'll get a Slack DM. No points were spent (it's a direct gift)." : done.recorded ? "Order details saved." : alreadyOrderedText(done.order) };
     } catch (error) {
       return { ok: false, message: errorMessage(error) };
     }
@@ -291,7 +295,7 @@ export async function recordOrderAction(_prev: ActionResult, formData: FormData)
     return { ok: false, message: errorMessage(error) };
   }
   revalidateOrder(id);
-  if (!done.ordered && done.order.orderNumber !== orderNumber.trim()) return { ok: true, message: alreadyOrderedText(done.order) };
+  if (!done.recorded) return { ok: true, message: alreadyOrderedText(done.order) };
   return {
     ok: true,
     message: done.ordered ? `Ordered. ${done.redemption.points.toLocaleString("en-US")} points are now spent; they'll get a Slack DM.` : "Order details saved.",
@@ -348,6 +352,11 @@ export async function deliveredOrderAction(_prev: ActionResult, formData: FormDa
   let r: Redemption;
   try {
     const writer = await getPointsWriter();
+    // Delivered only after it shipped (tracking saved, the member told), as on the request's page.
+    const current = await writer.getRedemption(id);
+    if (current && current.status !== "shipped" && (await writer.getPrize(current.prizeId))?.type === "premium_gift") {
+      return { ok: false, message: "Mark it shipped (with the tracking) first." };
+    }
     r = await writer.transitionRedemption({ redemptionId: id, to: "delivered", actor: admin.email });
     followUp(writer, r, true);
   } catch (error) {
@@ -369,7 +378,7 @@ function revalidateGifts() {
 const REQUEST_KEY = /^[A-Za-z0-9-]{16,64}$/;
 
 /**
- * Send a premium gift (or apparel) to a teammate with no points spent. The admin enters the
+ * Send a premium gift to a teammate with no points spent. The admin enters the
  * address, or the recipient gets a Slack DM with "Confirm shipping address" and the gift waits in
  * the Order queue until they do. The form's one-time key makes a double click one gift.
  */

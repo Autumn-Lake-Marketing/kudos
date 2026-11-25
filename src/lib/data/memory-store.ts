@@ -667,7 +667,8 @@ export class MemoryStore implements KudosStore {
       name: input.name.trim(),
       description: input.description.trim(),
       brand: input.brand?.trim() || null,
-      pointCost: input.pointCost,
+      // A premium gift's points change only on the Gift shelf or by a price review (as save_prize()).
+      pointCost: existing?.type === "premium_gift" ? existing.pointCost : input.pointCost,
       stock: existing ? stockToSave(input, true, existing.stock) : input.stock,
       isPublished: input.isPublished,
       isArchived: existing?.isArchived ?? false,
@@ -1274,7 +1275,7 @@ export class MemoryStore implements KudosStore {
     if (!["approved", "ordered", "shipped", "delivered"].includes(r.status)) throw new PointsRuleError(`Only approved requests can be ordered (this one is ${r.status})`);
     // One order per request: a second "Mark ordered" never replaces it.
     const first = this.giftOrders.find((o) => o.redemptionId === r.id);
-    if (first) return { ordered: false, redemption: clone(r), order: clone(first) };
+    if (first) return { ordered: false, recorded: false, redemption: clone(r), order: clone(first) };
     const order: GiftOrder = { id: newId(), redemptionId: r.id, directGiftId: null, orderNumber: number, actualPaidCents: input.actualPaidCents, orderedBy: actor.slice(0, 320), orderedAt: this.now() };
     this.giftOrders.push(order);
     let ordered = false;
@@ -1282,7 +1283,11 @@ export class MemoryStore implements KudosStore {
       this.transition({ redemptionId: r.id, to: "ordered", actor, note: null, trackingUrl: null, giftCardCode: null, providerRef: null });
       ordered = true;
     }
-    return { ordered, redemption: clone(r), order: clone(order) };
+    return { ordered, recorded: true, redemption: clone(r), order: clone(order) };
+  }
+
+  async supersedePriceReviews(prizeId: string) {
+    for (const r of this.priceReviews) if (r.prizeId === prizeId && r.status === "pending") r.status = "superseded";
   }
 
   async shipGift(input: ShipGiftInput) {
@@ -1341,7 +1346,7 @@ export class MemoryStore implements KudosStore {
     if (repeat) return { created: false, gift: clone(repeat) };
     const prize = this.prizes.find((p) => p.id === input.prizeId);
     if (!prize || prize.isArchived) throw new PointsRuleError("That gift doesn't exist anymore");
-    if (prize.type !== "premium_gift" && prize.type !== "apparel") throw new PointsRuleError("Direct gifts are premium gifts or apparel (things we ship)");
+    if (prize.type !== "premium_gift") throw new PointsRuleError("Direct gifts are premium gifts");
     const gift: DirectGift & { requestKey: string } = {
       id: newId(),
       personId: person.id,
@@ -1389,7 +1394,7 @@ export class MemoryStore implements KudosStore {
     if (!g) throw new PointsRuleError("That direct gift doesn't exist");
     if (!["to_order", "ordered", "shipped", "delivered"].includes(g.status)) throw new PointsRuleError(`It can't be ordered yet (it's ${g.status.replace(/_/g, " ")})`);
     const first = this.giftOrders.find((o) => o.directGiftId === g.id);
-    if (first) return { ordered: false, gift: publicGift(g), order: clone(first) };
+    if (first) return { ordered: false, recorded: false, gift: publicGift(g), order: clone(first) };
     const order: GiftOrder = { id: newId(), redemptionId: null, directGiftId: g.id, orderNumber: number, actualPaidCents: input.actualPaidCents, orderedBy: actor.slice(0, 320), orderedAt: this.now() };
     this.giftOrders.push(order);
     let ordered = false;
@@ -1398,7 +1403,7 @@ export class MemoryStore implements KudosStore {
       g.orderedAt = this.now();
       ordered = true;
     }
-    return { ordered, gift: publicGift(g), order: clone(order) };
+    return { ordered, recorded: true, gift: publicGift(g), order: clone(order) };
   }
 
   async shipDirectGift(input: { giftId: string; trackingUrl: string | null; trackingNumber: string | null; trackingCarrier: string | null; actor: string }) {

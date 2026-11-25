@@ -297,7 +297,7 @@ describe("review round 1 fixes", () => {
     const f = new FormData();
     for (const [k, v] of Object.entries({ id: g.id, type: "premium_gift", name: "YETI Rambler", description: "Hot or cold.", brand: "YETI", pointCost: "1", isPublished: "on" })) f.set(k, v);
     expect(await savePrizeAction({ ok: false, message: "" }, f)).toMatchObject({ ok: true });
-    expect(gift("yeti-rambler-20-oz-tumbler")).toMatchObject({ name: "YETI Rambler", pointCost: 375 });
+    expect(gift("yeti-rambler-20-oz-tumbler")).toMatchObject({ name: "YETI Rambler", pointCost: 375, brand: "YETI" });
   });
 
   it("a second Mark ordered keeps the first order and says who placed it", async () => {
@@ -338,6 +338,29 @@ describe("review round 1 fixes", () => {
     await actions.shipOrderAction({ ok: false, message: "" }, form({ id, trackingNumber: "1Z999", trackingCarrier: "UPS" }));
     ctx.user = MAYA;
     expect(await html(RedemptionPage({ params: Promise.resolve({ id }), searchParams: Promise.resolve({}) } as never))).toContain("UPS 1Z999");
+  });
+
+  it("a repeat Mark ordered with the same number but another amount says nothing changed; Mark delivered from the queue needs shipped", async () => {
+    const id = await approvedJbl();
+    await actions.recordOrderAction({ ok: false, message: "" }, form({ id, orderNumber: "SAME-1", actualPaid: "139.95" }));
+    expect((await actions.recordOrderAction({ ok: false, message: "" }, form({ id, orderNumber: "SAME-1", actualPaid: "100" })))!.message).toMatch(/Already ordered.*Nothing changed/);
+    expect(ctx.store.giftOrders[0]!.actualPaidCents).toBe(13_995);
+    expect(await actions.deliveredOrderAction({ ok: false, message: "" }, form({ id }))).toMatchObject({ ok: false, message: "Mark it shipped (with the tracking) first." });
+    expect(ctx.store.redemptions.find((r) => r.id === id)!.status).toBe("ordered");
+  });
+
+  it("hand edits to the regular cost or the points make a waiting price review out of date", async () => {
+    ctx.user = HEAD;
+    const id = gift("yeti-rambler-20-oz-tumbler").id;
+    await actions.recordPriceCheckAction({ ok: false, message: "" }, form({ prizeId: id, observed: "40", stockStatus: "in_stock" }));
+    expect(ctx.store.priceReviews.filter((r) => r.prizeId === id && r.status === "pending")).toHaveLength(1);
+    await actions.saveGiftPointsAction({ ok: false, message: "" }, form({ prizeId: id, points: "380", reason: "Rounded" }));
+    expect(ctx.store.priceReviews.filter((r) => r.prizeId === id && r.status === "pending")).toHaveLength(0);
+  });
+
+  it("tracking links can't break Slack's link format", async () => {
+    const { parseTrackingUrl } = await import("@/lib/points/catalogue");
+    expect(parseTrackingUrl("https://track.example.com/a|b")).toEqual({ ok: true, url: "https://track.example.com/a%7Cb" });
   });
 
   it("an ended sale doesn't hold the points up", async () => {
