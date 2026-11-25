@@ -327,7 +327,8 @@ revoke all on table public.gift_orders from anon;
 -- Admins' own writes to the buying details are the form's columns only: the regular cost, the
 -- points reason, the current cost and the stock change only in the locked functions.
 revoke delete, truncate on table public.prize_sourcing from authenticated;
-revoke update on table public.prize_sourcing from authenticated;
+revoke insert, update on table public.prize_sourcing from authenticated;
+grant insert (prize_id, buy_url, supplier, buy_note, tier, compare_coins, notes, updated_by) on table public.prize_sourcing to authenticated;
 grant update (prize_id, buy_url, supplier, buy_note, tier, compare_coins, notes, updated_by) on table public.prize_sourcing to authenticated;
 revoke insert, update, delete, truncate on table public.prize_price_checks from authenticated;
 revoke insert, update, delete, truncate on table public.prize_price_reviews from authenticated;

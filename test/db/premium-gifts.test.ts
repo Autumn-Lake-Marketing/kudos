@@ -363,6 +363,15 @@ describe("premium gift shelf (PGlite)", () => {
       await expect(db.query("update public.prize_sourcing set regular_cost_cents = 1 where prize_id = $1", [GIFT])).rejects.toThrow(/permission denied/);
       await expect(db.query("update public.prize_sourcing set points_override_reason = 'x' where prize_id = $1", [GIFT])).rejects.toThrow(/permission denied/);
       await expect(db.query("update public.prize_sourcing set stock_status = 'in_stock' where prize_id = $1", [GIFT])).rejects.toThrow(/permission denied/);
+      // Nor insert them for a gift with no buying details yet; the form's columns still insert.
+      await asSuper("insert into public.prizes (id, type, category, name, brand, point_cost) values ('82000000-0000-4000-8000-000000000097', 'premium_gift', 'premium_gifts', 'Fresh gift', 'X', 100)");
+      await actAs(db, HEAD_EMAIL);
+      await expect(db.query("insert into public.prize_sourcing (prize_id, regular_cost_cents) values ('82000000-0000-4000-8000-000000000097', 100)")).rejects.toThrow(/permission denied/);
+      await expect(db.query("insert into public.prize_sourcing (prize_id, stock_status) values ('82000000-0000-4000-8000-000000000097', 'out_of_stock')")).rejects.toThrow(/permission denied/);
+      expect((await db.query("insert into public.prize_sourcing (prize_id, supplier, updated_by) values ('82000000-0000-4000-8000-000000000097', 'Example Shop', 'head@example.com') on conflict (prize_id) do update set supplier = excluded.supplier, updated_by = excluded.updated_by")).affectedRows).toBe(1);
+      await actAsSuperuser(db);
+      await asSuper("delete from public.prize_sourcing where prize_id = '82000000-0000-4000-8000-000000000097'");
+      await asSuper("delete from public.prizes where id = '82000000-0000-4000-8000-000000000097'");
       await actAsSuperuser(db);
       // A running sale must stay below the points; an ended one is cleared.
       await expect(svc("select public.kudos_set_gift_points($1, 1000, null, 'head@example.com')", [SALE_GIFT])).rejects.toThrow(/Its sale is 1500 points/);

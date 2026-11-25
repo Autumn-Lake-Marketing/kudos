@@ -393,3 +393,18 @@ describe("review round 1 fixes", () => {
     expect(gift("jbl-charge-6")).toMatchObject({ pointCost: 1400, salePointCost: null });
   });
 });
+
+describe("review round 5 fixes", () => {
+  it("the cost box and the value it was opened with change together when the saved cost changes", async () => {
+    ctx.user = HEAD;
+    const id = gift("yeti-rambler-20-oz-tumbler").id;
+    const keys = (page: string) => [...page.matchAll(/<input[^>]*name="regularCost(?:Was)?"[^>]*>/g)].map((m) => m[0]);
+    const before = keys(await html(GiftPage({ params: Promise.resolve({ id }) })));
+    expect(before.join(" ")).toContain('value="35.00"');
+    expect(before.join(" ")).toContain('value="3500"');
+    await ctx.store.setRegularCost({ prizeId: id, cents: 4500, actor: "x@example.com" });
+    const after = keys(await html(GiftPage({ params: Promise.resolve({ id }) })));
+    expect(after.join(" ")).toContain('value="45.00"');
+    expect(after.join(" ")).toContain('value="4500"');
+  });
+});

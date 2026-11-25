@@ -141,8 +141,10 @@ export default async function GiftShelfItemPage({ params }: { params: Promise<{ 
           </label>
           <label className="field">
             <span>Regular cost (USD)</span>
-            <input name="regularCost" inputMode="decimal" defaultValue={dollars(sourcing?.regularCostCents)} />
-            <input type="hidden" name="regularCostWas" value={sourcing?.regularCostCents ?? ""} />
+            {/* The box and the value it was opened with remount together whenever the saved cost
+                changes (e.g. a review accepted on this page), so a later save never writes an old cost. */}
+            <input key={`cost-${sourcing?.regularCostCents ?? "none"}`} name="regularCost" inputMode="decimal" defaultValue={dollars(sourcing?.regularCostCents)} />
+            <input key={`cost-was-${sourcing?.regularCostCents ?? "none"}`} type="hidden" name="regularCostWas" defaultValue={sourcing?.regularCostCents ?? ""} />
           </label>
           <label className="field">
             <span>Price group</span>
