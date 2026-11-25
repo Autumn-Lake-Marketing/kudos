@@ -88,7 +88,7 @@ export interface Settings {
   /** Amounts offered when giving kudos, ascending (0 = no points). */
   pointOptions: number[];
   leaderboardEnabled: boolean;
-  /** Budget estimate only: what one point is worth in US dollars. */
+  /** The US dollar value of one point (0.10 = "10 points = $1"; rateRuleText() words it). */
   dollarsPerPoint: number;
   /** Also announce new redemption requests here (admins always get a DM each); null = DMs only. */
   fulfillmentChannelId: string | null;

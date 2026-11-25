@@ -1,3 +1,4 @@
+import { rateRuleText } from "@/lib/points/amounts";
 import { ActionForm } from "@/components/ActionForm";
 import { ApprovalModeCard } from "@/components/admin/ApprovalModeCard";
 import { GivingModeCard } from "@/components/admin/GivingModeCard";
@@ -106,7 +107,7 @@ export default async function SettingsPage() {
         <h2>Points &amp; prizes</h2>
         <p className="muted small">
           Monthly spend estimate: <strong>{formatUsd(estimate.dollars)}</strong> ({estimate.points.toLocaleString("en-US")} points spent on
-          placed orders this month × {formatUsd(settings.dollarsPerPoint)}). A planning estimate, not a payment.
+          placed orders this month, at {rateRuleText(settings.dollarsPerPoint) ?? "no point value"}). A planning estimate, not a payment.
         </p>
         <ActionForm action={savePointsSettingsAction} submitLabel="Save points settings" className="settings-form">
           <label className="check">
@@ -148,7 +149,7 @@ export default async function SettingsPage() {
           </label>
           <p className="muted small">Comma-separated; 0 (no points) is always included.</p>
           <label className="field">
-            <span>Value of one point (USD: prices any-amount gift cards, and the budget estimate)</span>
+            <span>Value of one point in US dollars (0.10 = 10 points = $1; prices gift cards and the budget estimate)</span>
             <input name="dollarsPerPoint" inputMode="decimal" required defaultValue={settings.dollarsPerPoint.toFixed(4).replace(/0{1,2}$/, "")} />
           </label>
           <label className="check">

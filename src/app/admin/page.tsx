@@ -1,3 +1,4 @@
+import { rateRuleText } from "@/lib/points/amounts";
 import Link from "next/link";
 import { BarList } from "@/components/charts/BarList";
 import { ColumnChart } from "@/components/charts/ColumnChart";
@@ -86,7 +87,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
           <StatTile
             label="Spend estimate this month"
             value={formatUsd(spendEstimate(ledger, month, settings.dollarsPerPoint).dollars)}
-            note={`Points spent this month × ${formatUsd(settings.dollarsPerPoint)}`}
+            note={`Points spent this month, at ${rateRuleText(settings.dollarsPerPoint) ?? "no point value"}`}
           />
         </div>
       ) : null}

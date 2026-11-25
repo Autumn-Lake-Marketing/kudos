@@ -11,7 +11,7 @@ export function appTimezone(): string {
 /** Points defaults (admins can change them in Settings; the migration uses the same values). */
 export const DEFAULT_MONTHLY_ALLOWANCE = 100;
 export const DEFAULT_POINT_OPTIONS: readonly number[] = [0, 10, 25, 50];
-/** Budget estimate: 1 point = $0.10. */
+/** Budget estimate: 10 points = $1 ($0.10 a point). */
 export const DEFAULT_DOLLARS_PER_POINT = 0.1;
 
 /** Supabase Storage bucket for prize photos (created by the prize_images_storage migration). */

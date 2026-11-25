@@ -216,7 +216,7 @@ describe("gift card amounts", () => {
     expect(container.textContent).not.toContain("Not sold by this card");
     act(() => type(named("denom.2.amount"), "100"));
     expect(container.textContent).toContain("Not sold by this card");
-    // A live points suggestion for the typed amount (at $0.10 a point).
+    // A live points suggestion for the typed amount (at 10 points = $1).
     expect(named("denom.2.points").placeholder).toBe("1000");
   });
 });

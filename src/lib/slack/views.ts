@@ -1,6 +1,6 @@
 import type { AllowancePeriod, KudosSource, MessageTemplate } from "@/lib/domain/types";
 import { MAX_MESSAGE_LENGTH, applyTemplate, capText, offeredTemplates } from "@/lib/kudos/templates";
-import { centsForPoints, moneyText, rateText } from "@/lib/points/amounts";
+import { centsForPoints, moneyText, rateRuleText } from "@/lib/points/amounts";
 import { periodPhrase, UNLIMITED_GIVING_TEXT } from "@/lib/points/giving";
 import { isPresetAmount, MAX_POINTS_PER_PERSON, parseTypedPoints } from "@/lib/points/math";
 import { formatCalendarDate, type CalendarDate } from "@/lib/time/zoned";
@@ -91,17 +91,18 @@ const pointsWord = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "poi
 
 /**
  * What the chosen amount is worth in gift cards, for a super admin's form: "50 points = $5.00 in
- * gift cards (each point is $0.10)." with nobody picked, "1 person × 50 points = 50 points = …" or
- * "3 people × 50 points = 150 points = $15.00 in gift cards (each point is $0.10)." Nothing chosen: just the rate. No point value:
+ * gift cards (10 points = $1)." with nobody picked, "1 person × 50 points = 50 points = …" or
+ * "3 people × 50 points = 150 points = $15.00 in gift cards (10 points = $1)." Nothing chosen: just
+ * the rate ("10 points = $1 in gift cards."; rateRuleText()). No point value:
  * null (no line). Cents are whole and rounded down, as maxClaim() rounds.
  */
 export function giftCardValueText(perPerson: number | null, people: number, dollarsPerPoint: number): string | null {
   if (!hasPointValue(dollarsPerPoint)) return null;
-  const rate = rateText(dollarsPerPoint);
-  if (!perPerson || perPerson <= 0) return `Each point is ${rate} in gift cards.`;
+  const rate = rateRuleText(dollarsPerPoint)!;
+  if (!perPerson || perPerson <= 0) return `${rate} in gift cards.`;
   const count = Math.max(0, people);
   const total = perPerson * Math.max(1, count);
-  const amount = `${pointsWord(total)} = ${moneyText(centsForPoints(total, dollarsPerPoint)!)} in gift cards (each point is ${rate}).`;
+  const amount = `${pointsWord(total)} = ${moneyText(centsForPoints(total, dollarsPerPoint)!)} in gift cards (${rate}).`;
   // Nobody picked yet: just the amount. Otherwise the people too (one included), so a line that is
   // one change behind (a redraw lost to hash_conflict) says who it was worked out for.
   return count > 0 ? `${count} ${count === 1 ? "person" : "people"} × ${pointsWord(perPerson)} = ${amount}` : amount;

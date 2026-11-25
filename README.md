@@ -355,9 +355,9 @@ or a decimal says "Enter a whole number of points, 1 or more." under the box, an
 Under the points the form always says what it's worth in gift cards, using the point value from
 **Admin → Settings**:
 
-- nothing chosen: "Each point is $0.10 in gift cards."
-- one person: "1 person × 50 points = 50 points = $5.00 in gift cards (each point is $0.10)."
-- several people: "3 people × 50 points = 150 points = $15.00 in gift cards (each point is $0.10)."
+- nothing chosen: "10 points = $1 in gift cards."
+- one person: "1 person × 50 points = 50 points = $5.00 in gift cards (10 points = $1)."
+- several people: "3 people × 50 points = 150 points = $15.00 in gift cards (10 points = $1)."
 
 The line updates when they pick an amount, change the people, or type an amount and press
 **Enter**; whatever else they filled in (people, message, template) stays. The preset amounts show
@@ -470,7 +470,7 @@ in **Admin → Points**.
 - **Admin → Settings → Points & prizes:** turn points on or off; the giving defaults for anyone
   without their own setting (giving on or off, the allowance amount, and how often it resets:
   weekly, every two weeks, monthly, quarterly, or manual); the point options, the leaderboard,
-  the value of a point (default **1 point = $0.10**: it prices any-amount gift cards and the
+  the value of a point (default **10 points = $1**, stored as $0.10 a point: it prices any-amount gift cards and the
   budget estimate), and a channel that also gets each new request. **Reset allowances now** gives
   everyone a fresh allowance from that moment.
 - **Admin → Settings → Prize requests** (super admins and owners; admins see it read-only):
@@ -533,14 +533,14 @@ with nothing in our logs. Tests fail on any such payload; in production it logs 
 
 ### Any-amount gift cards
 
-The points are the amount divided by the point value, rounded **up** to whole points: at $0.10
-a point, $20 is 200 points and $20.05 is 201. The checkout shows the cost and what you'll have
+The points are the amount divided by the point value, rounded **up** to whole points: at 10
+points = $1, $20 is 200 points and $20.05 is 201. The checkout shows the cost and what you'll have
 left as you type, then a review step before it's placed. The server checks the amount again (in
 the range, at most two decimals) and works out the points itself; the Tremendous order is for
 exactly the amount typed.
 
 **How much you can claim.** The most you can claim is the card's maximum or the largest amount
-your points cover (points × point value, in whole cents), whichever is lower: 275 points at $0.10
+your points cover (points × point value, in whole cents), whichever is lower: 275 points at 10 points = $1
 on a $5–$500 card is **$27.50**. The prize page, the checkout and the Slack redeem form say "You can
 claim up to $27.50 (card range $5–$500)."; Slack fills the amount in with it. Over it, the amount
 is refused with "You can claim up to $27.50." (inline in Slack); with too few points for the
@@ -974,7 +974,7 @@ environment variables**, and `vercel.json` turns off automatic Vercel builds for
    it couldn't save, and saving a prize's edit form moves that prize to the top.)
 2. **Then the code:** merge this branch into the Phase 1 branch so staging redeploys with it.
 3. **Try it:**
-   - With 275 points at $0.10, open an any-amount card ($5–$500) in Slack (`/kudos-prizes` →
+   - With 275 points at 10 points = $1, open an any-amount card ($5–$500) in Slack (`/kudos-prizes` →
      Redeem): it says "You can claim up to $27.50 (card range $5–$500)." with 27.50 filled in.
      Type 100 and Review: "You can claim up to $27.50." under the amount. The site says the same.
    - **Admin → Prizes:** drag a prize up by its handle; "Saved" shows, and the shop and
@@ -1000,10 +1000,10 @@ updates use the interactivity URL the app already has), **no new environment var
    only the presets). It changes no rows and is safe to run twice. (Until it runs, a super
    admin's typed amount is refused with "Points must be one of the allowed amounts".)
 2. **Then the code:** merge this branch into the Phase 1 branch so staging redeploys with it.
-3. **Try it** as a super admin, with the point value at $0.10:
-   - `/kudos` on its own: under the amounts, "Or type any amount" and "Each point is $0.10 in
+3. **Try it** as a super admin, with the point value at 10 points = $1:
+   - `/kudos` on its own: under the amounts, "Or type any amount" and "10 points = $1 in
      gift cards." Pick two people and **+50 points ($5.00)**: "2 people × 50 points = 100 points
-     = $10.00 in gift cards (each point is $0.10)." Type 37 and press Enter: the line says 74
+     = $10.00 in gift cards (10 points = $1)." Type 37 and press Enter: the line says 74
      points = $7.40, and the message you wrote is still there. Send: both get 37 points.
    - Type 0 or 200000 and Send: the error shows under the box and nothing is sent.
    - `/kudos @someone +37 thanks`: sent with 37 points.
