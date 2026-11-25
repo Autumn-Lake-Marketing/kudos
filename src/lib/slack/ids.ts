@@ -21,3 +21,13 @@ export const REDEEM_OPEN_ACTION_ID = "kudos_redeem_open";
 /** The Slack redeem modal: pick a prize and its options, then confirm. */
 export const REDEEM_MODAL_CALLBACK_ID = "kudos_redeem_modal";
 export const REDEEM_CONFIRM_CALLBACK_ID = "kudos_redeem_confirm";
+/** A direct gift's "Confirm shipping address" button (value = the direct gift id) and its modal. */
+export const DIRECT_GIFT_ADDRESS_ACTION_ID = "kudos_direct_gift_address";
+export const DIRECT_GIFT_ADDRESS_CALLBACK_ID = "kudos_direct_gift_address_modal";
+/** "Give Kudos" (on a posted kudos card and the App Home): opens the give form. */
+export const GIVE_KUDOS_ACTION_ID = "kudos_give_open";
+/** The App Home tab's buttons: a shout-out to the whole team, help, and the URL buttons (acked only). */
+export const GIVE_ALL_ACTION_ID = "kudos_give_all_open";
+export const GIVE_ALL_CALLBACK_ID = "kudos_give_all_modal";
+export const HOME_HELP_ACTION_ID = "kudos_home_help";
+export const HOME_LINK_ACTION_ID = "kudos_home_link";

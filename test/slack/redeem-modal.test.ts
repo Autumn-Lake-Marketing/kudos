@@ -15,7 +15,7 @@ const SITE = "https://kudos.example.com";
 async function world(balance = 1000) {
   const ctx = setup();
   ctx.store.prizes = examplePrizes().map((p) => ({ ...p, createdAt: new Date() }));
-  // An any-amount gift card ($5–$100 at $0.10 a point) and a tee that asks for a size.
+  // An any-amount gift card ($5–$100 at 10 points = $1) and a tee that asks for a size.
   const anyCard: Prize = {
     ...ctx.store.prizes.find((p) => p.type === "gift_card")!,
     id: "prize-any",

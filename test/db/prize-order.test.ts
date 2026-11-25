@@ -21,8 +21,12 @@ const MIGRATION = MIGRATIONS.find((m) => m.file.includes("kudos_prize_order"))!;
 describe("prize order migration (static)", () => {
   it("is a new dated kudos_ migration after the others", () => {
     expect(MIGRATION.file).toBe("20261122000100_kudos_prize_order.sql");
-    // Only the super give migration (20261123…, which doesn't touch prizes) comes after it.
-    expect(MIGRATIONS.map((m) => m.file).filter((f) => f > MIGRATION.file)).toEqual(["20261123000100_kudos_super_give.sql"]);
+    // After it: the super give migration (20261123…, which doesn't touch prizes) and the round 1
+    // migrations (20261125…), none of which redefine the reorder function or its order rules.
+    const later = MIGRATIONS.filter((m) => m.file > MIGRATION.file);
+    expect(later[0]!.file).toBe("20261123000100_kudos_super_give.sql");
+    for (const m of later.slice(1)) expect(m.file).toMatch(/^20261125\d{6}_kudos_\w+\.sql$/);
+    for (const m of later) expect(stripComments(m.sql), m.file).not.toMatch(/function\s+public\.kudos_reorder_prizes/i);
   });
 
   it("never deletes rows; the reorder function is not open to anon and locks the prize rows", () => {

@@ -81,6 +81,9 @@ export async function savePrizeAction(_prev: ActionResult, formData: FormData): 
   const id = text(formData, "id") || null;
   const existing = id ? await (await getAdminDeps()).store.getPrize(id) : null;
   if (id && !existing) return { ok: false, message: "That prize doesn't exist anymore." };
+  // A premium gift's points change only on the Gift shelf (with a reason) or by accepting a price
+  // review, never from this form: the saved points stay whatever the form sent.
+  if (existing && existing.type === "premium_gift") parsed.input.pointCost = existing.pointCost;
   if (existing && type === "gift_card" && parsed.input.amountMode === "any") {
     // Any amount: the amounts table is hidden, so the saved amounts stay exactly as they are.
     parsed.input.denominations = prizeInputOf(existing).denominations;
@@ -354,7 +357,18 @@ export async function transitionRedemptionAction(_prev: ActionResult, formData: 
   try {
     const writer = await getPointsWriter();
     const id = text(formData, "id");
-    const before = (await writer.getRedemption(id))?.status ?? null;
+    const current = await writer.getRedemption(id);
+    const before = current?.status ?? null;
+    // A premium gift's second "Mark delivered" (a double click, a stale tab) changes nothing; say so.
+    if (to === "delivered" && before === "delivered" && current && (await writer.getPrize(current.prizeId))?.type === "premium_gift") {
+      return { ok: true, message: "Already delivered. Nothing changed." };
+    }
+    // A premium gift is ordered and shipped from the Order queue, which records the order number,
+    // what we paid and the tracking (kudos_record_gift_order() / kudos_ship_gift()).
+    // (Delivered too while it isn't shipped: that would skip the tracking and the member's DM.)
+    if ((to === "ordered" || to === "shipped" || (to === "delivered" && current?.status !== "shipped")) && current && (await writer.getPrize(current.prizeId))?.type === "premium_gift") {
+      return { ok: false, message: "Order and ship premium gifts from Rewards → Order queue (it records the order number, what you paid and the tracking)." };
+    }
     // A decision on a waiting request (Approve, or the Decline drawn while it was waiting): the same
     // row-locked step as the Slack buttons, so an admin here and one in Slack can't both act (the
     // second is told who did). Declining an approved one on purpose (its page showed "approved")

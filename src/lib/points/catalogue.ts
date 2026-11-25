@@ -1,15 +1,20 @@
 /** Pure helpers for the prize catalogue: labels, options, stock, filters and checkout input. */
 import type { Prize, PrizeCategory, PrizeDenomination, PrizeType, PrizeVariant, ShippingAddress } from "@/lib/domain/types";
 import { amountLabel, amountRange, pointsForAmount } from "./amounts";
+import { activePointCost } from "./premium";
 
 export const CATEGORY_LABELS: Readonly<Record<PrizeCategory, string>> = {
   gift_cards: "Gift cards",
   apparel: "Apparel",
   experiences: "Experiences",
   give_back: "Give back",
+  premium_gifts: "Premium gifts",
 };
 
-export const CATEGORIES: readonly PrizeCategory[] = ["gift_cards", "apparel", "experiences", "give_back"];
+/** The shop's categories (premium gifts are a category of their own, set by their type). */
+export const CATEGORIES: readonly PrizeCategory[] = ["gift_cards", "premium_gifts", "apparel", "experiences", "give_back"];
+/** What a custom prize can be filed under (premium gifts are their own type). */
+export const CUSTOM_CATEGORIES: readonly PrizeCategory[] = ["gift_cards", "apparel", "experiences", "give_back"];
 
 /** Our own names for the prize types. */
 export const TYPE_LABELS: Readonly<Record<PrizeType, string>> = {
@@ -17,6 +22,7 @@ export const TYPE_LABELS: Readonly<Record<PrizeType, string>> = {
   gift_card: "Gift card",
   apparel: "Apparel & swag",
   donation: "Donation",
+  premium_gift: "Premium gift",
 };
 
 export const TYPE_DESCRIPTIONS: Readonly<Record<PrizeType, string>> = {
@@ -24,20 +30,23 @@ export const TYPE_DESCRIPTIONS: Readonly<Record<PrizeType, string>> = {
   gift_card: "A brand with one or more amounts, each with its own point cost. Delivered as an email code.",
   apparel: "T-shirts and swag with sizes, colors and stock per variant. Ships to an address.",
   donation: "Points turn into a donation to a charity you list.",
+  premium_gift: "A real product we buy and ship (headphones, a tumbler). Buying details are on the Gift shelf.",
 };
 
-export const PRIZE_TYPES: readonly PrizeType[] = ["custom", "gift_card", "apparel", "donation"];
+export const PRIZE_TYPES: readonly PrizeType[] = ["custom", "gift_card", "apparel", "donation", "premium_gift"];
 
 /** Every type but custom always lives in the same category. */
 export function categoryForType(type: PrizeType, chosen: PrizeCategory = "experiences"): PrizeCategory {
   if (type === "gift_card") return "gift_cards";
   if (type === "apparel") return "apparel";
   if (type === "donation") return "give_back";
-  return chosen;
+  if (type === "premium_gift") return "premium_gifts";
+  return chosen === "premium_gifts" ? "experiences" : chosen;
 }
 
+/** Apparel and premium gifts are shipped, so their checkout asks for an address. */
 export function requiresShipping(prize: Pick<Prize, "type">): boolean {
-  return prize.type === "apparel";
+  return prize.type === "apparel" || prize.type === "premium_gift";
 }
 
 export function formatDenomination(valueCents: number): string {
@@ -48,8 +57,8 @@ export function variantLabel(v: Pick<PrizeVariant, "size" | "color">): string {
   return `${v.size} · ${v.color}`;
 }
 
-export function isVisibleInShop(prize: Pick<Prize, "isPublished" | "isArchived">): boolean {
-  return prize.isPublished && !prize.isArchived;
+export function isVisibleInShop(prize: Pick<Prize, "isPublished" | "isArchived"> & Partial<Pick<Prize, "stockHidden">>): boolean {
+  return prize.isPublished && !prize.isArchived && !prize.stockHidden;
 }
 
 /** Something a person can pick at checkout: a denomination, a variant, the prize itself, or an amount they type. */
@@ -68,7 +77,7 @@ export interface PrizeOption {
  * What can be picked. An any-amount gift card is one "amount" option costing what its smallest
  * amount costs at `dollarsPerPoint` (the Settings point value; 0 when it isn't known or set).
  */
-export function prizeOptions(prize: Prize, dollarsPerPoint = 0): PrizeOption[] {
+export function prizeOptions(prize: Prize, dollarsPerPoint = 0, now: Date = new Date()): PrizeOption[] {
   const range = amountRange(prize);
   if (range) {
     const label = range.minCents === range.maxCents ? amountLabel(range.minCents) : `${amountLabel(range.minCents)}–${amountLabel(range.maxCents)}`;
@@ -85,6 +94,10 @@ export function prizeOptions(prize: Prize, dollarsPerPoint = 0): PrizeOption[] {
   }
   if (prize.type === "apparel") {
     return activeVariants(prize).map((v) => ({ id: v.id, kind: "variant", label: variantLabel(v), pointCost: prize.pointCost ?? 0, stock: v.stock }));
+  }
+  if (prize.type === "premium_gift") {
+    // The sale points while a sale is on (the server prices it again at checkout).
+    return [{ id: null, kind: "single", label: null, pointCost: activePointCost(prize, now) ?? 0, stock: null }];
   }
   return [{ id: null, kind: "single", label: null, pointCost: prize.pointCost ?? 0, stock: prize.stock }];
 }
@@ -120,13 +133,15 @@ export function findOption(prize: Prize, optionId: string | null): PrizeOption |
 }
 
 export interface ShopFilters {
+  /** Search words (name, brand or description; ?q=). */
+  query?: string | null;
   category: PrizeCategory | null;
   minPoints: number | null;
   maxPoints: number | null;
   inStockOnly: boolean;
 }
 
-export const NO_FILTERS: ShopFilters = { category: null, minPoints: null, maxPoints: null, inStockOnly: false };
+export const NO_FILTERS: ShopFilters = { category: null, minPoints: null, maxPoints: null, inStockOnly: false, query: null };
 
 function wholeNumber(value: string | undefined): number | null {
   if (!value || !/^\d{1,7}$/.test(value.trim())) return null;
@@ -142,7 +157,14 @@ export function parseShopFilters(params: Record<string, string | string[] | unde
     minPoints: wholeNumber(first("min")),
     maxPoints: wholeNumber(first("max")),
     inStockOnly: first("stock") === "1",
+    query: first("q")?.trim().replace(/\s+/g, " ").slice(0, 80) || null,
   };
+}
+
+/** Every word of the search is in the name, brand or description (any case). */
+export function matchesQuery(prize: Pick<Prize, "name" | "brand" | "description">, query: string): boolean {
+  const hay = `${prize.name} ${prize.brand ?? ""} ${prize.description}`.toLowerCase();
+  return query.toLowerCase().split(" ").filter(Boolean).every((w) => hay.includes(w));
 }
 
 /** Shop grid: visible prizes matching the filters, in admin order. A prize matches the cost range if any option does. */
@@ -150,6 +172,7 @@ export function filterPrizes(prizes: Prize[], filters: ShopFilters, dollarsPerPo
   return prizes
     .filter(isVisibleInShop)
     .filter((p) => !filters.category || p.category === filters.category)
+    .filter((p) => !filters.query || matchesQuery(p, filters.query))
     .filter((p) => !filters.inStockOnly || isInStock(p))
     .filter((p) => {
       if (filters.minPoints === null && filters.maxPoints === null) return true;
@@ -196,7 +219,8 @@ export function parseTrackingUrl(text: string): { ok: true; url: string | null }
   try {
     const url = new URL(value);
     if (url.protocol !== "https:" || /\s/.test(value)) throw new Error("not https");
-    return { ok: true, url: url.toString() };
+    // "|" ends a link's address in Slack's <url|label> (and URL() keeps it), so it's encoded.
+    return { ok: true, url: url.toString().replace(/\|/g, "%7C") };
   } catch {
     return { ok: false, message: "Tracking links must start with https://" };
   }

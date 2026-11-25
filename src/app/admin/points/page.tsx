@@ -1,3 +1,4 @@
+import { rateRuleText } from "@/lib/points/amounts";
 import { randomUUID } from "node:crypto";
 import Link from "next/link";
 import { ActionForm } from "@/components/ActionForm";
@@ -243,7 +244,7 @@ export default async function PointsAdminPage({ searchParams }: { searchParams?:
         <div className="stat-row">
           <StatTile label="Given this month" value={totalOf(monthEntries, "give", month).toLocaleString("en-US")} note="points, with kudos" />
           <StatTile label="Redeemed this month" value={estimate.points.toLocaleString("en-US")} note="points spent on placed orders" />
-          <StatTile label="Spend estimate this month" value={formatUsd(estimate.dollars)} note={`at ${formatUsd(settings.dollarsPerPoint)} a point`} />
+          <StatTile label="Spend estimate this month" value={formatUsd(estimate.dollars)} note={`at ${rateRuleText(settings.dollarsPerPoint) ?? "no point value"}`} />
           <StatTile label="Unspent balances" value={outstanding.toLocaleString("en-US")} note={`≈ ${formatUsd(outstanding * settings.dollarsPerPoint)} if all redeemed`} />
         </div>
 

@@ -45,7 +45,7 @@ export const AUTO_APPROVE_OFF_REASON = "Requests are approved automatically, but
 export const AUTO_GIFT_CARD_NOTE = "Approved automatically: Kudos is ordering it from Tremendous and will send them the link.";
 export const AUTO_MANUAL_NOTE = "Approved automatically. This needs to be done manually: use Mark redeemed once it's handed over.";
 /** Apparel: approved, then ordered and shipped by hand (it can't be "marked redeemed"). */
-export const AUTO_SHIP_NOTE = "Approved automatically. This needs to be done manually: order and ship it from the request's page.";
+export const AUTO_SHIP_NOTE = "Approved automatically. This needs to be done manually: order and ship it from Rewards → Order queue.";
 
 export interface ApprovalPlan {
   /** Approve it right away (no admin decision). */

@@ -19,6 +19,8 @@ const nextConfig: NextConfig = {
   // Don't let `next dev` write AGENTS.md into the repo; CLAUDE.md covers our conventions.
   agentRules: false,
   devIndicators: false,
+  // The card picture route reads the built-in card art from public/kudos-types (no HTTP fetch).
+  outputFileTracingIncludes: { "/api/cards/[token]": ["./public/kudos-types/*.svg"] },
   async headers() {
     return [{ source: "/:path*", headers: SECURITY_HEADERS }];
   },

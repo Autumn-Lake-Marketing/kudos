@@ -217,6 +217,7 @@ redeploy.
 | `/kudos-balance` | Points left to give (this month, or your reset period), your balance to spend, and a shop link |
 | `/kudos-prizes` | The same, plus prizes you can redeem right now, with **Redeem** buttons that open a form in Slack |
 | **⋯ → Give kudos** on a message | Opens the form with the message's author filled in and links that message |
+| The **Home** tab of the Kudos app | Give Kudos, Give Kudos to All, your points and links (round 1) |
 
 Typing `/ku` in Slack lists all four commands (`/kudos`, `/kudos-balance`, `/kudos-prizes`,
 `/kudos-help`), each with a short description. Slack shows that list the same way to everyone,
@@ -355,9 +356,9 @@ or a decimal says "Enter a whole number of points, 1 or more." under the box, an
 Under the points the form always says what it's worth in gift cards, using the point value from
 **Admin → Settings**:
 
-- nothing chosen: "Each point is $0.10 in gift cards."
-- one person: "1 person × 50 points = 50 points = $5.00 in gift cards (each point is $0.10)."
-- several people: "3 people × 50 points = 150 points = $15.00 in gift cards (each point is $0.10)."
+- nothing chosen: "10 points = $1 in gift cards."
+- one person: "1 person × 50 points = 50 points = $5.00 in gift cards (10 points = $1)."
+- several people: "3 people × 50 points = 150 points = $15.00 in gift cards (10 points = $1)."
 
 The line updates when they pick an amount, change the people, or type an amount and press
 **Enter**; whatever else they filled in (people, message, template) stays. The preset amounts show
@@ -470,7 +471,7 @@ in **Admin → Points**.
 - **Admin → Settings → Points & prizes:** turn points on or off; the giving defaults for anyone
   without their own setting (giving on or off, the allowance amount, and how often it resets:
   weekly, every two weeks, monthly, quarterly, or manual); the point options, the leaderboard,
-  the value of a point (default **1 point = $0.10**: it prices any-amount gift cards and the
+  the value of a point (default **10 points = $1**, stored as $0.10 a point: it prices any-amount gift cards and the
   budget estimate), and a channel that also gets each new request. **Reset allowances now** gives
   everyone a fresh allowance from that moment.
 - **Admin → Settings → Prize requests** (super admins and owners; admins see it read-only):
@@ -533,14 +534,14 @@ with nothing in our logs. Tests fail on any such payload; in production it logs 
 
 ### Any-amount gift cards
 
-The points are the amount divided by the point value, rounded **up** to whole points: at $0.10
-a point, $20 is 200 points and $20.05 is 201. The checkout shows the cost and what you'll have
+The points are the amount divided by the point value, rounded **up** to whole points: at 10
+points = $1, $20 is 200 points and $20.05 is 201. The checkout shows the cost and what you'll have
 left as you type, then a review step before it's placed. The server checks the amount again (in
 the range, at most two decimals) and works out the points itself; the Tremendous order is for
 exactly the amount typed.
 
 **How much you can claim.** The most you can claim is the card's maximum or the largest amount
-your points cover (points × point value, in whole cents), whichever is lower: 275 points at $0.10
+your points cover (points × point value, in whole cents), whichever is lower: 275 points at 10 points = $1
 on a $5–$500 card is **$27.50**. The prize page, the checkout and the Slack redeem form say "You can
 claim up to $27.50 (card range $5–$500)."; Slack fills the amount in with it. Over it, the amount
 is refused with "You can claim up to $27.50." (inline in Slack); with too few points for the
@@ -974,7 +975,7 @@ environment variables**, and `vercel.json` turns off automatic Vercel builds for
    it couldn't save, and saving a prize's edit form moves that prize to the top.)
 2. **Then the code:** merge this branch into the Phase 1 branch so staging redeploys with it.
 3. **Try it:**
-   - With 275 points at $0.10, open an any-amount card ($5–$500) in Slack (`/kudos-prizes` →
+   - With 275 points at 10 points = $1, open an any-amount card ($5–$500) in Slack (`/kudos-prizes` →
      Redeem): it says "You can claim up to $27.50 (card range $5–$500)." with 27.50 filled in.
      Type 100 and Review: "You can claim up to $27.50." under the amount. The site says the same.
    - **Admin → Prizes:** drag a prize up by its handle; "Saved" shows, and the shop and
@@ -1000,10 +1001,10 @@ updates use the interactivity URL the app already has), **no new environment var
    only the presets). It changes no rows and is safe to run twice. (Until it runs, a super
    admin's typed amount is refused with "Points must be one of the allowed amounts".)
 2. **Then the code:** merge this branch into the Phase 1 branch so staging redeploys with it.
-3. **Try it** as a super admin, with the point value at $0.10:
-   - `/kudos` on its own: under the amounts, "Or type any amount" and "Each point is $0.10 in
+3. **Try it** as a super admin, with the point value at 10 points = $1:
+   - `/kudos` on its own: under the amounts, "Or type any amount" and "10 points = $1 in
      gift cards." Pick two people and **+50 points ($5.00)**: "2 people × 50 points = 100 points
-     = $10.00 in gift cards (each point is $0.10)." Type 37 and press Enter: the line says 74
+     = $10.00 in gift cards (10 points = $1)." Type 37 and press Enter: the line says 74
      points = $7.40, and the message you wrote is still there. Send: both get 37 points.
    - Type 0 or 200000 and Send: the error shows under the box and nothing is sent.
    - `/kudos @someone +37 thanks`: sent with 37 points.
@@ -1012,6 +1013,117 @@ updates use the interactivity URL the app already has), **no new environment var
 
 Screenshots of the form (mock, rendered from the real view JSON) are in
 `docs/screenshots/super-give/`.
+
+## Round 1: premium gifts, kudos cards, Slack Home and the sidebar
+
+### Premium gift shelf
+
+Real products we buy and ship (a tumbler, a speaker, headphones), next to gift cards in
+**Rewards**. Members see the photo, name, description and points; while a sale is on, a **Sale**
+badge with the sale points and the regular points struck through. A sale is on while it has sale
+points and no end, or an end that hasn't passed. Members never see how we buy it.
+
+- **Points rule**: points = the regular cost × the markup (default **×1.07**) at 10 points = $1,
+  rounded **up** to the next 5 (a $35.00 tumbler is 375 points; $158.24 is 1,695). Sale points use
+  the same rule on the sale price. Only **super admins and owners** change the markup (Gift shelf
+  page; the database refuses it from anyone else). Changing it changes the *suggested* points
+  only; no gift's points change by themselves.
+- **Admin → Rewards → Gift shelf**: every premium gift with its admin-only buying details (buy
+  link, store, what to buy, regular and current cost, price source, stock, last checked, the old
+  rewards platform's coin price, notes). On a gift's page: its points (the suggestion, or your own
+  number with a short reason), a sale (points and an end time), **Record a price check** (the
+  price seen, a regular price if shown, stock, where you looked) and its price history. A check
+  that finds it **out of stock or discontinued hides it from the shop** (not archived) until a
+  check finds it in stock. A new regular price that would change the points, or moves more than
+  10% (super admins can change that), waits under **Price reviews**: **Accept new points** or
+  **Dismiss**. Points never change on their own.
+- **Checkout**: a premium gift asks for a shipping address (filled in from your last request).
+  The server prices it at the sale points or the regular points, whatever the page said; then the
+  usual approval mode.
+- **Admin → Rewards → Order queue**: approved premium gifts (and apparel) to buy by hand: who,
+  the gift, the address, the buy link and today's cost. **Mark ordered** asks for the order number
+  and what you actually paid (both admin-only; the points are spent here, once). **Mark shipped**
+  asks for a tracking link and/or a tracking number and carrier, and DMs the member in Slack with
+  the gift and the tracking. Then **Mark delivered**. Decline and cancel still return the points.
+- **Admin → Rewards → Direct gifts**: send a premium gift straight to someone, no
+  points needed, with an optional note. Enter the address, or pick **Ask them in Slack**: they get
+  a DM with **Confirm shipping address** (only they can use it) and the gift waits in the Order
+  queue until they do. It's marked "Direct gift" with who sent it.
+- **Admin → Rewards → Reports**: every ordered gift with its points value (points × the point
+  value), what we paid, the difference, and the savings against the old rewards platform's price
+  (its coins × $0.10) where we know it; totals by month. **Export CSV** (no addresses).
+- **Starter shelf**: the round 1 migrations load 30 researched gifts as **unpublished drafts** with
+  a plain placeholder picture and their Black Friday sale points (ending **Dec 1, 2026, 23:59**
+  Asia/Hebron). Add a photo (Rewards → Overview → the gift) and publish the ones you want.
+
+### Kudos types and cards
+
+**Admin → Recognition → Kudos types**: the cards people can pick when they give kudos. Each has
+a title (up to 40 characters), a colour (12 of our own, or any colour), a square picture (PNG,
+JPEG, GIF or WebP, up to 2 MB) and who can use it (**Everyone** or **Admins only**). The editor
+shows a live preview. Ten cards come built in, with our own pictures: Above and beyond, Big win,
+Bright idea, Team spirit, Thank you, Coffee's on me, Helping hand, Fresh start, Reached the top,
+and Shining star (admins only). Cards are separate from message templates.
+
+In Slack's **Give kudos** form, **Kudos type** lists the cards you can use ("No card" keeps it a
+plain kudos). The server checks again when it's sent (a member can't use an admins-only card even
+with a forged form). A kudos with a card is posted with the usual text, then the card as a
+picture and a **Give Kudos** button; the site's feed shows the same card. Slack fetches the
+picture from the site (`/api/cards/<random token>`), so it needs the public staging URL in
+`NEXT_PUBLIC_SITE_URL`; without it, or if Slack can't fetch it, the kudos posts as a plain card.
+
+### Slack Home tab
+
+Open **Kudos** in Slack's sidebar and its **Home** tab shows: **Give Kudos**, **Give Kudos to
+All** (a shout-out to the whole team in the kudos channel, no points), your points left to give
+and when they reset, the points you've earned with **Redeem Reward**, helpful links and **Help**.
+Admins also get **Add Custom Kudos** and a line with requests waiting for approval and gifts to
+order, with **Open admin**. It's drawn each time you open it.
+
+### Admin sidebar
+
+Every page has a left sidebar: **Home**, **Rewards** (the shop with search, and My redemptions)
+and **Feedback** (what you've received and given; surveys come later). Admins also get the
+**Admin** section: Analytics; Recognition (Kudos types); Rewards (Overview, Gift shelf, Order
+queue, Direct gifts, Requests, Reports); People; Approvals; Templates; Points; Settings (Settings,
+Point giving, Test mode). Point giving is only there for super admins and owners. On a phone, the
+**Menu** button opens it. Old addresses (`/prizes`, `/redemptions`, every `/admin/...` page) still
+work.
+
+## Turning on round 1 for staging (Avi)
+
+Premium gifts, kudos cards, the Slack Home tab and the sidebar. **No new environment variables**
+(cards need `NEXT_PUBLIC_SITE_URL`, which staging already has), and `vercel.json` turns off
+automatic Vercel builds for `feat/kudos-round1`.
+
+1. **Database first.** In the staging Supabase **SQL Editor**, run these four files in this
+   order, after `20261123000100_kudos_super_give.sql`. Each is additive and safe to run twice.
+   1. `20261125000100_kudos_premium_gifts.sql`: premium gifts, sales and the stock hide on
+      `prizes`; the admin-only buying, price check, price review and order tables; the markup
+      setting (super admins only); the price check, review, order and ship functions; the checkout
+      prices premium gifts and needs their address.
+   2. `20261125000200_kudos_premium_shelf_seed.sql`: **the seed step**: the 30 starter gifts as
+      unpublished drafts (rerunning it adds nothing and never changes a gift you edited).
+   3. `20261125000300_kudos_direct_gifts.sql`: direct gifts (no points, no ledger entries).
+   4. `20261125000400_kudos_types.sql`: kudos types with the 10 built-in cards, a card on each
+      kudos, and the **new Storage bucket `kudos-type-images`** (public read, 2 MB, admins upload;
+      the migration creates it).
+2. **Then the code:** merge this branch into the Phase 1 branch so staging redeploys with it.
+3. **Then the Slack app** (the manifest changed: the Home tab is on and Kudos listens for
+   `app_home_opened`; no new scopes). Edit [`slack/manifest.yml`](slack/manifest.yml) with your
+   staging address as in "Update the Slack app" below, paste it under **App Manifest**, **Save
+   Changes**, and reinstall if Slack asks. Without this step everything else works; there's just
+   no Home tab.
+4. **Try it:**
+   - **Admin → Rewards → Gift shelf**: publish two gifts; in **Rewards** they show, one with a
+     **Sale** badge. Record a price check at a higher price: a price review waits; accept it.
+   - Redeem a premium gift: the checkout asks for an address. Approve it; in **Order queue** mark
+     it ordered (order number, what you paid), then shipped with a tracking number: the member
+     gets a DM with it. **Reports** shows the order and the savings.
+   - **Direct gifts**: send one with **Ask them in Slack**; confirm the address from the DM.
+   - `/kudos`: pick **Big win** under Kudos type: the post has the card picture and **Give
+     Kudos**. As a member, Shining star isn't offered.
+   - Open the **Home** tab in Slack.
 
 ## Update the Slack app (Avi)
 

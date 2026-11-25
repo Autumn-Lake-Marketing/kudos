@@ -225,7 +225,7 @@ describe("pages", () => {
     const page = renderToStaticMarkup(await PrizePage({ params: Promise.resolve({ id: anyCard.id }), searchParams: Promise.resolve({}) }));
     expect(page).toContain("Any amount from <strong>$5–$100</strong>");
     expect(page).toContain("from 50 points");
-    expect(page).toContain("Between $5 and $100. Each point is worth $0.10.");
+    expect(page).toContain("Between $5 and $100. 10 points = $1.");
   });
 
   it("the checkout page asks for the amount, shows the balance, and reviews before placing", async () => {

@@ -47,6 +47,32 @@ export interface Kudos {
   slackChannelId: string | null;
   slackMessageTs: string | null;
   createdAt: Date;
+  /** The kudos card the giver picked (missing or null = plain kudos). */
+  typeId?: string | null;
+  /** Random token for the card image URL (/api/cards/<token>). */
+  cardToken?: string | null;
+}
+
+/** Who may use a kudos type: everyone, or admins only (re-checked on the server when it's sent). */
+export type KudosTypePermission = "all_members" | "admins_only";
+
+/** A kudos card (table kudos_types): a title, a colour and a square image. Not a message template. */
+export interface KudosType {
+  id: string;
+  /** 1–40 characters. */
+  title: string;
+  /** "#5B45C9". */
+  color: string;
+  /** An object in the public kudos-type-images bucket… */
+  imagePath: string | null;
+  /** …or a URL (https, or /kudos-types/… for the built-in art). */
+  imageUrl: string | null;
+  permission: KudosTypePermission;
+  isActive: boolean;
+  sortOrder: number;
+  /** The built-in card's key (null for cards admins made). */
+  builtinKey: string | null;
+  createdBy: string | null;
 }
 
 export type CelebrationKind = "birthday" | "work_anniversary";
@@ -88,7 +114,7 @@ export interface Settings {
   /** Amounts offered when giving kudos, ascending (0 = no points). */
   pointOptions: number[];
   leaderboardEnabled: boolean;
-  /** Budget estimate only: what one point is worth in US dollars. */
+  /** The US dollar value of one point (0.10 = "10 points = $1"; rateRuleText() words it). */
   dollarsPerPoint: number;
   /** Also announce new redemption requests here (admins always get a DM each); null = DMs only. */
   fulfillmentChannelId: string | null;
@@ -103,6 +129,10 @@ export interface Settings {
   lowBalanceThreshold: number | null;
   /** When admins were last told it went below (null = armed: the next drop alerts). */
   lowBalanceAlertedAt: Date | null;
+  /** Premium gifts: points = ceil_to_5(regular cost × markup ÷ dollarsPerPoint). Super admins only. */
+  premiumMarkup: number;
+  /** A regular price that moves more than this (percent) goes to an admin review. Super admins only. */
+  priceReviewThresholdPct: number;
 }
 
 /** How often a giving allowance resets: calendar periods in KUDOS_TIMEZONE, or only by an admin. */
@@ -179,8 +209,8 @@ export interface LedgerEntry {
 // Prize catalogue
 // ---------------------------------------------------------------------------
 
-export type PrizeType = "custom" | "gift_card" | "apparel" | "donation";
-export type PrizeCategory = "gift_cards" | "apparel" | "experiences" | "give_back";
+export type PrizeType = "custom" | "gift_card" | "apparel" | "donation" | "premium_gift";
+export type PrizeCategory = "gift_cards" | "apparel" | "experiences" | "give_back" | "premium_gifts";
 
 export interface PrizeDenomination {
   id: string;
@@ -260,6 +290,117 @@ export interface Prize {
   tremendousProductId?: string | null;
   /** Asked when it's redeemed (custom prizes; up to 3). Missing = none. */
   questions?: PrizeQuestion[];
+  /** Premium gifts: the sale price in points (active while saleEndsAt is null or in the future). */
+  salePointCost?: number | null;
+  saleEndsAt?: Date | null;
+  /** Hidden from the shop by a price check (out of stock or discontinued); not archived. */
+  stockHidden?: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Premium gift shelf (admin only: never sent to member pages, Slack member views or member JSON)
+// ---------------------------------------------------------------------------
+
+export type StockStatus = "in_stock" | "out_of_stock" | "discontinued" | "unknown";
+
+/** How we buy a premium gift (table prize_sourcing; admins only, RLS). */
+export interface PrizeSourcing {
+  prizeId: string;
+  /** The starter shelf's key (the seed never adds an item twice). */
+  seedKey: string | null;
+  buyUrl: string | null;
+  supplier: string | null;
+  /** What exactly to buy ("MagSlider lid, Black"). */
+  buyNote: string | null;
+  tier: string | null;
+  /** The usual price, in US cents (the points are worked out from it). */
+  regularCostCents: number | null;
+  /** The last price seen, in US cents. */
+  currentCostCents: number | null;
+  priceSource: string | null;
+  stockStatus: StockStatus;
+  onSale: boolean;
+  lastCheckedAt: Date | null;
+  /** The old rewards platform's price for the same item, in its coins (100 coins = $10), for the savings report. */
+  compareCoins: number | null;
+  notes: string | null;
+  /** Why an admin set points other than the suggested ones (null = the suggestion). */
+  pointsOverrideReason: string | null;
+  updatedBy: string | null;
+  updatedAt: Date | null;
+}
+
+/** One price check (append-only history). */
+export interface PriceCheck {
+  id: string;
+  prizeId: string;
+  checkedAt: Date;
+  observedCents: number | null;
+  regularCents: number | null;
+  stockStatus: StockStatus;
+  onSale: boolean;
+  source: string | null;
+  checkedBy: "admin" | "bot";
+  actor: string | null;
+  note: string | null;
+}
+
+export type PriceReviewStatus = "pending" | "accepted" | "dismissed" | "superseded";
+
+/** A regular price change waiting for an admin (points never change on their own). */
+export interface PriceReview {
+  id: string;
+  prizeId: string;
+  priceCheckId: string | null;
+  oldCostCents: number | null;
+  newCostCents: number;
+  oldPoints: number | null;
+  newPoints: number;
+  status: PriceReviewStatus;
+  createdAt: Date;
+  decidedAt: Date | null;
+  decidedBy: string | null;
+}
+
+/**
+ * A gift an admin sends straight to a teammate (no points). awaiting_address: the recipient was
+ * asked in Slack to confirm where to ship it; then to_order → ordered → shipped → delivered, or
+ * cancelled before it's ordered. Admins only.
+ */
+export type DirectGiftStatus = "awaiting_address" | "to_order" | "ordered" | "shipped" | "delivered" | "cancelled";
+
+export interface DirectGift {
+  id: string;
+  personId: string;
+  prizeId: string;
+  prizeName: string;
+  status: DirectGiftStatus;
+  /** The sending admin's email. */
+  sentBy: string;
+  sentByPersonId: string | null;
+  note: string | null;
+  shipping: ShippingAddress | null;
+  trackingUrl: string | null;
+  trackingNumber: string | null;
+  trackingCarrier: string | null;
+  createdAt: Date;
+  addressConfirmedAt: Date | null;
+  orderedAt: Date | null;
+  shippedAt: Date | null;
+  deliveredAt: Date | null;
+  cancelledAt: Date | null;
+}
+
+/** What we ordered for a premium gift request or a direct gift (admins only). */
+export interface GiftOrder {
+  id: string;
+  redemptionId: string | null;
+  directGiftId: string | null;
+  orderNumber: string;
+  /** What we actually paid, in US cents. */
+  actualPaidCents: number;
+  orderedBy: string;
+  orderedAt: Date;
 }
 
 // ---------------------------------------------------------------------------
@@ -337,4 +478,7 @@ export interface Redemption {
   /** Gift cards: the Tremendous product and face value when it was requested (the order buys these). */
   tremendousProductId?: string | null;
   valueCents?: number | null;
+  /** Physical items: the tracking number and carrier (the link is trackingUrl). */
+  trackingNumber?: string | null;
+  trackingCarrier?: string | null;
 }

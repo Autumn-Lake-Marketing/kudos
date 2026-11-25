@@ -384,6 +384,8 @@ describe("readKudosModal", () => {
       messageBlockId: "message_2",
       points: 10,
       typedPoints: null,
+      // No Type dropdown in this form: no card.
+      typeId: null,
     });
   });
 

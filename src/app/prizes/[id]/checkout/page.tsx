@@ -1,3 +1,5 @@
+import { SalePrice } from "@/components/shop/SalePrice";
+import { isSaleActive } from "@/lib/points/premium";
 import { randomUUID } from "node:crypto";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -34,10 +36,13 @@ export default async function CheckoutPage({
   if (!range && !option) redirect(`/prizes/${prize.id}`);
   const questions = questionsOf(prize);
 
-  const [urls, own] = await Promise.all([
+  const [urls, own, mine] = await Promise.all([
     store.prizeImageUrls(prize.images.slice(0, 1)),
     me ? store.listLedger({ personId: me.id }) : Promise.resolve([]),
+    me && requiresShipping(prize) ? store.listRedemptions({ personId: me.id, limit: 20 }) : Promise.resolve([]),
   ]);
+  // Their last address (their own requests only), so they don't type it again.
+  const lastAddress = mine.find((r) => r.shipping)?.shipping ?? null;
   const available = me ? balanceOf(own, me.id).available : 0;
   const cost = option?.pointCost ?? 0;
   const after = available - cost;
@@ -102,7 +107,9 @@ export default async function CheckoutPage({
                   <legend>
                     <h2>Shipping address</h2>
                   </legend>
-                  <p className="muted small">Only you and the admins who send it can see this.</p>
+                  <p className="muted small">
+                    Only you and the admins who send it can see this.{lastAddress ? " We filled in the address you used last time; change it if it's moved." : ""}
+                  </p>
                   <div className="address-grid">
                     {SHIPPING_FIELDS.map((f) => (
                       <label key={f.key} className={`field ${f.key === "line1" || f.key === "line2" || f.key === "name" ? "full" : ""}`}>
@@ -113,7 +120,7 @@ export default async function CheckoutPage({
                           maxLength={f.max}
                           autoComplete={f.autoComplete}
                           type={f.key === "phone" ? "tel" : "text"}
-                          defaultValue={f.key === "name" ? (me?.realName ?? me?.displayName ?? "") : ""}
+                          defaultValue={lastAddress ? (lastAddress[f.key] ?? "") : f.key === "name" ? (me?.realName ?? me?.displayName ?? "") : ""}
                         />
                       </label>
                     ))}
@@ -148,6 +155,7 @@ export default async function CheckoutPage({
               <PrizeImage src={urls.get(prize.images[0]?.id ?? "")} alt="" type={prize.type} className="thumb-image" />
               <div>
                 <strong>{prize.name}</strong>
+                {isSaleActive(prize) ? <p className="small"><SalePrice prize={prize} /></p> : null}
                 {option?.label ? <p className="muted small">{option.label}</p> : range ? <p className="muted small">The amount you choose</p> : null}
               </div>
             </div>

@@ -112,7 +112,7 @@ describe("the form: super admins get a typed amount and the gift card line; memb
     expect(typed.element!.initial_value).toBeUndefined();
     expect(typed.hint!.text).toBe("Up to 100,000 for each person. If you fill in both, this one counts. Press Enter to see what it's worth.");
     // Nothing chosen yet: just the rate.
-    expect(lineOf(view)).toBe("Each point is $0.10 in gift cards.");
+    expect(lineOf(view)).toBe("10 points = $1 in gift cards.");
     expect(block(view, "recipients")!.dispatch_action).toBe(true);
   });
 
@@ -130,24 +130,24 @@ describe("the form: super admins get a typed amount and the gift card line; memb
 
   it("the line has the chosen or typed amount × the number of people", () => {
     const view = (initial: Parameters<typeof kudosModal>[2]) => kudosModal([], { source: "modal" }, initial, superPoints);
-    expect(lineOf(view({ recipientSlackIds: ["U0ALICE"], points: 50 }))).toBe("1 person × 50 points = 50 points = $5.00 in gift cards (each point is $0.10).");
-    expect(lineOf(view({ points: 50 }))).toBe("50 points = $5.00 in gift cards (each point is $0.10).");
+    expect(lineOf(view({ recipientSlackIds: ["U0ALICE"], points: 50 }))).toBe("1 person × 50 points = 50 points = $5.00 in gift cards (10 points = $1).");
+    expect(lineOf(view({ points: 50 }))).toBe("50 points = $5.00 in gift cards (10 points = $1).");
     expect(lineOf(view({ recipientSlackIds: ["U0ALICE", "U0BOB", "U0CARA"], points: 50 }))).toBe(
-      "3 people × 50 points = 150 points = $15.00 in gift cards (each point is $0.10).",
+      "3 people × 50 points = 150 points = $15.00 in gift cards (10 points = $1).",
     );
     // Typed wins over the preset.
     expect(lineOf(view({ recipientSlackIds: ["U0ALICE", "U0BOB"], points: 50, typedPoints: "37" }))).toBe(
-      "2 people × 37 points = 74 points = $7.40 in gift cards (each point is $0.10).",
+      "2 people × 37 points = 74 points = $7.40 in gift cards (10 points = $1).",
     );
     // A typed amount that isn't valid: just the rate.
-    expect(lineOf(view({ recipientSlackIds: ["U0ALICE"], points: 50, typedPoints: "0" }))).toBe("Each point is $0.10 in gift cards.");
+    expect(lineOf(view({ recipientSlackIds: ["U0ALICE"], points: 50, typedPoints: "0" }))).toBe("10 points = $1 in gift cards.");
     // An odd point value.
     expect(lineOf(kudosModal([], { source: "modal" }, { recipientSlackIds: ["U0ALICE"], typedPoints: "37" }, { ...superPoints, dollarsPerPoint: 0.025 }))).toBe(
-      "1 person × 37 points = 37 points = $0.92 in gift cards (each point is $0.025).",
+      "1 person × 37 points = 37 points = $0.92 in gift cards (40 points = $1).",
     );
     // The line counts at most the 10 people the picker keeps.
     const eleven = Array.from({ length: 11 }, (_, i) => `U${i}`);
-    expect(lineOf(view({ recipientSlackIds: eleven, points: 50 }))).toBe("10 people × 50 points = 500 points = $50.00 in gift cards (each point is $0.10).");
+    expect(lineOf(view({ recipientSlackIds: eleven, points: 50 }))).toBe("10 people × 50 points = 500 points = $50.00 in gift cards (10 points = $1).");
     // A non-preset amount handed to the form (e.g. `/kudos @a +37` with no message) goes in the typed box.
     const handed = view({ recipientSlackIds: ["U0ALICE"], points: 37 });
     expect(block(handed, "points_custom")!.element!.initial_value).toBe("37");
@@ -276,7 +276,7 @@ describe("keeping the gift card line current (block_actions → views.update)", 
     expect(slack.updatedViews).toHaveLength(1);
     const { viewId, hash, view } = slack.updatedViews[0]!;
     expect([viewId, hash]).toEqual(["V0FORM", "h1"]);
-    expect(lineOf(view)).toBe("2 people × 37 points = 74 points = $7.40 in gift cards (each point is $0.10).");
+    expect(lineOf(view)).toBe("2 people × 37 points = 74 points = $7.40 in gift cards (10 points = $1).");
     // Every input keeps its block id (so Slack keeps what's in it) and what they entered.
     expect(block(view, "recipients")!.element!.initial_users).toEqual(["U0ALICE", "U0BOB"]);
     expect(block(view, "message")).toBeUndefined();
@@ -296,9 +296,9 @@ describe("keeping the gift card line current (block_actions → views.update)", 
     await handleInteraction(deps, change("points", { users: ["U0ALICE"], preset: "0" }));
     await flush();
     expect(slack.updatedViews.map((u) => lineOf(u.view))).toEqual([
-      "1 person × 25 points = 25 points = $2.50 in gift cards (each point is $0.10).",
-      "3 people × 25 points = 75 points = $7.50 in gift cards (each point is $0.10).",
-      "Each point is $0.10 in gift cards.",
+      "1 person × 25 points = 25 points = $2.50 in gift cards (10 points = $1).",
+      "3 people × 25 points = 75 points = $7.50 in gift cards (10 points = $1).",
+      "10 points = $1 in gift cards.",
     ]);
   });
 
@@ -341,7 +341,7 @@ describe("keeping the gift card line current (block_actions → views.update)", 
     const view = slack.updatedViews[0]!.view;
     expect(block(view, "message_1")!.element!.initial_value).toBe(template.templateText);
     expect(block(view, "points_custom")!.element!.initial_value).toBe("37");
-    expect(lineOf(view)).toBe("1 person × 37 points = 37 points = $3.70 in gift cards (each point is $0.10).");
+    expect(lineOf(view)).toBe("1 person × 37 points = 37 points = $3.70 in gift cards (10 points = $1).");
   });
 });
 
@@ -399,7 +399,7 @@ describe("/kudos text with a custom number", () => {
     expect((await handleSlashCommand(deps, slashParams("<@U0ALICE> <@U0BOB> +37"))).status).toBe(200);
     const view = slack.openedViews.at(-1)!.view;
     expect(block(view, "points_custom")!.element!.initial_value).toBe("37");
-    expect(lineOf(view)).toBe("2 people × 37 points = 74 points = $7.40 in gift cards (each point is $0.10).");
+    expect(lineOf(view)).toBe("2 people × 37 points = 74 points = $7.40 in gift cards (10 points = $1).");
   });
 
   it("a member: today's behaviour (a bare +37 is message text; +37 pts is refused)", async () => {

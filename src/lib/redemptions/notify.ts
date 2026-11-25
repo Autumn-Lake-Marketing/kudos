@@ -12,6 +12,7 @@
  * Failures are collected, not thrown, so a Slack hiccup never undoes a saved redemption.
  * Gift-card codes appear only in the requester's own DM, never in admin messages or logs.
  */
+import { trackingText } from "@/lib/premium/queue";
 import { isAdminEmail } from "@/lib/auth/allowlist";
 import { appLink } from "@/lib/config";
 import type { KudosStore } from "@/lib/data/store";
@@ -141,6 +142,8 @@ export function statusDm(r: Redemption, giftCardCode: string | null, options: St
         },
       });
     }
+    const tracking = trackingText(r);
+    if (tracking) blocks.push({ type: "section", text: { type: "mrkdwn", text: sectionText(`*Tracking:* ${escapeMrkdwn(tracking)}`) } });
     if (r.trackingUrl) blocks.push({ type: "section", text: { type: "mrkdwn", text: `:link: <${r.trackingUrl}|Track your package>` } });
   }
   if (r.status === "declined" && r.adminNote) {

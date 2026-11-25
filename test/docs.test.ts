@@ -133,6 +133,37 @@ describe("vercel.json crons", () => {
     expect(config.git?.deploymentEnabled?.["feat/kudos-super-give"]).toBe(false);
   });
 
+  it("round 1 is documented for staging: the four migrations in order, the manifest change, the bucket, the seed, no new env vars", () => {
+    const files = [
+      "20261125000100_kudos_premium_gifts.sql",
+      "20261125000200_kudos_premium_shelf_seed.sql",
+      "20261125000300_kudos_direct_gifts.sql",
+      "20261125000400_kudos_types.sql",
+    ];
+    const readme = read("README.md");
+    const section = readme.slice(readme.indexOf("## Turning on round 1 for staging (Avi)"));
+    expect(section.length).toBeLessThan(readme.length);
+    let last = -1;
+    for (const file of files) {
+      expect(existsSync(path.join(root, "supabase", "migrations", file)), file).toBe(true);
+      expect(section.indexOf(file), file).toBeGreaterThan(last);
+      last = section.indexOf(file);
+      expect(read("supabase/README.md")).toContain(file);
+    }
+    for (const words of ["app_home_opened", "kudos-type-images", "the seed step", "No new environment variables"]) expect(section).toContain(words);
+    for (const heading of ["### Premium gift shelf", "### Kudos types and cards", "### Slack Home tab", "### Admin sidebar"]) expect(readme).toContain(heading);
+    // Round 1 files are the last migrations.
+    const all = readdirSync(path.join(root, "supabase", "migrations")).sort();
+    expect(all.slice(-files.length)).toEqual(files);
+    expect(read("CLAUDE.md")).toContain("premiumPoints()");
+    expect(read("CLAUDE.md")).toContain("rateRuleText()");
+  });
+
+  it("the round 1 branch never deploys on its own either", () => {
+    const config = JSON.parse(read("vercel.json")) as { git?: { deploymentEnabled?: Record<string, boolean> } };
+    expect(config.git?.deploymentEnabled?.["feat/kudos-round1"]).toBe(false);
+  });
+
   it("the super admins migration is documented for staging (README, supabase/README.md) and in CLAUDE.md", () => {
     const file = "20261117000200_kudos_super_admins.sql";
     expect(existsSync(path.join(root, "supabase", "migrations", file))).toBe(true);

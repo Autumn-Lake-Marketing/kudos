@@ -23,7 +23,7 @@ export default async function HomePage({ searchParams }: { searchParams?: Promis
     received: shownCount(params.received, MINE_WINDOW),
     given: shownCount(params.given, MINE_WINDOW),
   };
-  const [me, people, latest, config, isAdmin] = await Promise.all([
+  const [me, people, latest, config, isAdmin, cardTypes] = await Promise.all([
     user.email ? store.getPersonByEmail(user.email) : Promise.resolve(null),
     store.listPeople(),
     // One extra tells us whether there's more to show.
@@ -31,6 +31,8 @@ export default async function HomePage({ searchParams }: { searchParams?: Promis
     store.getPointsConfig(),
     // Allowlisted, or a super admin (the Admin link).
     isAdminUser(user),
+    // Kudos cards (turned-off ones too: old kudos keep their card). No cards table yet: plain kudos.
+    store.listKudosTypes({ includeInactive: true }).catch(() => []),
   ]);
   // Only what's shown (plus one, to know there's more) and the totals: never the whole history.
   const [received, given, counts, points] = await Promise.all([
@@ -43,7 +45,7 @@ export default async function HomePage({ searchParams }: { searchParams?: Promis
   const feed = listWindow(latest, shown.feed, FEED_WINDOW);
   const receivedList = listWindow(received, shown.received, MINE_WINDOW);
   const givenList = listWindow(given, shown.given, MINE_WINDOW);
-  const ctx = buildKudosContext(people, appTimezone());
+  const ctx = buildKudosContext(people, appTimezone(), new Date(), { types: cardTypes, imageUrl: (t) => store.kudosTypeImageUrl(t) });
   const more = (key: keyof HomeParams, next: number | null, what: string) =>
     next === null ? null : (
       <p className="show-more">

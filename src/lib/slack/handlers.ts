@@ -1,3 +1,11 @@
+import { giveAllModal, publishHome, submitGiveAll } from "./home";
+import { GIVE_ALL_ACTION_ID, GIVE_ALL_CALLBACK_ID, HOME_HELP_ACTION_ID, HOME_LINK_ACTION_ID } from "./ids";
+import { isKudosAdminPerson } from "@/lib/kudos/give";
+import { usableTypes } from "@/lib/kudos/types";
+import { GIVE_KUDOS_ACTION_ID } from "./ids";
+import type { ModalCard } from "./views";
+import { openDirectGiftAddress, submitDirectGiftAddress, type AddressView } from "./direct-gift";
+import { DIRECT_GIFT_ADDRESS_ACTION_ID, DIRECT_GIFT_ADDRESS_CALLBACK_ID } from "./ids";
 import { isAdminEmail } from "@/lib/auth/allowlist";
 import { appLink, appTimezone } from "@/lib/config";
 import { PointsRuleError, type SavedKudos } from "@/lib/data/store";
@@ -136,6 +144,15 @@ async function giverGiving(deps: SlackHandlerDeps, giverSlackId: string, setting
   // No picker for a guest or someone from another organization (sending is refused with a reason).
   if (!giver || !giver.id || giver.isGuest) return null;
   return { giver, giving: await givingFor(deps.store, giver.id, settings) };
+}
+
+/** The kudos cards this giver may pick (admins-only cards for admins); none: no Type dropdown. */
+async function modalCards(deps: SlackHandlerDeps, giverSlackId: string): Promise<ModalCard[]> {
+  const types = await deps.store.listKudosTypes();
+  if (types.length === 0) return [];
+  const giver = (await deps.store.getPeopleBySlackIds([giverSlackId]))[0];
+  const admin = giver ? await isKudosAdminPerson(deps.store, giver) : false;
+  return usableTypes(types, admin).map((t) => ({ id: t.id, title: t.title }));
 }
 
 /** The giver's allowance for the modal's points picker, or null when points are off (for everyone or for them). */
@@ -316,6 +333,7 @@ async function slashWork(deps: SlackHandlerDeps, params: URLSearchParams): Promi
           recipientSlackIds: parsed.recipientSlackIds,
           message: parsed.message,
           points: amounts.size === 1 ? [...amounts][0] : undefined,
+          cards: await modalCards(deps, giverSlackId),
         },
         await modalPoints(deps, giverSlackId),
       ),
@@ -394,7 +412,7 @@ interface InteractionPayload {
 async function updateFormForTemplate(deps: SlackHandlerDeps, userId: string, view: KudosModalView & { id: string }, templateId: string) {
   // Turned-off ones too, so the last clicked one's text is still known (only active ones are offered).
   const templates = await deps.store.listTemplates({ includeInactive: true });
-  const updated = kudosModalAfterTemplate(view, templates, templateId, await modalPoints(deps, userId));
+  const updated = kudosModalAfterTemplate(view, templates, templateId, await modalPoints(deps, userId), await modalCards(deps, userId));
   if (!updated) return;
   try {
     await deps.slack.updateView({ viewId: view.id, hash: view.hash, view: updated });
@@ -415,13 +433,20 @@ async function updateFormForTemplate(deps: SlackHandlerDeps, userId: string, vie
  */
 async function updateFormForPoints(deps: SlackHandlerDeps, userId: string, view: KudosModalView & { id: string }) {
   const templates = await deps.store.listTemplates();
-  const updated = kudosModalRedraw(view, templates, await modalPoints(deps, userId));
+  const updated = kudosModalRedraw(view, templates, await modalPoints(deps, userId), await modalCards(deps, userId));
   try {
     await deps.slack.updateView({ viewId: view.id, hash: view.hash, view: updated });
   } catch (error) {
     if (error instanceof SlackApiError && error.code === "hash_conflict") return;
     throw error;
   }
+}
+
+/** Opens the give form (empty, with this giver's points and cards). The trigger id lasts 3 seconds. */
+export async function openGiveForm(deps: SlackHandlerDeps, userId: string, triggerId: string, initial: { recipientSlackIds?: string[] } = {}): Promise<void> {
+  if (!triggerId) return;
+  const [templates, cards, points] = await Promise.all([deps.store.listTemplates(), modalCards(deps, userId), modalPoints(deps, userId)]);
+  await deps.slack.openView(triggerId, kudosModal(templates, { source: "modal" }, { ...initial, cards }, points));
 }
 
 /** POST /api/slack/interactions (already signature-verified). */
@@ -437,7 +462,7 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
       kudosModal(
         templates,
         { source: "message_shortcut", contextChannelId: payload.channel?.id, contextMessageTs: payload.message?.ts },
-        { recipientSlackIds: author && author !== userId ? [author] : [] },
+        { recipientSlackIds: author && author !== userId ? [author] : [], cards: await modalCards(deps, userId) },
         await modalPoints(deps, userId),
       ),
     );
@@ -452,6 +477,41 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
     if (templateId && view.id && userId) deps.defer(() => updateFormForTemplate(deps, userId, { ...view, id: view.id! }, templateId));
     else if (isPointsLineAction(action) && view.id && userId) deps.defer(() => updateFormForPoints(deps, userId, { ...view, id: view.id! }));
     return ack();
+  }
+
+  // The App Home tab: a shout-out to the whole team, Help, and URL buttons (Slack opens the link).
+  if (payload.type === "block_actions" && !payload.view?.callback_id && userId) {
+    const actionId = payload.actions?.[0]?.action_id ?? "";
+    if (actionId === GIVE_ALL_ACTION_ID) {
+      if (payload.trigger_id) await deps.slack.openView(payload.trigger_id, giveAllModal());
+      return ack();
+    }
+    if (actionId === HOME_HELP_ACTION_ID) {
+      const audience = await helpAudience(deps, userId, await deps.store.getSettings());
+      if (payload.trigger_id) {
+        await deps.slack.openView(payload.trigger_id, { type: "modal", title: { type: "plain_text", text: "Kudos help", emoji: true }, close: { type: "plain_text", text: "Close", emoji: true }, blocks: [{ type: "section", text: { type: "mrkdwn", text: helpText(audience) } }] });
+      }
+      return ack();
+    }
+    if (actionId.startsWith(HOME_LINK_ACTION_ID)) return ack();
+  }
+  if (payload.type === "view_submission" && payload.view?.callback_id === GIVE_ALL_CALLBACK_ID && userId) {
+    return submitGiveAll(deps, userId, payload.view as Parameters<typeof submitGiveAll>[2]);
+  }
+
+  // "Give Kudos" on a posted kudos card (or the App Home): the give form, empty.
+  if (payload.type === "block_actions" && payload.actions?.[0]?.action_id === GIVE_KUDOS_ACTION_ID && userId) {
+    await openGiveForm(deps, userId, payload.trigger_id ?? "");
+    return ack();
+  }
+
+  // A direct gift's "Confirm shipping address": the modal opens now (only for the person it's for).
+  if (payload.type === "block_actions" && !payload.view && payload.actions?.[0]?.action_id === DIRECT_GIFT_ADDRESS_ACTION_ID && userId) {
+    await openDirectGiftAddress(deps, { slackUserId: userId, triggerId: payload.trigger_id ?? "", giftId: payload.actions[0].value ?? "" });
+    return ack();
+  }
+  if (payload.type === "view_submission" && payload.view?.callback_id === DIRECT_GIFT_ADDRESS_CALLBACK_ID && userId) {
+    return submitDirectGiftAddress(deps, userId, payload.view as AddressView);
   }
 
   // Approve / Decline / Mark redeemed on the admins' DMs, Cancel request on the requester's.
@@ -512,6 +572,8 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
         pointsBySlackId: Object.fromEntries(answers.recipientSlackIds.map((id) => [id, chosen.points])),
         typedPoints: chosen.typed,
         slackRequestKey,
+        // The card picked; prepareKudos() checks it again (a forged or admins-only card from a member is refused).
+        typeId: answers.typeId,
       });
     })();
     const dm = async (text: string) => {
@@ -557,7 +619,8 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
 interface EventPayload {
   type?: string;
   event_id?: string;
-  event?: { type?: string; user?: SlackUser };
+  /** user: a profile for team_join / user_change, a user id for app_home_opened. */
+  event?: { type?: string; user?: SlackUser | string; tab?: string };
 }
 
 /**
@@ -568,7 +631,16 @@ interface EventPayload {
 export async function handleEvent(deps: SlackHandlerDeps, body: EventPayload): Promise<void> {
   const event = body.event;
   if (body.type !== "event_callback" || !event?.user) return;
+  // Someone opened Kudos's Home tab: publish it for them (after Slack is answered).
+  if (event.type === "app_home_opened") {
+    if (event.tab !== "home" || typeof event.user !== "string") return;
+    if (body.event_id && !(await deps.store.claimSlackEvent(body.event_id))) return;
+    const userId = event.user;
+    deps.defer(() => publishHome(deps, userId));
+    return;
+  }
   if (event.type !== "team_join" && event.type !== "user_change") return;
+  if (typeof event.user === "string") return;
   if (body.event_id && !(await deps.store.claimSlackEvent(body.event_id))) return;
   const user = event.user;
   if (slackUserToPerson(user).isBot) return;

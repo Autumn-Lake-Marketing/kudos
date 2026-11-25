@@ -42,44 +42,73 @@ describe("isActivePath", () => {
   });
 });
 
-describe("main nav highlights the current page", () => {
+describe("the sidebar highlights the current page (one item)", () => {
   it.each([
     ["/", ["Home"]],
-    ["/prizes", ["Prizes"]],
-    ["/prizes/p1/checkout", ["Prizes"]],
-    ["/redemptions/r1", ["My redemptions"]],
-    ["/leaderboard", ["Leaderboard"]],
-    ["/admin", ["Admin"]],
-    ["/admin/redemptions/r1", ["Admin"]],
+    ["/rewards", ["Rewards"]],
+    ["/rewards/history", ["Rewards"]],
+    ["/prizes", ["Rewards"]],
+    ["/prizes/p1/checkout", ["Rewards"]],
+    ["/redemptions/r1", ["Rewards"]],
+    ["/feedback", ["Feedback"]],
+    ["/leaderboard", ["Feedback"]],
+    ["/admin", ["Analytics"]],
+    ["/admin/redemptions/r1", ["Requests"]],
   ])("%s → %j", (path, want) => {
     const html = header(path);
     expect(current(html)).toEqual(want);
     expect(html).toMatch(/class="active" aria-current="page"/);
   });
+
+  it("members get only Home, Rewards and Feedback; no Rewards with points off", () => {
+    nav.pathname = "/";
+    const member = renderToStaticMarkup(Header({ email: "maya@example.com", isAdmin: false, points: POINTS_ON }));
+    expect([...member.matchAll(/<a [^>]*href="([^"]+)"[^>]*>([^<]*)<\/a>/g)].map((m) => m[2])).toEqual(["Home", "Rewards", "Feedback"]);
+    expect(member).not.toContain('aria-label="Admin"');
+    expect(member).not.toContain("/admin");
+    const off = renderToStaticMarkup(Header({ email: "maya@example.com", isAdmin: false, points: { pointsEnabled: false, leaderboardEnabled: false } }));
+    expect(off).not.toContain(">Rewards</a>");
+  });
 });
 
-describe("admin tabs highlight the current section, also on nested pages", () => {
-  async function tabs(pathname: string) {
+describe("the admin sidebar highlights the current section, also on nested pages", () => {
+  async function tabs(pathname: string, access = "owner") {
     nav.pathname = pathname;
     vi.resetModules();
-    vi.doMock("@/lib/auth/guards", () => ({ requireAdminPage: async () => ({ email: "avi@example.com" }) }));
+    vi.doMock("@/lib/auth/guards", () => ({ requireAdminPage: async () => ({ email: "avi@example.com", access }) }));
     vi.doMock("@/lib/data", () => ({ getUserStore: async () => ({ getPointsConfig: async () => ({ ...POINTS_ON, monthlyAllowance: 100, pointOptions: [] }) }) }));
     vi.doMock("next/navigation", () => ({ usePathname: () => nav.pathname }));
     const { default: AdminLayout } = await import("@/app/admin/layout");
     const html = renderToStaticMarkup(await AdminLayout({ children: null }));
     const adminNav = html.slice(html.indexOf('aria-label="Admin"'));
-    return current(adminNav);
+    return { lit: current(adminNav), html: adminNav };
   }
 
   it.each([
     ["/admin", ["Analytics"]],
-    ["/admin/templates", ["Message templates"]],
-    ["/admin/redemptions", ["Redemptions"]],
-    ["/admin/redemptions/r1", ["Redemptions"]],
-    ["/admin/prizes/new", ["Prizes"]],
+    ["/admin/templates", ["Templates"]],
+    ["/admin/redemptions", ["Requests"]],
+    ["/admin/redemptions/r1", ["Requests"]],
+    ["/admin/prizes/new", ["Overview"]],
+    ["/admin/rewards/gift-shelf/abc", ["Gift shelf"]],
+    ["/admin/rewards/orders", ["Order queue"]],
+    ["/admin/rewards/direct-gifts", ["Direct gifts"]],
+    ["/admin/rewards/reports", ["Reports"]],
+    ["/admin/recognition/kudos-types/new", ["Kudos types"]],
+    ["/admin/approvals", ["Approvals"]],
     ["/admin/points", ["Points"]],
     ["/admin/settings", ["Settings"]],
+    ["/admin/settings/giving", ["Point giving"]],
+    ["/admin/test-mode", ["Test mode"]],
   ])("%s → %j", async (path, want) => {
-    expect(await tabs(path)).toEqual(want);
+    expect((await tabs(path)).lit).toEqual(want);
+  });
+
+  it("groups: Recognition, Rewards and Settings collapse; super-only items only for owners and super admins", async () => {
+    const owner = (await tabs("/admin")).html;
+    for (const group of ["Recognition", "Rewards", "Settings"]) expect(owner).toContain(`<summary>${group}</summary>`);
+    expect(owner).toContain(">Point giving</a>");
+    expect((await tabs("/admin", "super_admin")).html).toContain(">Point giving</a>");
+    expect((await tabs("/admin", "admin")).html).not.toContain(">Point giving</a>");
   });
 });

@@ -1,3 +1,5 @@
+import { SalePrice } from "@/components/shop/SalePrice";
+import { isSaleActive } from "@/lib/points/premium";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Header } from "@/components/Header";
@@ -94,7 +96,7 @@ export default async function PrizePage({
                 </div>
               ) : single ? (
                 <p className="prize-price">
-                  <strong>{single.pointCost.toLocaleString("en-US")}</strong> points
+                  {isSaleActive(prize) ? <SalePrice prize={prize} unit="points" /> : <><strong>{single.pointCost.toLocaleString("en-US")}</strong> points</>}
                   {single.stock !== null ? <span className="muted small"> · {single.stock > 0 ? `${single.stock} left` : "out of stock"}</span> : null}
                 </p>
               ) : prize.type === "gift_card" ? (

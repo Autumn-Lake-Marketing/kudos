@@ -65,22 +65,25 @@ export function redeemsInOneStep(type: PrizeType | null | undefined): boolean {
   return type !== null && type !== undefined && ONE_STEP_PRIZE_TYPES.includes(type);
 }
 
+type OneStepShape = Pick<Redemption, "denominationId" | "variantId"> & Partial<Pick<Redemption, "valueCents" | "shipping">>;
+
 /**
  * The same, from the redemption alone (for pages that don't load the prize): only custom prizes
- * and donations are redeemed without a gift card amount or a size and color.
+ * and donations are redeemed without a gift card amount, a size and color, or an address.
  */
-export function isOneStepRedemption(r: Pick<Redemption, "denominationId" | "variantId"> & Partial<Pick<Redemption, "valueCents">>): boolean {
-  // An any-amount gift card has no listed amount either, but it has a face value.
-  return r.denominationId === null && r.variantId === null && (r.valueCents ?? null) === null;
+export function isOneStepRedemption(r: OneStepShape): boolean {
+  // An any-amount gift card has no listed amount either, but it has a face value; a premium gift
+  // has neither, but it ships (it always has an address).
+  return r.denominationId === null && r.variantId === null && (r.valueCents ?? null) === null && (r.shipping ?? null) === null;
 }
 
 /** What people see for a status: "Redeemed" for a one-step prize that's done, else the usual label. */
-export function statusLabel(r: Pick<Redemption, "denominationId" | "variantId"> & Partial<Pick<Redemption, "valueCents">>, status: RedemptionStatus): string {
+export function statusLabel(r: OneStepShape, status: RedemptionStatus): string {
   return status === "delivered" && isOneStepRedemption(r) ? REDEEMED_LABEL : STATUS_LABELS[status];
 }
 
 /** The tracker's steps: requested → approved → redeemed for one-step prizes, the full path otherwise. */
-export function progressSteps(r: Pick<Redemption, "denominationId" | "variantId"> & Partial<Pick<Redemption, "valueCents">>): readonly RedemptionStatus[] {
+export function progressSteps(r: OneStepShape): readonly RedemptionStatus[] {
   return isOneStepRedemption(r) ? ["requested", "approved", "delivered"] : PROGRESS_STEPS;
 }
 

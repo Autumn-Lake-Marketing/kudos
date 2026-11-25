@@ -79,6 +79,7 @@ describe("shop filters", () => {
       minPoints: 50,
       maxPoints: 300,
       inStockOnly: true,
+      query: null,
     });
     expect(parseShopFilters({ category: "weapons", min: "-1", max: "lots" })).toEqual(NO_FILTERS);
   });

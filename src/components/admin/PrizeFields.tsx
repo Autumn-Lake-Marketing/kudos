@@ -1,10 +1,11 @@
+import Link from "next/link";
 import type { ActionResult } from "@/app/admin/actions";
 import { GiftCardAmounts, GiftCardChooser, GiftCardProvider } from "@/components/admin/GiftCardEditor";
 import type { Prize, PrizeType } from "@/lib/domain/types";
 import type { CatalogResult } from "@/lib/fulfillment/tremendous/catalog";
 import { isGiftCardProduct } from "@/lib/fulfillment/tremendous/catalog-items";
 import { MAX_QUESTIONS } from "@/lib/points/amounts";
-import { CATEGORIES, CATEGORY_LABELS } from "@/lib/points/catalogue";
+import { CATEGORY_LABELS, categoryForType, CUSTOM_CATEGORIES } from "@/lib/points/catalogue";
 import { ALLOWED_IMAGE_TYPES, savedGiftCardProduct, variantRowCount } from "@/lib/points/prize-form";
 
 export const WIZARD_STEPS = ["Type", "Details", "Photos", "Cost & options", "Publish"] as const;
@@ -103,12 +104,17 @@ function Fields({
               <span>{type === "gift_card" ? "Brand" : "Charity"}</span>
               <input name="brand" required maxLength={120} defaultValue={prize?.brand ?? ""} placeholder={type === "gift_card" ? "e.g. a local coffee shop" : "e.g. a local food bank"} />
             </label>
+          ) : type === "premium_gift" ? (
+            <label className="field full">
+              <span>Brand (optional)</span>
+              <input name="brand" maxLength={120} defaultValue={prize?.brand ?? ""} placeholder="The maker, shown under the name" />
+            </label>
           ) : null}
           {type === "custom" ? (
             <label className="field">
               <span>Shop category</span>
               <select name="category" defaultValue={prize?.category ?? "experiences"}>
-                {CATEGORIES.map((c) => (
+                {CUSTOM_CATEGORIES.map((c) => (
                   <option key={c} value={c}>
                     {CATEGORY_LABELS[c]}
                   </option>
@@ -117,7 +123,8 @@ function Fields({
             </label>
           ) : (
             <p className="muted small full">
-              Shop category: <strong>{CATEGORY_LABELS[type === "gift_card" ? "gift_cards" : type === "apparel" ? "apparel" : "give_back"]}</strong>
+              Shop category: <strong>{CATEGORY_LABELS[categoryForType(type)]}</strong>
+              {type === "premium_gift" ? <> · buying details, price checks and sales are on <Link href="/admin/rewards/gift-shelf">Gift shelf</Link></> : null}
             </p>
           )}
           <label className="field full">
@@ -164,10 +171,22 @@ function Fields({
           />
         ) : (
           <div className="form-grid">
-            <label className="field">
-              <span>Point cost{type === "apparel" ? " (every size and color)" : ""}</span>
-              <input name="pointCost" required inputMode="numeric" pattern="[0-9]*" defaultValue={prize?.pointCost ?? ""} placeholder="e.g. 250" />
-            </label>
+            {type === "premium_gift" && prize ? (
+              // A premium gift's points change only on the Gift shelf (the suggestion, or a reason) or by a price review.
+              <p className="field">
+                <span>Point cost</span>
+                <strong>{(prize.pointCost ?? 0).toLocaleString("en-US")} points</strong>
+                <input type="hidden" name="pointCost" value={prize.pointCost ?? ""} />
+                <span className="muted small">
+                  Change it on <Link href={`/admin/rewards/gift-shelf/${prize.id}`}>Gift shelf</Link>.
+                </span>
+              </p>
+            ) : (
+              <label className="field">
+                <span>Point cost{type === "apparel" ? " (every size and color)" : ""}</span>
+                <input name="pointCost" required inputMode="numeric" pattern="[0-9]*" defaultValue={prize?.pointCost ?? ""} placeholder="e.g. 250" />
+              </label>
+            )}
             {type === "custom" ? (
               <label className="field">
                 <span>Stock (empty = unlimited)</span>
@@ -289,4 +308,5 @@ const NAME_PLACEHOLDER: Record<PrizeType, string> = {
   gift_card: "e.g. Coffee gift card",
   apparel: "e.g. Team hoodie",
   donation: "e.g. Donate to a local food bank",
+  premium_gift: "e.g. Insulated travel tumbler",
 };

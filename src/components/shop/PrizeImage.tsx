@@ -5,6 +5,7 @@ export const TYPE_ICONS: Readonly<Record<PrizeType, string>> = {
   gift_card: "🎁",
   apparel: "👕",
   donation: "💛",
+  premium_gift: "🎀",
 };
 
 /** A prize photo (signed Storage URL or image URL), or a soft placeholder with the type's icon. */

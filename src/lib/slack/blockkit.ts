@@ -17,7 +17,7 @@
  */
 import type { Block } from "./client";
 
-export type BlockKitSurface = "message" | "modal";
+export type BlockKitSurface = "message" | "modal" | "home";
 
 const LIMITS = {
   messageBlocks: 50,
@@ -330,7 +330,16 @@ class Checker {
 function inspect(payload: Obj, surface: BlockKitSurface, repair: boolean): { value: Obj; problems: string[] } {
   const c = new Checker(repair);
   const value = c.strings(structuredClone(payload), "") as Obj;
-  if (surface === "modal") {
+  if (surface === "home") {
+    // The App Home tab (views.publish): no title or buttons of its own, up to 100 blocks.
+    if (value.type !== "home") c.report("type", "not a home view");
+    c.optionalString(value, "callback_id", "", LIMITS.id);
+    c.blocks(value, "blocks", LIMITS.modalBlocks);
+    if (!Array.isArray(value.blocks) || value.blocks.length === 0) {
+      c.report("blocks", "a home view needs at least one block");
+      if (repair) value.blocks = [{ type: "section", text: { type: "mrkdwn", text: "Nothing to show right now." } }];
+    }
+  } else if (surface === "modal") {
     if (value.type !== "modal") c.report("type", "not a modal");
     if (!c.text(value.title, "title", LIMITS.modalTitle, true) && repair) value.title = plainText("Kudos");
     c.optionalText(value, "submit", "", LIMITS.modalButton, true);
@@ -412,6 +421,11 @@ export function guardBlockKit<T extends Obj>(payload: T, surface: BlockKitSurfac
 /** A message for Slack (`{text, blocks?}` plus anything else), checked. */
 export function guardMessage<T extends { text: string; blocks?: Block[] }>(message: T, where: string): T {
   return guardBlockKit(message as unknown as Obj, "message", where) as unknown as T;
+}
+
+/** An App Home view, checked. */
+export function guardHomeView(view: Block, where: string): Block {
+  return guardBlockKit(view, "home", where);
 }
 
 /** A modal view, checked. */

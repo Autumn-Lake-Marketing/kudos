@@ -4,7 +4,7 @@
  * things again and is the source of truth; nothing here is trusted from the browser.
  *
  * Points for an amount: ceil(amount / settings.dollarsPerPoint), in whole points, rounded up, so
- * a $20 card at $0.10 a point is 200 points and $20.05 is 201. The sum is done in integers (cents
+ * a $20 card at 10 points = $1 is 200 points and $20.05 is 201. The sum is done in integers (cents
  * and ten-thousandths of a dollar, the rate's precision), so 20 / 0.1 never becomes 200.0000001.
  */
 import type { Prize, PrizeQuestion, RedemptionAnswer } from "@/lib/domain/types";
@@ -59,7 +59,7 @@ function rateUnits(dollarsPerPoint: number): number | null {
 export function pointsForAmount(cents: number, dollarsPerPoint: number): number | null {
   const rate = rateUnits(dollarsPerPoint);
   if (rate === null || !Number.isInteger(cents) || cents <= 0) return null;
-  // cents / 100 dollars ÷ (rate / 10,000 dollars a point) = cents × 100 / rate points.
+  // cents / 100 dollars ÷ (rate / 10,000 dollars per point) = cents × 100 / rate points.
   return Math.ceil((cents * 100) / rate);
 }
 
@@ -76,6 +76,22 @@ export function centsForPoints(points: number, dollarsPerPoint: number): number 
 /** The point value with its own precision (at least 2 decimals, up to 4): "$0.10", "$0.025". */
 export function rateText(dollarsPerPoint: number): string {
   return `$${dollarsPerPoint.toFixed(4).replace(/0{1,2}$/, "")}`;
+}
+
+/**
+ * The point value as people read it: "10 points = $1" (from settings.dollarsPerPoint: $0.05 is
+ * "20 points = $1", $1 is "1 point = $1"). A rate that doesn't make a whole number of points per
+ * dollar keeps the per-point form: "1 point = $0.0333", "1 point = $2.00". Worked out in the
+ * rate's own units (ten-thousandths of a dollar), so 1 / 0.1 never drifts. Null: no point value.
+ */
+export function rateRuleText(dollarsPerPoint: number): string | null {
+  const rate = rateUnits(dollarsPerPoint);
+  if (rate === null) return null;
+  if (10_000 % rate === 0) {
+    const perDollar = 10_000 / rate;
+    return `${perDollar.toLocaleString("en-US")} ${perDollar === 1 ? "point" : "points"} = $1`;
+  }
+  return `1 point = ${rateText(dollarsPerPoint)}`;
 }
 
 /** "$5.00", "$1,500.00": dollars and cents with thousands separators. */
@@ -144,10 +160,10 @@ export function amountProblem(prize: Pick<Prize, "type" | "amountMode" | "amount
   return null;
 }
 
-/** "Between $5 and $100. Each point is worth $0.10." */
+/** "Between $5 and $100. 10 points = $1." */
 export function amountHint(range: { minCents: number; maxCents: number }, dollarsPerPoint: number): string {
-  // The rate's own precision (up to 4 decimals, at least 2): $0.025 stays $0.025.
-  const rate = dollarsPerPoint > 0 ? ` Each point is worth ${rateText(dollarsPerPoint)}.` : "";
+  const rule = rateRuleText(dollarsPerPoint);
+  const rate = rule ? ` ${rule}.` : "";
   return `Between ${amountLabel(range.minCents)} and ${amountLabel(range.maxCents)}.${rate}`;
 }
 

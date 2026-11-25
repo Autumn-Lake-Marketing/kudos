@@ -27,6 +27,6 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Skip static assets and the machine-to-machine endpoints (Slack, cron).
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|api/slack|api/cron).*)"],
+  // Skip static assets and the machine-to-machine endpoints (Slack, cron, the card pictures Slack fetches).
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|api/slack|api/cron|api/cards).*)"],
 };

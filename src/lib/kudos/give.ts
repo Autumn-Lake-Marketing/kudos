@@ -1,9 +1,12 @@
 import { appTimezone } from "@/lib/config";
 import { PointsRuleError, type KudosStore, type SavedKudos } from "@/lib/data/store";
-import type { Kudos, KudosSource, Person } from "@/lib/domain/types";
+import type { Kudos, KudosSource, KudosType, Person } from "@/lib/domain/types";
+import { isAdminEmail } from "@/lib/auth/allowlist";
+import { cardImageUrl } from "@/lib/kudos/card";
+import { canUseType } from "@/lib/kudos/types";
 import { ensurePeople, outsider, workspaceOrUnknown } from "@/lib/people/sync";
 import type { AllowancePeriod } from "@/lib/domain/types";
-import { countedGiving, effectiveGiving } from "@/lib/points/giving";
+import { countedGiving, countedRole, effectiveGiving, hasAdminRole } from "@/lib/points/giving";
 import { checkGive, isPresetAmount, notAnOptionText } from "@/lib/points/math";
 import { givingAllowance } from "@/lib/points/service";
 import { kudosCard, kudosDm } from "@/lib/slack/cards";
@@ -31,9 +34,12 @@ export interface KudosDraft {
   typedPoints?: boolean;
   /** The Slack request this came from (view id / trigger id): saving it twice makes one kudos. */
   slackRequestKey?: string | null;
+  /** The kudos card picked in the form (checked again here and in the database). */
+  typeId?: string | null;
 }
 
-export type DraftField = "recipients" | "message" | "points";
+/** `card_type`: the form's Type dropdown (CARD_TYPE_BLOCK_ID). */
+export type DraftField = "recipients" | "message" | "points" | "card_type";
 
 export interface PreparedKudos {
   draft: KudosDraft;
@@ -56,7 +62,18 @@ export interface PreparedKudos {
   pointsDropped: boolean;
   /** Why: admin-only point giving is on and they're a member (otherwise their switch is off). */
   pointsDroppedAdminsOnly: boolean;
+  /** The card it's posted as (null = plain kudos, or the card couldn't be set). */
+  cardType?: KudosType | null;
 }
+
+/** Can this teammate use admins-only cards? An owner (allowlist), or their counted admin / super admin role. */
+export async function isKudosAdminPerson(store: Pick<KudosStore, "getPersonGiving">, person: Person): Promise<boolean> {
+  if (!person.isActive || person.isBot || person.isGuest) return false;
+  if (person.email && isAdminEmail(person.email)) return true;
+  return hasAdminRole(countedRole(person, await store.getPersonGiving(person.id)));
+}
+
+export const CARD_NOT_ALLOWED_TEXT = "You can't use that card. Pick another one, or send it without a card.";
 
 export const GIVER_OUTSIDER_MESSAGE =
   "Kudos are for teammates in this workspace, so guests and people from other organizations can't send them here.";
@@ -153,8 +170,18 @@ export async function prepareKudos(deps: KudosDeps, draft: KudosDraft): Promise<
     remainingAfter = giving.unlimited ? null : allowance.remaining - totalPoints;
   }
 
+  // The card: re-checked here from the store (never what the form offered). A forged id, an
+  // inactive card or an admins-only card from a member is refused and nothing is saved.
+  let cardType: KudosType | null = null;
+  if (draft.typeId) {
+    const type = await deps.store.getKudosType(draft.typeId);
+    if (!type || !canUseType(type, await isKudosAdminPerson(deps.store, giver))) return fail("card_type", CARD_NOT_ALLOWED_TEXT);
+    cardType = type;
+  }
+
   return {
     ok: true,
+    cardType,
     draft: { ...draft, message, recipientSlackIds },
     giver,
     recipients,
@@ -180,11 +207,29 @@ const TEMPLATE_GONE = /kudos_value_id_fkey/;
  * done again without the link, with the same request key.
  */
 export async function saveKudos(deps: KudosDeps, prepared: PreparedKudos): Promise<SavedKudos> {
+  let saved: SavedKudos;
   try {
-    return await saveWithTemplate(deps, prepared, prepared.templateId);
+    saved = await saveWithTemplate(deps, prepared, prepared.templateId);
   } catch (error) {
-    if (prepared.templateId && error instanceof Error && TEMPLATE_GONE.test(error.message)) return saveWithTemplate(deps, prepared, null);
-    throw error;
+    if (prepared.templateId && error instanceof Error && TEMPLATE_GONE.test(error.message)) saved = await saveWithTemplate(deps, prepared, null);
+    else throw error;
+  }
+  return attachCard(deps, prepared, saved);
+}
+
+/**
+ * Sets the card on a newly saved kudos (kudos_set_type() checks the giver may use it again). If
+ * that fails, the kudos is already saved, so it goes out as a plain kudos instead.
+ */
+async function attachCard(deps: KudosDeps, prepared: PreparedKudos, saved: SavedKudos): Promise<SavedKudos> {
+  if (!prepared.cardType || !saved.created) return saved;
+  try {
+    await deps.store.setKudosType({ kudosId: saved.id, typeId: prepared.cardType.id, giverId: prepared.giver.id });
+    return { ...saved, typeId: prepared.cardType.id };
+  } catch (error) {
+    console.error("kudos card not set; posting a plain kudos", saved.id, error instanceof Error ? error.message : typeof error);
+    prepared.cardType = null;
+    return saved;
   }
 }
 
@@ -231,8 +276,19 @@ export async function announceKudos(deps: KudosDeps, prepared: PreparedKudos, ku
     contextPermalink: kudos.contextPermalink,
   };
 
+  // With a card: the picture (from the card route at the site's public URL) and a "Give Kudos"
+  // button under the usual text. No public URL, or Slack refusing the image: today's plain card.
+  const image = prepared.cardType ? cardImageUrl(kudos) : null;
+  const card = prepared.cardType && image ? { title: prepared.cardType.title, imageUrl: image } : null;
   try {
-    const posted = await deps.slack.postMessage({ channel: prepared.channelId, ...kudosCard(cardInput) });
+    let posted: { channel: string; ts: string };
+    try {
+      posted = await deps.slack.postMessage({ channel: prepared.channelId, ...kudosCard({ ...cardInput, card }) });
+    } catch (error) {
+      if (!card) throw error;
+      console.error("kudos card image refused; posting the plain card", kudos.id, error instanceof Error ? error.message : typeof error);
+      posted = await deps.slack.postMessage({ channel: prepared.channelId, ...kudosCard(cardInput) });
+    }
     result.cardTs = posted.ts;
     await deps.store.setKudosSlackMessage(kudos.id, posted.channel, posted.ts);
     result.cardPermalink = await deps.slack.getPermalink(posted.channel, posted.ts);
