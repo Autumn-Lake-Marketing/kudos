@@ -76,4 +76,15 @@ describe("slack/manifest.yml", () => {
     expect(manifest).toMatch(/- team_join/);
     expect(manifest).toMatch(/- user_change/);
   });
+
+  it("turns on the Home tab and its app_home_opened event (round 1), with no new scope", () => {
+    expect(manifest).toMatch(/app_home:\n\s+home_tab_enabled: true/);
+    expect(manifest).toMatch(/bot_events:\n(?:\s+- \w+[^\n]*\n)*\s+- app_home_opened/);
+    expect(manifest).not.toMatch(/home_tab_enabled: false/);
+    // views.publish needs no scope beyond what the app has: the bot scopes are unchanged.
+    const bot = /\n    bot:\n([\s\S]*?)\nsettings:/.exec(manifest)![1]!;
+    expect([...bot.matchAll(/- ([a-z:.]+)/g)].map((m) => m[1])).toEqual(["commands", "chat:write", "chat:write.public", "im:write", "users:read", "users:read.email", "channels:read"]);
+    const events = /bot_events:\n([\s\S]*?)\n  interactivity:/.exec(manifest)![1]!;
+    expect([...events.matchAll(/- ([a-z_]+)/g)].map((m) => m[1])).toEqual(["team_join", "user_change", "app_home_opened"]);
+  });
 });

@@ -12,10 +12,11 @@ display_information:
     Each kudos is posted as a card in the kudos channel and sent to the people recognized.
     Kudos can carry points from a monthly allowance, which teammates spend in the prize shop
     (/kudos-balance and /kudos-prizes). Kudos also posts a weekly recognition recap and celebrates
-    birthdays and work anniversaries. /kudos-help lists everything you can do.
+    birthdays and work anniversaries. The Home tab has buttons to give kudos and your points.
+    /kudos-help lists everything you can do.
 features:
   app_home:
-    home_tab_enabled: false
+    home_tab_enabled: true # the Home tab: give kudos, your points, links (app_home_opened below)
     messages_tab_enabled: true
     messages_tab_read_only_enabled: true
   bot_user:
@@ -61,6 +62,7 @@ settings:
     bot_events:
       - team_join # new teammate -> add to people
       - user_change # profile change / deactivation -> update people
+      - app_home_opened # someone opened the Home tab -> publish it (views.publish needs no new scope)
   interactivity:
     is_enabled: true
     request_url: https://YOUR-APP.vercel.app/api/slack/interactions

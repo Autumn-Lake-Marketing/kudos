@@ -1,3 +1,5 @@
+import { giveAllModal, publishHome, submitGiveAll } from "./home";
+import { GIVE_ALL_ACTION_ID, GIVE_ALL_CALLBACK_ID, HOME_HELP_ACTION_ID, HOME_LINK_ACTION_ID } from "./ids";
 import { isKudosAdminPerson } from "@/lib/kudos/give";
 import { usableTypes } from "@/lib/kudos/types";
 import { GIVE_KUDOS_ACTION_ID } from "./ids";
@@ -477,6 +479,26 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
     return ack();
   }
 
+  // The App Home tab: a shout-out to the whole team, Help, and URL buttons (Slack opens the link).
+  if (payload.type === "block_actions" && !payload.view?.callback_id && userId) {
+    const actionId = payload.actions?.[0]?.action_id ?? "";
+    if (actionId === GIVE_ALL_ACTION_ID) {
+      if (payload.trigger_id) await deps.slack.openView(payload.trigger_id, giveAllModal());
+      return ack();
+    }
+    if (actionId === HOME_HELP_ACTION_ID) {
+      const audience = await helpAudience(deps, userId, await deps.store.getSettings());
+      if (payload.trigger_id) {
+        await deps.slack.openView(payload.trigger_id, { type: "modal", title: { type: "plain_text", text: "Kudos help", emoji: true }, close: { type: "plain_text", text: "Close", emoji: true }, blocks: [{ type: "section", text: { type: "mrkdwn", text: helpText(audience) } }] });
+      }
+      return ack();
+    }
+    if (actionId.startsWith(HOME_LINK_ACTION_ID)) return ack();
+  }
+  if (payload.type === "view_submission" && payload.view?.callback_id === GIVE_ALL_CALLBACK_ID && userId) {
+    return submitGiveAll(deps, userId, payload.view as Parameters<typeof submitGiveAll>[2]);
+  }
+
   // "Give Kudos" on a posted kudos card (or the App Home): the give form, empty.
   if (payload.type === "block_actions" && payload.actions?.[0]?.action_id === GIVE_KUDOS_ACTION_ID && userId) {
     await openGiveForm(deps, userId, payload.trigger_id ?? "");
@@ -597,7 +619,8 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
 interface EventPayload {
   type?: string;
   event_id?: string;
-  event?: { type?: string; user?: SlackUser };
+  /** user: a profile for team_join / user_change, a user id for app_home_opened. */
+  event?: { type?: string; user?: SlackUser | string; tab?: string };
 }
 
 /**
@@ -608,7 +631,16 @@ interface EventPayload {
 export async function handleEvent(deps: SlackHandlerDeps, body: EventPayload): Promise<void> {
   const event = body.event;
   if (body.type !== "event_callback" || !event?.user) return;
+  // Someone opened Kudos's Home tab: publish it for them (after Slack is answered).
+  if (event.type === "app_home_opened") {
+    if (event.tab !== "home" || typeof event.user !== "string") return;
+    if (body.event_id && !(await deps.store.claimSlackEvent(body.event_id))) return;
+    const userId = event.user;
+    deps.defer(() => publishHome(deps, userId));
+    return;
+  }
   if (event.type !== "team_join" && event.type !== "user_change") return;
+  if (typeof event.user === "string") return;
   if (body.event_id && !(await deps.store.claimSlackEvent(body.event_id))) return;
   const user = event.user;
   if (slackUserToPerson(user).isBot) return;

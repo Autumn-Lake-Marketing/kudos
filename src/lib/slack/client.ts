@@ -1,4 +1,4 @@
-import { guardMessage, guardView } from "./blockkit";
+import { guardHomeView, guardMessage, guardView } from "./blockkit";
 
 /** Block Kit JSON. Kept loose on purpose; builders in cards.ts / views.ts produce it. */
 export type Block = Record<string, unknown>;
@@ -46,6 +46,8 @@ export interface SlackClient {
    * modal changed since, Slack refuses with `hash_conflict` (a SlackApiError).
    */
   updateView(update: { viewId: string; hash?: string; view: Block }): Promise<void>;
+  /** Publish someone's App Home tab (views.publish). */
+  publishHome(userId: string, view: Block): Promise<void>;
   getPermalink(channel: string, messageTs: string): Promise<string | null>;
   getUser(userId: string): Promise<SlackUser | null>;
   listUsers(): Promise<SlackUser[]>;
@@ -142,6 +144,10 @@ export class WebSlackClient implements SlackClient {
 
   async updateView({ viewId, hash, view }: { viewId: string; hash?: string; view: Block }) {
     await this.call("views.update", { view_id: viewId, ...(hash ? { hash } : {}), view: guardView(view, "views.update") });
+  }
+
+  async publishHome(userId: string, view: Block) {
+    await this.call("views.publish", { user_id: userId, view: guardHomeView(view, "views.publish") });
   }
 
   async getPermalink(channel: string, messageTs: string) {

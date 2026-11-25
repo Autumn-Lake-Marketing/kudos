@@ -1,4 +1,4 @@
-import { guardMessage, guardView } from "./blockkit";
+import { guardHomeView, guardMessage, guardView } from "./blockkit";
 import { SlackApiError, type Block, type RespondMessage, type SlackChannel, type SlackClient, type SlackMessage, type SlackUser } from "./client";
 
 /**
@@ -10,6 +10,8 @@ export class FakeSlackClient implements SlackClient {
   readonly posted: (SlackMessage & { ts: string })[] = [];
   readonly openedViews: { triggerId: string; view: Block }[] = [];
   readonly updatedViews: { viewId: string; hash?: string; view: Block }[] = [];
+  /** views.publish calls (App Home), in order. */
+  readonly publishedHomes: { userId: string; view: Block }[] = [];
   /** Make views.update fail with this Slack error code (e.g. "hash_conflict"). */
   failUpdatesWith: string | null = null;
   /** views.update with one of these hashes fails with hash_conflict (the form changed since); without a hash it goes through. */
@@ -56,6 +58,10 @@ export class FakeSlackClient implements SlackClient {
     if (this.failUpdatesWith) throw new SlackApiError("views.update", this.failUpdatesWith);
     if (update.hash !== undefined && this.staleHashes.has(update.hash)) throw new SlackApiError("views.update", "hash_conflict");
     this.updatedViews.push(update);
+  }
+
+  async publishHome(userId: string, view: Block) {
+    this.publishedHomes.push({ userId, view: guardHomeView(view, "views.publish") });
   }
 
   async getPermalink(channel: string, messageTs: string) {
