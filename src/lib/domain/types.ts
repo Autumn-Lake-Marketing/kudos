@@ -336,6 +336,35 @@ export interface PriceReview {
   decidedBy: string | null;
 }
 
+/**
+ * A gift an admin sends straight to a teammate (no points). awaiting_address: the recipient was
+ * asked in Slack to confirm where to ship it; then to_order → ordered → shipped → delivered, or
+ * cancelled before it's ordered. Admins only.
+ */
+export type DirectGiftStatus = "awaiting_address" | "to_order" | "ordered" | "shipped" | "delivered" | "cancelled";
+
+export interface DirectGift {
+  id: string;
+  personId: string;
+  prizeId: string;
+  prizeName: string;
+  status: DirectGiftStatus;
+  /** The sending admin's email. */
+  sentBy: string;
+  sentByPersonId: string | null;
+  note: string | null;
+  shipping: ShippingAddress | null;
+  trackingUrl: string | null;
+  trackingNumber: string | null;
+  trackingCarrier: string | null;
+  createdAt: Date;
+  addressConfirmedAt: Date | null;
+  orderedAt: Date | null;
+  shippedAt: Date | null;
+  deliveredAt: Date | null;
+  cancelledAt: Date | null;
+}
+
 /** What we ordered for a premium gift request or a direct gift (admins only). */
 export interface GiftOrder {
   id: string;

@@ -20,6 +20,8 @@ import type {
   RedemptionAnswer,
   RedemptionStatus,
   AmountMode,
+  DirectGift,
+  DirectGiftStatus,
   GiftOrder,
   PriceCheck,
   PriceReview,
@@ -409,6 +411,20 @@ export interface ShipGiftInput {
   actor: string;
 }
 
+/** An admin's direct gift (kudos_create_direct_gift()): no points; with an address, or the recipient confirms it in Slack. */
+export interface DirectGiftInput {
+  personId: string;
+  prizeId: string;
+  /** Null: DM them to confirm their address. */
+  shipping: ShippingAddress | null;
+  note: string | null;
+  /** Admin email. */
+  actor: string;
+  actorPersonId: string | null;
+  /** The form's one-time key (the same key again returns the first gift). */
+  requestKey: string;
+}
+
 /**
  * Everything the app reads and writes. Implemented by SupabaseStore (production) and
  * MemoryStore (tests and local demo mode).
@@ -586,9 +602,22 @@ export interface KudosStore {
   /** Accept (the gift gets the new points) or dismiss a waiting review; decided = false if it was no longer waiting. */
   decidePriceReview(input: { reviewId: string; accept: boolean; actor: string }): Promise<{ decided: boolean; review: PriceReview }>;
   /** Order details (admins). */
-  listGiftOrders(query?: { redemptionIds?: string[] }): Promise<GiftOrder[]>;
+  listGiftOrders(query?: { redemptionIds?: string[]; directGiftIds?: string[] }): Promise<GiftOrder[]>;
   /** Saves the order number and what we paid; an approved request becomes ordered (its one spend). */
   recordGiftOrder(input: GiftOrderInput): Promise<{ ordered: boolean; redemption: Redemption; order: GiftOrder }>;
   /** Saves tracking; an ordered request becomes shipped (shipped = true only for that move). */
   shipGift(input: ShipGiftInput): Promise<{ shipped: boolean; redemption: Redemption }>;
+
+  // Direct gifts (admins only; no points, never a ledger entry). Writes go through the service-role
+  // functions after assertAdmin(), or (the address) after Slack's signature check for the recipient.
+  /** Newest first. */
+  listDirectGifts(query?: { statuses?: DirectGiftStatus[]; ids?: string[] }): Promise<DirectGift[]>;
+  getDirectGift(id: string): Promise<DirectGift | null>;
+  createDirectGift(input: DirectGiftInput): Promise<{ created: boolean; gift: DirectGift }>;
+  /** The recipient's address; confirmed = false once it's past waiting to be ordered. */
+  confirmDirectGiftAddress(input: { giftId: string; personId: string; shipping: ShippingAddress }): Promise<{ confirmed: boolean; gift: DirectGift }>;
+  recordDirectGiftOrder(input: { giftId: string; orderNumber: string; actualPaidCents: number; actor: string }): Promise<{ ordered: boolean; gift: DirectGift; order: GiftOrder }>;
+  shipDirectGift(input: { giftId: string; trackingUrl: string | null; trackingNumber: string | null; trackingCarrier: string | null; actor: string }): Promise<{ shipped: boolean; gift: DirectGift }>;
+  /** Delivered (from ordered or shipped) or cancelled (before it's ordered). */
+  finishDirectGift(input: { giftId: string; to: "delivered" | "cancelled"; actor: string }): Promise<{ changed: boolean; gift: DirectGift }>;
 }

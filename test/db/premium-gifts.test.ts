@@ -58,8 +58,9 @@ describe("premium gifts migration (static)", () => {
     expect(sql).not.toMatch(/update\s+public\.points_ledger/i);
   });
 
-  it("revokes anon from every admin-only table", () => {
-    for (const t of PREMIUM_ADMIN_TABLES) expect(sql).toMatch(new RegExp(`revoke\\s+all\\s+on\\s+table\\s+public\\.${t}\\s+from\\s+anon`, "i"));
+  it("revokes anon from every admin-only table (in the round 1 migrations)", () => {
+    const round1 = MIGRATIONS.filter((m) => m.file.startsWith("20261125")).map((m) => stripComments(m.sql)).join("\n");
+    for (const t of PREMIUM_ADMIN_TABLES) expect(round1).toMatch(new RegExp(`revoke\\s+all\\s+on\\s+table\\s+public\\.${t}\\s+from\\s+anon`, "i"));
   });
 });
 

@@ -6,8 +6,9 @@ import { assertAdmin, assertSuperAdmin } from "@/lib/auth/guards";
 import { appTimezone } from "@/lib/config";
 import { getAdminDeps, getNotificationSlack, getPointsWriter } from "@/lib/data";
 import { PointsRuleError, type KudosStore } from "@/lib/data/store";
-import type { Redemption } from "@/lib/domain/types";
-import { parseTrackingUrl } from "@/lib/points/catalogue";
+import type { DirectGift, Redemption, ShippingAddress } from "@/lib/domain/types";
+import { parseShipping, parseTrackingUrl, SHIPPING_FIELDS } from "@/lib/points/catalogue";
+import { directGiftDm, directGiftStatusDm, dmDirectGift } from "@/lib/slack/direct-gift";
 import { isStockStatus, parseCents, parseMarkup, parseSaleEnd, premiumPoints } from "@/lib/points/premium";
 import { notifyRequester, refreshAdminMessages } from "@/lib/redemptions/notify";
 import type { ActionResult } from "../actions";
@@ -240,6 +241,21 @@ function revalidateOrder(id: string) {
   for (const path of ["/admin/redemptions", `/admin/redemptions/${id}`, `/redemptions/${id}`, "/redemptions", "/rewards/history"]) revalidatePath(path);
 }
 
+/** A direct gift's DM to its recipient, after the response (no points, so nothing else to refresh). */
+function followUpGift(writer: KudosStore, gift: DirectGift, message: { text: string; blocks: unknown[] } | null) {
+  const slack = getNotificationSlack();
+  if (!slack || !message) return;
+  after(async () => {
+    try {
+      await dmDirectGift(slack, await writer.getPerson(gift.personId), message as Parameters<typeof dmDirectGift>[2]);
+    } catch (error) {
+      console.error("direct gift DM failed", gift.id, error instanceof Error ? error.name : typeof error);
+    }
+  });
+}
+
+const isDirect = (formData: FormData) => text(formData, "kind") === "direct";
+
 /** Placed the order: the order number and what we paid. An approved request becomes ordered (its points are spent). */
 export async function recordOrderAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
   const admin = await assertAdmin();
@@ -248,6 +264,17 @@ export async function recordOrderAction(_prev: ActionResult, formData: FormData)
   if (!orderNumber || orderNumber.length > 120) return { ok: false, message: "Enter the order number (up to 120 characters)." };
   const paid = parseCents(text(formData, "actualPaid"), { allowZero: true });
   if (paid === null) return { ok: false, message: "Enter what you paid, like 37.45 (tax and shipping in)." };
+  if (isDirect(formData)) {
+    try {
+      const writer = await getPointsWriter();
+      const done = await writer.recordDirectGiftOrder({ giftId: id, orderNumber, actualPaidCents: paid, actor: admin.email });
+      if (done.ordered) followUpGift(writer, done.gift, directGiftStatusDm(done.gift));
+      revalidateGifts();
+      return { ok: true, message: done.ordered ? "Ordered. They'll get a Slack DM. No points were spent (it's a direct gift)." : "Order details updated." };
+    } catch (error) {
+      return { ok: false, message: errorMessage(error) };
+    }
+  }
   let done;
   try {
     const writer = await getPointsWriter();
@@ -269,6 +296,17 @@ export async function shipOrderAction(_prev: ActionResult, formData: FormData): 
   const number = optional(formData, "trackingNumber", 120);
   const carrier = optional(formData, "trackingCarrier", 60);
   if (!tracking.url && !number) return { ok: false, message: "Add a tracking link or a tracking number." };
+  if (isDirect(formData)) {
+    try {
+      const writer = await getPointsWriter();
+      const done = await writer.shipDirectGift({ giftId: id, trackingUrl: tracking.url, trackingNumber: number, trackingCarrier: carrier, actor: admin.email });
+      if (done.shipped) followUpGift(writer, done.gift, directGiftStatusDm(done.gift));
+      revalidateGifts();
+      return { ok: true, message: done.shipped ? "Marked shipped. They'll get a Slack DM with the tracking." : "Tracking updated." };
+    } catch (error) {
+      return { ok: false, message: errorMessage(error) };
+    }
+  }
   let done;
   try {
     const writer = await getPointsWriter();
@@ -285,6 +323,17 @@ export async function shipOrderAction(_prev: ActionResult, formData: FormData): 
 export async function deliveredOrderAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
   const admin = await assertAdmin();
   const id = text(formData, "id");
+  if (isDirect(formData)) {
+    try {
+      const writer = await getPointsWriter();
+      const done = await writer.finishDirectGift({ giftId: id, to: "delivered", actor: admin.email });
+      if (done.changed) followUpGift(writer, done.gift, directGiftStatusDm(done.gift));
+      revalidateGifts();
+      return { ok: true, message: "Marked delivered." };
+    } catch (error) {
+      return { ok: false, message: errorMessage(error) };
+    }
+  }
   let r: Redemption;
   try {
     const writer = await getPointsWriter();
@@ -295,4 +344,66 @@ export async function deliveredOrderAction(_prev: ActionResult, formData: FormDa
   }
   revalidateOrder(id);
   return { ok: true, message: "Marked delivered." };
+}
+
+// ---------------------------------------------------------------------------
+// Direct gifts (no points)
+// ---------------------------------------------------------------------------
+
+function revalidateGifts() {
+  revalidateShelf();
+  revalidatePath("/admin/rewards/direct-gifts");
+}
+
+const REQUEST_KEY = /^[A-Za-z0-9-]{16,64}$/;
+
+/**
+ * Send a premium gift (or apparel) to a teammate with no points spent. The admin enters the
+ * address, or the recipient gets a Slack DM with "Confirm shipping address" and the gift waits in
+ * the Order queue until they do. The form's one-time key makes a double click one gift.
+ */
+export async function sendDirectGiftAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  const admin = await assertAdmin();
+  const requestKey = text(formData, "requestKey");
+  if (!REQUEST_KEY.test(requestKey)) return { ok: false, message: "This form is out of date. Reload the page and try again." };
+  const personId = text(formData, "personId");
+  const prizeId = text(formData, "prizeId");
+  if (!personId) return { ok: false, message: "Pick who it's for." };
+  if (!prizeId) return { ok: false, message: "Pick the gift." };
+  let shipping: ShippingAddress | null = null;
+  if (text(formData, "addressMode") === "enter") {
+    const parsed = parseShipping(Object.fromEntries(SHIPPING_FIELDS.map((f) => [f.key, text(formData, f.key)])));
+    if (!parsed.ok) return { ok: false, message: parsed.message };
+    shipping = parsed.address;
+  }
+  let done;
+  try {
+    const writer = await getPointsWriter();
+    const me = await writer.getPersonByEmail(admin.email);
+    done = await writer.createDirectGift({ personId, prizeId, shipping, note: optional(formData, "note", 500), actor: admin.email, actorPersonId: me?.id ?? null, requestKey });
+    if (done.created) followUpGift(writer, done.gift, directGiftDm(done.gift, me));
+  } catch (error) {
+    return { ok: false, message: errorMessage(error) };
+  }
+  revalidateGifts();
+  if (!done.created) return { ok: true, message: "Already sent: this form went through before, so nothing changed." };
+  return {
+    ok: true,
+    message:
+      done.gift.status === "awaiting_address"
+        ? "Sent. They'll get a Slack DM to confirm their shipping address; it waits in the Order queue until they do."
+        : "Sent. It's in the Order queue, ready to order. They'll get a Slack DM.",
+  };
+}
+
+/** Cancel a direct gift before it's ordered. */
+export async function cancelDirectGiftAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  const admin = await assertAdmin();
+  try {
+    const done = await (await getPointsWriter()).finishDirectGift({ giftId: text(formData, "id"), to: "cancelled", actor: admin.email });
+    revalidateGifts();
+    return { ok: true, message: done.changed ? "Cancelled." : "It was already cancelled." };
+  } catch (error) {
+    return { ok: false, message: errorMessage(error) };
+  }
 }

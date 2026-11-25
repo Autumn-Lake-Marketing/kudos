@@ -14,6 +14,8 @@ import type {
   PrizeImage,
   Redemption,
   Settings,
+  DirectGift,
+  DirectGiftStatus,
   GiftOrder,
   PriceCheck,
   PriceReview,
@@ -67,6 +69,7 @@ import {
   type PriceCheckResult,
   type PrizeSourcingInput,
   type ShipGiftInput,
+  type DirectGiftInput,
 } from "./store";
 
 const DEFAULT_SETTINGS: Settings = {
@@ -149,6 +152,8 @@ export class MemoryStore implements KudosStore {
   priceReviews: PriceReview[] = [];
   /** Order details (gift_orders). */
   giftOrders: GiftOrder[] = [];
+  /** Gifts admins sent with no points (direct_gifts). */
+  directGifts: (DirectGift & { requestKey?: string })[] = [];
   /** Clock for ledger and redemption timestamps (tests can pin it). */
   now: () => Date = () => new Date();
 
@@ -1227,9 +1232,10 @@ export class MemoryStore implements KudosStore {
     return { decided: true, review: clone(review) };
   }
 
-  async listGiftOrders(query: { redemptionIds?: string[] } = {}) {
+  async listGiftOrders(query: { redemptionIds?: string[]; directGiftIds?: string[] } = {}) {
     return this.giftOrders
       .filter((o) => !query.redemptionIds || (o.redemptionId !== null && query.redemptionIds.includes(o.redemptionId)))
+      .filter((o) => !query.directGiftIds || (o.directGiftId !== null && query.directGiftIds.includes(o.directGiftId)))
       .sort((a, b) => b.orderedAt.getTime() - a.orderedAt.getTime())
       .map(clone);
   }
@@ -1284,6 +1290,146 @@ export class MemoryStore implements KudosStore {
     return { shipped, redemption: clone(r) };
   }
 
+
+  // ---------------------------------------------------------------------------
+  // Direct gifts (mirror kudos_create_direct_gift / kudos_confirm_direct_gift_address /
+  // kudos_record_direct_gift_order / kudos_ship_direct_gift / kudos_finish_direct_gift)
+  // ---------------------------------------------------------------------------
+
+  async listDirectGifts(query: { statuses?: DirectGiftStatus[]; ids?: string[] } = {}) {
+    return this.directGifts
+      .filter((g) => !query.statuses || query.statuses.includes(g.status))
+      .filter((g) => !query.ids || query.ids.includes(g.id))
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+      .map(publicGift);
+  }
+
+  async getDirectGift(id: string) {
+    const g = this.directGifts.find((x) => x.id === id);
+    return g ? publicGift(g) : null;
+  }
+
+  async createDirectGift(input: DirectGiftInput) {
+    const actor = input.actor?.trim();
+    if (!actor) throw new PointsRuleError("Who is sending it is required");
+    if (!POINTS_REQUEST_KEY.test(input.requestKey ?? "")) throw new PointsRuleError("This form is out of date. Reload the page and try again");
+    const ship = input.shipping ? cleanAddress(input.shipping) : null;
+    if (input.shipping && !ship) throw new PointsRuleError("Fill in the whole address (name, street, city, postal code, country and phone), or ask them in Slack");
+    const person = this.people.find((p) => p.id === input.personId && p.isActive && !p.isBot && !p.isGuest);
+    if (!person) throw new PointsRuleError("Gifts go to active teammates only");
+    const repeat = this.directGifts.find((g) => g.requestKey === input.requestKey);
+    if (repeat) return { created: false, gift: clone(repeat) };
+    const prize = this.prizes.find((p) => p.id === input.prizeId);
+    if (!prize || prize.isArchived) throw new PointsRuleError("That gift doesn't exist anymore");
+    if (prize.type !== "premium_gift" && prize.type !== "apparel") throw new PointsRuleError("Direct gifts are premium gifts or apparel (things we ship)");
+    const gift: DirectGift & { requestKey: string } = {
+      id: newId(),
+      personId: person.id,
+      prizeId: prize.id,
+      prizeName: prize.name,
+      status: ship ? "to_order" : "awaiting_address",
+      sentBy: actor.slice(0, 320),
+      sentByPersonId: input.actorPersonId,
+      note: input.note?.trim().slice(0, 500) || null,
+      shipping: ship,
+      trackingUrl: null,
+      trackingNumber: null,
+      trackingCarrier: null,
+      createdAt: this.now(),
+      addressConfirmedAt: ship ? this.now() : null,
+      orderedAt: null,
+      shippedAt: null,
+      deliveredAt: null,
+      cancelledAt: null,
+      requestKey: input.requestKey,
+    };
+    this.directGifts.push(gift);
+    return { created: true, gift: publicGift(gift) };
+  }
+
+  async confirmDirectGiftAddress(input: { giftId: string; personId: string; shipping: DirectGift["shipping"] & object }) {
+    const g = this.directGifts.find((x) => x.id === input.giftId);
+    if (!g || g.personId !== input.personId) throw new PointsRuleError("Only the person it's for can confirm the address");
+    if (g.status !== "awaiting_address" && g.status !== "to_order") return { confirmed: false, gift: publicGift(g) };
+    const ship = cleanAddress(input.shipping);
+    if (!ship) throw new PointsRuleError("Fill in the whole address (name, street, city, postal code, country and phone)");
+    g.shipping = ship;
+    g.status = "to_order";
+    g.addressConfirmedAt = this.now();
+    return { confirmed: true, gift: publicGift(g) };
+  }
+
+  async recordDirectGiftOrder(input: { giftId: string; orderNumber: string; actualPaidCents: number; actor: string }) {
+    const actor = input.actor?.trim();
+    if (!actor) throw new PointsRuleError("Who placed the order is required");
+    const number = input.orderNumber?.trim();
+    if (!number || number.length > 120) throw new PointsRuleError("Enter the order number (up to 120 characters)");
+    if (!Number.isInteger(input.actualPaidCents) || input.actualPaidCents < 0 || input.actualPaidCents > 100_000_000) throw new PointsRuleError("Enter what you paid, like 37.45");
+    const g = this.directGifts.find((x) => x.id === input.giftId);
+    if (!g) throw new PointsRuleError("That direct gift doesn't exist");
+    if (!["to_order", "ordered", "shipped", "delivered"].includes(g.status)) throw new PointsRuleError(`It can't be ordered yet (it's ${g.status.replace(/_/g, " ")})`);
+    let order = this.giftOrders.find((o) => o.directGiftId === g.id);
+    if (order) Object.assign(order, { orderNumber: number, actualPaidCents: input.actualPaidCents });
+    else {
+      order = { id: newId(), redemptionId: null, directGiftId: g.id, orderNumber: number, actualPaidCents: input.actualPaidCents, orderedBy: actor.slice(0, 320), orderedAt: this.now() };
+      this.giftOrders.push(order);
+    }
+    let ordered = false;
+    if (g.status === "to_order") {
+      g.status = "ordered";
+      g.orderedAt = this.now();
+      ordered = true;
+    }
+    return { ordered, gift: publicGift(g), order: clone(order) };
+  }
+
+  async shipDirectGift(input: { giftId: string; trackingUrl: string | null; trackingNumber: string | null; trackingCarrier: string | null; actor: string }) {
+    if (!input.actor?.trim()) throw new PointsRuleError("Who shipped it is required");
+    const url = input.trackingUrl?.trim() || null;
+    const num = input.trackingNumber?.trim() || null;
+    const carrier = input.trackingCarrier?.trim() || null;
+    if (!url && !num) throw new PointsRuleError("Add a tracking link or a tracking number");
+    if (url && (url.length > 1000 || !/^https:\/\/\S+$/.test(url))) throw new PointsRuleError("The tracking link must start with https://");
+    if ((num?.length ?? 0) > 120 || (carrier?.length ?? 0) > 60) throw new PointsRuleError("Keep the tracking number under 120 characters and the carrier under 60");
+    const g = this.directGifts.find((x) => x.id === input.giftId);
+    if (!g) throw new PointsRuleError("That direct gift doesn't exist");
+    if (g.status !== "ordered" && g.status !== "shipped") throw new PointsRuleError(`Only ordered gifts can be marked shipped (this one is ${g.status.replace(/_/g, " ")})`);
+    const shipped = g.status === "ordered";
+    g.status = "shipped";
+    g.shippedAt ??= this.now();
+    g.trackingUrl = url ?? g.trackingUrl;
+    g.trackingNumber = num ?? g.trackingNumber;
+    g.trackingCarrier = carrier ?? g.trackingCarrier;
+    return { shipped, gift: publicGift(g) };
+  }
+
+  async finishDirectGift(input: { giftId: string; to: "delivered" | "cancelled"; actor: string }) {
+    if (!input.actor?.trim()) throw new PointsRuleError("Who is acting is required");
+    if (input.to !== "delivered" && input.to !== "cancelled") throw new PointsRuleError("Mark it delivered or cancel it");
+    const g = this.directGifts.find((x) => x.id === input.giftId);
+    if (!g) throw new PointsRuleError("That direct gift doesn't exist");
+    if (g.status === input.to) return { changed: false, gift: publicGift(g) };
+    if (input.to === "delivered" && g.status !== "ordered" && g.status !== "shipped") throw new PointsRuleError(`Only ordered or shipped gifts can be marked delivered (this one is ${g.status.replace(/_/g, " ")})`);
+    if (input.to === "cancelled" && g.status !== "awaiting_address" && g.status !== "to_order") throw new PointsRuleError("It's already ordered, so it can't be cancelled here");
+    g.status = input.to;
+    if (input.to === "delivered") g.deliveredAt = this.now();
+    else g.cancelledAt = this.now();
+    return { changed: true, gift: publicGift(g) };
+  }
+}
+
+/** A direct gift without its private request key. */
+function publicGift(g: DirectGift & { requestKey?: string }): DirectGift {
+  const { requestKey: _key, ...rest } = clone(g);
+  return rest;
+}
+
+/** Mirrors kudos_clean_address(): trimmed, or null when it isn't complete. */
+function cleanAddress(s: NonNullable<DirectGift["shipping"]>): DirectGift["shipping"] {
+  const t = (v: string | null | undefined) => v?.trim() || null;
+  const a = { name: t(s.name), line1: t(s.line1), line2: t(s.line2), city: t(s.city), region: t(s.region), postalCode: t(s.postalCode), country: t(s.country), phone: t(s.phone) };
+  if (!a.name || !a.line1 || !a.city || !a.postalCode || !a.country || !a.phone) return null;
+  return a as NonNullable<DirectGift["shipping"]>;
 }
 
 /** Mirrors the redemptions_vendor_guard trigger: no decline or hand-placed order while a vendor order is open. */

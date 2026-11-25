@@ -1,3 +1,5 @@
+import { openDirectGiftAddress, submitDirectGiftAddress, type AddressView } from "./direct-gift";
+import { DIRECT_GIFT_ADDRESS_ACTION_ID, DIRECT_GIFT_ADDRESS_CALLBACK_ID } from "./ids";
 import { isAdminEmail } from "@/lib/auth/allowlist";
 import { appLink, appTimezone } from "@/lib/config";
 import { PointsRuleError, type SavedKudos } from "@/lib/data/store";
@@ -452,6 +454,15 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
     if (templateId && view.id && userId) deps.defer(() => updateFormForTemplate(deps, userId, { ...view, id: view.id! }, templateId));
     else if (isPointsLineAction(action) && view.id && userId) deps.defer(() => updateFormForPoints(deps, userId, { ...view, id: view.id! }));
     return ack();
+  }
+
+  // A direct gift's "Confirm shipping address": the modal opens now (only for the person it's for).
+  if (payload.type === "block_actions" && !payload.view && payload.actions?.[0]?.action_id === DIRECT_GIFT_ADDRESS_ACTION_ID && userId) {
+    await openDirectGiftAddress(deps, { slackUserId: userId, triggerId: payload.trigger_id ?? "", giftId: payload.actions[0].value ?? "" });
+    return ack();
+  }
+  if (payload.type === "view_submission" && payload.view?.callback_id === DIRECT_GIFT_ADDRESS_CALLBACK_ID && userId) {
+    return submitDirectGiftAddress(deps, userId, payload.view as AddressView);
   }
 
   // Approve / Decline / Mark redeemed on the admins' DMs, Cancel request on the requester's.

@@ -3,11 +3,11 @@ import { ActionForm } from "@/components/ActionForm";
 import { requireAdminPage } from "@/lib/auth/guards";
 import { appTimezone } from "@/lib/config";
 import { getUserStore } from "@/lib/data";
-import type { GiftOrder, PrizeType, ShippingAddress } from "@/lib/domain/types";
+import type { PrizeType, ShippingAddress } from "@/lib/domain/types";
 import { formatDate } from "@/lib/format";
 import { centsText } from "@/lib/points/premium";
 import { ORDER_STAGE_LABELS, ORDER_STAGES, orderQueueRows, parseOrderStage, trackingText, type OrderQueueRow } from "@/lib/premium/queue";
-import { deliveredOrderAction, recordOrderAction, shipOrderAction } from "../actions";
+import { cancelDirectGiftAction, deliveredOrderAction, recordOrderAction, shipOrderAction } from "../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -39,11 +39,26 @@ function Address({ a }: { a: ShippingAddress | null }) {
 }
 
 function OrderForms({ row }: { row: OrderQueueRow }) {
-  const r = row.redemption;
+  const ids = (
+    <>
+      <input type="hidden" name="id" value={row.id} />
+      <input type="hidden" name="kind" value={row.kind} />
+    </>
+  );
+  if (row.stage === "awaiting_address") {
+    return (
+      <div className="small">
+        <p className="muted">Waiting for them to confirm their address in Slack.</p>
+        <ActionForm action={cancelDirectGiftAction} submitLabel="Cancel this gift" variant="secondary" className="row-action">
+          {ids}
+        </ActionForm>
+      </div>
+    );
+  }
   if (row.stage === "to_order") {
     return (
       <ActionForm action={recordOrderAction} submitLabel="Mark ordered" className="order-form">
-        <input type="hidden" name="id" value={r.id} />
+        {ids}
         <label className="field">
           <span>Order number</span>
           <input name="orderNumber" required maxLength={120} />
@@ -58,7 +73,7 @@ function OrderForms({ row }: { row: OrderQueueRow }) {
   if (row.stage === "ordered") {
     return (
       <ActionForm action={shipOrderAction} submitLabel="Mark shipped" className="order-form">
-        <input type="hidden" name="id" value={r.id} />
+        {ids}
         <label className="field">
           <span>Tracking link</span>
           <input name="trackingUrl" type="url" maxLength={1000} placeholder="https://" />
@@ -77,15 +92,16 @@ function OrderForms({ row }: { row: OrderQueueRow }) {
   if (row.stage === "shipped") {
     return (
       <ActionForm action={deliveredOrderAction} submitLabel="Mark delivered" variant="secondary" className="row-action">
-        <input type="hidden" name="id" value={r.id} />
+        {ids}
       </ActionForm>
     );
   }
   return null;
 }
 
-function OrderDetails({ order, row }: { order: GiftOrder | null; row: OrderQueueRow }) {
-  const tracking = trackingText(row.redemption);
+function OrderDetails({ row }: { row: OrderQueueRow }) {
+  const order = row.order;
+  const tracking = trackingText(row);
   return (
     <p className="small">
       {order ? (
@@ -94,11 +110,11 @@ function OrderDetails({ order, row }: { order: GiftOrder | null; row: OrderQueue
         </>
       ) : null}
       {tracking ? <> · {tracking}</> : null}
-      {row.redemption.trackingUrl ? (
+      {row.trackingUrl ? (
         <>
           {" "}
           ·{" "}
-          <a href={row.redemption.trackingUrl} target="_blank" rel="noreferrer noopener">
+          <a href={row.trackingUrl} target="_blank" rel="noreferrer noopener">
             Tracking ↗
           </a>
         </>
@@ -116,17 +132,16 @@ export default async function OrderQueuePage({ searchParams }: { searchParams: P
   await requireAdminPage("/admin/rewards/orders");
   const filter = parseOrderStage((await searchParams).stage);
   const store = await getUserStore();
-  const [redemptions, prizes, people, sourcing, orders] = await Promise.all([
+  const [redemptions, directGifts, prizes, people, sourcing, orders] = await Promise.all([
     store.listRedemptions({ statuses: ["approved", "ordered", "shipped", "delivered"] }),
+    store.listDirectGifts(),
     store.listPrizes({ includeHidden: true }),
     store.listPeople(),
     store.listPrizeSourcing(),
     store.listGiftOrders(),
   ]);
-  const types = new Map<string, PrizeType>(prizes.map((p) => [p.id, p.type]));
-  const bySourcing = new Map(sourcing.map((s) => [s.prizeId, s]));
-  const byOrder = new Map(orders.flatMap((o) => (o.redemptionId ? [[o.redemptionId, o] as const] : [])));
-  const all = orderQueueRows(redemptions, types, bySourcing, byOrder, "all");
+  const prizeTypes = new Map<string, PrizeType>(prizes.map((p) => [p.id, p.type]));
+  const all = orderQueueRows({ redemptions, directGifts, prizeTypes, sourcing: new Map(sourcing.map((s) => [s.prizeId, s])), orders });
   const shown = filter === "all" ? all : all.filter((r) => r.stage === filter);
   if (filter === "delivered" || filter === "all") shown.reverse();
   const peopleById = new Map(people.map((p) => [p.id, p]));
@@ -143,7 +158,7 @@ export default async function OrderQueuePage({ searchParams }: { searchParams: P
         </div>
       </div>
       <p className="muted">
-        Approved gifts to buy and ship by hand. Order it from the buy link, then enter the order number and what you paid (only admins see
+        Approved gifts and direct gifts to buy and ship by hand. Order it from the buy link, then enter the order number and what you paid (only admins see
         those). Add the tracking when it ships: they get a Slack DM with it.
       </p>
       <nav className="category-tabs" aria-label="Filter orders">
@@ -158,22 +173,29 @@ export default async function OrderQueuePage({ searchParams }: { searchParams: P
       ) : (
         <ul className="order-list">
           {shown.map((row) => {
-            const r = row.redemption;
-            const person = peopleById.get(r.personId);
+            const person = peopleById.get(row.personId);
             return (
-              <li key={r.id} className="card order-card">
+              <li key={`${row.kind}-${row.id}`} className="card order-card">
                 <div className="order-card-head">
                   <div>
-                    <h2>{r.prizeName}</h2>
+                    <h2>{row.giftName}</h2>
                     <p className="muted small">
-                      For <strong>{person?.realName ?? person?.displayName ?? "Unknown"}</strong> · {r.points.toLocaleString("en-US")} points · approved{" "}
-                      {r.approvedAt ? formatDate(r.approvedAt, timeZone) : "—"}
+                      For <strong>{person?.realName ?? person?.displayName ?? "Unknown"}</strong> ·{" "}
+                      {row.kind === "direct" ? (
+                        <>
+                          <span className="pill">Direct gift</span> from {row.sentBy} · sent
+                        </>
+                      ) : (
+                        <>{row.points.toLocaleString("en-US")} points · approved</>
+                      )}{" "}
+                      {formatDate(row.since, timeZone)}
                     </p>
+                    {row.note ? <p className="small">“{row.note}”</p> : null}
                   </div>
                   <span className="pill">{ORDER_STAGE_LABELS[row.stage]}</span>
                 </div>
                 <div className="order-card-body">
-                  <Address a={r.shipping} />
+                  <Address a={row.shipping} />
                   <div className="small">
                     {row.sourcing?.buyUrl ? (
                       <a href={row.sourcing.buyUrl} target="_blank" rel="noreferrer noopener" className="button secondary small">
@@ -186,8 +208,8 @@ export default async function OrderQueuePage({ searchParams }: { searchParams: P
                       Cost now <strong>{centsText(row.sourcing?.currentCostCents ?? row.sourcing?.regularCostCents)}</strong>
                       {row.sourcing?.buyNote ? <span className="muted"> · {row.sourcing.buyNote}</span> : null}
                     </p>
-                    <OrderDetails order={row.order} row={row} />
-                    <Link href={`/admin/redemptions/${r.id}`}>Request details →</Link>
+                    <OrderDetails row={row} />
+                    {row.kind === "request" ? <Link href={`/admin/redemptions/${row.id}`}>Request details →</Link> : <Link href="/admin/rewards/direct-gifts">All direct gifts →</Link>}
                   </div>
                   <OrderForms row={row} />
                 </div>

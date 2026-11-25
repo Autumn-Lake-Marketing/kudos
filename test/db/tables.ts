@@ -21,7 +21,7 @@ export const REVIEW_FIX_TABLES = ["points_requests", "slack_event_receipts"];
 export const SLACK_APPROVAL_TABLES = ["redemption_admin_messages"];
 
 /** Round 1: the premium gift shelf's admin-only data (no grant to anon at all). */
-export const PREMIUM_ADMIN_TABLES = ["gift_orders", "prize_price_checks", "prize_price_reviews", "prize_sourcing"];
+export const PREMIUM_ADMIN_TABLES = ["direct_gifts", "gift_orders", "prize_price_checks", "prize_price_reviews", "prize_sourcing"];
 
 /** Round 1 tables with no anon grant (reading them as anon is a permission error, not zero rows). */
 export const NO_ANON_TABLES = [...PREMIUM_ADMIN_TABLES];

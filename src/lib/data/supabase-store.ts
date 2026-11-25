@@ -25,6 +25,8 @@ import type {
   RedemptionApprovalMode,
   RedemptionStatus,
   Settings,
+  DirectGift,
+  DirectGiftStatus,
   GiftOrder,
   PriceCheck,
   PriceReview,
@@ -69,6 +71,7 @@ import {
   type PriceCheckResult,
   type PrizeSourcingInput,
   type ShipGiftInput,
+  type DirectGiftInput,
 } from "./store";
 
 interface PersonRow {
@@ -346,6 +349,63 @@ interface GiftOrderRow {
   ordered_by: string;
   ordered_at: string;
 }
+
+interface DirectGiftRow {
+  id: string;
+  person_id: string;
+  prize_id: string;
+  prize_name: string;
+  status: DirectGiftStatus;
+  sent_by: string;
+  sent_by_person_id: string | null;
+  note: string | null;
+  ship_name: string | null;
+  ship_line1: string | null;
+  ship_line2: string | null;
+  ship_city: string | null;
+  ship_region: string | null;
+  ship_postal_code: string | null;
+  ship_country: string | null;
+  ship_phone: string | null;
+  tracking_url: string | null;
+  tracking_number: string | null;
+  tracking_carrier: string | null;
+  created_at: string;
+  address_confirmed_at: string | null;
+  ordered_at: string | null;
+  shipped_at: string | null;
+  delivered_at: string | null;
+  cancelled_at: string | null;
+}
+
+function toDirectGift(r: DirectGiftRow): DirectGift {
+  return {
+    id: r.id,
+    personId: r.person_id,
+    prizeId: r.prize_id,
+    prizeName: r.prize_name,
+    status: r.status,
+    sentBy: r.sent_by,
+    sentByPersonId: r.sent_by_person_id,
+    note: r.note,
+    shipping:
+      r.ship_line1 && r.ship_name && r.ship_city && r.ship_postal_code && r.ship_country
+        ? { name: r.ship_name, line1: r.ship_line1, line2: r.ship_line2, city: r.ship_city, region: r.ship_region, postalCode: r.ship_postal_code, country: r.ship_country, phone: r.ship_phone ?? "" }
+        : null,
+    trackingUrl: r.tracking_url,
+    trackingNumber: r.tracking_number,
+    trackingCarrier: r.tracking_carrier,
+    createdAt: new Date(r.created_at),
+    addressConfirmedAt: r.address_confirmed_at ? new Date(r.address_confirmed_at) : null,
+    orderedAt: r.ordered_at ? new Date(r.ordered_at) : null,
+    shippedAt: r.shipped_at ? new Date(r.shipped_at) : null,
+    deliveredAt: r.delivered_at ? new Date(r.delivered_at) : null,
+    cancelledAt: r.cancelled_at ? new Date(r.cancelled_at) : null,
+  };
+}
+
+const addressArg = (s: { name: string; line1: string; line2: string | null; city: string; region: string | null; postalCode: string; country: string; phone: string } | null) =>
+  s ? { name: s.name, line1: s.line1, line2: s.line2, city: s.city, region: s.region, postal_code: s.postalCode, country: s.country, phone: s.phone } : null;
 
 function toSourcing(r: SourcingRow): PrizeSourcing {
   return {
@@ -1568,11 +1628,13 @@ export class SupabaseStore implements KudosStore {
     return { decided: done.decided, review: toPriceReview(done.review) };
   }
 
-  async listGiftOrders(query: { redemptionIds?: string[] } = {}) {
-    if (query.redemptionIds && query.redemptionIds.length === 0) return [];
+  async listGiftOrders(query: { redemptionIds?: string[]; directGiftIds?: string[] } = {}) {
+    if ((query.redemptionIds && query.redemptionIds.length === 0) || (query.directGiftIds && query.directGiftIds.length === 0)) return [];
     const rows = await allRows<GiftOrderRow>("list gift orders", () => {
-      const q = this.db.from("gift_orders").select("*").order("ordered_at", { ascending: false }).order("id");
-      return query.redemptionIds ? q.in("redemption_id", query.redemptionIds) : q;
+      let q = this.db.from("gift_orders").select("*").order("ordered_at", { ascending: false }).order("id");
+      if (query.redemptionIds) q = q.in("redemption_id", query.redemptionIds);
+      if (query.directGiftIds) q = q.in("direct_gift_id", query.directGiftIds);
+      return q;
     });
     return rows.map(toGiftOrder);
   }
@@ -1602,5 +1664,83 @@ export class SupabaseStore implements KudosStore {
       "ship gift",
     );
     return { shipped: done.shipped, redemption: toRedemption(done.redemption) };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Direct gifts (RLS: admins read; writes through the service-role functions)
+  // ---------------------------------------------------------------------------
+
+  async listDirectGifts(query: { statuses?: DirectGiftStatus[]; ids?: string[] } = {}) {
+    const rows = await allRows<DirectGiftRow>("list direct gifts", () => {
+      let q = this.db.from("direct_gifts").select("*").order("created_at", { ascending: false }).order("id");
+      if (query.statuses) q = q.in("status", query.statuses);
+      if (query.ids) q = q.in("id", query.ids);
+      return q;
+    });
+    return rows.map(toDirectGift);
+  }
+
+  async getDirectGift(id: string) {
+    const rows = check(await this.db.from("direct_gifts").select("*").eq("id", id).limit(1), "read direct gift") as DirectGiftRow[];
+    return rows[0] ? toDirectGift(rows[0]) : null;
+  }
+
+  async createDirectGift(input: DirectGiftInput) {
+    const done = rpcResult<{ created: boolean; gift: DirectGiftRow }>(
+      await this.db.rpc("kudos_create_direct_gift", {
+        p_person_id: input.personId,
+        p_prize_id: input.prizeId,
+        p_shipping: addressArg(input.shipping),
+        p_note: input.note,
+        p_actor: input.actor,
+        p_actor_person_id: input.actorPersonId,
+        p_request_key: input.requestKey,
+      }),
+      "create direct gift",
+    );
+    return { created: done.created, gift: toDirectGift(done.gift) };
+  }
+
+  async confirmDirectGiftAddress(input: { giftId: string; personId: string; shipping: { name: string; line1: string; line2: string | null; city: string; region: string | null; postalCode: string; country: string; phone: string } }) {
+    const done = rpcResult<{ confirmed: boolean; gift: DirectGiftRow }>(
+      await this.db.rpc("kudos_confirm_direct_gift_address", { p_gift_id: input.giftId, p_person_id: input.personId, p_shipping: addressArg(input.shipping) }),
+      "confirm direct gift address",
+    );
+    return { confirmed: done.confirmed, gift: toDirectGift(done.gift) };
+  }
+
+  async recordDirectGiftOrder(input: { giftId: string; orderNumber: string; actualPaidCents: number; actor: string }) {
+    const done = rpcResult<{ ordered: boolean; gift: DirectGiftRow; order: GiftOrderRow }>(
+      await this.db.rpc("kudos_record_direct_gift_order", {
+        p_gift_id: input.giftId,
+        p_order_number: input.orderNumber,
+        p_actual_paid_cents: input.actualPaidCents,
+        p_actor: input.actor,
+      }),
+      "record direct gift order",
+    );
+    return { ordered: done.ordered, gift: toDirectGift(done.gift), order: toGiftOrder(done.order) };
+  }
+
+  async shipDirectGift(input: { giftId: string; trackingUrl: string | null; trackingNumber: string | null; trackingCarrier: string | null; actor: string }) {
+    const done = rpcResult<{ shipped: boolean; gift: DirectGiftRow }>(
+      await this.db.rpc("kudos_ship_direct_gift", {
+        p_gift_id: input.giftId,
+        p_tracking_url: input.trackingUrl,
+        p_tracking_number: input.trackingNumber,
+        p_tracking_carrier: input.trackingCarrier,
+        p_actor: input.actor,
+      }),
+      "ship direct gift",
+    );
+    return { shipped: done.shipped, gift: toDirectGift(done.gift) };
+  }
+
+  async finishDirectGift(input: { giftId: string; to: "delivered" | "cancelled"; actor: string }) {
+    const done = rpcResult<{ changed: boolean; gift: DirectGiftRow }>(
+      await this.db.rpc("kudos_finish_direct_gift", { p_gift_id: input.giftId, p_to: input.to, p_actor: input.actor }),
+      "finish direct gift",
+    );
+    return { changed: done.changed, gift: toDirectGift(done.gift) };
   }
 }
