@@ -9,7 +9,7 @@ import { PointsRuleError, type KudosStore } from "@/lib/data/store";
 import type { DirectGift, Redemption, ShippingAddress } from "@/lib/domain/types";
 import { parseShipping, parseTrackingUrl, SHIPPING_FIELDS } from "@/lib/points/catalogue";
 import { directGiftDm, directGiftStatusDm, dmDirectGift } from "@/lib/slack/direct-gift";
-import { centsText, isSaleActive, isStockStatus, parseCents, parseMarkup, parseSaleEnd, premiumPoints } from "@/lib/points/premium";
+import { centsText, isStockStatus, parseCents, parseMarkup, parseSaleEnd, premiumPoints } from "@/lib/points/premium";
 import { notifyRequester, refreshAdminMessages } from "@/lib/redemptions/notify";
 import type { ActionResult } from "../actions";
 
@@ -38,6 +38,7 @@ function revalidateShelf(prizeId?: string) {
 function parseBuyUrl(value: string): { ok: true; url: string | null } | { ok: false; message: string } {
   if (!value) return { ok: true, url: null };
   const parsed = parseTrackingUrl(value);
+  if (parsed.ok && (parsed.url?.length ?? 0) > 1000) return { ok: false, message: "Keep the buy link under 1,000 characters." };
   return parsed.ok ? parsed : { ok: false, message: "The buy link must start with https://." };
 }
 
@@ -55,27 +56,25 @@ export async function saveSourcingAction(_prev: ActionResult, formData: FormData
   const regular = regularText ? parseCents(regularText) : null;
   if (regularText && regular === null) return { ok: false, message: "The regular cost is a dollar amount like 35 or 129.95." };
   const coinsText = text(formData, "compareCoins").replace(/,/g, "");
-  const coins = coinsText ? (/^\d{1,9}$/.test(coinsText) && Number(coinsText) > 0 ? Number(coinsText) : null) : null;
+  const coins = coinsText ? (/^\d{1,9}$/.test(coinsText) && Number(coinsText) > 0 && Number(coinsText) <= 100_000_000 ? Number(coinsText) : null) : null;
   if (coinsText && coins === null) return { ok: false, message: "The old platform price is a whole number of coins, like 2750." };
   try {
     const { store } = await getAdminDeps();
     const prize = await store.getPrize(prizeId);
     if (!prize || prize.type !== "premium_gift") return { ok: false, message: "That gift doesn't exist anymore." };
-    const existing = await store.getPrizeSourcing(prizeId);
-    // A new regular cost by hand makes a waiting price review out of date.
-    if ((existing?.regularCostCents ?? null) !== regular) await (await getPointsWriter()).supersedePriceReviews(prizeId);
+    // The details through the admin's own store; the regular cost (which a price review also
+    // writes) in one locked step that supersedes a waiting review only when it really changes.
     await store.savePrizeSourcing({
       prizeId,
       buyUrl: buy.url,
       supplier: optional(formData, "supplier", 120),
       buyNote: optional(formData, "buyNote", 500),
       tier: optional(formData, "tier", 40),
-      regularCostCents: regular,
       compareCoins: coins,
       notes: optional(formData, "notes", 2000),
-      pointsOverrideReason: existing?.pointsOverrideReason ?? null,
       actor: admin.email,
     });
+    await (await getPointsWriter()).setRegularCost({ prizeId, cents: regular, actor: admin.email });
   } catch (error) {
     return { ok: false, message: `Couldn't save: ${errorMessage(error)}` };
   }
@@ -101,26 +100,9 @@ export async function saveGiftPointsAction(_prev: ActionResult, formData: FormDa
     const suggested = premiumPoints(sourcing?.regularCostCents ?? null, settings.premiumMarkup, settings.dollarsPerPoint);
     const override = suggested === null || points !== suggested;
     if (override && reason.length < 3) return { ok: false, message: `These aren't the suggested points${suggested ? ` (${suggested.toLocaleString("en-US")})` : ""}, so say why (a few words).` };
-    if (prize.salePointCost !== null && prize.salePointCost !== undefined && points <= prize.salePointCost) {
-      if (isSaleActive(prize)) return { ok: false, message: `Its sale is ${prize.salePointCost.toLocaleString("en-US")} points; end the sale or keep the points above it.` };
-      // A sale that has ended doesn't hold the points up: clear it first.
-      await store.setPrizeSale(prizeId, { salePointCost: null, saleEndsAt: null });
-    }
-    await store.setPrizePoints(prizeId, points);
-    // Points set by hand: a waiting price review would undo them, so it's out of date.
-    await (await getPointsWriter()).supersedePriceReviews(prizeId);
-    await store.savePrizeSourcing({
-      prizeId,
-      buyUrl: sourcing?.buyUrl ?? null,
-      supplier: sourcing?.supplier ?? null,
-      buyNote: sourcing?.buyNote ?? null,
-      tier: sourcing?.tier ?? null,
-      regularCostCents: sourcing?.regularCostCents ?? null,
-      compareCoins: sourcing?.compareCoins ?? null,
-      notes: sourcing?.notes ?? null,
-      pointsOverrideReason: override ? reason : null,
-      actor: admin.email,
-    });
+    // One locked step (kudos_set_gift_points()): the points, an ended sale cleared (a running one
+    // must stay below them), a waiting price review superseded, and the reason.
+    await (await getPointsWriter()).setGiftPoints({ prizeId, points, reason: override ? reason : null, actor: admin.email });
   } catch (error) {
     return { ok: false, message: `Couldn't save: ${errorMessage(error)}` };
   }
@@ -344,7 +326,7 @@ export async function deliveredOrderAction(_prev: ActionResult, formData: FormDa
       const done = await writer.finishDirectGift({ giftId: id, to: "delivered", actor: admin.email });
       if (done.changed) followUpGift(writer, done.gift, directGiftStatusDm(done.gift));
       revalidateGifts();
-      return { ok: true, message: "Marked delivered." };
+      return { ok: true, message: done.changed ? "Marked delivered." : "Already delivered. Nothing changed." };
     } catch (error) {
       return { ok: false, message: errorMessage(error) };
     }
@@ -354,6 +336,7 @@ export async function deliveredOrderAction(_prev: ActionResult, formData: FormDa
     const writer = await getPointsWriter();
     // Delivered only after it shipped (tracking saved, the member told), as on the request's page.
     const current = await writer.getRedemption(id);
+    if (current?.status === "delivered") return { ok: true, message: "Already delivered. Nothing changed." };
     if (current && current.status !== "shipped" && (await writer.getPrize(current.prizeId))?.type === "premium_gift") {
       return { ok: false, message: "Mark it shipped (with the tracking) first." };
     }

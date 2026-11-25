@@ -1609,18 +1609,28 @@ export class SupabaseStore implements KudosStore {
       supplier: input.supplier,
       buy_note: input.buyNote,
       tier: input.tier,
-      regular_cost_cents: input.regularCostCents,
       compare_coins: input.compareCoins,
       notes: input.notes,
-      points_override_reason: input.pointsOverrideReason,
       updated_by: input.actor,
     };
     return toSourcing(check(await this.db.from("prize_sourcing").upsert(row, { onConflict: "prize_id" }).select("*").single(), "save gift sourcing") as SourcingRow);
   }
 
-  async setPrizePoints(prizeId: string, pointCost: number) {
-    check(await this.db.from("prizes").update({ point_cost: pointCost }).eq("id", prizeId).eq("type", "premium_gift").select("id").single(), "set gift points");
+  async setGiftPoints(input: { prizeId: string; points: number; reason: string | null; actor: string }) {
+    rpcResult<number>(
+      await this.db.rpc("kudos_set_gift_points", { p_prize_id: input.prizeId, p_points: input.points, p_reason: input.reason, p_actor: input.actor }),
+      "set gift points",
+    );
   }
+
+  async setRegularCost(input: { prizeId: string; cents: number | null; actor: string }) {
+    const done = rpcResult<{ changed: boolean }>(
+      await this.db.rpc("kudos_set_regular_cost", { p_prize_id: input.prizeId, p_cents: input.cents, p_actor: input.actor }),
+      "set regular cost",
+    );
+    return { changed: done.changed === true };
+  }
+
 
   async setPrizeSale(prizeId: string, sale: { salePointCost: number | null; saleEndsAt: Date | null }) {
     const patch = { sale_point_cost: sale.salePointCost, sale_ends_at: sale.salePointCost === null ? null : (sale.saleEndsAt?.toISOString() ?? null) };
@@ -1691,11 +1701,6 @@ export class SupabaseStore implements KudosStore {
       "record gift order",
     );
     return { ordered: done.ordered, recorded: done.recorded === true, redemption: toRedemption(done.redemption), order: toGiftOrder(done.order) };
-  }
-
-  async supersedePriceReviews(prizeId: string) {
-    const res = await this.db.from("prize_price_reviews").update({ status: "superseded" }).eq("prize_id", prizeId).eq("status", "pending");
-    if (res.error) throw new Error(`supersede price reviews: ${res.error.message}`);
   }
 
   async shipGift(input: ShipGiftInput) {

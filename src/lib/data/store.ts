@@ -360,11 +360,8 @@ export interface PrizeSourcingInput {
   supplier: string | null;
   buyNote: string | null;
   tier: string | null;
-  regularCostCents: number | null;
   compareCoins: number | null;
   notes: string | null;
-  /** Why the points differ from the suggestion (null = they don't). */
-  pointsOverrideReason: string | null;
   /** Admin email. */
   actor: string;
 }
@@ -602,10 +599,16 @@ export interface KudosStore {
   /** Every gift's buying details (admins). */
   listPrizeSourcing(): Promise<PrizeSourcing[]>;
   getPrizeSourcing(prizeId: string): Promise<PrizeSourcing | null>;
-  /** Saves the buying details (insert or update; current cost, stock and last checked are left to price checks). */
+  /** Saves the buying details (insert or update). The regular cost and the points reason go through setRegularCost() / setGiftPoints(); current cost, stock and last checked through price checks. */
   savePrizeSourcing(input: PrizeSourcingInput): Promise<PrizeSourcing>;
-  /** A premium gift's points (an admin's choice; the reason goes on its buying details). */
-  setPrizePoints(prizeId: string, pointCost: number): Promise<void>;
+  /**
+   * An admin's points for a premium gift (kudos_set_gift_points(), service role): one locked step
+   * that keeps a running sale below them (clears an ended one), supersedes a waiting price review
+   * and saves the reason (null = the suggestion).
+   */
+  setGiftPoints(input: { prizeId: string; points: number; reason: string | null; actor: string }): Promise<void>;
+  /** An admin's regular cost (kudos_set_regular_cost(), service role): a change supersedes a waiting review. */
+  setRegularCost(input: { prizeId: string; cents: number | null; actor: string }): Promise<{ changed: boolean }>;
   /** Starts, changes or ends (null) a premium gift's sale. */
   setPrizeSale(prizeId: string, sale: { salePointCost: number | null; saleEndsAt: Date | null }): Promise<void>;
   /** Records a price check: history, current cost and stock, the shop hide, and a review if the points would change. */
@@ -620,8 +623,6 @@ export interface KudosStore {
   listGiftOrders(query?: { redemptionIds?: string[]; directGiftIds?: string[] }): Promise<GiftOrder[]>;
   /** Saves the order number and what we paid; an approved request becomes ordered (its one spend). */
   recordGiftOrder(input: GiftOrderInput): Promise<{ ordered: boolean; recorded: boolean; redemption: Redemption; order: GiftOrder }>;
-  /** Hand edits (the regular cost, the points) make any waiting price review out of date. Service role. */
-  supersedePriceReviews(prizeId: string): Promise<void>;
   /** Saves tracking; an ordered request becomes shipped (shipped = true only for that move). */
   shipGift(input: ShipGiftInput): Promise<{ shipped: boolean; redemption: Redemption }>;
 

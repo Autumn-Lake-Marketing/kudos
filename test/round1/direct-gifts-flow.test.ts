@@ -88,7 +88,8 @@ beforeEach(async () => {
   flush = s.flush;
   ctx.deferred = [];
   ctx.store.prizes.push(structuredClone(SPEAKER));
-  await ctx.store.savePrizeSourcing({ prizeId: SPEAKER.id, buyUrl: "https://shop.example.com/speaker", supplier: "Example Shop", buyNote: null, tier: null, regularCostCents: 15_824, compareCoins: 2750, notes: null, pointsOverrideReason: null, actor: "t" });
+  await ctx.store.savePrizeSourcing({ prizeId: SPEAKER.id, buyUrl: "https://shop.example.com/speaker", supplier: "Example Shop", buyNote: null, tier: null, compareCoins: 2750, notes: null, actor: "t" });
+  await ctx.store.setRegularCost({ prizeId: SPEAKER.id, cents: 15_824, actor: "t" });
   for (const id of ["U0ALICE", "U0BOB"]) await ctx.store.upsertPersonFromSlack({ slackUserId: id, email: id === "U0ALICE" ? ALICE_EMAIL : "bob.brown@example.com", displayName: id, realName: id === "U0ALICE" ? "Alice Adams" : "Bob Brown", avatarUrl: null, title: null, isActive: true, isBot: false });
   alice = ctx.store.people.find((p) => p.email === ALICE_EMAIL)!.id;
   ctx.user = OWNER;

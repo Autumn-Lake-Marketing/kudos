@@ -23,6 +23,8 @@
 --      kudos_decide_price_review()   accept (new points) or dismiss, under a row lock
 --      kudos_record_gift_order()     order number + actual paid; approved -> ordered (spend once)
 --      kudos_ship_gift()             tracking; ordered -> shipped
+--      kudos_set_gift_points()       an admin's points (+ reason), superseding a waiting review
+--      kudos_set_regular_cost()      an admin's regular cost, superseding a waiting review
 --      kudos_request_redemption()    same signature: premium gifts need an address and are priced
 --                                    here at the active sale points or the regular points
 --
@@ -538,6 +540,83 @@ end;
 $$;
 revoke execute on function public.kudos_decide_price_review(uuid, boolean, text) from public, anon, authenticated;
 grant execute on function public.kudos_decide_price_review(uuid, boolean, text) to service_role;
+
+-- An admin's points for a premium gift, in one transaction under the gift's lock (the same lock a
+-- price check and a review decision take first): a running sale must stay below them (an ended one
+-- is cleared), any waiting price review is superseded (it would undo the admin's choice), and the
+-- reason (null = the suggestion) goes on the buying details. Returns the points.
+create or replace function public.kudos_set_gift_points(p_prize_id uuid, p_points integer, p_reason text, p_actor text)
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  prize public.prizes;
+  actor text := nullif(btrim(coalesce(p_actor, '')), '');
+begin
+  if actor is null then
+    raise exception 'Who is setting the points is required';
+  end if;
+  if p_points is null or p_points < 1 or p_points > 1000000 then
+    raise exception 'Points are a whole number from 1 to 1,000,000';
+  end if;
+  select * into prize from public.prizes z where z.id = p_prize_id for update;
+  if not found or prize.type <> 'premium_gift' then
+    raise exception 'That gift doesn''t exist anymore';
+  end if;
+  if prize.sale_point_cost is not null and prize.sale_point_cost >= p_points then
+    if prize.sale_ends_at is null or prize.sale_ends_at > now() then
+      raise exception 'Its sale is % points; end the sale or keep the points above it', prize.sale_point_cost;
+    end if;
+    update public.prizes z set sale_point_cost = null, sale_ends_at = null where z.id = prize.id;
+  end if;
+  update public.prize_price_reviews r set status = 'superseded' where r.prize_id = prize.id and r.status = 'pending';
+  update public.prizes z set point_cost = p_points where z.id = prize.id;
+  update public.prize_sourcing s set points_override_reason = left(nullif(btrim(coalesce(p_reason, '')), ''), 500), updated_by = left(actor, 320)
+  where s.prize_id = prize.id;
+  return p_points;
+end;
+$$;
+revoke execute on function public.kudos_set_gift_points(uuid, integer, text, text) from public, anon, authenticated;
+grant execute on function public.kudos_set_gift_points(uuid, integer, text, text) to service_role;
+
+-- An admin's regular cost for a gift (null = unknown), under the gift's lock: a change supersedes
+-- any waiting price review (it was worked out from an older price). {"changed": true|false}.
+create or replace function public.kudos_set_regular_cost(p_prize_id uuid, p_cents integer, p_actor text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  src public.prize_sourcing;
+  actor text := nullif(btrim(coalesce(p_actor, '')), '');
+begin
+  if actor is null then
+    raise exception 'Who is setting the cost is required';
+  end if;
+  if p_cents is not null and (p_cents < 1 or p_cents > 100000000) then
+    raise exception 'The regular cost is a dollar amount like 35 or 129.95';
+  end if;
+  perform 1 from public.prizes z where z.id = p_prize_id for update;
+  if not found then
+    raise exception 'That gift doesn''t exist anymore';
+  end if;
+  select * into src from public.prize_sourcing s where s.prize_id = p_prize_id for update;
+  if not found then
+    raise exception 'Add the gift''s buying details first';
+  end if;
+  if src.regular_cost_cents is not distinct from p_cents then
+    return jsonb_build_object('changed', false);
+  end if;
+  update public.prize_price_reviews r set status = 'superseded' where r.prize_id = p_prize_id and r.status = 'pending';
+  update public.prize_sourcing s set regular_cost_cents = p_cents, updated_by = left(actor, 320) where s.prize_id = p_prize_id;
+  return jsonb_build_object('changed', true);
+end;
+$$;
+revoke execute on function public.kudos_set_regular_cost(uuid, integer, text) from public, anon, authenticated;
+grant execute on function public.kudos_set_regular_cost(uuid, integer, text) to service_role;
 
 -- The order for a premium gift (or apparel) request: the order number and what we actually paid.
 -- An approved request moves to ordered (its hold becomes the one spend); one already ordered

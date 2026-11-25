@@ -1108,7 +1108,7 @@ export class MemoryStore implements KudosStore {
       supplier: input.supplier,
       buyNote: input.buyNote,
       tier: input.tier,
-      regularCostCents: input.regularCostCents,
+      regularCostCents: existing?.regularCostCents ?? null,
       currentCostCents: existing?.currentCostCents ?? null,
       priceSource: existing?.priceSource ?? null,
       stockStatus: existing?.stockStatus ?? "unknown",
@@ -1116,7 +1116,7 @@ export class MemoryStore implements KudosStore {
       lastCheckedAt: existing?.lastCheckedAt ?? null,
       compareCoins: input.compareCoins,
       notes: input.notes,
-      pointsOverrideReason: input.pointsOverrideReason,
+      pointsOverrideReason: existing?.pointsOverrideReason ?? null,
       updatedBy: input.actor,
       updatedAt: this.now(),
     };
@@ -1124,15 +1124,40 @@ export class MemoryStore implements KudosStore {
     return clone(row);
   }
 
-  async setPrizePoints(prizeId: string, pointCost: number) {
-    const prize = this.prizes.find((p) => p.id === prizeId && p.type === "premium_gift");
-    if (!prize) throw new Error("Prize not found");
-    if (!Number.isInteger(pointCost) || pointCost < 1 || pointCost > 1_000_000) throw new Error('new row for relation "prizes" violates check constraint (point_cost)');
-    if (prize.salePointCost !== null && prize.salePointCost !== undefined && prize.salePointCost >= pointCost) {
-      throw new Error('new row for relation "prizes" violates check constraint "prizes_sale_check"');
+  /** Mirrors kudos_set_gift_points() (no await in between, like the gift's row lock). */
+  async setGiftPoints(input: { prizeId: string; points: number; reason: string | null; actor: string }) {
+    if (!input.actor?.trim()) throw new PointsRuleError("Who is setting the points is required");
+    if (!Number.isInteger(input.points) || input.points < 1 || input.points > 1_000_000) throw new PointsRuleError("Points are a whole number from 1 to 1,000,000");
+    const prize = this.prizes.find((p) => p.id === input.prizeId && p.type === "premium_gift");
+    if (!prize) throw new PointsRuleError("That gift doesn't exist anymore");
+    if (prize.salePointCost !== null && prize.salePointCost !== undefined && prize.salePointCost >= input.points) {
+      if (!prize.saleEndsAt || prize.saleEndsAt.getTime() > this.now().getTime()) throw new PointsRuleError(`Its sale is ${prize.salePointCost} points; end the sale or keep the points above it`);
+      prize.salePointCost = null;
+      prize.saleEndsAt = null;
     }
-    prize.pointCost = pointCost;
+    for (const r of this.priceReviews) if (r.prizeId === prize.id && r.status === "pending") r.status = "superseded";
+    prize.pointCost = input.points;
+    const src = this.sourcing.get(prize.id);
+    if (src) {
+      src.pointsOverrideReason = input.reason?.trim().slice(0, 500) || null;
+      src.updatedBy = input.actor.trim().slice(0, 320);
+    }
   }
+
+  /** Mirrors kudos_set_regular_cost(). */
+  async setRegularCost(input: { prizeId: string; cents: number | null; actor: string }) {
+    if (!input.actor?.trim()) throw new PointsRuleError("Who is setting the cost is required");
+    if (input.cents !== null && (!Number.isInteger(input.cents) || input.cents < 1 || input.cents > 100_000_000)) throw new PointsRuleError("The regular cost is a dollar amount like 35 or 129.95");
+    if (!this.prizes.some((p) => p.id === input.prizeId)) throw new PointsRuleError("That gift doesn't exist anymore");
+    const src = this.sourcing.get(input.prizeId);
+    if (!src) throw new PointsRuleError("Add the gift's buying details first");
+    if (src.regularCostCents === input.cents) return { changed: false };
+    for (const r of this.priceReviews) if (r.prizeId === input.prizeId && r.status === "pending") r.status = "superseded";
+    src.regularCostCents = input.cents;
+    src.updatedBy = input.actor.trim().slice(0, 320);
+    return { changed: true };
+  }
+
 
   async setPrizeSale(prizeId: string, sale: { salePointCost: number | null; saleEndsAt: Date | null }) {
     const prize = this.prizes.find((p) => p.id === prizeId);
@@ -1284,10 +1309,6 @@ export class MemoryStore implements KudosStore {
       ordered = true;
     }
     return { ordered, recorded: true, redemption: clone(r), order: clone(order) };
-  }
-
-  async supersedePriceReviews(prizeId: string) {
-    for (const r of this.priceReviews) if (r.prizeId === prizeId && r.status === "pending") r.status = "superseded";
   }
 
   async shipGift(input: ShipGiftInput) {

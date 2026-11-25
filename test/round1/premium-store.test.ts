@@ -41,7 +41,8 @@ function premium(over: Partial<Prize> = {}): Prize {
 
 async function withSourcing(prize: Prize, regularCostCents = 3500) {
   store.prizes.push(prize);
-  await store.savePrizeSourcing({ prizeId: prize.id, buyUrl: "https://shop.example.com/x", supplier: "Example Shop", buyNote: null, tier: null, regularCostCents, compareCoins: null, notes: null, pointsOverrideReason: null, actor: "head@example.com" });
+  await store.savePrizeSourcing({ prizeId: prize.id, buyUrl: "https://shop.example.com/x", supplier: "Example Shop", buyNote: null, tier: null, compareCoins: null, notes: null, actor: "head@example.com" });
+  await store.setRegularCost({ prizeId: prize.id, cents: regularCostCents, actor: "head@example.com" });
   return prize;
 }
 
@@ -112,7 +113,7 @@ describe("MemoryStore: premium gifts", () => {
     const gift = await withSourcing(premium());
     await expect(store.setPrizeSale(gift.id, { salePointCost: 375, saleEndsAt: null })).rejects.toThrow(/prizes_sale_check/);
     await store.setPrizeSale(gift.id, { salePointCost: 300, saleEndsAt: null });
-    await expect(store.setPrizePoints(gift.id, 300)).rejects.toThrow(/prizes_sale_check/);
+    await expect(store.setGiftPoints({ prizeId: gift.id, points: 300, reason: "x", actor: "a@example.com" })).rejects.toThrow(/Its sale is 300 points/);
     await store.setPrizeSale(gift.id, { salePointCost: null, saleEndsAt: new Date() });
     expect(store.prizes.find((p) => p.id === gift.id)).toMatchObject({ salePointCost: null, saleEndsAt: null });
   });
