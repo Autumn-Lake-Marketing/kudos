@@ -24,3 +24,5 @@ export const REDEEM_CONFIRM_CALLBACK_ID = "kudos_redeem_confirm";
 /** A direct gift's "Confirm shipping address" button (value = the direct gift id) and its modal. */
 export const DIRECT_GIFT_ADDRESS_ACTION_ID = "kudos_direct_gift_address";
 export const DIRECT_GIFT_ADDRESS_CALLBACK_ID = "kudos_direct_gift_address_modal";
+/** "Give Kudos" (on a posted kudos card and the App Home): opens the give form. */
+export const GIVE_KUDOS_ACTION_ID = "kudos_give_open";

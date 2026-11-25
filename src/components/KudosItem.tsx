@@ -1,4 +1,6 @@
-import type { Kudos, Person } from "@/lib/domain/types";
+import type { Kudos, KudosType, Person } from "@/lib/domain/types";
+import { cardModel } from "@/lib/kudos/card";
+import { KudosCard } from "./KudosCard";
 import { timeAgo } from "@/lib/format";
 import { mrkdwnToPlainText } from "@/lib/slack/mrkdwn";
 import { Avatar } from "./Avatar";
@@ -8,14 +10,22 @@ export interface KudosContext {
   peopleBySlackId: Map<string, Person>;
   now: Date;
   timeZone: string;
+  /** Kudos cards by type id, with their image URL (a kudos with a card shows it, as in Slack). */
+  cards?: Map<string, { type: KudosType; imageUrl: string | null }>;
 }
 
-export function buildKudosContext(people: Person[], timeZone: string, now = new Date()): KudosContext {
+export function buildKudosContext(
+  people: Person[],
+  timeZone: string,
+  now = new Date(),
+  cards: { types: KudosType[]; imageUrl: (t: KudosType) => string | null } | null = null,
+): KudosContext {
   return {
     peopleById: new Map(people.map((p) => [p.id, p])),
     peopleBySlackId: new Map(people.filter((p) => p.slackUserId).map((p) => [p.slackUserId!, p])),
     now,
     timeZone,
+    cards: cards ? new Map(cards.types.map((t) => [t.id, { type: t, imageUrl: cards.imageUrl(t) }])) : undefined,
   };
 }
 
@@ -39,7 +49,9 @@ function names(list: Person[]): string {
 export function KudosItem({ kudos, ctx, id }: { kudos: Kudos; ctx: KudosContext; id?: string }) {
   const giver = ctx.peopleById.get(kudos.giverId) ?? unknownPerson;
   const recipients = kudos.recipientIds.map((personId) => ctx.peopleById.get(personId) ?? unknownPerson);
-  // No template label: the message speaks for itself.
+  // No template label: the message speaks for itself. A kudos card shows above it (same as Slack).
+  const found = kudos.typeId ? ctx.cards?.get(kudos.typeId) : undefined;
+  const card = found ? cardModel(kudos, found.type, found.imageUrl, ctx.peopleBySlackId) : null;
   return (
     <li className="kudos-item" id={id}>
       <Avatar person={giver} />
@@ -47,6 +59,9 @@ export function KudosItem({ kudos, ctx, id }: { kudos: Kudos; ctx: KudosContext;
         <p className="kudos-line">
           <strong>{giver.displayName}</strong> <span className="muted">gave kudos to</span> <strong>{names(recipients)}</strong>
         </p>
+        {card ? (
+          <KudosCard title={card.title} color={card.color} headline={card.headline} imageUrl={card.imageUrl} />
+        ) : null}
         <p className="kudos-message">{mrkdwnToPlainText(kudos.message, ctx.peopleBySlackId)}</p>
         <p className="kudos-meta">
           <time dateTime={kudos.createdAt.toISOString()} className="muted small">

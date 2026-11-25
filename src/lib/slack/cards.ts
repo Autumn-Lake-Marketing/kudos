@@ -2,7 +2,8 @@ import { appLink } from "@/lib/config";
 import type { Person } from "@/lib/domain/types";
 import { pointsPhrase } from "@/lib/points/math";
 import type { Block } from "./client";
-import { BALANCE_COMMAND } from "./ids";
+import { clip } from "./blockkit";
+import { BALANCE_COMMAND, GIVE_KUDOS_ACTION_ID } from "./ids";
 import { joinNames, mention, quote } from "./mrkdwn";
 
 export interface KudosCardInput {
@@ -11,6 +12,8 @@ export interface KudosCardInput {
   /** Stored message, already Slack-safe mrkdwn. */
   message: string;
   contextPermalink: string | null;
+  /** A kudos card: its image (the card PNG) and title. Null or missing = today's plain card. */
+  card?: { title: string; imageUrl: string } | null;
 }
 
 /**
@@ -24,12 +27,17 @@ export function kudosCard(input: KudosCardInput): { text: string; blocks: Block[
     { type: "section", text: { type: "mrkdwn", text: `*${headline}*` } },
     { type: "section", text: { type: "mrkdwn", text: quote(input.message) } },
   ];
+  if (input.card) {
+    // The picture under the text (the text stays for notifications and screen readers).
+    blocks.push({ type: "image", image_url: input.card.imageUrl, alt_text: clip(`${input.card.title} kudos card`, 2000), title: { type: "plain_text", text: clip(input.card.title, 200), emoji: true } });
+    blocks.push({ type: "actions", block_id: "kudos_card_actions", elements: [{ type: "button", action_id: GIVE_KUDOS_ACTION_ID, text: { type: "plain_text", text: "Give Kudos", emoji: true }, style: "primary" }] });
+  }
   const context: string[] = [];
   if (input.contextPermalink) context.push(`<${input.contextPermalink}|See the message they were thanked for>`);
   context.push("Recognize someone with `/kudos`");
   blocks.push({ type: "context", elements: context.map((text) => ({ type: "mrkdwn", text })) });
 
-  return { text: headline, blocks };
+  return { text: input.card ? `${headline} (${input.card.title})` : headline, blocks };
 }
 
 /** The DM each recipient gets. Points (if any) are only mentioned here, never on the public card. */

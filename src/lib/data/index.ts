@@ -34,6 +34,15 @@ export async function getPointsWriter(): Promise<KudosStore> {
   return new SupabaseStore(createServiceSupabase());
 }
 
+/**
+ * For the public card picture route only: reads one kudos by its unguessable card token, its card
+ * and names (server-side, service role; the route shows only what the kudos channel shows).
+ */
+export function getCardReader(): KudosStore {
+  if (isDemoMode()) return demoDeps().store;
+  return new SupabaseStore(createServiceSupabase());
+}
+
 /** Slack client for redemption notifications, or null when the bot token isn't set (nothing is sent). */
 export function getNotificationSlack(): SlackClient | null {
   if (isDemoMode()) return demoDeps().slack;

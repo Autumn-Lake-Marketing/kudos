@@ -1,3 +1,7 @@
+import { isKudosAdminPerson } from "@/lib/kudos/give";
+import { usableTypes } from "@/lib/kudos/types";
+import { GIVE_KUDOS_ACTION_ID } from "./ids";
+import type { ModalCard } from "./views";
 import { openDirectGiftAddress, submitDirectGiftAddress, type AddressView } from "./direct-gift";
 import { DIRECT_GIFT_ADDRESS_ACTION_ID, DIRECT_GIFT_ADDRESS_CALLBACK_ID } from "./ids";
 import { isAdminEmail } from "@/lib/auth/allowlist";
@@ -138,6 +142,15 @@ async function giverGiving(deps: SlackHandlerDeps, giverSlackId: string, setting
   // No picker for a guest or someone from another organization (sending is refused with a reason).
   if (!giver || !giver.id || giver.isGuest) return null;
   return { giver, giving: await givingFor(deps.store, giver.id, settings) };
+}
+
+/** The kudos cards this giver may pick (admins-only cards for admins); none: no Type dropdown. */
+async function modalCards(deps: SlackHandlerDeps, giverSlackId: string): Promise<ModalCard[]> {
+  const types = await deps.store.listKudosTypes();
+  if (types.length === 0) return [];
+  const giver = (await deps.store.getPeopleBySlackIds([giverSlackId]))[0];
+  const admin = giver ? await isKudosAdminPerson(deps.store, giver) : false;
+  return usableTypes(types, admin).map((t) => ({ id: t.id, title: t.title }));
 }
 
 /** The giver's allowance for the modal's points picker, or null when points are off (for everyone or for them). */
@@ -318,6 +331,7 @@ async function slashWork(deps: SlackHandlerDeps, params: URLSearchParams): Promi
           recipientSlackIds: parsed.recipientSlackIds,
           message: parsed.message,
           points: amounts.size === 1 ? [...amounts][0] : undefined,
+          cards: await modalCards(deps, giverSlackId),
         },
         await modalPoints(deps, giverSlackId),
       ),
@@ -396,7 +410,7 @@ interface InteractionPayload {
 async function updateFormForTemplate(deps: SlackHandlerDeps, userId: string, view: KudosModalView & { id: string }, templateId: string) {
   // Turned-off ones too, so the last clicked one's text is still known (only active ones are offered).
   const templates = await deps.store.listTemplates({ includeInactive: true });
-  const updated = kudosModalAfterTemplate(view, templates, templateId, await modalPoints(deps, userId));
+  const updated = kudosModalAfterTemplate(view, templates, templateId, await modalPoints(deps, userId), await modalCards(deps, userId));
   if (!updated) return;
   try {
     await deps.slack.updateView({ viewId: view.id, hash: view.hash, view: updated });
@@ -417,13 +431,20 @@ async function updateFormForTemplate(deps: SlackHandlerDeps, userId: string, vie
  */
 async function updateFormForPoints(deps: SlackHandlerDeps, userId: string, view: KudosModalView & { id: string }) {
   const templates = await deps.store.listTemplates();
-  const updated = kudosModalRedraw(view, templates, await modalPoints(deps, userId));
+  const updated = kudosModalRedraw(view, templates, await modalPoints(deps, userId), await modalCards(deps, userId));
   try {
     await deps.slack.updateView({ viewId: view.id, hash: view.hash, view: updated });
   } catch (error) {
     if (error instanceof SlackApiError && error.code === "hash_conflict") return;
     throw error;
   }
+}
+
+/** Opens the give form (empty, with this giver's points and cards). The trigger id lasts 3 seconds. */
+export async function openGiveForm(deps: SlackHandlerDeps, userId: string, triggerId: string, initial: { recipientSlackIds?: string[] } = {}): Promise<void> {
+  if (!triggerId) return;
+  const [templates, cards, points] = await Promise.all([deps.store.listTemplates(), modalCards(deps, userId), modalPoints(deps, userId)]);
+  await deps.slack.openView(triggerId, kudosModal(templates, { source: "modal" }, { ...initial, cards }, points));
 }
 
 /** POST /api/slack/interactions (already signature-verified). */
@@ -439,7 +460,7 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
       kudosModal(
         templates,
         { source: "message_shortcut", contextChannelId: payload.channel?.id, contextMessageTs: payload.message?.ts },
-        { recipientSlackIds: author && author !== userId ? [author] : [] },
+        { recipientSlackIds: author && author !== userId ? [author] : [], cards: await modalCards(deps, userId) },
         await modalPoints(deps, userId),
       ),
     );
@@ -453,6 +474,12 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
     // Answer Slack right away; the redraw happens after the response.
     if (templateId && view.id && userId) deps.defer(() => updateFormForTemplate(deps, userId, { ...view, id: view.id! }, templateId));
     else if (isPointsLineAction(action) && view.id && userId) deps.defer(() => updateFormForPoints(deps, userId, { ...view, id: view.id! }));
+    return ack();
+  }
+
+  // "Give Kudos" on a posted kudos card (or the App Home): the give form, empty.
+  if (payload.type === "block_actions" && payload.actions?.[0]?.action_id === GIVE_KUDOS_ACTION_ID && userId) {
+    await openGiveForm(deps, userId, payload.trigger_id ?? "");
     return ack();
   }
 
@@ -523,6 +550,8 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
         pointsBySlackId: Object.fromEntries(answers.recipientSlackIds.map((id) => [id, chosen.points])),
         typedPoints: chosen.typed,
         slackRequestKey,
+        // The card picked; prepareKudos() checks it again (a forged or admins-only card from a member is refused).
+        typeId: answers.typeId,
       });
     })();
     const dm = async (text: string) => {

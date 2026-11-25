@@ -50,6 +50,38 @@ export interface KudosModalInitial {
   points?: number;
   /** What a super admin typed in "Or type any amount" (kept as typed through a redraw). */
   typedPoints?: string;
+  /** The kudos cards this giver may pick (no cards: no Type dropdown). */
+  cards?: ModalCard[];
+  /** The card picked (kept through a redraw). */
+  typeId?: string | null;
+}
+
+/** A kudos card the giver may pick in the form (the server checks again when it's sent). */
+export interface ModalCard {
+  id: string;
+  title: string;
+}
+
+/** The form's Type dropdown (block `card_type`; "No card" = a plain kudos). */
+export const CARD_TYPE_BLOCK_ID = "card_type";
+export const NO_CARD_VALUE = "none";
+const MAX_CARD_OPTIONS = 99;
+
+function cardTypeBlock(cards: ModalCard[], chosen: string | null | undefined): Block[] {
+  if (cards.length === 0) return [];
+  const none = { text: plain("No card (plain kudos)"), value: NO_CARD_VALUE };
+  const options = [none, ...cards.slice(0, MAX_CARD_OPTIONS).map((c) => ({ text: plain(capText(c.title, MAX_BUTTON_TEXT)), value: c.id }))];
+  const initial = options.find((o) => o.value === chosen) ?? none;
+  return [
+    {
+      type: "input",
+      block_id: CARD_TYPE_BLOCK_ID,
+      optional: true,
+      label: plain("Kudos type"),
+      hint: plain("Pick a card to post your kudos as a picture, or keep it plain."),
+      element: { type: "static_select", action_id: "value", options, initial_option: initial },
+    },
+  ];
 }
 
 /** The message box's block_id for a revision (0 keeps the original `message`, so open forms still submit). */
@@ -290,6 +322,7 @@ export function kudosModal(
     },
     ...templateBlocks(templates, metadata.templateId),
     { type: "input", block_id: messageBlockId(metadata.rev), label: plain("Your message"), element: message },
+    ...cardTypeBlock(initial.cards ?? [], initial.typeId),
   ];
   if (points) blocks.push(...pointsBlocks(points, initial));
   if (metadata.source === "message_shortcut") {
@@ -368,6 +401,8 @@ export interface KudosModalAnswers {
   points: number;
   /** What was typed in "Or type any amount" (trimmed), or null when it's empty or not in the form. */
   typedPoints: string | null;
+  /** The card picked in the Type dropdown (null = none). Checked again on the server. */
+  typeId: string | null;
 }
 
 /** Pull the user's answers out of a view_submission (or block_actions) payload. */
@@ -383,7 +418,12 @@ export function readKudosModal(view: KudosModalView): KudosModalAnswers {
     messageBlockId: messageBlock,
     points: Number.parseInt(state[POINTS_BLOCK_ID]?.value?.selected_option?.value ?? "0", 10) || 0,
     typedPoints: state[CUSTOM_POINTS_BLOCK_ID]?.value?.value?.trim() || null,
+    typeId: cardChoice(state[CARD_TYPE_BLOCK_ID]?.value?.selected_option?.value),
   };
+}
+
+function cardChoice(value: string | undefined): string | null {
+  return value && value !== NO_CARD_VALUE && value.length <= 64 ? value : null;
 }
 
 /**
@@ -410,12 +450,12 @@ export function isPointsLineAction(action: { block_id?: string }): boolean {
  * so Slack keeps what's in it, and the gift card line worked out again. `points` comes from the
  * server (re-read for this person), never from the payload.
  */
-export function kudosModalRedraw(view: KudosModalView, templates: MessageTemplate[], points: ModalPoints | null): Block {
+export function kudosModalRedraw(view: KudosModalView, templates: MessageTemplate[], points: ModalPoints | null, cards: ModalCard[] = []): Block {
   const answers = readKudosModal(view);
   return kudosModal(
     templates,
     answers.metadata,
-    { recipientSlackIds: answers.recipientSlackIds, message: answers.message, points: answers.points, typedPoints: answers.typedPoints ?? undefined },
+    { recipientSlackIds: answers.recipientSlackIds, message: answers.message, points: answers.points, typedPoints: answers.typedPoints ?? undefined, cards, typeId: answers.typeId },
     points,
   );
 }
@@ -440,6 +480,7 @@ export function kudosModalAfterTemplate(
   templates: MessageTemplate[],
   clickedId: string,
   points: ModalPoints | null,
+  cards: ModalCard[] = [],
 ): Block | null {
   const answers = readKudosModal(view);
   const offered = offeredTemplates(templates);
@@ -455,7 +496,7 @@ export function kudosModalAfterTemplate(
   return kudosModal(
     templates,
     metadata,
-    { recipientSlackIds: answers.recipientSlackIds, message, points: answers.points, typedPoints: answers.typedPoints ?? undefined },
+    { recipientSlackIds: answers.recipientSlackIds, message, points: answers.points, typedPoints: answers.typedPoints ?? undefined, cards, typeId: answers.typeId },
     points,
   );
 }
