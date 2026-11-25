@@ -102,7 +102,11 @@ export default async function SettingsPage() {
           </label>
         </ActionForm>
       </section>
-      {canChangeLimits ? <GivingModeCard mode={settings.givingMode} /> : null}
+      {canChangeLimits ? (
+        <div id="point-giving">
+          <GivingModeCard mode={settings.givingMode} />
+        </div>
+      ) : null}
       <section className="card">
         <h2>Points &amp; prizes</h2>
         <p className="muted small">

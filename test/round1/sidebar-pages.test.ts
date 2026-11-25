@@ -1,0 +1,112 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
+import type { SessionUser } from "@/lib/auth/authorize";
+import { MemoryStore } from "@/lib/data/memory-store";
+import { adminNav, memberNav } from "@/lib/nav/sidebar";
+import { buildFakeData } from "@/lib/seed/fake-data";
+import { premiumShelfRows } from "@/lib/seed/premium-shelf";
+
+// Round 1 step 10: the member pages behind the sidebar (Rewards with search and history,
+// Feedback), the admin Approvals page and the old / grouping URLs.
+
+const ctx = vi.hoisted(() => ({ user: null as SessionUser | null, store: null as unknown as MemoryStore }));
+vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user }));
+vi.mock("@/lib/data", () => ({ getUserStore: async () => ctx.store, getPointsWriter: async () => ctx.store, getAdminDeps: async () => ({ store: ctx.store }), getNotificationSlack: () => null }));
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => null,
+  redirect: (url: string) => {
+    throw new Error(`REDIRECT:${url}`);
+  },
+  notFound: () => {
+    throw new Error("NOT_FOUND");
+  },
+}));
+
+const { default: RewardsPage } = await import("@/app/rewards/page");
+const { default: RewardsHistoryPage } = await import("@/app/rewards/history/page");
+const { default: PrizesPage } = await import("@/app/prizes/page");
+const { default: RedemptionsPage } = await import("@/app/redemptions/page");
+const { default: FeedbackPage } = await import("@/app/feedback/page");
+const { default: ApprovalsPage } = await import("@/app/admin/approvals/page");
+const { default: AdminRewards } = await import("@/app/admin/rewards/page");
+const { default: AdminRecognition } = await import("@/app/admin/recognition/page");
+const { default: PointGiving } = await import("@/app/admin/settings/giving/page");
+
+const OWNER: SessionUser = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true };
+const MAYA: SessionUser = { id: "u-maya", email: "maya.cohen@example.com", emailVerified: true };
+const DANIEL: SessionUser = { id: "u-daniel", email: "daniel.levi@example.com", emailVerified: true };
+const html = async (page: Promise<React.ReactNode>) => renderToStaticMarkup(await page);
+
+beforeEach(() => {
+  ctx.store = MemoryStore.fromFakeData(buildFakeData(), new Date());
+  const shelf = premiumShelfRows({ published: ["jbl-charge-6", "yeti-rambler-20-oz-tumbler"] });
+  ctx.store.prizes.push(...shelf.prizes);
+  ctx.user = MAYA;
+  const daniel = ctx.store.people.find((p) => p.email === DANIEL.email)!;
+  ctx.store.giving.set(daniel.id, { personId: daniel.id, canGive: null, allowance: null, resetPeriod: null, manualResetAt: null, role: "admin" });
+});
+
+describe("member pages", () => {
+  it("Rewards lists gift cards and premium gifts, with search", async () => {
+    const all = await html(RewardsPage({ searchParams: Promise.resolve({}) }));
+    expect(all).toContain("<h1>Rewards</h1>");
+    expect(all).toContain("JBL Charge 6");
+    expect(all).toContain('name="q"');
+    const found = await html(RewardsPage({ searchParams: Promise.resolve({ q: "tumbler yeti" }) }));
+    expect(found).toContain("YETI Rambler");
+    expect(found).not.toContain("JBL Charge 6");
+    const none = await html(RewardsPage({ searchParams: Promise.resolve({ q: "submarine" }) }));
+    expect(none).toContain("Nothing matches “submarine”");
+    // Links inside the page stay on /rewards.
+    expect(all).toContain('href="/rewards?category=premium_gifts"');
+  });
+
+  it("My redemptions lives under Rewards; the old /prizes and /redemptions pages still work", async () => {
+    expect(await html(RewardsHistoryPage())).toContain("My redemptions");
+    expect(await html(PrizesPage({ searchParams: Promise.resolve({}) }))).toContain("JBL Charge 6");
+    expect(await html(RedemptionsPage())).toContain("My redemptions");
+  });
+
+  it("Feedback shows what they received and gave, and that surveys are coming", async () => {
+    const page = await html(FeedbackPage());
+    expect(page).toContain("<h1>Feedback</h1>");
+    expect(page).toContain("Surveys are coming soon");
+    expect(page).toContain("<h2>Received</h2>");
+    expect(page).toContain("<h2>Given</h2>");
+  });
+
+  it("members get only member items in the sidebar config; regular admins no super-only items", () => {
+    expect(memberNav({ pointsEnabled: true }).map((i) => i.label)).toEqual(["Home", "Rewards", "Feedback"]);
+    expect(adminNav(null)).toEqual([]);
+    const regular = adminNav("admin").flatMap((g) => g.items.map((i) => i.label));
+    const owner = adminNav("owner").flatMap((g) => g.items.map((i) => i.label));
+    expect(owner.filter((l) => !regular.includes(l))).toEqual(["Point giving"]);
+    expect(adminNav("owner").map((g) => g.label)).toEqual([null, "Recognition", "Rewards", null, "Settings"]);
+  });
+});
+
+describe("admin pages", () => {
+  it("Approvals lists requests waiting for an admin; members are sent away", async () => {
+    ctx.user = OWNER;
+    const waiting = ctx.store.redemptions.filter((r) => r.status === "requested");
+    expect(waiting.length).toBeGreaterThan(0);
+    const page = await html(ApprovalsPage());
+    for (const r of waiting) expect(page).toContain(r.prizeName);
+    expect(page).toContain(">Approve<");
+    ctx.user = MAYA;
+    await expect(ApprovalsPage()).rejects.toThrow(/REDIRECT:\/not-allowed/);
+  });
+
+  it("group URLs redirect to their first page; Point giving only for owners and super admins", async () => {
+    ctx.user = OWNER;
+    await expect(AdminRewards()).rejects.toThrow("REDIRECT:/admin/prizes");
+    await expect(AdminRecognition()).rejects.toThrow("REDIRECT:/admin/recognition/kudos-types");
+    await expect(PointGiving()).rejects.toThrow("REDIRECT:/admin/settings#point-giving");
+    ctx.user = DANIEL;
+    await expect(PointGiving()).rejects.toThrow(/^REDIRECT:\/admin\/settings$/);
+    ctx.user = MAYA;
+    await expect(AdminRewards()).rejects.toThrow(/REDIRECT:\/not-allowed/);
+  });
+});

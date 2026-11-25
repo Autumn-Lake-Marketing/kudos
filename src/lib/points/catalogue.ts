@@ -133,13 +133,15 @@ export function findOption(prize: Prize, optionId: string | null): PrizeOption |
 }
 
 export interface ShopFilters {
+  /** Search words (name, brand or description; ?q=). */
+  query?: string | null;
   category: PrizeCategory | null;
   minPoints: number | null;
   maxPoints: number | null;
   inStockOnly: boolean;
 }
 
-export const NO_FILTERS: ShopFilters = { category: null, minPoints: null, maxPoints: null, inStockOnly: false };
+export const NO_FILTERS: ShopFilters = { category: null, minPoints: null, maxPoints: null, inStockOnly: false, query: null };
 
 function wholeNumber(value: string | undefined): number | null {
   if (!value || !/^\d{1,7}$/.test(value.trim())) return null;
@@ -155,7 +157,14 @@ export function parseShopFilters(params: Record<string, string | string[] | unde
     minPoints: wholeNumber(first("min")),
     maxPoints: wholeNumber(first("max")),
     inStockOnly: first("stock") === "1",
+    query: first("q")?.trim().replace(/\s+/g, " ").slice(0, 80) || null,
   };
+}
+
+/** Every word of the search is in the name, brand or description (any case). */
+export function matchesQuery(prize: Pick<Prize, "name" | "brand" | "description">, query: string): boolean {
+  const hay = `${prize.name} ${prize.brand ?? ""} ${prize.description}`.toLowerCase();
+  return query.toLowerCase().split(" ").filter(Boolean).every((w) => hay.includes(w));
 }
 
 /** Shop grid: visible prizes matching the filters, in admin order. A prize matches the cost range if any option does. */
@@ -163,6 +172,7 @@ export function filterPrizes(prizes: Prize[], filters: ShopFilters, dollarsPerPo
   return prizes
     .filter(isVisibleInShop)
     .filter((p) => !filters.category || p.category === filters.category)
+    .filter((p) => !filters.query || matchesQuery(p, filters.query))
     .filter((p) => !filters.inStockOnly || isInStock(p))
     .filter((p) => {
       if (filters.minPoints === null && filters.maxPoints === null) return true;
