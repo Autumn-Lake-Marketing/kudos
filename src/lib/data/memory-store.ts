@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { isAdminEmail } from "@/lib/auth/allowlist";
 import { DEFAULT_DOLLARS_PER_POINT, DEFAULT_MONTHLY_ALLOWANCE, DEFAULT_POINT_OPTIONS } from "@/lib/config";
 import { DEFAULT_TEMPLATES } from "@/lib/domain/default-templates";
 import type {
@@ -16,6 +18,7 @@ import type {
   Settings,
   DirectGift,
   DirectGiftStatus,
+  KudosType,
   GiftOrder,
   PriceCheck,
   PriceReview,
@@ -70,6 +73,7 @@ import {
   type PrizeSourcingInput,
   type ShipGiftInput,
   type DirectGiftInput,
+  type KudosTypeSave,
 } from "./store";
 
 const DEFAULT_SETTINGS: Settings = {
@@ -152,6 +156,8 @@ export class MemoryStore implements KudosStore {
   priceReviews: PriceReview[] = [];
   /** Order details (gift_orders). */
   giftOrders: GiftOrder[] = [];
+  /** Kudos cards (kudos_types); empty unless a test or the demo adds them. */
+  kudosTypes: KudosType[] = [];
   /** Gifts admins sent with no points (direct_gifts). */
   directGifts: (DirectGift & { requestKey?: string })[] = [];
   /** Clock for ledger and redemption timestamps (tests can pin it). */
@@ -324,6 +330,8 @@ export class MemoryStore implements KudosStore {
       slackChannelId: null,
       slackMessageTs: null,
       createdAt: this.now(),
+      typeId: null,
+      cardToken: randomUUID().replace(/-/g, ""),
     };
     this.kudos.push(kudos);
     if (slackRequestKey) this.slackRequestKeys.set(slackRequestKey, kudos.id);
@@ -1415,6 +1423,81 @@ export class MemoryStore implements KudosStore {
     if (input.to === "delivered") g.deliveredAt = this.now();
     else g.cancelledAt = this.now();
     return { changed: true, gift: publicGift(g) };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Kudos types (mirror the kudos_types checks and kudos_set_type())
+  // ---------------------------------------------------------------------------
+
+  async listKudosTypes(options: { includeInactive?: boolean } = {}) {
+    return this.kudosTypes
+      .filter((t) => options.includeInactive || t.isActive)
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.title.localeCompare(b.title))
+      .map(clone);
+  }
+
+  async getKudosType(id: string) {
+    const t = this.kudosTypes.find((x) => x.id === id);
+    return t ? clone(t) : null;
+  }
+
+  async saveKudosType(id: string | null, input: KudosTypeSave) {
+    const title = input.title.trim();
+    if (charLength(title) < 1 || charLength(title) > 40) throw new Error('new row for relation "kudos_types" violates check constraint (title)');
+    if (!/^#[0-9a-fA-F]{6}$/.test(input.color)) throw new Error('new row for relation "kudos_types" violates check constraint (color)');
+    if (this.kudosTypes.some((t) => t.id !== id && t.title.trim().toLowerCase() === title.toLowerCase())) {
+      throw new Error('duplicate key value violates unique constraint "kudos_types_title_idx"');
+    }
+    const existing = id ? this.kudosTypes.find((t) => t.id === id) : undefined;
+    if (id && !existing) throw new Error("Kudos type not found");
+    const image = input.image ?? { path: existing?.imagePath ?? null, url: existing?.imageUrl ?? null };
+    const row: KudosType = {
+      id: existing?.id ?? newId(),
+      title,
+      color: input.color,
+      imagePath: image.path,
+      imageUrl: image.url,
+      permission: input.permission,
+      isActive: input.isActive,
+      sortOrder: existing?.sortOrder ?? this.kudosTypes.reduce((end, t) => Math.max(end, t.sortOrder + 1), 0),
+      builtinKey: existing?.builtinKey ?? null,
+      createdBy: existing?.createdBy ?? input.actor,
+    };
+    if (existing) Object.assign(existing, row);
+    else this.kudosTypes.push(row);
+    return clone(row);
+  }
+
+  async uploadKudosTypeImage(path: string, data: Blob, contentType: string) {
+    this.uploads.set(`kudos-type-images/${path}`, { data: Buffer.from(await data.arrayBuffer()), contentType });
+  }
+
+  kudosTypeImageUrl(type: Pick<KudosType, "imagePath" | "imageUrl">) {
+    if (type.imageUrl) return type.imageUrl;
+    if (!type.imagePath) return null;
+    const upload = this.uploads.get(`kudos-type-images/${type.imagePath}`);
+    return upload ? `data:${upload.contentType};base64,${upload.data.toString("base64")}` : null;
+  }
+
+  async setKudosType(input: { kudosId: string; typeId: string; giverId: string }) {
+    const k = this.kudos.find((x) => x.id === input.kudosId);
+    if (!k || k.giverId !== input.giverId) throw new PointsRuleError("Only the person who gave this kudos can pick its card");
+    const t = this.kudosTypes.find((x) => x.id === input.typeId);
+    if (!t || !t.isActive) throw new PointsRuleError("That card isn't available. Pick another one");
+    if (t.permission === "admins_only") {
+      const p = this.people.find((x) => x.id === input.giverId);
+      const role = this.giving.get(input.giverId)?.role;
+      const admin = Boolean(p && p.isActive && !p.isGuest && !p.isBot && ((p.email && isAdminEmail(p.email)) || role === "admin" || role === "super_admin"));
+      if (!admin) throw new PointsRuleError(`Only admins can use the “${t.title}” card`);
+    }
+    if (k.typeId === t.id) return { set: false };
+    k.typeId = t.id;
+    return { set: true };
+  }
+
+  async findKudosByCardToken(token: string) {
+    const k = this.kudos.find((x) => x.cardToken === token);
+    return k ? clone(k) : null;
   }
 }
 

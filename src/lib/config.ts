@@ -16,6 +16,8 @@ export const DEFAULT_DOLLARS_PER_POINT = 0.1;
 
 /** Supabase Storage bucket for prize photos (created by the prize_images_storage migration). */
 export const PRIZE_IMAGE_BUCKET = "kudos-prize-images";
+/** Kudos card images (public read: the card renderer and Slack fetch them). */
+export const KUDOS_TYPE_IMAGE_BUCKET = "kudos-type-images";
 
 /** Public URL of the app without a trailing slash (for links in Slack), or null if not set. */
 export function siteUrl(): string | null {

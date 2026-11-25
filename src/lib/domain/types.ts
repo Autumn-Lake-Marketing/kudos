@@ -47,6 +47,32 @@ export interface Kudos {
   slackChannelId: string | null;
   slackMessageTs: string | null;
   createdAt: Date;
+  /** The kudos card the giver picked (missing or null = plain kudos). */
+  typeId?: string | null;
+  /** Random token for the card image URL (/api/cards/<token>). */
+  cardToken?: string | null;
+}
+
+/** Who may use a kudos type: everyone, or admins only (re-checked on the server when it's sent). */
+export type KudosTypePermission = "all_members" | "admins_only";
+
+/** A kudos card (table kudos_types): a title, a colour and a square image. Not a message template. */
+export interface KudosType {
+  id: string;
+  /** 1–40 characters. */
+  title: string;
+  /** "#5B45C9". */
+  color: string;
+  /** An object in the public kudos-type-images bucket… */
+  imagePath: string | null;
+  /** …or a URL (https, or /kudos-types/… for the built-in art). */
+  imageUrl: string | null;
+  permission: KudosTypePermission;
+  isActive: boolean;
+  sortOrder: number;
+  /** The built-in card's key (null for cards admins made). */
+  builtinKey: string | null;
+  createdBy: string | null;
 }
 
 export type CelebrationKind = "birthday" | "work_anniversary";

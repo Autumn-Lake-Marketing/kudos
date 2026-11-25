@@ -1,6 +1,8 @@
 import "server-only";
 import { MemoryStore } from "@/lib/data/memory-store";
+import { builtinKudosTypes } from "@/lib/kudos/types";
 import { buildFakeData } from "@/lib/seed/fake-data";
+import { premiumShelfRows } from "@/lib/seed/premium-shelf";
 import type { SlackUser } from "@/lib/slack/client";
 import { FakeSlackClient } from "@/lib/slack/fake-client";
 
@@ -17,8 +19,15 @@ export function demoDeps(): { store: MemoryStore; slack: FakeSlackClient } {
       id: `U0DEMO${String(i + 1).padStart(2, "0")}`,
       profile: { email: p.email ?? undefined, display_name: p.displayName, real_name: p.realName ?? undefined, title: p.title ?? undefined },
     }));
+    const store = MemoryStore.fromFakeData(data, new Date(), { kudosChannelId: "C0KUDOS" });
+    // Round 1: the built-in kudos cards and the starter gift shelf (a few published to show the shop).
+    store.kudosTypes = builtinKudosTypes();
+    const shelf = premiumShelfRows({ published: ["jbl-charge-6", "yeti-rambler-20-oz-tumbler", "stanley-quencher-h2-0-flowstate-40-oz", "ember-mug-2-10-oz"] });
+    store.prizes.push(...shelf.prizes);
+    for (const s of shelf.sourcing) store.sourcing.set(s.prizeId, s);
+    store.priceChecks.push(...shelf.checks);
     holder.__kudosDemo = {
-      store: MemoryStore.fromFakeData(data, new Date(), { kudosChannelId: "C0KUDOS" }),
+      store,
       slack: new FakeSlackClient(users, [
         { id: "C0CELEBRATE", name: "celebrations" },
         { id: "C0GENERAL", name: "general" },

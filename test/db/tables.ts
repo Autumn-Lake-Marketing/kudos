@@ -23,7 +23,10 @@ export const SLACK_APPROVAL_TABLES = ["redemption_admin_messages"];
 /** Round 1: the premium gift shelf's admin-only data (no grant to anon at all). */
 export const PREMIUM_ADMIN_TABLES = ["direct_gifts", "gift_orders", "prize_price_checks", "prize_price_reviews", "prize_sourcing"];
 
-/** Round 1 tables with no anon grant (reading them as anon is a permission error, not zero rows). */
-export const NO_ANON_TABLES = [...PREMIUM_ADMIN_TABLES];
+/** Round 1: kudos cards (members read them, admins write). */
+export const KUDOS_TYPE_TABLES = ["kudos_types"];
 
-export const ALL_TABLES = [...PHASE1_TABLES, ...PHASE2_TABLES, ...GIVING_TABLES, ...REVIEW_FIX_TABLES, ...SLACK_APPROVAL_TABLES, ...PREMIUM_ADMIN_TABLES].sort();
+/** Round 1 tables with no anon grant (reading them as anon is a permission error, not zero rows). */
+export const NO_ANON_TABLES = [...PREMIUM_ADMIN_TABLES, ...KUDOS_TYPE_TABLES];
+
+export const ALL_TABLES = [...PHASE1_TABLES, ...PHASE2_TABLES, ...GIVING_TABLES, ...REVIEW_FIX_TABLES, ...SLACK_APPROVAL_TABLES, ...PREMIUM_ADMIN_TABLES, ...KUDOS_TYPE_TABLES].sort();

@@ -22,6 +22,7 @@ import type {
   AmountMode,
   DirectGift,
   DirectGiftStatus,
+  KudosType,
   GiftOrder,
   PriceCheck,
   PriceReview,
@@ -411,6 +412,18 @@ export interface ShipGiftInput {
   actor: string;
 }
 
+/** What the kudos type editor saves (kudos_types; admins only through RLS). */
+export interface KudosTypeSave {
+  title: string;
+  color: string;
+  permission: KudosType["permission"];
+  isActive: boolean;
+  /** A new image: a Storage path (kudos-type-images) or a URL; left out = keep the current one. */
+  image?: { path: string | null; url: string | null };
+  /** Admin email (new types). */
+  actor: string;
+}
+
 /** An admin's direct gift (kudos_create_direct_gift()): no points; with an address, or the recipient confirms it in Slack. */
 export interface DirectGiftInput {
   personId: string;
@@ -620,4 +633,20 @@ export interface KudosStore {
   shipDirectGift(input: { giftId: string; trackingUrl: string | null; trackingNumber: string | null; trackingCarrier: string | null; actor: string }): Promise<{ shipped: boolean; gift: DirectGift }>;
   /** Delivered (from ordered or shipped) or cancelled (before it's ordered). */
   finishDirectGift(input: { giftId: string; to: "delivered" | "cancelled"; actor: string }): Promise<{ changed: boolean; gift: DirectGift }>;
+
+  // Kudos types (cards). Everyone signed in reads them; admins write (RLS); the type on a kudos is
+  // set by the service-role kudos_set_type(), which re-checks the giver may use it.
+  /** In order; active ones unless includeInactive. */
+  listKudosTypes(options?: { includeInactive?: boolean }): Promise<KudosType[]>;
+  getKudosType(id: string): Promise<KudosType | null>;
+  /** Creates (id null) or updates a type; a new title that's already used is refused. */
+  saveKudosType(id: string | null, input: KudosTypeSave): Promise<KudosType>;
+  /** Uploads to the public kudos-type-images bucket (admins only). */
+  uploadKudosTypeImage(path: string, data: Blob, contentType: string): Promise<void>;
+  /** The image URL for a type (public Storage URL, the built-in art's site path, or the URL), or null. */
+  kudosTypeImageUrl(type: Pick<KudosType, "imagePath" | "imageUrl">): string | null;
+  /** Sets a saved kudos's card for its giver (kudos_set_type()): refused if they can't use it. */
+  setKudosType(input: { kudosId: string; typeId: string; giverId: string }): Promise<{ set: boolean }>;
+  /** The kudos behind a card URL's token. */
+  findKudosByCardToken(token: string): Promise<Kudos | null>;
 }

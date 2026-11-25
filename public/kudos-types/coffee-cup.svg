@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Coffee cup">
+  <circle cx="128" cy="128" r="118" fill="#ffffff" fill-opacity="0.16"/>
+  <path d="M60 104h120v44c0 34-26 58-60 58s-60-24-60-58z" fill="#ffffff"/>
+  <path d="M180 116h14c14 0 24 10 24 22s-10 22-24 22h-18" fill="none" stroke="#ffffff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="48" y="206" width="144" height="12" rx="6" fill="#ffffff" fill-opacity="0.85"/>
+  <path d="M96 84c-8-10 8-18 0-30M124 84c-8-10 8-18 0-30M152 84c-8-10 8-18 0-30" fill="none" stroke="#ffffff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { PRIZE_IMAGE_BUCKET } from "@/lib/config";
+import { KUDOS_TYPE_IMAGE_BUCKET, PRIZE_IMAGE_BUCKET } from "@/lib/config";
 import type {
   AllowancePeriod,
   CelebrationDate,
@@ -27,6 +27,7 @@ import type {
   Settings,
   DirectGift,
   DirectGiftStatus,
+  KudosType,
   GiftOrder,
   PriceCheck,
   PriceReview,
@@ -72,6 +73,7 @@ import {
   type PrizeSourcingInput,
   type ShipGiftInput,
   type DirectGiftInput,
+  type KudosTypeSave,
 } from "./store";
 
 interface PersonRow {
@@ -109,6 +111,37 @@ interface KudosRow {
   slack_message_ts: string | null;
   created_at: string;
   kudos_recipients?: { person_id: string }[];
+  /** Missing before the kudos types migration. */
+  type_id?: string | null;
+  card_token?: string | null;
+}
+
+interface KudosTypeRow {
+  id: string;
+  title: string;
+  color: string;
+  image_path: string | null;
+  image_url: string | null;
+  permission: KudosType["permission"];
+  is_active: boolean;
+  sort_order: number;
+  builtin_key: string | null;
+  created_by: string | null;
+}
+
+function toKudosType(r: KudosTypeRow): KudosType {
+  return {
+    id: r.id,
+    title: r.title,
+    color: r.color,
+    imagePath: r.image_path,
+    imageUrl: r.image_url,
+    permission: r.permission,
+    isActive: r.is_active,
+    sortOrder: r.sort_order,
+    builtinKey: r.builtin_key,
+    createdBy: r.created_by,
+  };
 }
 
 interface CelebrationRow {
@@ -753,6 +786,8 @@ function toKudos(r: KudosRow): Kudos {
     slackChannelId: r.slack_channel_id,
     slackMessageTs: r.slack_message_ts,
     createdAt: new Date(r.created_at),
+    typeId: r.type_id ?? null,
+    cardToken: r.card_token ?? null,
   };
 }
 
@@ -1742,5 +1777,61 @@ export class SupabaseStore implements KudosStore {
       "finish direct gift",
     );
     return { changed: done.changed, gift: toDirectGift(done.gift) };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Kudos types (RLS: signed-in teammates read, admins write)
+  // ---------------------------------------------------------------------------
+
+  async listKudosTypes(options: { includeInactive?: boolean } = {}) {
+    const rows = await allRows<KudosTypeRow>("list kudos types", () => {
+      const q = this.db.from("kudos_types").select("*").order("sort_order").order("title").order("id");
+      return options.includeInactive ? q : q.eq("is_active", true);
+    });
+    return rows.map(toKudosType);
+  }
+
+  async getKudosType(id: string) {
+    const rows = check(await this.db.from("kudos_types").select("*").eq("id", id).limit(1), "read kudos type") as KudosTypeRow[];
+    return rows[0] ? toKudosType(rows[0]) : null;
+  }
+
+  async saveKudosType(id: string | null, input: KudosTypeSave) {
+    const row: Record<string, unknown> = { title: input.title.trim(), color: input.color, permission: input.permission, is_active: input.isActive };
+    if (input.image) {
+      row.image_path = input.image.path;
+      row.image_url = input.image.url;
+    }
+    if (id) return toKudosType(check(await this.db.from("kudos_types").update(row).eq("id", id).select("*").single(), "save kudos type") as KudosTypeRow);
+    const last = check(await this.db.from("kudos_types").select("sort_order").order("sort_order", { ascending: false }).limit(1), "read kudos type order") as { sort_order: number }[];
+    row.sort_order = (last[0]?.sort_order ?? -1) + 1;
+    row.created_by = input.actor;
+    return toKudosType(check(await this.db.from("kudos_types").insert(row).select("*").single(), "save kudos type") as KudosTypeRow);
+  }
+
+  async uploadKudosTypeImage(path: string, data: Blob, contentType: string) {
+    const res = await this.db.storage.from(KUDOS_TYPE_IMAGE_BUCKET).upload(path, data, { contentType, upsert: false });
+    if (res.error) throw new Error(`upload kudos type image: ${res.error.message}`);
+  }
+
+  kudosTypeImageUrl(type: Pick<KudosType, "imagePath" | "imageUrl">) {
+    if (type.imageUrl) return type.imageUrl;
+    if (!type.imagePath) return null;
+    return this.db.storage.from(KUDOS_TYPE_IMAGE_BUCKET).getPublicUrl(type.imagePath).data.publicUrl;
+  }
+
+  async setKudosType(input: { kudosId: string; typeId: string; giverId: string }) {
+    const done = rpcResult<{ set: boolean }>(
+      await this.db.rpc("kudos_set_type", { p_kudos_id: input.kudosId, p_type_id: input.typeId, p_giver_id: input.giverId }),
+      "set kudos type",
+    );
+    return { set: done.set === true };
+  }
+
+  async findKudosByCardToken(token: string) {
+    if (!/^[0-9a-f]{32}$/.test(token)) return null;
+    const res = await this.db.from("kudos").select("*, kudos_recipients(person_id)").eq("card_token", token).maybeSingle();
+    if (res.error) throw new Error(`find kudos card: ${res.error.message}`);
+    return res.data ? toKudos(res.data as KudosRow) : null;
   }
 }

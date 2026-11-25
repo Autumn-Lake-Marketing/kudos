@@ -2565,3 +2565,152 @@ th {
     grid-template-columns: 1fr;
   }
 }
+
+/* Round 1: kudos cards and the kudos type editor */
+
+.kudos-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  border-radius: var(--radius);
+  padding: 1.1rem 1.25rem;
+  min-height: 132px;
+  max-width: 560px;
+}
+
+.kudos-card-text {
+  display: grid;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.kudos-card-headline {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 700;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.kudos-card-chip {
+  justify-self: start;
+  border: 1.5px solid currentColor;
+  border-radius: 999px;
+  padding: 0.1rem 0.6rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.kudos-card-image {
+  width: 96px;
+  height: 96px;
+  flex: none;
+  object-fit: contain;
+  border-radius: 10px;
+}
+
+.kudos-card-image.empty {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.kudos-item .kudos-card {
+  margin: 0.5rem 0;
+}
+
+.type-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1.5rem;
+  align-items: start;
+}
+
+.type-preview {
+  position: sticky;
+  top: 1rem;
+}
+
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  border: 0;
+  padding: 0;
+  margin: 0 0 0.75rem;
+}
+
+.swatches legend {
+  font-weight: 600;
+  margin-bottom: 0.4rem;
+}
+
+.swatch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  cursor: pointer;
+}
+
+.swatch input[type="radio"] {
+  position: absolute;
+  opacity: 0;
+}
+
+.swatch span {
+  display: inline-block;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid var(--surface-raised);
+  box-shadow: 0 0 0 1px var(--border);
+}
+
+.swatch.custom span {
+  width: auto;
+  height: auto;
+  border: 0;
+  box-shadow: none;
+  border-radius: 0;
+}
+
+.swatch input[type="radio"]:checked + span,
+.swatch input[type="radio"]:focus-visible + span {
+  box-shadow: 0 0 0 3px var(--ink);
+}
+
+.swatch input[type="color"] {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: none;
+}
+
+.type-thumb {
+  display: inline-flex;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  align-items: center;
+  justify-content: center;
+}
+
+.type-thumb img {
+  width: 34px;
+  height: 34px;
+}
+
+@media (max-width: 760px) {
+  .type-editor {
+    grid-template-columns: 1fr;
+  }
+  .type-preview {
+    position: static;
+  }
+  .kudos-card-image {
+    width: 72px;
+    height: 72px;
+  }
+}
