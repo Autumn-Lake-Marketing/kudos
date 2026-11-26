@@ -42,7 +42,9 @@ describe("gift card catalog migration (static)", () => {
     expect(sql).not.toMatch(/grant[^;]*kudos_sync_gift_card[^;]*\b(anon|authenticated)\b/i);
     // It never sets the publish switch, archive, points, amounts or order.
     const body = sql.slice(sql.indexOf("create or replace function public.kudos_sync_gift_card"));
-    expect(body).not.toMatch(/^\s*(is_published|is_archived|point_cost|sort_order|amount_mode|stock_hidden)\s*=/im);
+    expect(body).not.toMatch(/^\s*(is_published|is_archived|point_cost|sort_order|amount_mode)\s*=/im);
+    // stock_hidden only ever goes to false (showing a card again).
+    expect(body).toMatch(/stock_hidden = case when coalesce\(\(p_patch ->> 'show_again'\)::boolean, false\) then false else p\.stock_hidden end/);
   });
 });
 
@@ -161,6 +163,14 @@ describe("gift card catalog (PGlite)", () => {
       // Another prize's picture id does nothing.
       await sync(FIXED, { image: { replace_id: id, url: "https://images.example.com/fake/e.png", alt: "E" } });
       expect((await images(SYNCED))[0]!.url).toBe("https://images.example.com/fake/c.png");
+    });
+
+    it("show_again clears stock_hidden in the same step as the rest; it never hides; a null picture is ignored", async () => {
+      await svc("update public.prizes set stock_hidden = true where id = $1", [SYNCED]);
+      expect(await sync(SYNCED, { amount_min_cents: 2000, amount_max_cents: 6000, show_again: true, image: null })).toBe(true);
+      expect((await svc<{ h: boolean; min: number }>("select stock_hidden as h, amount_min_cents as min from public.prizes where id = $1", [SYNCED])).rows[0]).toEqual({ h: false, min: 2000 });
+      expect(await sync(SYNCED, { show_again: false })).toBe(true);
+      expect((await svc<{ h: boolean }>("select stock_hidden as h from public.prizes where id = $1", [SYNCED])).rows[0]!.h).toBe(false);
     });
 
     it("an archived card, another type or a missing id: false and nothing changes", async () => {

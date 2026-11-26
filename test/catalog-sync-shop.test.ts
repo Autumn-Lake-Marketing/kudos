@@ -174,12 +174,42 @@ describe("Rewards (member GET) after the catalog sync", () => {
     expect(options.map((id) => order.indexOf(id))).toEqual([...options.map((id) => order.indexOf(id))].sort((a, b) => a - b));
   });
 
+  it("picking a gift card past Slack's 100 makes room by dropping a gift card, never another reward", async () => {
+    fake.products = Array.from({ length: 101 }, (_, i) => ({
+      ...new FakeTremendous().products[0]!,
+      id: `FAKEMANY${String(i).padStart(3, "0")}`,
+      name: `Example Card ${String(i).padStart(3, "0")}`,
+    }));
+    await sync();
+    const later = await ctx.store.savePrize(null, { type: "custom", category: "experiences", name: "Late lunch", description: "", brand: null, pointCost: 10, stock: null, isPublished: true, denominations: [], variants: [] });
+    const redeemable = redeemablePrizes(await ctx.store.listPrizes());
+    const first = (sel: string | null) =>
+      (redeemModal({ prizes: redeemable, available: 0, dollarsPerPoint: 0.1, approvalMode: "manual" }, sel) as { blocks: { block_id?: string; element?: { options: { value: string }[] } }[] }).blocks
+        .find((b) => b.block_id === "redeem_prize")!
+        .element!.options.map((o) => o.value);
+    const offered = new Set(first(null));
+    const outside = redeemable.find((p) => p.type === "gift_card" && !offered.has(p.id))!;
+    const options = first(outside.id);
+    expect(options).toHaveLength(100);
+    expect(options[0]).toBe(outside.id);
+    expect(options).toContain(later.id);
+    for (const p of redeemable.filter((r) => r.type !== "gift_card")) expect(options).toContain(p.id);
+  });
+
   it("the admin's edit page says a hidden card is hidden and has no shop link", async () => {
     fake.products = fake.products.filter((p) => p.id !== "FAKEGONE001");
     await sync();
     ctx.user = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true };
     const page = renderToStaticMarkup(await EditPrizePage({ params: Promise.resolve({ id: catalogPrizeId("FAKEGONE001") }), searchParams: Promise.resolve({}) }));
-    expect(page).toContain("Hidden: not in Tremendous");
+    expect(page).toContain("Hidden: Tremendous can");
     expect(page).not.toContain("View in shop");
+    // A card the sync added says its words and picture follow Tremendous; a hand-added one doesn't.
+    expect(page).toContain("Added by the gift card sync");
+    // The seeded "Coffee gift card" was made by hand.
+    const own = ctx.store.prizes.find((p) => p.name === "Coffee gift card")!;
+    const ownPage = renderToStaticMarkup(await EditPrizePage({ params: Promise.resolve({ id: own.id }), searchParams: Promise.resolve({}) }));
+    expect(ownPage).not.toContain("Added by the gift card sync");
+    const saved = renderToStaticMarkup(await EditPrizePage({ params: Promise.resolve({ id: catalogPrizeId("FAKEGONE001") }), searchParams: Promise.resolve({ saved: "1" }) }));
+    expect(saved).toContain("Prize saved (hidden from the shop for now).");
   });
 });

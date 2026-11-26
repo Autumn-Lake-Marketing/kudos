@@ -61,6 +61,8 @@ export interface CatalogSyncPlan {
   unchanged: number;
   /** Gift cards we have (not archived) that match a Tremendous product: the base for the mass-hide guard. */
   matched: number;
+  /** Of those, how many have a product Tremendous doesn't list now (hidden already or not). */
+  missing: number;
   skipped: { productId: string; name: string; reason: SkipReason }[];
 }
 
@@ -100,7 +102,7 @@ function catalogAmount(p: CatalogProduct, dollarsPerPoint: number): CatalogAmoun
   if (pointsForAmount(100, dollarsPerPoint) === null) return { skip: "needs_rate" };
   const range = widestRange(p);
   if (range) return { mode: "any", ...range };
-  if (p.bands.some((b) => b.max > b.min)) return { skip: "no_amounts" };
+  // No usable range: the set values it sells, if any.
   const values = [...new Set(p.bands.filter((b) => b.min === b.max).map((b) => Math.round(b.min * 100)))]
     .filter((c) => Number.isInteger(c) && c >= 1 && c <= MAX_DENOMINATION_CENTS)
     .sort((a, b) => a - b);
@@ -160,7 +162,7 @@ function unsellableRange(prize: Prize, product: CatalogProduct): boolean {
  * product is still listed is never hidden), `prizes` every prize, archived ones included.
  */
 export function planCatalogSync(catalog: readonly CatalogProduct[], prizes: readonly Prize[], dollarsPerPoint: number): CatalogSyncPlan {
-  const plan: CatalogSyncPlan = { add: [], update: [], hide: [], unhide: [], unchanged: 0, matched: 0, skipped: [] };
+  const plan: CatalogSyncPlan = { add: [], update: [], hide: [], unhide: [], unchanged: 0, matched: 0, missing: 0, skipped: [] };
   const listed = new Map(catalog.map((p) => [p.id, p]));
   const prizeIds = new Set(prizes.map((p) => p.id));
   // Products we already have a card for (archived ones too: never added again).
@@ -173,6 +175,7 @@ export function planCatalogSync(catalog: readonly CatalogProduct[], prizes: read
     if (!productId) continue;
     plan.matched += 1;
     const product = listed.get(productId);
+    if (!product) plan.missing += 1;
     // Gone from Tremendous, or an any-amount card Tremendous now sells only in set amounts: hidden
     // (members could otherwise spend points on an amount the order would refuse).
     if (!product || unsellableRange(prize, product)) {
@@ -180,10 +183,13 @@ export function planCatalogSync(catalog: readonly CatalogProduct[], prizes: read
       else plan.hide.push(prize.id);
       continue;
     }
-    if (prize.stockHidden) plan.unhide.push(prize.id);
     // Still listed but no longer a gift card (rare): shown, its details left as they are.
     const patch = isGiftCardProduct(product) ? detailsPatch(prize, product, prize.id === catalogPrizeId(productId)) : {};
-    if (Object.keys(patch).length > 0) plan.update.push({ prizeId: prize.id, productId, name: prize.name, patch });
+    const changes = Object.keys(patch).length > 0;
+    // Coming back with changes (e.g. a new range): shown again in the same step as them, never before.
+    if (prize.stockHidden && changes) patch.showAgain = true;
+    else if (prize.stockHidden) plan.unhide.push(prize.id);
+    if (changes) plan.update.push({ prizeId: prize.id, productId, name: prize.name, patch });
     else if (!prize.stockHidden) plan.unchanged += 1;
   }
 

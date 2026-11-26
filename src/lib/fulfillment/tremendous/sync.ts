@@ -49,7 +49,7 @@ export function massHideMessage(hide: number, matched: number): string {
   return `Nothing was changed: Tremendous no longer lists ${hide.toLocaleString("en-US")} of your ${matched.toLocaleString("en-US")} gift cards, which looks like a different Tremendous account or address (KUDOS_TREMENDOUS_BASE_URL), not real changes. Check the Tremendous settings. To retire those cards on purpose, archive them first.`;
 }
 
-export const SYNC_NEEDS_RATE_NOTE = "Set the point value in Settings (10 points = $1) to add gift cards: none can be priced without it.";
+export const SYNC_NEEDS_RATE_NOTE = "Set the point value in Settings (10 points = $1) to add them: none can be priced without it.";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 
@@ -87,8 +87,10 @@ export async function planTremendousSync(
   const plan = planCatalogSync(catalog.products, prizes, config.dollarsPerPoint);
   // Most of our cards gone at once (e.g. the sandbox and production have different product ids):
   // hiding them all and adding a second copy of each would be wrong, so nothing is written.
-  if (plan.hide.length >= MASS_HIDE_MIN && plan.hide.length > plan.matched * MASS_HIDE_SHARE) {
-    return { ok: false, state: "error", message: massHideMessage(plan.hide.length, plan.matched) };
+  // Counted on every card whose product isn't listed (already hidden too), not on cards hidden
+  // for another reason (an any-amount card now sold only in set amounts).
+  if (plan.missing >= MASS_HIDE_MIN && plan.missing > plan.matched * MASS_HIDE_SHARE) {
+    return { ok: false, state: "error", message: massHideMessage(plan.missing, plan.matched) };
   }
   return { ok: true, plan };
 }
@@ -122,7 +124,7 @@ export async function syncTremendousCatalog(env: Env, store: KudosStore, options
   const planned = await planTremendousSync(env, store, options);
   if (!planned.ok) return planned;
   const { plan } = planned;
-  const counts: CatalogSyncCounts = { added: 0, updated: 0, hidden: 0, shownAgain: 0, unchanged: plan.unchanged, skipped: plan.skipped.length, failed: 0, left: 0 };
+  const counts: CatalogSyncCounts = { added: 0, updated: 0, hidden: 0, shownAgain: 0, unchanged: plan.unchanged, skipped: plan.skipped.filter((s) => s.reason !== "needs_rate").length, failed: 0, left: 0 };
   const errors: string[] = [];
   const failed = (what: string, error: unknown) => {
     counts.failed += 1;
@@ -132,7 +134,8 @@ export async function syncTremendousCatalog(env: Env, store: KudosStore, options
   const outOfTime = () => now() - started >= (options.budgetMs ?? SYNC_BUDGET_MS);
   const limit = options.concurrency ?? SYNC_CONCURRENCY;
 
-  // Hiding and showing again first: two small updates that keep the shop honest.
+  // Hiding and showing again (cards with nothing else to change) first: two small updates that keep
+  // the shop honest. A card coming back with changes is shown in its own update, below.
   if (plan.hide.length > 0) {
     try {
       counts.hidden = await store.setCatalogGiftCardsHidden(plan.hide, true);
@@ -142,15 +145,19 @@ export async function syncTremendousCatalog(env: Env, store: KudosStore, options
   }
   if (plan.unhide.length > 0) {
     try {
-      counts.shownAgain = await store.setCatalogGiftCardsHidden(plan.unhide, false);
+      counts.shownAgain += await store.setCatalogGiftCardsHidden(plan.unhide, false);
     } catch (error) {
       failed("show cards back in Tremendous", error);
     }
   }
   counts.left += await pool(plan.update, limit, outOfTime, async (update) => {
     try {
-      if (await store.updateCatalogGiftCard(update.prizeId, update.patch)) counts.updated += 1;
-      else counts.unchanged += 1;
+      if (await store.updateCatalogGiftCard(update.prizeId, update.patch)) {
+        if (update.patch.showAgain) counts.shownAgain += 1;
+        if (Object.keys(update.patch).some((k) => k !== "showAgain")) counts.updated += 1;
+      } else {
+        counts.unchanged += 1;
+      }
     } catch (error) {
       failed(`update ${update.productId}`, error);
     }
@@ -172,6 +179,7 @@ export async function syncTremendousCatalog(env: Env, store: KudosStore, options
       failed(`subcategory for ${add.productId}`, error);
     }
   });
-  const notes = plan.skipped.some((s) => s.reason === "needs_rate") ? [SYNC_NEEDS_RATE_NOTE] : [];
+  const waiting = plan.skipped.filter((s) => s.reason === "needs_rate").length;
+  const notes = waiting > 0 ? [`${plural(waiting, "card")} ${waiting === 1 ? "waits" : "wait"} for a point value. ${SYNC_NEEDS_RATE_NOTE}`] : [];
   return { ok: true, counts, message: syncMessage(counts, notes), errors };
 }

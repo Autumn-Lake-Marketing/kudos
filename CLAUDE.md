@@ -80,7 +80,7 @@ lists, nothing from its "Out of scope".
   through `save_prize()`; cards we have get catalogue details through
   `updateCatalogGiftCard()` → `kudos_sync_gift_card()` (row lock; never `is_published`, points,
   amounts or order; name / blurb / picture only on cards the sync added; a picture only added while
-  there's none); a product gone from Tremendous (or an any-amount card now sold only in set amounts)
+  there's none; a hidden card coming back is shown in that same step, `show_again`); a product gone from Tremendous (or an any-amount card now sold only in set amounts)
   → `setCatalogGiftCardsHidden()` (`stock_hidden`, back when it returns). Archived cards are never
   touched or re-added. Off / unconfigured / an error / no gift cards / more than half the cards
   gone at once = no writes. The Slack redeem list keeps non-gift-cards in its 100. The

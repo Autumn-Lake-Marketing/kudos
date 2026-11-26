@@ -747,6 +747,7 @@ export class MemoryStore implements KudosStore {
       if (patch.amountMinCents !== undefined) prize.amountMinCents = patch.amountMinCents;
       if (patch.amountMaxCents !== undefined) prize.amountMaxCents = patch.amountMaxCents;
     }
+    if (patch.showAgain) prize.stockHidden = false;
     if (patch.image) {
       const { replaceId, url, alt } = patch.image;
       const old = replaceId ? prize.images.find((i) => i.id === replaceId && !i.storagePath) : undefined;

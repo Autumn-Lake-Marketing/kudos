@@ -126,6 +126,6 @@ describe("Sync all gift cards", () => {
     clearCatalogCache();
     expect((await run()).message).toMatch(/1 hidden/);
     const html = renderToStaticMarkup(await AdminPrizesPage());
-    expect(html).toContain("Hidden: not in Tremendous");
+    expect(html).toContain("Hidden: Tremendous can");
   });
 });

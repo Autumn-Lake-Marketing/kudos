@@ -18,7 +18,9 @@
 --                           any-amount card), never is_published, points, amounts or order; and the
 --                           catalogue picture: a picture by URL replaced in place (never an uploaded
 --                           photo), or one added only while the card has no picture at all (two
---                           syncs at once can't add two). Service role only, like save_prize().
+--                           syncs at once can't add two); and "show_again" clears stock_hidden in
+--                           the same step (a card coming back is never shown with its old range).
+--                           Service role only, like save_prize().
 --
 -- New cards are inserted through save_prize(), a card whose product is gone from Tremendous is
 -- hidden with the existing prizes.stock_hidden (the member policies already hide those rows, their
@@ -59,10 +61,12 @@ begin
     gift_card_group = case when p_patch ? 'gift_card_group' then p_patch ->> 'gift_card_group' else p.gift_card_group end,
     -- A range only on a card that still takes any amount.
     amount_min_cents = case when p.amount_mode = 'any' and p_patch ? 'amount_min_cents' then (p_patch ->> 'amount_min_cents')::integer else p.amount_min_cents end,
-    amount_max_cents = case when p.amount_mode = 'any' and p_patch ? 'amount_max_cents' then (p_patch ->> 'amount_max_cents')::integer else p.amount_max_cents end
+    amount_max_cents = case when p.amount_mode = 'any' and p_patch ? 'amount_max_cents' then (p_patch ->> 'amount_max_cents')::integer else p.amount_max_cents end,
+    -- Only ever shows a card again (hiding is setCatalogGiftCardsHidden()).
+    stock_hidden = case when coalesce((p_patch ->> 'show_again')::boolean, false) then false else p.stock_hidden end
   where p.id = p_prize_id;
 
-  if img is not null then
+  if jsonb_typeof(img) = 'object' then
     if nullif(img ->> 'replace_id', '') is not null then
       update public.prize_images i set url = img ->> 'url', alt = coalesce(img ->> 'alt', '')
       where i.id = (img ->> 'replace_id')::uuid and i.prize_id = p_prize_id and i.storage_path is null;

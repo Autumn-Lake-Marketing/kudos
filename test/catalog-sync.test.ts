@@ -126,10 +126,12 @@ describe("adding the catalogue", () => {
     store = new MemoryStore();
     store.settings.dollarsPerPoint = 0;
     const result = await sync();
-    // Nothing can be priced (an any-amount card would show as 0 points): every card waits.
-    expect(result).toMatchObject({ ok: true, counts: { added: 0, skipped: 8 } });
+    // Nothing can be priced (an any-amount card would show as 0 points): every card waits. Only
+    // the one outside the US counts as "couldn't be offered".
+    expect(result).toMatchObject({ ok: true, counts: { added: 0, skipped: 1 } });
     expect(store.prizes).toHaveLength(0);
-    expect(result.ok && result.message).toContain(SYNC_NEEDS_RATE_NOTE);
+    expect(result.ok && result.message).toContain(`7 cards wait for a point value. ${SYNC_NEEDS_RATE_NOTE}`);
+    expect(result.ok && result.message).toContain("1 card Tremendous lists couldn't be offered");
   });
 
   it("rule e: skips non-USD, non-US, cash-out and charity products (and ones with no amounts)", async () => {
@@ -529,6 +531,65 @@ describe("review round 1", () => {
     expect(card("FAKELONG001").name).toBe(card("FAKELONG001").name.trim());
     clearCatalogCache();
     expect(await sync()).toMatchObject({ ok: true, counts: { updated: 0, added: 0 } });
+  });
+});
+
+describe("review round 2", () => {
+  it("a card coming back with a new range is shown in the same step as the range, never before it", async () => {
+    await sync();
+    const coffee = fake.products.find((p) => p.id === "FAKECOFFEE1")!;
+    fake.products = fake.products.filter((p) => p !== coffee);
+    clearCatalogCache();
+    await sync();
+    expect(card("FAKECOFFEE1").stockHidden).toBe(true);
+    coffee.skus = [{ min: 20, max: 60, currency_code: "USD" }];
+    fake.products.push(coffee);
+    // The update fails: it stays hidden (its old $5–$100 range isn't sold any more).
+    const real = store.updateCatalogGiftCard.bind(store);
+    const spy = vi.spyOn(store, "updateCatalogGiftCard").mockRejectedValueOnce(new Error("connection reset"));
+    clearCatalogCache();
+    expect(await sync()).toMatchObject({ ok: true, counts: { shownAgain: 0, failed: 1 } });
+    expect(card("FAKECOFFEE1")).toMatchObject({ stockHidden: true, amountMinCents: 500, amountMaxCents: 10_000 });
+    // Out of time before it: still hidden.
+    clearCatalogCache();
+    let clock = 0;
+    const late = await syncTremendousCatalog(env, store, { fetchImpl: fake.fetch, budgetMs: 0, now: () => clock++ });
+    expect(late).toMatchObject({ ok: true, counts: { left: 1 } });
+    expect(card("FAKECOFFEE1").stockHidden).toBe(true);
+    // Then it works: one update with the range and the show.
+    spy.mockImplementation(real);
+    clearCatalogCache();
+    expect(await sync()).toMatchObject({ ok: true, counts: { shownAgain: 1, updated: 1 } });
+    expect(card("FAKECOFFEE1")).toMatchObject({ stockHidden: false, amountMinCents: 2000, amountMaxCents: 6000 });
+    expect(spy.mock.calls.at(-1)![1]).toMatchObject({ showAgain: true, amountMinCents: 2000, amountMaxCents: 6000 });
+  });
+
+  it("the mass-hide guard counts every card whose product is missing (already hidden ones too), not cards hidden for their range", async () => {
+    await sync();
+    // Three go away: a normal day.
+    fake.products = catalog().filter((p) => !["FAKEBOOKS01", "FAKECOFFEE1", "FAKEWORLD01"].includes(p.id));
+    clearCatalogCache();
+    expect(await sync()).toMatchObject({ ok: true, counts: { hidden: 3 } });
+    // Then a catalogue with other product ids: 6 of 6 missing, though only 3 more would be hidden.
+    fake.products = [product({ id: "FAKEOTHER01", name: "Example Other Account Card" })];
+    clearCatalogCache();
+    const spies = spyWrites(store);
+    expect(await sync()).toEqual({ ok: false, state: "error", message: massHideMessage(6, 6) });
+    expect(writes(spies)).toBe(0);
+    vi.restoreAllMocks();
+    // Every range card now sold only in set amounts: hidden (they're still listed), no refusal.
+    fake.products = catalog().map((p) => (p.skus.some((k) => k.max > k.min) ? { ...p, skus: [{ min: 25, max: 25, currency_code: "USD" }] } : p));
+    clearCatalogCache();
+    const result = await sync();
+    expect(result.ok).toBe(true);
+    expect(store.prizes.filter((p) => p.amountMode === "any").every((p) => p.stockHidden)).toBe(true);
+  });
+
+  it("set values still count when the ranges it lists can't be used", async () => {
+    fake.products.push(product({ id: "FAKEODD0001", name: "Example Odd Card", skus: [{ min: 10, max: 10.004, currency_code: "USD" }, { min: 25, max: 25, currency_code: "USD" }] }));
+    await sync();
+    expect(card("FAKEODD0001")).toMatchObject({ amountMode: "fixed" });
+    expect(card("FAKEODD0001").denominations.map((d) => d.valueCents)).toEqual([2500]);
   });
 });
 

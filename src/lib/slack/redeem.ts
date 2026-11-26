@@ -153,9 +153,9 @@ export function nothingToRedeemModal(): Block {
  * other prize is kept and gift cards fill the rest, so hundreds of synced cards at the end of the
  * list can't push out what admins added after them; the rest are on the website.
  */
-function firstOptions(prizes: readonly Prize[]): Prize[] {
-  if (prizes.length <= MAX_OPTIONS) return [...prizes];
-  const kept = new Set([...prizes.filter((p) => p.type !== "gift_card"), ...prizes.filter((p) => p.type === "gift_card")].slice(0, MAX_OPTIONS));
+function firstOptions(prizes: readonly Prize[], limit = MAX_OPTIONS): Prize[] {
+  if (prizes.length <= limit) return [...prizes];
+  const kept = new Set([...prizes.filter((p) => p.type !== "gift_card"), ...prizes.filter((p) => p.type === "gift_card")].slice(0, limit));
   return prizes.filter((p) => kept.has(p));
 }
 
@@ -167,7 +167,8 @@ export function redeemModal(ctx: ModalContext, selected: string | null): Block {
   if (ctx.prizes.length === 0) return nothingToRedeemModal();
   const prize = ctx.prizes.find((p) => p.id === selected) ?? null;
   const first = firstOptions(ctx.prizes);
-  const choices = prize && !first.includes(prize) ? [prize, ...first.slice(0, MAX_OPTIONS - 1)] : first;
+  // A picked prize past them goes on top; the room comes from the gift cards, as above.
+  const choices = prize && !first.includes(prize) ? [prize, ...firstOptions(ctx.prizes.filter((p) => p !== prize), MAX_OPTIONS - 1)] : first;
   const optionOf = (p: Prize) => option(p.name, p.id, ` · ${costText(p, ctx.dollarsPerPoint)}`);
   const blocks: Block[] = [
     { type: "section", text: { type: "mrkdwn", text: `You have *${pointsPhrase(ctx.available)}* to spend.` } },

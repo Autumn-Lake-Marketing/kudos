@@ -261,8 +261,10 @@ export interface CatalogGiftCardPatch {
   amountMinCents?: number;
   amountMaxCents?: number;
   giftCardGroup?: string | null;
-  /** The catalog picture: replaces the URL picture `replaceId`, or (null) is added after the others. */
+  /** The catalog picture: replaces the URL picture `replaceId`, or (null) is added while the card has none. */
   image?: { replaceId: string | null; url: string; alt: string };
+  /** Shows a card the sync hid again, in the same step as the rest (so never with an old range). */
+  showAgain?: true;
 }
 
 /** The database's cap on a gift-card amount (prize_denominations.value_cents): $1,000,000. */

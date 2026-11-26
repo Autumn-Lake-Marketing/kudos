@@ -1149,7 +1149,7 @@ current without adding cards one at a time.
   switch: Publish / Unpublish on each row), and an **archived** card is never touched or added
   again.
 - **A card Tremendous stops offering** (or an any-amount card it now sells only in set amounts)
-  is hidden from Rewards ("Hidden: not in Tremendous" in the admin list and on its page), never
+  is hidden from Rewards ("Hidden: Tremendous can't sell it now" in the admin list and on its page), never
   deleted (past requests point at it), and shows again when it's back. If more than half of your
   cards would be hidden at once, that looks like a different Tremendous account or address, so
   nothing is changed and the sync says so.

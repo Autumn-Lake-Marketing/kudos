@@ -28,8 +28,9 @@ function stockSummary(p: Prize): string {
 function state(p: Prize) {
   if (p.isArchived) return <span className="status-badge status-declined">Archived</span>;
   if (!p.isPublished) return <span className="status-badge status-requested">Draft</span>;
-  // The catalog sync hides a gift card whose Tremendous product is gone (and shows it when it's back).
-  if (p.stockHidden && p.type === "gift_card") return <span className="status-badge status-requested">Hidden: not in Tremendous</span>;
+  // The catalog sync hides a gift card Tremendous can't sell now (its product is gone, or an
+  // any-amount card it only sells in set amounts) and shows it when it can again.
+  if (p.stockHidden && p.type === "gift_card") return <span className="status-badge status-requested">Hidden: Tremendous can&apos;t sell it now</span>;
   if (p.stockHidden) return <span className="status-badge status-requested">Hidden: stock</span>;
   return <span className="status-badge status-delivered">In the shop</span>;
 }
