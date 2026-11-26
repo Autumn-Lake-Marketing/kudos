@@ -72,6 +72,17 @@ lists, nothing from its "Out of scope".
   returns `redeemed: false`). People see "Redeemed": status words go through `statusLabel()` /
   `progressSteps()` in `src/lib/points/redemptions.ts`, never `STATUS_LABELS` directly in UI.
   The "This needs to be done manually." note comes with the queue's primary action.
+- Full catalog sync: `syncTremendousCatalog()` (`src/lib/fulfillment/tremendous/sync.ts`; rules in
+  the pure `planCatalogSync()`, `sync-plan.ts`) from Admin > Rewards > Overview "Sync all gift
+  cards" (`syncGiftCardsAction`, `assertSuperAdmin()`) and the daily `/api/cron/tremendous-catalog`
+  (`CRON_SECRET`). US-dollar gift cards for the US (`merchant_card` / `visa_card`) become published
+  gift cards at face value (fixed = ceil(value ÷ `dollars_per_point`)), id `catalogPrizeId()`, added
+  through `save_prize()`; cards we have get catalogue details through
+  `updateCatalogGiftCard()` (never `is_published`, points, amounts or order); a product gone from
+  Tremendous → `setCatalogGiftCardsHidden()` (`stock_hidden`, back when it returns). Archived cards
+  are never touched or re-added. Off / unconfigured / an error / no gift cards = no writes. The
+  subcategory is `prizes.gift_card_group` (Rewards `?group=`); the Gift cards tab is A to Z, the All
+  view stays in admin order.
 - Gift card products come from the Tremendous catalog: `loadCatalog()`
   (`src/lib/fulfillment/tremendous/catalog.ts`, server-only, cached an hour, "Refresh catalog"
   reloads; off or unconfigured = no HTTP) and the pure helpers in `catalog-items.ts` (USD,
@@ -213,7 +224,7 @@ lists, nothing from its "Out of scope".
   `settings.low_balance_threshold`. Never with Tremendous off.
 - Round 1 premium gifts: type `premium_gift` (category `premium_gifts`). Member-visible: `prizes`
   (+ `sale_point_cost` / `sale_ends_at`; a sale is on while `isSaleActive()`; `stock_hidden` is set
-  only by price checks and hides the row from members through RLS). Admin-only (RLS, no anon grant):
+  only by price checks (premium gifts) and the catalog sync (gift cards) and hides the row from members through RLS). Admin-only (RLS, no anon grant):
   `prize_sourcing`, `prize_price_checks` (append-only), `prize_price_reviews`, `gift_orders`,
   `direct_gifts`; never put their fields in member pages, Slack member views or member JSON. Points
   rule: `premiumPoints()` in `src/lib/points/premium.ts` = `kudos_points_for_cost()` (integers,

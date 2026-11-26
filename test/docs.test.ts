@@ -166,6 +166,22 @@ describe("vercel.json crons", () => {
     expect(read("CLAUDE.md")).toContain("rateRuleText()");
   });
 
+  it("the gift card catalog sync is documented for staging: one migration, no new env vars, the smoke test", () => {
+    const file = "20261126000100_kudos_gift_card_catalog.sql";
+    expect(existsSync(path.join(root, "supabase", "migrations", file))).toBe(true);
+    const readme = read("README.md");
+    expect(readme).toContain("## The full Tremendous gift card catalog in Rewards");
+    const section = readme.slice(readme.indexOf("## Turning on the gift card catalog for staging (Avi)"));
+    expect(section.length).toBeLessThan(readme.length);
+    for (const words of [file, "No new environment variables", "Sync all gift cards", "Smoke test against the sandbox"]) expect(section).toContain(words);
+    expect(read("supabase/README.md")).toContain(file);
+    expect(readme).toContain("| Gift card catalog | Daily 04:00 |");
+    expect(read("CLAUDE.md")).toContain("syncTremendousCatalog()");
+    for (const shot of ["admin-sync-first-run-desktop", "admin-sync-second-run-desktop", "admin-hidden-card-desktop", "rewards-gift-cards-desktop", "rewards-gift-cards-mobile", "rewards-all-desktop"]) {
+      expect(existsSync(path.join(root, "docs", "screenshots", "catalog", `${shot}.png`)), shot).toBe(true);
+    }
+  });
+
   it("the round 1 branch never deploys on its own either", () => {
     const config = JSON.parse(read("vercel.json")) as { git?: { deploymentEnabled?: Record<string, boolean> } };
     expect(config.git?.deploymentEnabled?.["feat/kudos-round1"]).toBe(false);
