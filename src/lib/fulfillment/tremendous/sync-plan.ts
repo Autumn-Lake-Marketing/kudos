@@ -155,6 +155,9 @@ export function planCatalogSync(catalog: readonly CatalogProduct[], prizes: read
     else if (!prize.stockHidden) plan.unchanged += 1;
   }
 
+  // New cards go to the end of the list, A to Z, each with its own place (so they can be saved
+  // at the same time without two getting the same one).
+  let nextSort = prizes.reduce((end, p) => Math.max(end, p.sortOrder + 1), 0);
   for (const product of [...catalog].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))) {
     const reason = syncSkipReason(product, dollarsPerPoint);
     if (reason === "not_gift_card") continue;
@@ -183,6 +186,7 @@ export function planCatalogSync(catalog: readonly CatalogProduct[], prizes: read
         pointCost: null,
         stock: null,
         isPublished: true,
+        sortOrder: nextSort++,
         denominations: amount.mode === "fixed" ? amount.denominations : [],
         variants: [],
         amountMode: amount.mode,

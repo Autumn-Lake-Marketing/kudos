@@ -424,6 +424,28 @@ describe("a save that fails", () => {
   });
 });
 
+describe("big catalogues", () => {
+  it("new cards go to the end of the list, A to Z, each with its own place (safe to save at the same time)", async () => {
+    const mine = await store.savePrize(null, { type: "custom", category: "experiences", name: "Team lunch", description: "", brand: null, pointCost: 100, stock: null, isPublished: true, denominations: [], variants: [] });
+    await sync();
+    const added = store.prizes.filter((p) => p.id !== mine.id).sort((a, b) => a.sortOrder - b.sortOrder);
+    expect(added.map((p) => p.sortOrder)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(added.map((p) => p.brand)).toEqual(["Example Anywhere", "Example Books", "Example Coffee", "Example Prepaid", "Example Shoes", "Example World"]);
+    expect(store.prizes.find((p) => p.id === mine.id)!.sortOrder).toBe(0);
+  });
+
+  it("stops starting saves at its time budget and says so; the next run finishes", async () => {
+    let clock = 0;
+    const result = await syncTremendousCatalog(env, store, { fetchImpl: fake.fetch, concurrency: 1, budgetMs: 2, now: () => clock++ });
+    expect(result.ok && result.counts.added + result.counts.left).toBe(6);
+    expect(result.ok && result.counts.left).toBeGreaterThan(0);
+    expect(result.ok && result.message).toMatch(/still to do: run the sync again to finish/);
+    clearCatalogCache();
+    expect(await sync()).toMatchObject({ ok: true, counts: { left: 0 } });
+    expect(store.prizes).toHaveLength(6);
+  });
+});
+
 describe("helpers", () => {
   it("catalogPrizeId is a stable UUID per product", () => {
     expect(catalogPrizeId("FAKECOFFEE1")).toBe(catalogPrizeId("FAKECOFFEE1"));
@@ -439,8 +461,8 @@ describe("helpers", () => {
   });
 
   it("syncMessage lists the counts", () => {
-    expect(syncMessage({ added: 1, updated: 2, hidden: 3, shownAgain: 0, unchanged: 1200, skipped: 0, failed: 0 })).toBe("Gift cards synced: 1 added, 2 updated, 3 hidden, 1,200 unchanged.");
-    expect(syncMessage({ added: 0, updated: 0, hidden: 0, shownAgain: 2, unchanged: 0, skipped: 1, failed: 0 })).toBe(
+    expect(syncMessage({ added: 1, updated: 2, hidden: 3, shownAgain: 0, unchanged: 1200, skipped: 0, failed: 0, left: 0 })).toBe("Gift cards synced: 1 added, 2 updated, 3 hidden, 1,200 unchanged.");
+    expect(syncMessage({ added: 0, updated: 0, hidden: 0, shownAgain: 2, unchanged: 0, skipped: 1, failed: 0, left: 0 })).toBe(
       "Gift cards synced: 0 added, 0 updated, 0 hidden, 2 shown again, 0 unchanged. 1 card Tremendous lists couldn't be offered (outside the US or no amounts).",
     );
   });

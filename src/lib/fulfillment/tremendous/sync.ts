@@ -27,6 +27,8 @@ export interface CatalogSyncCounts {
   /** Gift cards Tremendous lists that we can't offer (outside the US, no amounts, no point value). */
   skipped: number;
   failed: number;
+  /** Not started because the run reached its time budget (the next run carries on). */
+  left: number;
 }
 
 export type CatalogSyncResult =
@@ -49,6 +51,7 @@ export function syncMessage(counts: CatalogSyncCounts, notes: readonly string[] 
   const extra: string[] = [];
   if (counts.skipped > 0) extra.push(`${plural(counts.skipped, "card")} Tremendous lists couldn't be offered (outside the US or no amounts).`);
   if (counts.failed > 0) extra.push(`${plural(counts.failed, "change")} couldn't be saved; run the sync again.`);
+  if (counts.left > 0) extra.push(`${plural(counts.left, "card")} still to do: run the sync again to finish (the daily run also carries on).`);
   return [`Gift cards synced: ${parts.join(", ")}.`, ...extra, ...notes].join(" ");
 }
 
@@ -61,7 +64,7 @@ function syncWording(message: string): string {
 export async function planTremendousSync(
   env: Env,
   store: KudosStore,
-  options: { fetchImpl?: FetchLike } = {},
+  options: Pick<SyncOptions, "fetchImpl"> = {},
 ): Promise<{ ok: true; plan: CatalogSyncPlan } | Extract<CatalogSyncResult, { ok: false }>> {
   const catalog = await loadCatalog(env, { refresh: true, fetchImpl: options.fetchImpl });
   if (catalog.state === "off") return { ok: false, state: "off", message: SYNC_OFF_MESSAGE };
@@ -74,47 +77,46 @@ export async function planTremendousSync(
   return { ok: true, plan: planCatalogSync(catalog.products, prizes, config.dollarsPerPoint) };
 }
 
+/** How many cards are saved at once (each is its own small transaction). */
+export const SYNC_CONCURRENCY = 6;
+/** Stop starting new saves after this long, so a run ends well inside Vercel's 60 s limit. */
+export const SYNC_BUDGET_MS = 45_000;
+
+export interface SyncOptions {
+  fetchImpl?: FetchLike;
+  concurrency?: number;
+  budgetMs?: number;
+  now?: () => number;
+}
+
+/** Runs `task` over `items`, `limit` at a time, starting none after `stop()` says so. */
+async function pool<T>(items: readonly T[], limit: number, stop: () => boolean, task: (item: T) => Promise<void>): Promise<number> {
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length && !stop()) await task(items[next++]!);
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker));
+  return items.length - next;
+}
+
 /** The whole sync. `store` must be the service-role store (call it after the cron secret or assertSuperAdmin()). */
-export async function syncTremendousCatalog(env: Env, store: KudosStore, options: { fetchImpl?: FetchLike } = {}): Promise<CatalogSyncResult> {
+export async function syncTremendousCatalog(env: Env, store: KudosStore, options: SyncOptions = {}): Promise<CatalogSyncResult> {
+  const now = options.now ?? Date.now;
+  const started = now();
   const planned = await planTremendousSync(env, store, options);
   if (!planned.ok) return planned;
   const { plan } = planned;
-  const counts: CatalogSyncCounts = { added: 0, updated: 0, hidden: 0, shownAgain: 0, unchanged: plan.unchanged, skipped: plan.skipped.length, failed: 0 };
+  const counts: CatalogSyncCounts = { added: 0, updated: 0, hidden: 0, shownAgain: 0, unchanged: plan.unchanged, skipped: plan.skipped.length, failed: 0, left: 0 };
   const errors: string[] = [];
   const failed = (what: string, error: unknown) => {
     counts.failed += 1;
-    // Product names and ids only: never a key, a link or a response body.
+    // Product ids only: never a key, a link or a response body.
     errors.push(`${what}: ${error instanceof Error ? error.message.slice(0, 200) : "unexpected error"}`);
   };
+  const outOfTime = () => now() - started >= (options.budgetMs ?? SYNC_BUDGET_MS);
+  const limit = options.concurrency ?? SYNC_CONCURRENCY;
 
-  for (const add of plan.add) {
-    try {
-      await store.savePrize(null, add.input, { newId: add.prizeId, images: add.images });
-      counts.added += 1;
-    } catch (error) {
-      // Another sync added it a moment ago (its id comes from the product): nothing to do.
-      if (await store.getPrize(add.prizeId).catch(() => null)) {
-        counts.unchanged += 1;
-        continue;
-      }
-      failed(`add ${add.productId}`, error);
-      continue;
-    }
-    try {
-      await store.updateCatalogGiftCard(add.prizeId, { giftCardGroup: add.giftCardGroup });
-    } catch (error) {
-      // The card is in the shop; only its subcategory is missing until the next run.
-      failed(`subcategory for ${add.productId}`, error);
-    }
-  }
-  for (const update of plan.update) {
-    try {
-      if (await store.updateCatalogGiftCard(update.prizeId, update.patch)) counts.updated += 1;
-      else counts.unchanged += 1;
-    } catch (error) {
-      failed(`update ${update.productId}`, error);
-    }
-  }
+  // Hiding and showing again first: two small updates that keep the shop honest.
   if (plan.hide.length > 0) {
     try {
       counts.hidden = await store.setCatalogGiftCardsHidden(plan.hide, true);
@@ -129,6 +131,31 @@ export async function syncTremendousCatalog(env: Env, store: KudosStore, options
       failed("show cards back in Tremendous", error);
     }
   }
+  counts.left += await pool(plan.update, limit, outOfTime, async (update) => {
+    try {
+      if (await store.updateCatalogGiftCard(update.prizeId, update.patch)) counts.updated += 1;
+      else counts.unchanged += 1;
+    } catch (error) {
+      failed(`update ${update.productId}`, error);
+    }
+  });
+  counts.left += await pool(plan.add, limit, outOfTime, async (add) => {
+    try {
+      await store.savePrize(null, add.input, { newId: add.prizeId, images: add.images });
+      counts.added += 1;
+    } catch (error) {
+      // Another sync added it a moment ago (its id comes from the product): nothing to do.
+      if (await store.getPrize(add.prizeId).catch(() => null)) counts.unchanged += 1;
+      else failed(`add ${add.productId}`, error);
+      return;
+    }
+    try {
+      await store.updateCatalogGiftCard(add.prizeId, { giftCardGroup: add.giftCardGroup });
+    } catch (error) {
+      // The card is in the shop; only its subcategory is missing until the next run.
+      failed(`subcategory for ${add.productId}`, error);
+    }
+  });
   const notes = plan.skipped.some((s) => s.reason === "needs_rate") ? [SYNC_NEEDS_RATE_NOTE] : [];
   return { ok: true, counts, message: syncMessage(counts, notes), errors };
 }
