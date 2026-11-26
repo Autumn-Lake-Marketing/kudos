@@ -50,12 +50,12 @@ let fake: FakeTremendous;
 function useEnv(env: Record<string, string>) {
   for (const name of ENV_NAMES) vi.stubEnv(name, env[name] ?? "");
 }
-const run = () => syncGiftCardsAction({ ok: true, message: "" }, new FormData());
+const run = async () => (await syncGiftCardsAction(null, new FormData()))!;
 const catalogCards = () => ctx.store.prizes.filter((p) => ["FAKECOFFEE1", "FAKEBOOKS01", "FAKEVISA001"].some((id) => p.id === catalogPrizeId(id)));
 
 beforeEach(() => {
   clearCatalogCache();
-  ctx.store = new MemoryStore(buildFakeData());
+  ctx.store = MemoryStore.fromFakeData(buildFakeData(), new Date());
   ctx.user = OWNER;
   fake = new FakeTremendous();
   vi.stubGlobal("fetch", fake.fetch);

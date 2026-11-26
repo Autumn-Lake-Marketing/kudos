@@ -1107,6 +1107,18 @@ th {
   margin-bottom: 0.9rem;
 }
 
+/* Gift card subcategories (Food and drink, Fashion, …): smaller chips under the Gift cards tab. */
+.subcategory-tabs {
+  gap: 0.4rem;
+  padding-left: 0.75rem;
+  border-left: 2px solid var(--border);
+}
+
+.subcategory-tabs .chip {
+  padding: 0.25rem 0.7rem;
+  font-size: 0.85rem;
+}
+
 .chip {
   display: inline-flex;
   align-items: center;
