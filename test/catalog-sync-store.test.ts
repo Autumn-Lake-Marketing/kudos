@@ -47,50 +47,46 @@ function supabase() {
 const row = (db: FakeSupabase, id: string) => db.table("prizes").find((r) => r.id === id)!;
 
 describe("SupabaseStore: catalog sync writes", () => {
-  it("updates only the catalogue columns of a gift card that isn't archived (never publish, points or order)", async () => {
+  it("updates a card through kudos_sync_gift_card() (one locked transaction; its rules are tested on PGlite)", async () => {
     const { db, store } = supabase();
-    expect(await store.updateCatalogGiftCard("card", { name: " New name ", brand: "New", description: "New blurb", giftCardGroup: "food_and_drink", amountMinCents: 100, amountMaxCents: 10000 })).toBe(true);
-    expect(row(db, "card")).toMatchObject({ name: "New name", brand: "New", description: "New blurb", gift_card_group: "food_and_drink", amount_min_cents: 100, amount_max_cents: 10000, is_published: false, sort_order: 7 });
-    const update = db.calls.find((c) => c.table === "prizes" && c.action === "update")!;
-    expect(Object.keys(update.payload as object).sort()).toEqual(["amount_max_cents", "amount_min_cents", "brand", "description", "gift_card_group", "name"]);
-    expect(update.filters).toEqual(
-      expect.arrayContaining([
-        { op: "eq", column: "id", value: "card" },
-        { op: "eq", column: "type", value: "gift_card" },
-        { op: "eq", column: "is_archived", value: false },
-        { op: "eq", column: "amount_mode", value: "any" },
-      ]),
-    );
+    db.rpcs.set("kudos_sync_gift_card", (args) => args.p_prize_id === "card");
+    expect(
+      await store.updateCatalogGiftCard("card", {
+        name: "New name",
+        brand: "New",
+        description: "New blurb",
+        giftCardGroup: "food_and_drink",
+        amountMinCents: 100,
+        amountMaxCents: 10000,
+        image: { replaceId: "img-url", url: "https://images.example.com/new.png", alt: "New" },
+      }),
+    ).toBe(true);
+    const call = db.calls.find((c) => c.action === "rpc" && c.table === "kudos_sync_gift_card")!;
+    expect(call.payload).toEqual({
+      p_prize_id: "card",
+      p_patch: {
+        name: "New name",
+        brand: "New",
+        description: "New blurb",
+        gift_card_group: "food_and_drink",
+        amount_min_cents: 100,
+        amount_max_cents: 10000,
+        image: { replace_id: "img-url", url: "https://images.example.com/new.png", alt: "New" },
+      },
+    });
+    // Left out = unchanged: only the keys given are sent; the function says false when it left the card alone.
+    expect(await store.updateCatalogGiftCard("archived", { giftCardGroup: "fashion" })).toBe(false);
+    expect(db.calls.filter((c) => c.table === "kudos_sync_gift_card").at(-1)!.payload).toEqual({ p_prize_id: "archived", p_patch: { gift_card_group: "fashion" } });
+    // Never a direct write to the tables.
+    expect(db.calls.some((c) => (c.table === "prizes" || c.table === "prize_images") && c.action !== "select")).toBe(false);
   });
 
-  it("leaves archived prizes, other types and missing ids alone (false)", async () => {
+  it("a database error is reported, not swallowed", async () => {
     const { db, store } = supabase();
-    expect(await store.updateCatalogGiftCard("archived", { name: "Nope" })).toBe(false);
-    expect(await store.updateCatalogGiftCard("premium", { name: "Nope" })).toBe(false);
-    expect(await store.updateCatalogGiftCard("missing", { name: "Nope" })).toBe(false);
-    expect(await store.updateCatalogGiftCard("archived", { image: { replaceId: null, url: "https://images.example.com/x.png", alt: "x" } })).toBe(false);
-    expect(row(db, "archived").name).toBe("Old name");
-    expect(row(db, "premium").name).toBe("Old name");
-    expect(db.table("prize_images")).toHaveLength(2);
-  });
-
-  it("a range change on a card switched to fixed amounts meanwhile changes nothing", async () => {
-    const { db, store } = supabase();
-    expect(await store.updateCatalogGiftCard("fixed", { amountMinCents: 100, amountMaxCents: 200 })).toBe(false);
-    expect(row(db, "fixed")).toMatchObject({ amount_min_cents: null, amount_max_cents: null });
-  });
-
-  it("replaces the catalogue picture by URL in place, or adds one; never an uploaded photo", async () => {
-    const { db, store } = supabase();
-    await store.updateCatalogGiftCard("card", { image: { replaceId: "img-url", url: "https://images.example.com/new.png", alt: "New" } });
-    expect(db.table("prize_images").find((i) => i.id === "img-url")).toMatchObject({ url: "https://images.example.com/new.png", alt: "New" });
-    await store.updateCatalogGiftCard("fixed", { image: { replaceId: "img-upload", url: "https://images.example.com/new.png", alt: "New" } });
-    expect(db.table("prize_images").find((i) => i.id === "img-upload")).toMatchObject({ storage_path: "fixed/photo.png", url: null });
-    const update = db.calls.filter((c) => c.table === "prize_images" && c.action === "update").at(-1)!;
-    expect(update.filters).toContainEqual({ op: "is", column: "storage_path", value: null });
-    db.table("prize_images").splice(0);
-    await store.updateCatalogGiftCard("card", { image: { replaceId: null, url: "https://images.example.com/new.png", alt: "New" } });
-    expect(db.table("prize_images")).toEqual([expect.objectContaining({ prize_id: "card", url: "https://images.example.com/new.png", storage_path: null, sort_order: 0 })]);
+    db.rpcs.set("kudos_sync_gift_card", () => {
+      throw { message: "boom" };
+    });
+    await expect(store.updateCatalogGiftCard("card", { name: "x" })).rejects.toThrow(/update gift card: boom/);
   });
 
   it("hides and shows again only unarchived gift cards, counting real changes, in chunks of 100", async () => {
@@ -140,6 +136,8 @@ describe("MemoryStore mirrors it", () => {
     await expect(store.savePrize(null, card, { newId: "card" })).rejects.toThrow(/prizes_pkey/);
 
     expect(await store.updateCatalogGiftCard(a.id, { name: "New name", giftCardGroup: "food_and_drink", image: { replaceId: a.images[0]!.id, url: "https://images.example.com/new.png", alt: "New" } })).toBe(true);
+    // A picture is only added while the card has none (two syncs at once can't add two).
+    expect(await store.updateCatalogGiftCard(a.id, { image: { replaceId: null, url: "https://images.example.com/other.png", alt: "Other" } })).toBe(true);
     expect(await store.updateCatalogGiftCard(b.id, { name: "Nope" })).toBe(false);
     await expect(store.updateCatalogGiftCard(a.id, { giftCardGroup: "Food & Drink" })).rejects.toThrow(/prizes_gift_card_group_check/);
     const saved = (await store.getPrize(a.id))!;

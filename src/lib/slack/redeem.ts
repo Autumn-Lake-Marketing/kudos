@@ -149,14 +149,24 @@ export function nothingToRedeemModal(): Block {
 }
 
 /**
+ * The 100 a select can hold, in the admins' order. With more (the full gift card catalog), every
+ * other prize is kept and gift cards fill the rest, so hundreds of synced cards at the end of the
+ * list can't push out what admins added after them; the rest are on the website.
+ */
+function firstOptions(prizes: readonly Prize[]): Prize[] {
+  if (prizes.length <= MAX_OPTIONS) return [...prizes];
+  const kept = new Set([...prizes.filter((p) => p.type !== "gift_card"), ...prizes.filter((p) => p.type === "gift_card")].slice(0, MAX_OPTIONS));
+  return prizes.filter((p) => kept.has(p));
+}
+
+/**
  * The redeem modal, with `selected` (a prize id) picked, or none yet. Slack's select holds 100
- * options: the first 100 in the admins' order (Admin > Prizes), with a picked prize past them
- * moved to the top.
+ * options (firstOptions()), with a picked prize past them moved to the top.
  */
 export function redeemModal(ctx: ModalContext, selected: string | null): Block {
   if (ctx.prizes.length === 0) return nothingToRedeemModal();
   const prize = ctx.prizes.find((p) => p.id === selected) ?? null;
-  const first = ctx.prizes.slice(0, MAX_OPTIONS);
+  const first = firstOptions(ctx.prizes);
   const choices = prize && !first.includes(prize) ? [prize, ...first.slice(0, MAX_OPTIONS - 1)] : first;
   const optionOf = (p: Prize) => option(p.name, p.id, ` · ${costText(p, ctx.dollarsPerPoint)}`);
   const blocks: Block[] = [

@@ -78,9 +78,12 @@ lists, nothing from its "Out of scope".
   (`CRON_SECRET`). US-dollar gift cards for the US (`merchant_card` / `visa_card`) become published
   gift cards at face value (fixed = ceil(value ÷ `dollars_per_point`)), id `catalogPrizeId()`, added
   through `save_prize()`; cards we have get catalogue details through
-  `updateCatalogGiftCard()` (never `is_published`, points, amounts or order); a product gone from
-  Tremendous → `setCatalogGiftCardsHidden()` (`stock_hidden`, back when it returns). Archived cards
-  are never touched or re-added. Off / unconfigured / an error / no gift cards = no writes. The
+  `updateCatalogGiftCard()` → `kudos_sync_gift_card()` (row lock; never `is_published`, points,
+  amounts or order; name / blurb / picture only on cards the sync added; a picture only added while
+  there's none); a product gone from Tremendous (or an any-amount card now sold only in set amounts)
+  → `setCatalogGiftCardsHidden()` (`stock_hidden`, back when it returns). Archived cards are never
+  touched or re-added. Off / unconfigured / an error / no gift cards / more than half the cards
+  gone at once = no writes. The Slack redeem list keeps non-gift-cards in its 100. The
   subcategory is `prizes.gift_card_group` (Rewards `?group=`); the Gift cards tab is A to Z, the All
   view stays in admin order.
 - Gift card products come from the Tremendous catalog: `loadCatalog()`

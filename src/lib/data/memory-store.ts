@@ -725,7 +725,7 @@ export class MemoryStore implements KudosStore {
     if (flags.isArchived !== undefined) prize.isArchived = flags.isArchived;
   }
 
-  /** Mirrors SupabaseStore: one conditional update (gift cards that aren't archived), then the picture. */
+  /** Mirrors kudos_sync_gift_card(): gift cards that aren't archived; a picture added only while there's none. */
   async updateCatalogGiftCard(prizeId: string, patch: CatalogGiftCardPatch) {
     const prize = this.prizes.find((p) => p.id === prizeId);
     if (!prize || prize.type !== "gift_card" || prize.isArchived) return false;
@@ -751,7 +751,7 @@ export class MemoryStore implements KudosStore {
       const { replaceId, url, alt } = patch.image;
       const old = replaceId ? prize.images.find((i) => i.id === replaceId && !i.storagePath) : undefined;
       if (old) Object.assign(old, { url, alt });
-      else if (!replaceId) prize.images.push({ id: newId(), prizeId, storagePath: null, url, alt, sortOrder: prize.images.length });
+      else if (!replaceId && prize.images.length === 0) prize.images.push({ id: newId(), prizeId, storagePath: null, url, alt, sortOrder: 0 });
     }
     return true;
   }

@@ -6,6 +6,7 @@
  */
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
 import { MemoryStore } from "@/lib/data/memory-store";
 import { clearCatalogCache } from "@/lib/fulfillment/tremendous/catalog";
@@ -13,6 +14,7 @@ import { syncTremendousCatalog } from "@/lib/fulfillment/tremendous/sync";
 import { catalogPrizeId } from "@/lib/fulfillment/tremendous/sync-plan";
 import { buildFakeData } from "@/lib/seed/fake-data";
 import { FakeSlackClient } from "@/lib/slack/fake-client";
+import { redeemablePrizes, redeemModal } from "@/lib/slack/redeem";
 import { FakeTremendous, TREMENDOUS_ON } from "./fake-tremendous";
 
 const ctx = vi.hoisted(() => ({ user: null as SessionUser | null, store: null as unknown as MemoryStore, slack: null as unknown as FakeSlackClient }));
@@ -38,6 +40,7 @@ vi.mock("next/navigation", () => ({
 
 const { default: RewardsPage } = await import("@/app/rewards/page");
 const { default: PrizePage } = await import("@/app/prizes/[id]/page");
+const { default: EditPrizePage } = await import("@/app/admin/prizes/[id]/page");
 
 const MAYA = "maya.cohen@example.com";
 const html = async (q: Record<string, string> = {}) => renderToStaticMarkup(await RewardsPage({ searchParams: Promise.resolve(q) }));
@@ -148,5 +151,35 @@ describe("Rewards (member GET) after the catalog sync", () => {
     await ctx.store.setPrizeFlags(catalogPrizeId("FAKECOFFEE1"), { isPublished: false });
     await sync();
     expect(await html()).not.toContain("Example Coffee eGift");
+  });
+
+  it("Slack's redeem list (100 at most) keeps every other reward when hundreds of gift cards are synced", async () => {
+    fake.products = Array.from({ length: 150 }, (_, i) => ({
+      ...new FakeTremendous().products[0]!,
+      id: `FAKEMANY${String(i).padStart(3, "0")}`,
+      name: `Example Card ${String(i).padStart(3, "0")}`,
+    }));
+    await sync();
+    // A prize added after the sync goes to the end of the list.
+    const later = await ctx.store.savePrize(null, { type: "custom", category: "experiences", name: "Late lunch", description: "", brand: null, pointCost: 10, stock: null, isPublished: true, denominations: [], variants: [] });
+    const redeemable = redeemablePrizes(await ctx.store.listPrizes());
+    expect(redeemable.length).toBeGreaterThan(100);
+    const modal = redeemModal({ prizes: redeemable, available: 0, dollarsPerPoint: 0.1, approvalMode: "manual" }, null) as { blocks: { block_id?: string; element?: { options: { value: string }[] } }[] };
+    const options = modal.blocks.find((b) => b.block_id === "redeem_prize")!.element!.options.map((o) => o.value);
+    expect(options).toHaveLength(100);
+    expect(options).toContain(later.id);
+    for (const p of redeemable.filter((r) => r.type !== "gift_card")) expect(options).toContain(p.id);
+    // Still in the admins' order.
+    const order = redeemable.map((p) => p.id);
+    expect(options.map((id) => order.indexOf(id))).toEqual([...options.map((id) => order.indexOf(id))].sort((a, b) => a - b));
+  });
+
+  it("the admin's edit page says a hidden card is hidden and has no shop link", async () => {
+    fake.products = fake.products.filter((p) => p.id !== "FAKEGONE001");
+    await sync();
+    ctx.user = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true };
+    const page = renderToStaticMarkup(await EditPrizePage({ params: Promise.resolve({ id: catalogPrizeId("FAKEGONE001") }), searchParams: Promise.resolve({}) }));
+    expect(page).toContain("Hidden: not in Tremendous");
+    expect(page).not.toContain("View in shop");
   });
 });

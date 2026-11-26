@@ -1140,14 +1140,19 @@ current without adding cards one at a time.
   amounts, each ceil(value ÷ the point value) points ($25 = 250 points). The name, brand, blurb,
   picture and subcategory come from Tremendous, the same as the prize form's picker fills in.
   New cards go at the end of the prize list, A to Z.
-- **Cards we have** (matched by their Tremendous product, including ones added by hand) get
-  Tremendous's name, blurb, picture and subcategory. Your range stays as long as Tremendous still
-  sells it; fixed amounts and their points are never changed. An uploaded photo is never replaced.
+- **Cards we have** are matched by their Tremendous product. A card the sync added follows
+  Tremendous's name, blurb and picture. A card you added by hand (or a copy) keeps your words and
+  picture and only gets a picture if it has none. Every card gets its subcategory. Your range
+  stays as long as Tremendous still sells it; fixed amounts and their points are never changed. An
+  uploaded photo is never replaced. No point value in Settings: no card is added.
 - **Your switches win.** A card you **unpublish** stays unpublished (that's the per-card off
   switch: Publish / Unpublish on each row), and an **archived** card is never touched or added
   again.
-- **A card Tremendous stops offering** is hidden from Rewards ("Hidden: not in Tremendous" in the
-  admin list), never deleted (past requests point at it), and shows again when it's back.
+- **A card Tremendous stops offering** (or an any-amount card it now sells only in set amounts)
+  is hidden from Rewards ("Hidden: not in Tremendous" in the admin list and on its page), never
+  deleted (past requests point at it), and shows again when it's back. If more than half of your
+  cards would be hidden at once, that looks like a different Tremendous account or address, so
+  nothing is changed and the sync says so.
 - **Nothing is written** when Tremendous is off or not set up (no call is made at all), when it
   answers with an error (401, 429, 5xx, a timeout) or with no gift cards at all; the button and the
   run say why. Running it twice in a row changes nothing; a big first sync that reaches its time
@@ -1155,7 +1160,8 @@ current without adding cards one at a time.
 - **Rewards**: the **Gift cards** tab lists cards A to Z with a row of subcategories (Food and
   drink, Fashion, Prepaid cards, …) to narrow it; search works as before. The **All** view keeps
   your order from Admin → Prizes, so premium gifts stay up front. Members never see costs, buy
-  links, suppliers or Tremendous product ids.
+  links, suppliers or Tremendous product ids. Slack's redeem list holds 100 rewards: every other
+  reward first, then gift cards in your order; the rest are on the website.
 
 ## Turning on the gift card catalog for staging (Avi)
 
@@ -1164,8 +1170,9 @@ already has), no Slack app change, and `vercel.json` turns off automatic Vercel 
 `feat/kudos-tremendous-catalog`.
 
 1. **Database first.** In the staging Supabase **SQL Editor**, run
-   `20261126000100_kudos_gift_card_catalog.sql` (after the round 1 files). It only adds one
-   column, `prizes.gift_card_group` (the Rewards subcategory), and is safe to run twice.
+   `20261126000100_kudos_gift_card_catalog.sql` (after the round 1 files). It adds one column,
+   `prizes.gift_card_group` (the Rewards subcategory), and one function the sync uses,
+   `kudos_sync_gift_card()`. It's safe to run twice.
 2. **Then the code:** merge this branch into the Phase 1 branch so staging redeploys with it (the
    daily job is in `vercel.json`).
 3. **Smoke test against the sandbox:** as a super admin, open **Admin → Rewards → Overview** and

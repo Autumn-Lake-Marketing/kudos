@@ -200,7 +200,7 @@ const FLAG_CHANGES = {
 } as const;
 
 /** The most prizes one reorder may send (well past any real catalogue). */
-const MAX_REORDER = 1000;
+const MAX_REORDER = 10_000;
 
 /**
  * Admin > Prizes drag and drop: the full new order of the prizes that aren't archived, saved in

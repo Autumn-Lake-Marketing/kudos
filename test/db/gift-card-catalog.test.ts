@@ -25,11 +25,24 @@ describe("gift card catalog migration (static)", () => {
     expect(files.indexOf(MIGRATION.file)).toBeGreaterThan(files.indexOf("20261125000400_kudos_types.sql"));
   });
 
-  it("is additive and touches only public.prizes (a kudos table)", () => {
-    expect(sql).not.toMatch(/\bdelete\s+from\b|\btruncate\b|\bdrop\s+(table|column|policy|function)\b|\bupdate\s+public\./i);
-    expect(sql).not.toMatch(/\bcreate\s+(or\s+replace\s+)?function\b|\bgrant\b/i);
+  it("is additive and touches only kudos tables: one column on public.prizes and one new function", () => {
+    expect(sql).not.toMatch(/\bdelete\s+from\b|\btruncate\b|\bdrop\s+(table|column|policy|function)\b/i);
     const tables = [...sql.matchAll(/alter\s+table\s+(public\.\w+)/gi)].map((m) => m[1]);
     expect(new Set(tables)).toEqual(new Set(["public.prizes"]));
+    const written = [...sql.matchAll(/\b(?:update|insert\s+into)\s+(public\.\w+)/gi)].map((m) => m[1]);
+    expect(new Set(written)).toEqual(new Set(["public.prizes", "public.prize_images"]));
+    const functions = [...sql.matchAll(/create\s+(?:or\s+replace\s+)?function\s+public\.(\w+)\(/gi)].map((m) => m[1]);
+    expect(functions).toEqual(["kudos_sync_gift_card"]);
+  });
+
+  it("kudos_sync_gift_card() runs as its caller with an empty search_path, for the service role only", () => {
+    expect(sql).toMatch(/function public\.kudos_sync_gift_card\(p_prize_id uuid, p_patch jsonb\)\s+returns boolean\s+language plpgsql\s+security invoker\s+set search_path = ''/i);
+    expect(sql).toMatch(/revoke execute on function public\.kudos_sync_gift_card\(uuid, jsonb\) from public, anon, authenticated;/i);
+    expect(sql).toMatch(/grant execute on function public\.kudos_sync_gift_card\(uuid, jsonb\) to service_role;/i);
+    expect(sql).not.toMatch(/grant[^;]*kudos_sync_gift_card[^;]*\b(anon|authenticated)\b/i);
+    // It never sets the publish switch, archive, points, amounts or order.
+    const body = sql.slice(sql.indexOf("create or replace function public.kudos_sync_gift_card"));
+    expect(body).not.toMatch(/^\s*(is_published|is_archived|point_cost|sort_order|amount_mode|stock_hidden)\s*=/im);
   });
 });
 
@@ -100,6 +113,75 @@ describe("gift card catalog (PGlite)", () => {
     await actAsSuperuser(db);
     const row = (await db.query<{ g: string; h: boolean }>("select gift_card_group as g, stock_hidden as h from public.prizes where id = $1", [CARD])).rows[0]!;
     expect(row).toEqual({ g: "food_and_drink", h: false });
+  });
+
+  describe("kudos_sync_gift_card()", () => {
+    const SYNCED = "84000000-0000-4000-8000-000000000020";
+    const FIXED = "84000000-0000-4000-8000-000000000021";
+    const sync = async (id: string, patch: unknown) => (await svc<{ r: boolean }>("select public.kudos_sync_gift_card($1, $2::jsonb) as r", [id, JSON.stringify(patch)])).rows[0]!.r;
+    const row = async (id: string) =>
+      (await svc<Record<string, unknown>>("select name, brand, description, gift_card_group, amount_min_cents, amount_max_cents, is_published, is_archived, point_cost, sort_order from public.prizes where id = $1", [id])).rows[0]!;
+    const images = async (id: string) => (await svc<{ url: string | null; storage_path: string | null; alt: string }>("select url, storage_path, alt from public.prize_images where prize_id = $1 order by sort_order, id", [id])).rows;
+
+    beforeAll(async () => {
+      await svc(
+        `insert into public.prizes (id, type, category, name, description, brand, is_published, sort_order, amount_mode, amount_min_cents, amount_max_cents, tremendous_product_id) values
+          ($1, 'gift_card', 'gift_cards', 'Old', 'Old blurb', 'Old', false, 42, 'any', 500, 5000, 'FAKESYNC001'),
+          ($2, 'gift_card', 'gift_cards', 'Fixed', '', 'Fixed', true, 43, 'fixed', null, null, null)`,
+        [SYNCED, FIXED],
+      );
+    });
+
+    it("updates only the catalogue columns; never the publish switch, points or place", async () => {
+      expect(await sync(SYNCED, { name: " New name ", brand: " New brand ", description: "New blurb", gift_card_group: "fashion", amount_min_cents: 100, amount_max_cents: 9000 })).toBe(true);
+      expect(await row(SYNCED)).toEqual({ name: "New name", brand: "New brand", description: "New blurb", gift_card_group: "fashion", amount_min_cents: 100, amount_max_cents: 9000, is_published: false, is_archived: false, point_cost: null, sort_order: 42 });
+      // Keys left out stay as they are.
+      expect(await sync(SYNCED, { brand: "Example" })).toBe(true);
+      expect(await row(SYNCED)).toMatchObject({ name: "New name", brand: "Example", gift_card_group: "fashion" });
+    });
+
+    it("a range only on a card that takes any amount", async () => {
+      expect(await sync(FIXED, { amount_min_cents: 100, amount_max_cents: 200 })).toBe(true);
+      expect(await row(FIXED)).toMatchObject({ amount_min_cents: null, amount_max_cents: null });
+    });
+
+    it("adds the picture only while the card has none (twice = one), replaces a URL picture in place, never an uploaded photo", async () => {
+      const add = { image: { replace_id: null, url: "https://images.example.com/fake/a.png", alt: "A" } };
+      expect(await sync(SYNCED, add)).toBe(true);
+      expect(await sync(SYNCED, { image: { replace_id: null, url: "https://images.example.com/fake/b.png", alt: "B" } })).toBe(true);
+      expect(await images(SYNCED)).toEqual([{ url: "https://images.example.com/fake/a.png", storage_path: null, alt: "A" }]);
+      const id = (await svc<{ id: string }>("select id from public.prize_images where prize_id = $1", [SYNCED])).rows[0]!.id;
+      await sync(SYNCED, { image: { replace_id: id, url: "https://images.example.com/fake/c.png", alt: "C" } });
+      expect(await images(SYNCED)).toEqual([{ url: "https://images.example.com/fake/c.png", storage_path: null, alt: "C" }]);
+      await svc("insert into public.prize_images (prize_id, storage_path, alt, sort_order) values ($1, 'fixed/photo.png', 'Photo', 0)", [FIXED]);
+      const photo = (await svc<{ id: string }>("select id from public.prize_images where prize_id = $1", [FIXED])).rows[0]!.id;
+      await sync(FIXED, { image: { replace_id: photo, url: "https://images.example.com/fake/d.png", alt: "D" } });
+      await sync(FIXED, add);
+      expect(await images(FIXED)).toEqual([{ url: null, storage_path: "fixed/photo.png", alt: "Photo" }]);
+      // Another prize's picture id does nothing.
+      await sync(FIXED, { image: { replace_id: id, url: "https://images.example.com/fake/e.png", alt: "E" } });
+      expect((await images(SYNCED))[0]!.url).toBe("https://images.example.com/fake/c.png");
+    });
+
+    it("an archived card, another type or a missing id: false and nothing changes", async () => {
+      await svc("update public.prizes set is_archived = true where id = $1", [GONE]);
+      const before = await row(GONE);
+      expect(await sync(GONE, { name: "Nope", image: { replace_id: null, url: "https://images.example.com/fake/x.png", alt: "X" } })).toBe(false);
+      expect(await row(GONE)).toEqual(before);
+      expect((await svc("select 1 from public.prize_images where prize_id = $1", [GONE])).rows).toHaveLength(1);
+      expect(await sync(TUMBLER, { name: "Nope" })).toBe(false);
+      expect((await svc<{ name: string }>("select name from public.prizes where id = $1", [TUMBLER])).rows[0]!.name).toBe("Tumbler");
+      expect(await sync("84000000-0000-4000-8000-0000000000ff", { name: "Nope" })).toBe(false);
+      await svc("update public.prizes set is_archived = false where id = $1", [GONE]);
+    });
+
+    it("members and anonymous visitors can't run it", async () => {
+      await actAs(db, MEMBER_EMAIL);
+      await expect(db.query("select public.kudos_sync_gift_card($1, '{}'::jsonb)", [SYNCED])).rejects.toThrow(/permission denied/);
+      await actAsAnon(db);
+      await expect(db.query("select public.kudos_sync_gift_card($1, '{}'::jsonb)", [SYNCED])).rejects.toThrow(/permission denied/);
+      await actAsSuperuser(db);
+    });
   });
 
   it("save_prize() (how the sync adds a card) still works and leaves the new column empty", async () => {

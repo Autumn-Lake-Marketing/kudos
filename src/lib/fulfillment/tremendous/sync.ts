@@ -36,10 +36,20 @@ export type CatalogSyncResult =
   /** Nothing was written; `message` says why (safe to show an admin: no key, no stack trace). */
   | { ok: false; state: "off" | "unconfigured" | "error" | "empty"; message: string };
 
+
 export const SYNC_OFF_MESSAGE =
   "Tremendous is turned off (KUDOS_TREMENDOUS_ENABLED isn't 1), so gift cards weren't synced and nothing was changed.";
 export const SYNC_EMPTY_MESSAGE = "Tremendous returned no US gift cards, so nothing was changed. Try again later.";
-export const SYNC_NEEDS_RATE_NOTE = "Set the point value in Settings to add the cards that only come in set amounts.";
+/** More than this share of our cards gone at once looks like another account or base URL, not real changes. */
+export const MASS_HIDE_SHARE = 0.5;
+/** …once at least this many would be hidden (a handful going away is normal). */
+export const MASS_HIDE_MIN = 5;
+
+export function massHideMessage(hide: number, matched: number): string {
+  return `Nothing was changed: Tremendous no longer lists ${hide.toLocaleString("en-US")} of your ${matched.toLocaleString("en-US")} gift cards, which looks like a different Tremendous account or address (KUDOS_TREMENDOUS_BASE_URL), not real changes. Check the Tremendous settings. To retire those cards on purpose, archive them first.`;
+}
+
+export const SYNC_NEEDS_RATE_NOTE = "Set the point value in Settings (10 points = $1) to add gift cards: none can be priced without it.";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 
@@ -74,7 +84,13 @@ export async function planTremendousSync(
   // No gift cards at all would hide every card: treat it as a problem, not as "everything is gone".
   if (!catalog.products.some(isGiftCardProduct)) return { ok: false, state: "empty", message: SYNC_EMPTY_MESSAGE };
   const [prizes, config] = await Promise.all([store.listPrizes({ includeHidden: true }), store.getPointsConfig()]);
-  return { ok: true, plan: planCatalogSync(catalog.products, prizes, config.dollarsPerPoint) };
+  const plan = planCatalogSync(catalog.products, prizes, config.dollarsPerPoint);
+  // Most of our cards gone at once (e.g. the sandbox and production have different product ids):
+  // hiding them all and adding a second copy of each would be wrong, so nothing is written.
+  if (plan.hide.length >= MASS_HIDE_MIN && plan.hide.length > plan.matched * MASS_HIDE_SHARE) {
+    return { ok: false, state: "error", message: massHideMessage(plan.hide.length, plan.matched) };
+  }
+  return { ok: true, plan };
 }
 
 /** How many cards are saved at once (each is its own small transaction). */

@@ -1376,38 +1376,20 @@ export class SupabaseStore implements KudosStore {
   }
 
   async updateCatalogGiftCard(prizeId: string, patch: CatalogGiftCardPatch) {
-    const row: Record<string, unknown> = {};
-    if (patch.name !== undefined) row.name = patch.name.trim();
-    if (patch.brand !== undefined) row.brand = patch.brand.trim() || null;
-    if (patch.description !== undefined) row.description = patch.description.trim();
-    if (patch.giftCardGroup !== undefined) row.gift_card_group = patch.giftCardGroup;
-    const range = patch.amountMinCents !== undefined || patch.amountMaxCents !== undefined;
-    if (patch.amountMinCents !== undefined) row.amount_min_cents = patch.amountMinCents;
-    if (patch.amountMaxCents !== undefined) row.amount_max_cents = patch.amountMaxCents;
-    // One statement, only on a gift card that isn't archived (checked by the row itself, so an
-    // admin archiving it a moment earlier wins); it never sets is_published, points or order.
-    if (Object.keys(row).length > 0) {
-      let update = this.db.from("prizes").update(row).eq("id", prizeId).eq("type", "gift_card").eq("is_archived", false);
-      if (range) update = update.eq("amount_mode", "any");
-      const res = await update.select("id");
-      if (res.error) throw new Error(`update gift card: ${res.error.message}`);
-      if (((res.data as unknown[] | null) ?? []).length === 0) return false;
-    } else {
-      const res = await this.db.from("prizes").select("id").eq("id", prizeId).eq("type", "gift_card").eq("is_archived", false).maybeSingle();
-      if (res.error) throw new Error(`read gift card: ${res.error.message}`);
-      if (!res.data) return false;
-    }
-    if (patch.image) {
-      const { replaceId, url, alt } = patch.image;
-      if (replaceId) {
-        // Only a picture by URL (an uploaded photo is the admin's and is never replaced).
-        const res = await this.db.from("prize_images").update({ url, alt }).eq("id", replaceId).eq("prize_id", prizeId).is("storage_path", null);
-        if (res.error) throw new Error(`update gift card picture: ${res.error.message}`);
-      } else {
-        await this.addPrizeImage(prizeId, { storagePath: null, url, alt });
-      }
-    }
-    return true;
+    // kudos_sync_gift_card(): one transaction under the prize's row lock, only on a gift card that
+    // isn't archived (an admin's Archive at the same moment wins), never is_published, points or
+    // order; the picture replaced in place, or added only while the card has none.
+    const p: Record<string, unknown> = {};
+    if (patch.name !== undefined) p.name = patch.name;
+    if (patch.brand !== undefined) p.brand = patch.brand;
+    if (patch.description !== undefined) p.description = patch.description;
+    if (patch.giftCardGroup !== undefined) p.gift_card_group = patch.giftCardGroup;
+    if (patch.amountMinCents !== undefined) p.amount_min_cents = patch.amountMinCents;
+    if (patch.amountMaxCents !== undefined) p.amount_max_cents = patch.amountMaxCents;
+    if (patch.image) p.image = { replace_id: patch.image.replaceId, url: patch.image.url, alt: patch.image.alt };
+    const res = await this.db.rpc("kudos_sync_gift_card", { p_prize_id: prizeId, p_patch: p });
+    if (res.error) throw new Error(`update gift card: ${res.error.message}`);
+    return res.data === true;
   }
 
   async setCatalogGiftCardsHidden(prizeIds: readonly string[], hidden: boolean) {

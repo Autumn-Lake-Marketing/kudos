@@ -41,9 +41,18 @@ export default async function EditPrizePage({
       <div className="toolbar">
         <h1>{prize.name}</h1>
         <span className="pill">{TYPE_LABELS[prize.type]}</span>
-        {prize.isArchived ? <span className="status-badge status-declined">Archived</span> : prize.isPublished ? <span className="status-badge status-delivered">In the shop</span> : <span className="status-badge status-requested">Draft</span>}
+        {prize.isArchived ? (
+          <span className="status-badge status-declined">Archived</span>
+        ) : !prize.isPublished ? (
+          <span className="status-badge status-requested">Draft</span>
+        ) : prize.stockHidden ? (
+          // Hidden by the catalog sync (its Tremendous product is gone) or, for a premium gift, a price check.
+          <span className="status-badge status-requested">{prize.type === "gift_card" ? "Hidden: not in Tremendous" : "Hidden: stock"}</span>
+        ) : (
+          <span className="status-badge status-delivered">In the shop</span>
+        )}
         <div className="toolbar-end">
-          {prize.isPublished && !prize.isArchived ? (
+          {prize.isPublished && !prize.isArchived && !prize.stockHidden ? (
             <Link href={`/prizes/${prize.id}`} className="button ghost">
               View in shop
             </Link>

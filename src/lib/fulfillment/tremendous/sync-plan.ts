@@ -8,13 +8,15 @@
  *   `visa_card`; no cash-outs or charities) becomes a published `gift_card` prize at face value
  *   ("10 points = $1": a set amount costs ceil(value ÷ dollars_per_point) points, no markup).
  *   A card that sells a range is "any amount" over its widest band; one that only sells set values
- *   gets those as fixed amounts.
- * - A card we already have (matched by its Tremendous product) gets the catalogue's name, brand,
- *   blurb, subcategory and picture; an any-amount range Tremendous no longer sells is reset to its
- *   widest band (a range it still sells is the admin's and is kept). Its publish switch, points,
- *   fixed amounts and place in the list are never changed.
- * - A card whose product is gone from Tremendous is hidden (stock_hidden), never deleted
- *   (redemptions point at prizes), and shown again when the product comes back.
+ *   gets those as fixed amounts (within the database's caps). No point value set: none is added.
+ * - A card the sync added (id = catalogPrizeId()) follows the catalogue's name, brand, blurb and
+ *   picture. A card an admin added by hand keeps their words and picture (it only gets a picture
+ *   when it has none). Every card gets its subcategory, and an any-amount range Tremendous no
+ *   longer sells is reset to its widest band (a range it still sells is the admin's and is kept).
+ *   The publish switch, points, fixed amounts and place in the list are never changed.
+ * - A card whose product is gone from Tremendous (or an any-amount card it now sells only in set
+ *   amounts) is hidden (stock_hidden), never deleted (redemptions point at prizes), and shown again
+ *   when it can be sold again.
  * - Archived prizes are never touched, and their product is never added again.
  */
 import { createHash } from "node:crypto";
@@ -22,7 +24,7 @@ import type { CatalogGiftCardPatch, DenominationInput, PrizeImageInput, PrizeInp
 import { MAX_DENOMINATION_CENTS } from "@/lib/data/store";
 import type { Prize } from "@/lib/domain/types";
 import { pointsForAmount } from "@/lib/points/amounts";
-import { savedGiftCardProduct } from "@/lib/points/prize-form";
+import { MAX_POINT_COST, savedGiftCardProduct } from "@/lib/points/prize-form";
 import { denominationProblem, fillRange, isGiftCardProduct, prizeDefaults, rangeProblem, type CatalogProduct } from "./catalog-items";
 import { TREMENDOUS_ID } from "./config";
 
@@ -57,6 +59,8 @@ export interface CatalogSyncPlan {
   unhide: string[];
   /** Gift cards already up to date. */
   unchanged: number;
+  /** Gift cards we have (not archived) that match a Tremendous product: the base for the mass-hide guard. */
+  matched: number;
   skipped: { productId: string; name: string; reason: SkipReason }[];
 }
 
@@ -81,15 +85,22 @@ type CatalogAmount =
   | { mode: "fixed"; denominations: DenominationInput[] }
   | { skip: SkipReason };
 
+/** The product's widest continuous band, in cents, within the database's caps (null: none). */
+function widestRange(p: CatalogProduct): { minCents: number; maxCents: number } | null {
+  const range = fillRange(p, null, null);
+  if (!range) return null;
+  const minCents = Math.max(1, range.minCents);
+  const maxCents = Math.min(MAX_DENOMINATION_CENTS, range.maxCents);
+  return minCents < maxCents && !rangeProblem(p, minCents, maxCents) ? { minCents, maxCents } : null;
+}
+
 /** A range over its widest band, or (set values only) those values at face value. */
 function catalogAmount(p: CatalogProduct, dollarsPerPoint: number): CatalogAmount {
-  const range = fillRange(p, null, null);
-  if (range) {
-    const minCents = Math.max(1, range.minCents);
-    const maxCents = Math.min(MAX_DENOMINATION_CENTS, range.maxCents);
-    if (minCents >= maxCents || rangeProblem(p, minCents, maxCents)) return { skip: "no_amounts" };
-    return { mode: "any", minCents, maxCents };
-  }
+  // No point value: nothing could be priced (an any-amount card would show as 0 points).
+  if (pointsForAmount(100, dollarsPerPoint) === null) return { skip: "needs_rate" };
+  const range = widestRange(p);
+  if (range) return { mode: "any", ...range };
+  if (p.bands.some((b) => b.max > b.min)) return { skip: "no_amounts" };
   const values = [...new Set(p.bands.filter((b) => b.min === b.max).map((b) => Math.round(b.min * 100)))]
     .filter((c) => Number.isInteger(c) && c >= 1 && c <= MAX_DENOMINATION_CENTS)
     .sort((a, b) => a - b);
@@ -99,8 +110,10 @@ function catalogAmount(p: CatalogProduct, dollarsPerPoint: number): CatalogAmoun
     // Face value, no markup: ceil(value ÷ dollars_per_point) points.
     const pointCost = pointsForAmount(valueCents, dollarsPerPoint);
     if (pointCost === null) return { skip: "needs_rate" };
-    denominations.push({ valueCents, pointCost, isActive: true, tremendousProductId: p.id });
+    // The database's cap on an amount's points (prize_denominations.point_cost): leave bigger ones out.
+    if (pointCost <= MAX_POINT_COST) denominations.push({ valueCents, pointCost, isActive: true, tremendousProductId: p.id });
   }
+  if (denominations.length === 0) return { skip: "no_amounts" };
   // The same check the prize form's save runs.
   if (denominationProblem(denominations, [p])) return { skip: "no_amounts" };
   return { mode: "fixed", denominations };
@@ -118,12 +131,28 @@ function catalogDetails(p: CatalogProduct) {
   return { name: d.name, brand: d.brand, description: d.description, imageUrl: d.imageUrl || null, imageAlt: d.imageAlt, group: storedGroup(p.group) };
 }
 
-/** Every Tremendous product a prize uses (the any-amount product and each active amount's). */
+/**
+ * The Tremendous products a prize really sells: an any-amount card its one product (the amounts it
+ * kept from fixed mode aren't sold); a fixed card each active amount's (the prize-level one only
+ * when it has no amounts).
+ */
 function productsOf(prize: Prize): string[] {
-  const ids = new Set<string>();
-  if (prize.tremendousProductId) ids.add(prize.tremendousProductId);
-  for (const d of prize.denominations) if (d.isActive && d.tremendousProductId) ids.add(d.tremendousProductId);
+  if (prize.amountMode === "any") {
+    const id = savedGiftCardProduct(prize);
+    return id ? [id] : [];
+  }
+  const ids = new Set(prize.denominations.filter((d) => d.isActive && d.tremendousProductId).map((d) => d.tremendousProductId!));
+  if (ids.size === 0 && prize.tremendousProductId) ids.add(prize.tremendousProductId);
   return [...ids];
+}
+
+/** An any-amount card whose range Tremendous no longer sells, with no range left to reset it to. */
+function unsellableRange(prize: Prize, product: CatalogProduct): boolean {
+  if (prize.amountMode !== "any" || product.bands.length === 0) return false;
+  const min = prize.amountMinCents ?? null;
+  const max = prize.amountMaxCents ?? null;
+  const sold = min !== null && max !== null && !rangeProblem(product, min, max);
+  return !sold && widestRange(product) === null;
 }
 
 /**
@@ -131,7 +160,7 @@ function productsOf(prize: Prize): string[] {
  * product is still listed is never hidden), `prizes` every prize, archived ones included.
  */
 export function planCatalogSync(catalog: readonly CatalogProduct[], prizes: readonly Prize[], dollarsPerPoint: number): CatalogSyncPlan {
-  const plan: CatalogSyncPlan = { add: [], update: [], hide: [], unhide: [], unchanged: 0, skipped: [] };
+  const plan: CatalogSyncPlan = { add: [], update: [], hide: [], unhide: [], unchanged: 0, matched: 0, skipped: [] };
   const listed = new Map(catalog.map((p) => [p.id, p]));
   const prizeIds = new Set(prizes.map((p) => p.id));
   // Products we already have a card for (archived ones too: never added again).
@@ -142,15 +171,18 @@ export function planCatalogSync(catalog: readonly CatalogProduct[], prizes: read
     const productId = savedGiftCardProduct(prize);
     // No product, or a different one per amount: not a catalogue card, left as it is.
     if (!productId) continue;
+    plan.matched += 1;
     const product = listed.get(productId);
-    if (!product) {
+    // Gone from Tremendous, or an any-amount card Tremendous now sells only in set amounts: hidden
+    // (members could otherwise spend points on an amount the order would refuse).
+    if (!product || unsellableRange(prize, product)) {
       if (prize.stockHidden) plan.unchanged += 1;
       else plan.hide.push(prize.id);
       continue;
     }
     if (prize.stockHidden) plan.unhide.push(prize.id);
     // Still listed but no longer a gift card (rare): shown, its details left as they are.
-    const patch = isGiftCardProduct(product) ? detailsPatch(prize, product) : {};
+    const patch = isGiftCardProduct(product) ? detailsPatch(prize, product, prize.id === catalogPrizeId(productId)) : {};
     if (Object.keys(patch).length > 0) plan.update.push({ prizeId: prize.id, productId, name: prize.name, patch });
     else if (!prize.stockHidden) plan.unchanged += 1;
   }
@@ -201,20 +233,27 @@ export function planCatalogSync(catalog: readonly CatalogProduct[], prizes: read
   return plan;
 }
 
-/** What differs from the catalogue on a card we have (empty = up to date). */
-function detailsPatch(prize: Prize, product: CatalogProduct): CatalogGiftCardPatch {
+/**
+ * What differs from the catalogue on a card we have (empty = up to date). `synced`: the sync added
+ * it (its id is catalogPrizeId()), so its name, brand, blurb and picture follow Tremendous. A card
+ * an admin added by hand keeps their words and picture; it only gets a picture when it has none.
+ * Every card gets its subcategory, and an any-amount range Tremendous no longer sells is reset.
+ */
+function detailsPatch(prize: Prize, product: CatalogProduct, synced: boolean): CatalogGiftCardPatch {
   const want = catalogDetails(product);
   const patch: CatalogGiftCardPatch = {};
-  if (prize.name !== want.name) patch.name = want.name;
-  if ((prize.brand ?? "") !== want.brand) patch.brand = want.brand;
-  if (prize.description !== want.description) patch.description = want.description;
+  if (synced) {
+    if (prize.name !== want.name) patch.name = want.name;
+    if ((prize.brand ?? "") !== want.brand) patch.brand = want.brand;
+    if (prize.description !== want.description) patch.description = want.description;
+  }
   if ((prize.giftCardGroup ?? null) !== want.group) patch.giftCardGroup = want.group;
   if (want.imageUrl) {
-    // Only the card's own catalogue picture: none yet, or a single picture by URL. Uploaded
-    // photos (or several pictures) are the admin's and stay.
+    // Only the card's own catalogue picture: none yet, or (cards the sync added) a single picture
+    // by URL. Uploaded photos (or several pictures) are the admin's and stay.
     const images = prize.images;
     if (images.length === 0) patch.image = { replaceId: null, url: want.imageUrl, alt: want.imageAlt };
-    else if (images.length === 1 && !images[0]!.storagePath && (images[0]!.url !== want.imageUrl || images[0]!.alt !== want.imageAlt)) {
+    else if (synced && images.length === 1 && !images[0]!.storagePath && (images[0]!.url !== want.imageUrl || images[0]!.alt !== want.imageAlt)) {
       patch.image = { replaceId: images[0]!.id, url: want.imageUrl, alt: want.imageAlt };
     }
   }
@@ -222,12 +261,8 @@ function detailsPatch(prize: Prize, product: CatalogProduct): CatalogGiftCardPat
     const min = prize.amountMinCents ?? null;
     const max = prize.amountMaxCents ?? null;
     if (min === null || max === null || rangeProblem(product, min, max)) {
-      const range = fillRange(product, null, null);
-      if (range) {
-        const minCents = Math.max(1, range.minCents);
-        const maxCents = Math.min(MAX_DENOMINATION_CENTS, range.maxCents);
-        if (minCents < maxCents && (minCents !== min || maxCents !== max)) Object.assign(patch, { amountMinCents: minCents, amountMaxCents: maxCents });
-      }
+      const range = widestRange(product);
+      if (range && (range.minCents !== min || range.maxCents !== max)) Object.assign(patch, { amountMinCents: range.minCents, amountMaxCents: range.maxCents });
     }
   }
   return patch;

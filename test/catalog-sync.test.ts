@@ -3,7 +3,7 @@ import { MemoryStore } from "@/lib/data/memory-store";
 import { clearCatalogCache, loadCatalog } from "@/lib/fulfillment/tremendous/catalog";
 import { toCatalogProduct, type CatalogProduct } from "@/lib/fulfillment/tremendous/catalog-items";
 import { catalogPrizeId, planCatalogSync, storedGroup } from "@/lib/fulfillment/tremendous/sync-plan";
-import { SYNC_EMPTY_MESSAGE, SYNC_NEEDS_RATE_NOTE, SYNC_OFF_MESSAGE, syncMessage, syncTremendousCatalog } from "@/lib/fulfillment/tremendous/sync";
+import { massHideMessage, SYNC_EMPTY_MESSAGE, SYNC_NEEDS_RATE_NOTE, SYNC_OFF_MESSAGE, syncMessage, syncTremendousCatalog } from "@/lib/fulfillment/tremendous/sync";
 import { FAKE_KEY, FakeTremendous, TREMENDOUS_ON, type FakeProduct } from "./fake-tremendous";
 
 // The full catalog sync (rules a-e of the brief), against the fake Tremendous as fetchImpl.
@@ -117,7 +117,7 @@ describe("adding the catalogue", () => {
     ]);
   });
 
-  it("rule a at another rate: 20 points = $1 → $10 is 200 points; no point value → set-value cards wait, range cards are still added", async () => {
+  it("rule a at another rate: 20 points = $1 → $10 is 200 points; no point value → no card is added", async () => {
     store.settings.dollarsPerPoint = 0.05;
     await sync();
     expect(card("FAKESETS001").denominations.map((d) => d.pointCost)).toEqual([200, 247, 500, 1000]);
@@ -126,8 +126,9 @@ describe("adding the catalogue", () => {
     store = new MemoryStore();
     store.settings.dollarsPerPoint = 0;
     const result = await sync();
-    expect(result).toMatchObject({ ok: true, counts: { added: 5, skipped: 3 } });
-    expect(store.prizes.some((p) => p.id === catalogPrizeId("FAKESETS001"))).toBe(false);
+    // Nothing can be priced (an any-amount card would show as 0 points): every card waits.
+    expect(result).toMatchObject({ ok: true, counts: { added: 0, skipped: 8 } });
+    expect(store.prizes).toHaveLength(0);
     expect(result.ok && result.message).toContain(SYNC_NEEDS_RATE_NOTE);
   });
 
@@ -421,6 +422,113 @@ describe("a save that fails", () => {
     vi.restoreAllMocks();
     clearCatalogCache();
     expect(await sync()).toMatchObject({ ok: true, counts: { added: 1, failed: 0 } });
+  });
+});
+
+describe("review round 1", () => {
+  const handMade = (extra: Partial<Parameters<MemoryStore["savePrize"]>[1]> = {}) =>
+    store.savePrize(
+      null,
+      {
+        type: "gift_card",
+        category: "gift_cards",
+        name: "Our coffee card",
+        description: "Our own words.",
+        brand: "Corner Coffee",
+        pointCost: null,
+        stock: null,
+        isPublished: true,
+        denominations: [],
+        variants: [],
+        amountMode: "any",
+        amountMinCents: 1000,
+        amountMaxCents: 5000,
+        tremendousProductId: "FAKECOFFEE1",
+        ...extra,
+      },
+      { images: [{ storagePath: null, url: "https://images.example.com/ours.png", alt: "Ours" }] },
+    );
+
+  it("a card an admin added by hand keeps its name, brand, blurb and picture; it gets its subcategory", async () => {
+    const mine = await handMade();
+    await sync();
+    const after = store.prizes.find((p) => p.id === mine.id)!;
+    expect(after).toMatchObject({ name: "Our coffee card", brand: "Corner Coffee", description: "Our own words.", giftCardGroup: "food_and_drink" });
+    expect(after.images).toEqual([expect.objectContaining({ url: "https://images.example.com/ours.png", alt: "Ours" })]);
+    // A copy of a synced card is the admin's too: renamed, it stays renamed.
+    const copy = await store.savePrize(null, { ...structuredClone(card("FAKEBOOKS01")), name: "Books (copy)", denominations: [], variants: [] });
+    clearCatalogCache();
+    await sync();
+    expect(store.prizes.find((p) => p.id === copy.id)!.name).toBe("Books (copy)");
+    // Without a picture it gets the catalogue's.
+    store.prizes.find((p) => p.id === mine.id)!.images = [];
+    clearCatalogCache();
+    await sync();
+    expect(store.prizes.find((p) => p.id === mine.id)!.images).toEqual([expect.objectContaining({ url: "https://images.example.com/fake/fakecoffee1.png" })]);
+  });
+
+  it("an any-amount card keeps no claim on the product its old fixed amounts used (that card is still added)", async () => {
+    // Switched from fixed amounts of FAKESETS001 to any amount of FAKECOFFEE1: the old amounts stay (hidden).
+    await handMade({ denominations: [{ valueCents: 1000, pointCost: 100, isActive: true, tremendousProductId: "FAKESETS001" }] });
+    await sync();
+    expect(card("FAKESETS001")).toBeDefined();
+    expect(store.prizes.filter((p) => p.tremendousProductId === "FAKECOFFEE1")).toHaveLength(1);
+  });
+
+  it("an any-amount card Tremendous now sells only in set amounts is hidden, and back when a range returns", async () => {
+    await sync();
+    const coffee = fake.products.find((p) => p.id === "FAKECOFFEE1")!;
+    coffee.skus = [{ min: 25, max: 25, currency_code: "USD" }];
+    clearCatalogCache();
+    expect(await sync()).toMatchObject({ ok: true, counts: { hidden: 1, updated: 0 } });
+    expect(card("FAKECOFFEE1")).toMatchObject({ stockHidden: true, amountMinCents: 500, amountMaxCents: 10_000 });
+    coffee.skus = [{ min: 5, max: 100, currency_code: "USD" }];
+    clearCatalogCache();
+    expect(await sync()).toMatchObject({ ok: true, counts: { shownAgain: 1 } });
+    expect(card("FAKECOFFEE1").stockHidden).toBe(false);
+  });
+
+  it("refuses to hide most of the cards at once (another account or base URL): nothing written, says why", async () => {
+    await sync();
+    fake.products = [product({ id: "FAKEOTHER01", name: "Example Other Account Card" })];
+    clearCatalogCache();
+    const spies = spyWrites(store);
+    const result = await sync();
+    expect(result).toEqual({ ok: false, state: "error", message: massHideMessage(6, 6) });
+    expect(!result.ok && result.message).toMatch(/^Nothing was changed: Tremendous no longer lists 6 of your 6 gift cards/);
+    expect(writes(spies)).toBe(0);
+    vi.restoreAllMocks();
+    // A few gone at once is normal.
+    fake.products = catalog().filter((p) => p.id !== "FAKEBOOKS01");
+    clearCatalogCache();
+    expect(await sync()).toMatchObject({ ok: true, counts: { hidden: 1 } });
+  });
+
+  it("leaves out set amounts whose points would pass the database's cap (1,000,000)", async () => {
+    fake.products.push(product({ id: "FAKEBIG0001", name: "Example Big Card", skus: [{ min: 50, max: 50, currency_code: "USD" }, { min: 200_000, max: 200_000, currency_code: "USD" }] }));
+    fake.products.push(product({ id: "FAKEHUGE001", name: "Example Huge Card", skus: [{ min: 150_000, max: 150_000, currency_code: "USD" }] }));
+    const result = await sync();
+    expect(card("FAKEBIG0001").denominations.map((d) => [d.valueCents, d.pointCost])).toEqual([[5000, 500]]);
+    expect(store.prizes.some((p) => p.id === catalogPrizeId("FAKEHUGE001"))).toBe(false);
+    expect(result).toMatchObject({ ok: true, counts: { skipped: 3 } });
+  });
+
+  it("a picture URL with spaces or over 1,000 characters isn't used (prize_images.url would refuse it)", () => {
+    const base = { id: "FAKEPIC0001", name: "Pic", category: "merchant_card", currency_codes: ["USD"], skus: [{ min: 5, max: 50, currency_code: "USD" }] };
+    const pic = (src: string) => toCatalogProduct({ ...base, images: [{ src, type: "card" }] })!.cardUrl;
+    expect(pic(" https://images.example.com/a.png ")).toBe("https://images.example.com/a.png");
+    expect(pic("https://images.example.com/a b.png")).toBe("https://images.example.com/a%20b.png");
+    expect(pic(`https://images.example.com/${"x".repeat(1000)}.png`)).toBeNull();
+    expect(pic("http://images.example.com/a.png")).toBeNull();
+  });
+
+  it("a long name cut at 120 characters is trimmed, so the next run sees no change", async () => {
+    fake.products.push(product({ id: "FAKELONG001", name: `${"Example ".repeat(15)}Card` }));
+    await sync();
+    expect(card("FAKELONG001").name.length).toBeLessThanOrEqual(120);
+    expect(card("FAKELONG001").name).toBe(card("FAKELONG001").name.trim());
+    clearCatalogCache();
+    expect(await sync()).toMatchObject({ ok: true, counts: { updated: 0, added: 0 } });
   });
 });
 
