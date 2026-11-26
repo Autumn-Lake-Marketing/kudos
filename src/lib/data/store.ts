@@ -249,6 +249,22 @@ export interface SavePrizeOptions {
   images?: PrizeImageInput[];
 }
 
+/**
+ * What the Tremendous catalog sync changes on a gift card it already has (left out = unchanged).
+ * Never the publish switch, archive, points, amounts or place in the list.
+ */
+export interface CatalogGiftCardPatch {
+  name?: string;
+  brand?: string;
+  description?: string;
+  /** Any-amount cards only: a range Tremendous no longer sells is reset to one it does. */
+  amountMinCents?: number;
+  amountMaxCents?: number;
+  giftCardGroup?: string | null;
+  /** The catalog picture: replaces the URL picture `replaceId`, or (null) is added after the others. */
+  image?: { replaceId: string | null; url: string; alt: string };
+}
+
 /** The database's cap on a gift-card amount (prize_denominations.value_cents): $1,000,000. */
 export const MAX_DENOMINATION_CENTS = 100_000_000;
 
@@ -537,6 +553,18 @@ export interface KudosStore {
    * PRIZE_ORDER_CHANGED_TEXT and nothing changes.
    */
   reorderPrizes(ids: readonly string[]): Promise<void>;
+  /**
+   * Tremendous catalog sync (service role, after the cron secret or assertSuperAdmin()): updates
+   * one gift card's catalog details, only while it is a gift card that isn't archived (false = it
+   * was left alone). Never changes whether it's published, its points, amounts or order.
+   */
+  updateCatalogGiftCard(prizeId: string, patch: CatalogGiftCardPatch): Promise<boolean>;
+  /**
+   * Tremendous catalog sync: hides gift cards whose product is gone from Tremendous (stock_hidden),
+   * or shows them again when it returns. Archived prizes and other prize types are never touched.
+   * Returns how many changed.
+   */
+  setCatalogGiftCardsHidden(prizeIds: readonly string[], hidden: boolean): Promise<number>;
   addPrizeImage(prizeId: string, image: PrizeImageInput): Promise<PrizeImage>;
   removePrizeImage(imageId: string): Promise<void>;
   /** Uploads to the kudos-prize-images Storage bucket (admins only). */

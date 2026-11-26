@@ -26,6 +26,8 @@ export interface CatalogProduct {
   cardUrl: string | null;
   /** Allowed USD amounts, in dollars: each band runs from min to max. Empty = not listed. */
   bands: { min: number; max: number }[];
+  /** Where it can be sent (country codes, upper case). Empty = not listed (no limit given). */
+  countries: string[];
 }
 
 const GROUP_LABELS: Record<string, string> = {
@@ -93,6 +95,7 @@ export function toCatalogProduct(p: TremendousProduct): CatalogProduct | null {
     logoUrl: logo ?? card,
     cardUrl: card ?? logo,
     bands: usdBands,
+    countries: [...new Set((p.countries ?? []).map((c) => (typeof c?.abbr === "string" ? c.abbr.trim().toUpperCase() : "")).filter(Boolean))],
   };
 }
 

@@ -293,8 +293,14 @@ export interface Prize {
   /** Premium gifts: the sale price in points (active while saleEndsAt is null or in the future). */
   salePointCost?: number | null;
   saleEndsAt?: Date | null;
-  /** Hidden from the shop by a price check (out of stock or discontinued); not archived. */
+  /**
+   * Hidden from the shop, not archived: a premium gift by a price check (out of stock or
+   * discontinued), a gift card by the catalog sync (its Tremendous product is gone; shown again
+   * when it returns).
+   */
   stockHidden?: boolean;
+  /** Gift cards: the Rewards subcategory (a Tremendous subcategory like "food_and_drink", set by the catalog sync). */
+  giftCardGroup?: string | null;
 }
 
 // ---------------------------------------------------------------------------

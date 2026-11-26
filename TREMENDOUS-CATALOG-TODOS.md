@@ -8,7 +8,7 @@ Ticked after every step.
 
 ## Steps
 - [x] 1. Setup: worktree, branch and base confirmed (`a0a568f` = `origin/feat/kudos-phase1`, clean); this checklist; `vercel.json` `git.deploymentEnabled["feat/kudos-tremendous-catalog"] = false` (checked in `test/docs.test.ts`)
-- [ ] 2. `syncTremendousCatalog()` in `src/lib/fulfillment/tremendous/sync.ts`
+- [x] 2. `syncTremendousCatalog()` in `src/lib/fulfillment/tremendous/sync.ts` (loads the catalogue fresh, refuses to write when off / unconfigured / an error / a stale cached copy / no gift cards; applies the plan) and the pure planner `planCatalogSync()` in `sync-plan.ts`; `CatalogProduct.countries`; `Prize.giftCardGroup`
 - [ ] 3. Store methods for the sync's writes (matched by `tremendous_product_id`)
 - [ ] 4. Unit tests for the sync rules (a–e) with a fake catalog
 - [ ] 5. Cron route `/api/cron/tremendous-catalog` + daily `vercel.json` schedule; tests: no / wrong secret refused, right secret runs

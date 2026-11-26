@@ -1,0 +1,134 @@
+/**
+ * "Sync all gift cards" (Admin > Rewards, super admins) and the daily cron: every US-dollar
+ * Tremendous gift card for the US becomes a published gift card in Rewards, and stays current.
+ * The rules are in sync-plan.ts; this loads the catalogue fresh, refuses to write anything when
+ * it can't (Tremendous off, not set up, an error, an empty answer), then applies the plan with the
+ * service-role store. New cards go through save_prize() like the prize form; updates and the
+ * hide switch only change catalogue details on gift cards that aren't archived.
+ *
+ * Safe to run twice in a row (or two at once): a second run finds nothing to change, and a new
+ * card's id comes from its product, so the same card can't be added twice.
+ */
+import "server-only";
+import type { KudosStore } from "@/lib/data/store";
+import type { Env } from "../provider";
+import { loadCatalog } from "./catalog";
+import { isGiftCardProduct } from "./catalog-items";
+import type { FetchLike } from "./client";
+import { planCatalogSync, type CatalogSyncPlan } from "./sync-plan";
+
+export interface CatalogSyncCounts {
+  added: number;
+  updated: number;
+  hidden: number;
+  /** Hidden cards whose product came back. */
+  shownAgain: number;
+  unchanged: number;
+  /** Gift cards Tremendous lists that we can't offer (outside the US, no amounts, no point value). */
+  skipped: number;
+  failed: number;
+}
+
+export type CatalogSyncResult =
+  | { ok: true; counts: CatalogSyncCounts; message: string; errors: string[] }
+  /** Nothing was written; `message` says why (safe to show an admin: no key, no stack trace). */
+  | { ok: false; state: "off" | "unconfigured" | "error" | "empty"; message: string };
+
+export const SYNC_OFF_MESSAGE =
+  "Tremendous is turned off (KUDOS_TREMENDOUS_ENABLED isn't 1), so gift cards weren't synced and nothing was changed.";
+export const SYNC_EMPTY_MESSAGE = "Tremendous returned no US gift cards, so nothing was changed. Try again later.";
+export const SYNC_NEEDS_RATE_NOTE = "Set the point value in Settings to add the cards that only come in set amounts.";
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+
+/** "Gift cards synced: 12 added, 3 updated, 1 hidden, 140 unchanged." (+ shown again, skipped, failed when any). */
+export function syncMessage(counts: CatalogSyncCounts, notes: readonly string[] = []): string {
+  const parts = [`${counts.added.toLocaleString("en-US")} added`, `${counts.updated.toLocaleString("en-US")} updated`, `${counts.hidden.toLocaleString("en-US")} hidden`];
+  if (counts.shownAgain > 0) parts.push(`${counts.shownAgain.toLocaleString("en-US")} shown again`);
+  parts.push(`${counts.unchanged.toLocaleString("en-US")} unchanged`);
+  const extra: string[] = [];
+  if (counts.skipped > 0) extra.push(`${plural(counts.skipped, "card")} Tremendous lists couldn't be offered (outside the US or no amounts).`);
+  if (counts.failed > 0) extra.push(`${plural(counts.failed, "change")} couldn't be saved; run the sync again.`);
+  return [`Gift cards synced: ${parts.join(", ")}.`, ...extra, ...notes].join(" ");
+}
+
+/** A catalogue error for the sync: nothing was changed, and "try again" rather than the picker's button. */
+function syncWording(message: string): string {
+  return `Nothing was changed. ${message.replace(/try “Refresh catalog”/gi, "try again").replace(/“Refresh catalog”/g, "the sync")}`;
+}
+
+/** Loads the catalogue now (not the cached copy) and works out the plan, without writing anything. */
+export async function planTremendousSync(
+  env: Env,
+  store: KudosStore,
+  options: { fetchImpl?: FetchLike } = {},
+): Promise<{ ok: true; plan: CatalogSyncPlan } | Extract<CatalogSyncResult, { ok: false }>> {
+  const catalog = await loadCatalog(env, { refresh: true, fetchImpl: options.fetchImpl });
+  if (catalog.state === "off") return { ok: false, state: "off", message: SYNC_OFF_MESSAGE };
+  if (catalog.state !== "ok") return { ok: false, state: catalog.state, message: syncWording(catalog.message) };
+  // The refresh failed and this is the last catalogue that loaded: never hide or add from it.
+  if (catalog.warning) return { ok: false, state: "error", message: syncWording(catalog.warning) };
+  // No gift cards at all would hide every card: treat it as a problem, not as "everything is gone".
+  if (!catalog.products.some(isGiftCardProduct)) return { ok: false, state: "empty", message: SYNC_EMPTY_MESSAGE };
+  const [prizes, config] = await Promise.all([store.listPrizes({ includeHidden: true }), store.getPointsConfig()]);
+  return { ok: true, plan: planCatalogSync(catalog.products, prizes, config.dollarsPerPoint) };
+}
+
+/** The whole sync. `store` must be the service-role store (call it after the cron secret or assertSuperAdmin()). */
+export async function syncTremendousCatalog(env: Env, store: KudosStore, options: { fetchImpl?: FetchLike } = {}): Promise<CatalogSyncResult> {
+  const planned = await planTremendousSync(env, store, options);
+  if (!planned.ok) return planned;
+  const { plan } = planned;
+  const counts: CatalogSyncCounts = { added: 0, updated: 0, hidden: 0, shownAgain: 0, unchanged: plan.unchanged, skipped: plan.skipped.length, failed: 0 };
+  const errors: string[] = [];
+  const failed = (what: string, error: unknown) => {
+    counts.failed += 1;
+    // Product names and ids only: never a key, a link or a response body.
+    errors.push(`${what}: ${error instanceof Error ? error.message.slice(0, 200) : "unexpected error"}`);
+  };
+
+  for (const add of plan.add) {
+    try {
+      await store.savePrize(null, add.input, { newId: add.prizeId, images: add.images });
+      counts.added += 1;
+    } catch (error) {
+      // Another sync added it a moment ago (its id comes from the product): nothing to do.
+      if (await store.getPrize(add.prizeId).catch(() => null)) {
+        counts.unchanged += 1;
+        continue;
+      }
+      failed(`add ${add.productId}`, error);
+      continue;
+    }
+    try {
+      await store.updateCatalogGiftCard(add.prizeId, { giftCardGroup: add.giftCardGroup });
+    } catch (error) {
+      // The card is in the shop; only its subcategory is missing until the next run.
+      failed(`subcategory for ${add.productId}`, error);
+    }
+  }
+  for (const update of plan.update) {
+    try {
+      if (await store.updateCatalogGiftCard(update.prizeId, update.patch)) counts.updated += 1;
+      else counts.unchanged += 1;
+    } catch (error) {
+      failed(`update ${update.productId}`, error);
+    }
+  }
+  if (plan.hide.length > 0) {
+    try {
+      counts.hidden = await store.setCatalogGiftCardsHidden(plan.hide, true);
+    } catch (error) {
+      failed("hide cards no longer in Tremendous", error);
+    }
+  }
+  if (plan.unhide.length > 0) {
+    try {
+      counts.shownAgain = await store.setCatalogGiftCardsHidden(plan.unhide, false);
+    } catch (error) {
+      failed("show cards back in Tremendous", error);
+    }
+  }
+  const notes = plan.skipped.some((s) => s.reason === "needs_rate") ? [SYNC_NEEDS_RATE_NOTE] : [];
+  return { ok: true, counts, message: syncMessage(counts, notes), errors };
+}
