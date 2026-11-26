@@ -42,7 +42,7 @@ export default async function EditPrizePage({
       <nav className="breadcrumb" aria-label="Breadcrumb">
         <Link href="/admin/prizes">Prizes</Link> / {prize.name}
       </nav>
-      {query.saved ? <div className="notice success">Prize saved{!prize.isPublished ? " as a draft" : prize.stockHidden ? " (hidden from the shop for now)" : " and live in the shop"}.</div> : null}
+      {query.saved ? <div className="notice success">Prize saved{!prize.isPublished ? " as a draft" : prize.isArchived ? " (archived, so not in the shop)" : prize.stockHidden ? " (hidden from the shop for now)" : " and live in the shop"}.</div> : null}
       {query.copied ? <div className="notice success">This is a copy (unpublished). Edit it, then publish when it&apos;s ready.</div> : null}
       <div className="toolbar">
         <h1>{prize.name}</h1>

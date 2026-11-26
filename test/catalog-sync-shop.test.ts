@@ -213,7 +213,10 @@ describe("Rewards (member GET) after the catalog sync", () => {
     expect(saved).toContain("Prize saved (hidden from the shop for now).");
     // Archived: the sync never touches it, so no such note.
     await ctx.store.setPrizeFlags(catalogPrizeId("FAKEGONE001"), { isArchived: true });
-    const archived = renderToStaticMarkup(await EditPrizePage({ params: Promise.resolve({ id: catalogPrizeId("FAKEGONE001") }), searchParams: Promise.resolve({}) }));
+    const archived = renderToStaticMarkup(await EditPrizePage({ params: Promise.resolve({ id: catalogPrizeId("FAKEGONE001") }), searchParams: Promise.resolve({ saved: "1" }) }));
     expect(archived).not.toContain("Added by the gift card sync");
+    // The saved banner agrees with the Archived badge (it's checked before the hide).
+    expect(archived).toContain("Prize saved (archived, so not in the shop).");
+    expect(archived).not.toContain("live in the shop");
   });
 });
