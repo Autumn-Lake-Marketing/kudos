@@ -265,6 +265,8 @@ export interface CatalogGiftCardPatch {
   image?: { replaceId: string | null; url: string; alt: string };
   /** Shows a card the sync hid again, in the same step as the rest (so never with an old range). */
   showAgain?: true;
+  /** Hides it from the shop (stock_hidden): its product is gone from Tremendous, or its range can't be sold. */
+  hide?: true;
   /** Only while the card still sells this product in this mode (an admin may have changed it since the plan). */
   expect?: { productId: string; amountMode: "fixed" | "any" };
 }
@@ -559,16 +561,11 @@ export interface KudosStore {
   reorderPrizes(ids: readonly string[]): Promise<void>;
   /**
    * Tremendous catalog sync (service role, after the cron secret or assertSuperAdmin()): updates
-   * one gift card's catalog details, only while it is a gift card that isn't archived (false = it
-   * was left alone). Never changes whether it's published, its points, amounts or order.
+   * one gift card's catalog details, or hides it / shows it again, only while it is a gift card
+   * that isn't archived and (with `expect`) still sells the planned product (false = it was left
+   * alone). Never changes whether it's published, its points, amounts or order.
    */
   updateCatalogGiftCard(prizeId: string, patch: CatalogGiftCardPatch): Promise<boolean>;
-  /**
-   * Tremendous catalog sync: hides gift cards whose product is gone from Tremendous (stock_hidden),
-   * or shows them again when it returns. Archived prizes and other prize types are never touched.
-   * Returns how many changed.
-   */
-  setCatalogGiftCardsHidden(prizeIds: readonly string[], hidden: boolean): Promise<number>;
   addPrizeImage(prizeId: string, image: PrizeImageInput): Promise<PrizeImage>;
   removePrizeImage(imageId: string): Promise<void>;
   /** Uploads to the kudos-prize-images Storage bucket (admins only). */

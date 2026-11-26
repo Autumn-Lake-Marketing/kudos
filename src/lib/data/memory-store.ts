@@ -749,7 +749,8 @@ export class MemoryStore implements KudosStore {
       if (patch.amountMinCents !== undefined) prize.amountMinCents = patch.amountMinCents;
       if (patch.amountMaxCents !== undefined) prize.amountMaxCents = patch.amountMaxCents;
     }
-    if (patch.showAgain) prize.stockHidden = false;
+    if (patch.hide) prize.stockHidden = true;
+    else if (patch.showAgain) prize.stockHidden = false;
     if (patch.image) {
       const { replaceId, url, alt } = patch.image;
       const old = replaceId ? prize.images.find((i) => i.id === replaceId && !i.storagePath) : undefined;
@@ -757,17 +758,6 @@ export class MemoryStore implements KudosStore {
       else if (!replaceId && prize.images.length === 0) prize.images.push({ id: newId(), prizeId, storagePath: null, url, alt, sortOrder: 0 });
     }
     return true;
-  }
-
-  async setCatalogGiftCardsHidden(prizeIds: readonly string[], hidden: boolean) {
-    const ids = new Set(prizeIds);
-    let changed = 0;
-    for (const p of this.prizes) {
-      if (!ids.has(p.id) || p.type !== "gift_card" || p.isArchived || (p.stockHidden ?? false) === hidden) continue;
-      p.stockHidden = hidden;
-      changed += 1;
-    }
-    return changed;
   }
 
   async addPrizeImage(prizeId: string, image: PrizeImageInput) {

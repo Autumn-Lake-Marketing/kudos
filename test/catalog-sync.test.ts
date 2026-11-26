@@ -64,7 +64,6 @@ function spyWrites(s: MemoryStore) {
   return [
     vi.spyOn(s, "savePrize"),
     vi.spyOn(s, "updateCatalogGiftCard"),
-    vi.spyOn(s, "setCatalogGiftCardsHidden"),
     vi.spyOn(s, "setPrizeFlags"),
     vi.spyOn(s, "addPrizeImage"),
     vi.spyOn(s, "removePrizeImage"),
@@ -615,6 +614,21 @@ describe("review round 2", () => {
     const result = await sync();
     expect(result).toMatchObject({ ok: true, counts: { updated: 0 } });
     expect(card("FAKECOFFEE1")).toMatchObject({ tremendousProductId: "FAKEVISA001", amountMinCents: 500, amountMaxCents: 10_000 });
+  });
+
+  it("a hide planned for a gone product doesn't land on a card an admin moved to a listed one meanwhile", async () => {
+    await sync();
+    fake.products = catalog().filter((p) => p.id !== "FAKECOFFEE1");
+    clearCatalogCache();
+    const real = store.updateCatalogGiftCard.bind(store);
+    vi.spyOn(store, "updateCatalogGiftCard").mockImplementation(async (id, patch) => {
+      const c = store.prizes.find((p) => p.id === id)!;
+      if (c.tremendousProductId === "FAKECOFFEE1") c.tremendousProductId = "FAKEVISA001";
+      return real(id, patch);
+    });
+    expect(await sync()).toMatchObject({ ok: true, counts: { hidden: 0 } });
+    expect(card("FAKECOFFEE1").tremendousProductId).toBe("FAKEVISA001");
+    expect(card("FAKECOFFEE1").stockHidden).toBeFalsy();
   });
 
   it("a card adds at most as many set amounts as the prize editor has rows (the smallest)", async () => {

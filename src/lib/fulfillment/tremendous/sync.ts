@@ -3,8 +3,9 @@
  * Tremendous gift card for the US becomes a published gift card in Rewards, and stays current.
  * The rules are in sync-plan.ts; this loads the catalogue fresh, refuses to write anything when
  * it can't (Tremendous off, not set up, an error, an empty answer), then applies the plan with the
- * service-role store. New cards go through save_prize() like the prize form; updates and the
- * hide switch only change catalogue details on gift cards that aren't archived.
+ * service-role store. New cards go through save_prize() like the prize form; updates, hiding and
+ * showing again go through kudos_sync_gift_card() (one locked step per card, only on an unarchived
+ * gift card that still sells the planned product).
  *
  * Safe to run twice in a row (or two at once): a second run finds nothing to change, and a new
  * card's id comes from its product, so the same card can't be added twice.
@@ -136,23 +137,17 @@ export async function syncTremendousCatalog(env: Env, store: KudosStore, options
   const outOfTime = () => now() - started >= (options.budgetMs ?? SYNC_BUDGET_MS);
   const limit = options.concurrency ?? SYNC_CONCURRENCY;
 
-  // Hiding and showing again (cards with nothing else to change) first: two small updates that keep
-  // the shop honest. A card coming back with changes is shown in its own update, below.
-  if (plan.hide.length > 0) {
+  // Hiding first (keeps the shop honest), then showing again and updates; each card in its own
+  // locked step, only while it still sells the product it was planned for.
+  counts.left += await pool(plan.hide, limit, outOfTime, async (hide) => {
     try {
-      counts.hidden = await store.setCatalogGiftCardsHidden(plan.hide, true);
+      if (await store.updateCatalogGiftCard(hide.prizeId, hide.patch)) counts.hidden += 1;
+      else counts.unchanged += 1;
     } catch (error) {
-      failed("hide cards no longer in Tremendous", error);
+      failed(`hide ${hide.productId}`, error);
     }
-  }
-  if (plan.unhide.length > 0) {
-    try {
-      counts.shownAgain += await store.setCatalogGiftCardsHidden(plan.unhide, false);
-    } catch (error) {
-      failed("show cards back in Tremendous", error);
-    }
-  }
-  counts.left += await pool(plan.update, limit, outOfTime, async (update) => {
+  });
+  counts.left += await pool([...plan.unhide, ...plan.update], limit, outOfTime, async (update) => {
     try {
       if (await store.updateCatalogGiftCard(update.prizeId, update.patch)) {
         if (update.patch.showAgain) counts.shownAgain += 1;

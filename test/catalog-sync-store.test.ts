@@ -5,7 +5,7 @@ import type { PrizeInput } from "@/lib/data/store";
 import { SupabaseStore } from "@/lib/data/supabase-store";
 import { FakeSupabase } from "./fake-supabase";
 
-// The catalog sync's writes: updateCatalogGiftCard() and setCatalogGiftCardsHidden() only ever
+// The catalog sync's writes: updateCatalogGiftCard() (details, hide, show again) only ever
 // touch gift cards that aren't archived, and never the publish switch, points or order.
 
 const prizeRow = (id: string, extra: Record<string, unknown> = {}) => ({
@@ -89,17 +89,17 @@ describe("SupabaseStore: catalog sync writes", () => {
     await expect(store.updateCatalogGiftCard("card", { name: "x" })).rejects.toThrow(/update gift card: boom/);
   });
 
-  it("hides and shows again only unarchived gift cards, counting real changes, in chunks of 100", async () => {
+  it("hides and shows again through the same locked function, with the planned product", async () => {
     const { db, store } = supabase();
-    expect(await store.setCatalogGiftCardsHidden(["card", "archived", "premium", "fixed"], true)).toBe(2);
-    expect([row(db, "card").stock_hidden, row(db, "archived").stock_hidden, row(db, "premium").stock_hidden, row(db, "fixed").stock_hidden]).toEqual([true, false, false, true]);
-    expect(await store.setCatalogGiftCardsHidden(["card"], true)).toBe(0);
-    expect(await store.setCatalogGiftCardsHidden(["card"], false)).toBe(1);
-    expect(row(db, "card").stock_hidden).toBe(false);
-    const before = db.calls.length;
-    await store.setCatalogGiftCardsHidden(Array.from({ length: 250 }, (_, i) => `id-${i}`), true);
-    expect(db.calls.length - before).toBe(3);
-    expect(await store.setCatalogGiftCardsHidden([], true)).toBe(0);
+    db.rpcs.set("kudos_sync_gift_card", () => true);
+    expect(await store.updateCatalogGiftCard("card", { hide: true, expect: { productId: "FAKECOFFEE1", amountMode: "any" } })).toBe(true);
+    expect(await store.updateCatalogGiftCard("card", { showAgain: true, expect: { productId: "FAKECOFFEE1", amountMode: "any" } })).toBe(true);
+    expect(db.calls.filter((c) => c.table === "kudos_sync_gift_card").map((c) => c.payload)).toEqual([
+      { p_prize_id: "card", p_patch: { hide: true, expect_product: "FAKECOFFEE1", expect_mode: "any" } },
+      { p_prize_id: "card", p_patch: { show_again: true, expect_product: "FAKECOFFEE1", expect_mode: "any" } },
+    ]);
+    // No direct write to prizes at all.
+    expect(db.calls.some((c) => c.table === "prizes" && c.action === "update")).toBe(false);
   });
 
   it("reads the subcategory back on the prize", async () => {
@@ -144,9 +144,14 @@ describe("MemoryStore mirrors it", () => {
     expect(saved).toMatchObject({ name: "New name", giftCardGroup: "food_and_drink", isPublished: false });
     expect(saved.images).toEqual([expect.objectContaining({ url: "https://images.example.com/new.png", alt: "New" })]);
 
-    expect(await store.setCatalogGiftCardsHidden([a.id, b.id], true)).toBe(1);
+    // Hide / show again: unarchived gift cards only, and only while the planned product still holds.
+    expect(await store.updateCatalogGiftCard(a.id, { hide: true, expect: { productId: "FAKECOFFEE1", amountMode: "any" } })).toBe(true);
+    expect(await store.updateCatalogGiftCard(b.id, { hide: true })).toBe(false);
     expect((await store.getPrize(b.id))!.stockHidden).toBeFalsy();
     expect((await store.listPrizes()).map((p) => p.id)).not.toContain(a.id);
-    expect(await store.setCatalogGiftCardsHidden([a.id], false)).toBe(1);
+    expect(await store.updateCatalogGiftCard(a.id, { showAgain: true, expect: { productId: "FAKEOTHER01", amountMode: "any" } })).toBe(false);
+    expect((await store.getPrize(a.id))!.stockHidden).toBe(true);
+    expect(await store.updateCatalogGiftCard(a.id, { showAgain: true, expect: { productId: "FAKECOFFEE1", amountMode: "any" } })).toBe(true);
+    expect((await store.getPrize(a.id))!.stockHidden).toBe(false);
   });
 });

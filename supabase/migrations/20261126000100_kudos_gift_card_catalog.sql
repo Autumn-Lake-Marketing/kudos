@@ -18,15 +18,16 @@
 --                           any-amount card), never is_published, points, amounts or order; and the
 --                           catalogue picture: a picture by URL replaced in place (never an uploaded
 --                           photo), or one added only while the card has no picture at all (two
---                           syncs at once can't add two); and "show_again" clears stock_hidden in
---                           the same step (a card coming back is never shown with its old range);
+--                           syncs at once can't add two); "hide" sets stock_hidden, and
+--                           "show_again" clears it in the same step as any other change (a card
+--                           coming back is never shown with its old range);
 --                           "expect_product" / "expect_mode": only while the card still sells that
 --                           product in that mode (an admin may have changed it since the plan).
 --                           Service role only, like save_prize().
 --
--- New cards are inserted through save_prize(), a card whose product is gone from Tremendous is
--- hidden with the existing prizes.stock_hidden (the member policies already hide those rows, their
--- amounts and pictures), and nothing is ever deleted.
+-- New cards are inserted through save_prize(); a card whose product is gone from Tremendous is
+-- hidden with the existing prizes.stock_hidden through this function too (the member policies
+-- already hide those rows, their amounts and pictures); nothing is ever deleted.
 
 alter table public.prizes
   add column if not exists gift_card_group text;
@@ -83,8 +84,12 @@ begin
     -- A range only on a card that still takes any amount.
     amount_min_cents = case when p.amount_mode = 'any' and p_patch ? 'amount_min_cents' then (p_patch ->> 'amount_min_cents')::integer else p.amount_min_cents end,
     amount_max_cents = case when p.amount_mode = 'any' and p_patch ? 'amount_max_cents' then (p_patch ->> 'amount_max_cents')::integer else p.amount_max_cents end,
-    -- Only ever shows a card again (hiding is setCatalogGiftCardsHidden()).
-    stock_hidden = case when coalesce((p_patch ->> 'show_again')::boolean, false) then false else p.stock_hidden end
+    -- Hidden from the shop (its product is gone, or its range can't be sold) or shown again.
+    stock_hidden = case
+      when coalesce((p_patch ->> 'hide')::boolean, false) then true
+      when coalesce((p_patch ->> 'show_again')::boolean, false) then false
+      else p.stock_hidden
+    end
   where p.id = p_prize_id;
 
   if jsonb_typeof(img) = 'object' then

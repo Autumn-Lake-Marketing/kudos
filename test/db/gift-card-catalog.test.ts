@@ -43,8 +43,8 @@ describe("gift card catalog migration (static)", () => {
     // It never sets the publish switch, archive, points, amounts or order.
     const body = sql.slice(sql.indexOf("create or replace function public.kudos_sync_gift_card"));
     expect(body).not.toMatch(/^\s*(is_published|is_archived|point_cost|sort_order|amount_mode)\s*=/im);
-    // stock_hidden only ever goes to false (showing a card again).
-    expect(body).toMatch(/stock_hidden = case when coalesce\(\(p_patch ->> 'show_again'\)::boolean, false\) then false else p\.stock_hidden end/);
+    // stock_hidden only through "hide" / "show_again".
+    expect(body).toMatch(/when coalesce\(\(p_patch ->> 'hide'\)::boolean, false\) then true\s+when coalesce\(\(p_patch ->> 'show_again'\)::boolean, false\) then false\s+else p\.stock_hidden/);
   });
 });
 
@@ -171,6 +171,12 @@ describe("gift card catalog (PGlite)", () => {
       expect((await svc<{ h: boolean; min: number }>("select stock_hidden as h, amount_min_cents as min from public.prizes where id = $1", [SYNCED])).rows[0]).toEqual({ h: false, min: 2000 });
       expect(await sync(SYNCED, { show_again: false })).toBe(true);
       expect((await svc<{ h: boolean }>("select stock_hidden as h from public.prizes where id = $1", [SYNCED])).rows[0]!.h).toBe(false);
+      // Hide, only while the planned product still holds.
+      expect(await sync(SYNCED, { hide: true, expect_product: "FAKEOTHER01", expect_mode: "any" })).toBe(false);
+      expect((await svc<{ h: boolean }>("select stock_hidden as h from public.prizes where id = $1", [SYNCED])).rows[0]!.h).toBe(false);
+      expect(await sync(SYNCED, { hide: true, expect_product: "FAKESYNC001", expect_mode: "any" })).toBe(true);
+      expect((await svc<{ h: boolean }>("select stock_hidden as h from public.prizes where id = $1", [SYNCED])).rows[0]!.h).toBe(true);
+      await svc("update public.prizes set stock_hidden = false where id = $1", [SYNCED]);
     });
 
     it("expect_product / expect_mode: only while the card still sells that product in that mode", async () => {

@@ -1388,28 +1388,11 @@ export class SupabaseStore implements KudosStore {
     if (patch.amountMaxCents !== undefined) p.amount_max_cents = patch.amountMaxCents;
     if (patch.image) p.image = { replace_id: patch.image.replaceId, url: patch.image.url, alt: patch.image.alt };
     if (patch.showAgain) p.show_again = true;
+    if (patch.hide) p.hide = true;
     if (patch.expect) Object.assign(p, { expect_product: patch.expect.productId, expect_mode: patch.expect.amountMode });
     const res = await this.db.rpc("kudos_sync_gift_card", { p_prize_id: prizeId, p_patch: p });
     if (res.error) throw new Error(`update gift card: ${res.error.message}`);
     return res.data === true;
-  }
-
-  async setCatalogGiftCardsHidden(prizeIds: readonly string[], hidden: boolean) {
-    let changed = 0;
-    // In chunks, so the id list stays well inside a URL.
-    for (let i = 0; i < prizeIds.length; i += 100) {
-      const res = await this.db
-        .from("prizes")
-        .update({ stock_hidden: hidden })
-        .in("id", prizeIds.slice(i, i + 100))
-        .eq("type", "gift_card")
-        .eq("is_archived", false)
-        .eq("stock_hidden", !hidden)
-        .select("id");
-      if (res.error) throw new Error(`${hidden ? "hide" : "show"} gift cards: ${res.error.message}`);
-      changed += ((res.data as unknown[] | null) ?? []).length;
-    }
-    return changed;
   }
 
   async addPrizeImage(prizeId: string, image: PrizeImageInput) {

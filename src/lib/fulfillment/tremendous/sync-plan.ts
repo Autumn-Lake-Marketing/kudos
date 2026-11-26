@@ -53,10 +53,10 @@ export interface PlannedUpdate {
 export interface CatalogSyncPlan {
   add: PlannedAdd[];
   update: PlannedUpdate[];
-  /** Prizes whose product is gone from Tremendous. */
-  hide: string[];
-  /** Hidden prizes whose product is back. */
-  unhide: string[];
+  /** Cards to hide: product gone from Tremendous, or an any-amount range it can't sell any more. */
+  hide: PlannedUpdate[];
+  /** Hidden cards that can be sold again and have nothing else to change. */
+  unhide: PlannedUpdate[];
   /** Gift cards already up to date. */
   unchanged: number;
   /** Gift cards we have (not archived) that match a Tremendous product: the base for the mass-hide guard. */
@@ -184,9 +184,11 @@ export function planCatalogSync(catalog: readonly CatalogProduct[], prizes: read
     else if (!product) plan.newlyMissing += 1;
     // Gone from Tremendous, or an any-amount card Tremendous now sells only in set amounts: hidden
     // (members could otherwise spend points on an amount the order would refuse).
+    // Every write carries the product and mode it was planned for: an admin's change meanwhile wins.
+    const expect = { productId, amountMode: prize.amountMode ?? "fixed" } as const;
     if (!product || unsellableRange(prize, product)) {
       if (prize.stockHidden) plan.unchanged += 1;
-      else plan.hide.push(prize.id);
+      else plan.hide.push({ prizeId: prize.id, productId, name: prize.name, patch: { hide: true, expect } });
       continue;
     }
     // Still listed but no longer a gift card (rare): shown, its details left as they are.
@@ -194,9 +196,8 @@ export function planCatalogSync(catalog: readonly CatalogProduct[], prizes: read
     const changes = Object.keys(patch).length > 0;
     // Coming back with changes (e.g. a new range): shown again in the same step as them, never before.
     if (prize.stockHidden && changes) patch.showAgain = true;
-    else if (prize.stockHidden) plan.unhide.push(prize.id);
-    // Only while the card still sells this product in this mode when the update runs.
-    if (changes) plan.update.push({ prizeId: prize.id, productId, name: prize.name, patch: { ...patch, expect: { productId, amountMode: prize.amountMode ?? "fixed" } } });
+    else if (prize.stockHidden) plan.unhide.push({ prizeId: prize.id, productId, name: prize.name, patch: { showAgain: true, expect } });
+    if (changes) plan.update.push({ prizeId: prize.id, productId, name: prize.name, patch: { ...patch, expect } });
     else if (!prize.stockHidden) plan.unchanged += 1;
   }
 
