@@ -211,5 +211,9 @@ describe("Rewards (member GET) after the catalog sync", () => {
     expect(ownPage).not.toContain("Added by the gift card sync");
     const saved = renderToStaticMarkup(await EditPrizePage({ params: Promise.resolve({ id: catalogPrizeId("FAKEGONE001") }), searchParams: Promise.resolve({ saved: "1" }) }));
     expect(saved).toContain("Prize saved (hidden from the shop for now).");
+    // Archived: the sync never touches it, so no such note.
+    await ctx.store.setPrizeFlags(catalogPrizeId("FAKEGONE001"), { isArchived: true });
+    const archived = renderToStaticMarkup(await EditPrizePage({ params: Promise.resolve({ id: catalogPrizeId("FAKEGONE001") }), searchParams: Promise.resolve({}) }));
+    expect(archived).not.toContain("Added by the gift card sync");
   });
 });

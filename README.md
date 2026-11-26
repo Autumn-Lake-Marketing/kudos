@@ -1137,7 +1137,8 @@ current without adding cards one at a time.
   hidden, unchanged.
 - **New cards** are published at face value, with no markup (10 points = $1): a card that sells
   a range is "any amount" over its widest range; one that only sells set values gets those
-  amounts, each ceil(value ÷ the point value) points ($25 = 250 points). The name, brand, blurb,
+  amounts (up to 6, the smallest, as many as the prize editor holds), each ceil(value ÷ the point
+  value) points ($25 = 250 points). The name, brand, blurb,
   picture and subcategory come from Tremendous, the same as the prize form's picker fills in.
   New cards go at the end of the prize list, A to Z.
 - **Cards we have** are matched by their Tremendous product. A card the sync added follows
@@ -1150,9 +1151,9 @@ current without adding cards one at a time.
   again.
 - **A card Tremendous stops offering** (or an any-amount card it now sells only in set amounts)
   is hidden from Rewards ("Hidden: Tremendous can't sell it now" in the admin list and on its page), never
-  deleted (past requests point at it), and shows again when it's back. If more than half of your
-  cards would be hidden at once, that looks like a different Tremendous account or address, so
-  nothing is changed and the sync says so.
+  deleted (past requests point at it), and shows again when it's back. If five or more cards, and
+  more than half of the ones in the shop, would be hidden at once, that looks like a different
+  Tremendous account or address, so nothing is changed and the sync says so.
 - **Nothing is written** when Tremendous is off or not set up (no call is made at all), when it
   answers with an error (401, 429, 5xx, a timeout) or with no gift cards at all; the button and the
   run say why. Running it twice in a row changes nothing; a big first sync that reaches its time

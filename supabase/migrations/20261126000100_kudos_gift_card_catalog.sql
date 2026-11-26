@@ -19,7 +19,9 @@
 --                           catalogue picture: a picture by URL replaced in place (never an uploaded
 --                           photo), or one added only while the card has no picture at all (two
 --                           syncs at once can't add two); and "show_again" clears stock_hidden in
---                           the same step (a card coming back is never shown with its old range).
+--                           the same step (a card coming back is never shown with its old range);
+--                           "expect_product" / "expect_mode": only while the card still sells that
+--                           product in that mode (an admin may have changed it since the plan).
 --                           Service role only, like save_prize().
 --
 -- New cards are inserted through save_prize(), a card whose product is gone from Tremendous is
@@ -48,10 +50,29 @@ as $$
 declare
   z public.prizes;
   img jsonb := p_patch -> 'image';
+  shared text;
+  has_amounts boolean;
 begin
   select * into z from public.prizes p where p.id = p_prize_id for update;
   if not found or z.type <> 'gift_card' or z.is_archived then
     return false;
+  end if;
+
+  -- The product the card sells now (as savedGiftCardProduct() in src/lib/points/prize-form.ts):
+  -- any amount: its product, else the one all its active amounts share; fixed: the one all its
+  -- active amounts share, else (no amounts) its product.
+  if p_patch ? 'expect_product' then
+    select count(*) > 0, case when count(distinct coalesce(d.tremendous_product_id, '')) = 1 then max(d.tremendous_product_id) end
+      into has_amounts, shared
+    from public.prize_denominations d where d.prize_id = p_prize_id and d.is_active;
+    if z.amount_mode is distinct from (p_patch ->> 'expect_mode')
+      or (case
+            when z.amount_mode = 'any' then coalesce(z.tremendous_product_id, shared)
+            when has_amounts then shared
+            else z.tremendous_product_id
+          end) is distinct from (p_patch ->> 'expect_product') then
+      return false;
+    end if;
   end if;
 
   update public.prizes p set

@@ -134,7 +134,15 @@ export async function savePrizeAction(_prev: ActionResult, formData: FormData): 
   revalidateShop();
   if (!id) redirect(`/admin/prizes/${prizeId}?saved=1`);
   revalidatePath(`/admin/prizes/${prizeId}`);
-  return { ok: true, message: parsed.input.isPublished ? "Saved. It's live in the shop." : "Saved as a draft (not in the shop yet)." };
+  // Saving never changes archive or a hide by the catalog sync / a price check, so say where it stands.
+  const where = !parsed.input.isPublished
+    ? "Saved as a draft (not in the shop yet)."
+    : existing?.isArchived
+      ? "Saved (archived, so not in the shop)."
+      : existing?.stockHidden
+        ? "Saved (hidden from the shop for now)."
+        : "Saved. It's live in the shop.";
+  return { ok: true, message: where };
 }
 
 /**

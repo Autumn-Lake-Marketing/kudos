@@ -87,10 +87,12 @@ export async function planTremendousSync(
   const plan = planCatalogSync(catalog.products, prizes, config.dollarsPerPoint);
   // Most of our cards gone at once (e.g. the sandbox and production have different product ids):
   // hiding them all and adding a second copy of each would be wrong, so nothing is written.
-  // Counted on every card whose product isn't listed (already hidden too), not on cards hidden
-  // for another reason (an any-amount card now sold only in set amounts).
-  if (plan.missing >= MASS_HIDE_MIN && plan.missing > plan.matched * MASS_HIDE_SHARE) {
-    return { ok: false, state: "error", message: massHideMessage(plan.missing, plan.matched) };
+  // Counted on cards this run would hide because their product isn't listed (not cards hidden for
+  // their range), out of the cards that aren't already hidden for a missing product: products that
+  // go one at a time over weeks never add up to a refusal, a switch of account or address does.
+  const base = plan.matched - plan.stillMissing;
+  if (plan.newlyMissing >= MASS_HIDE_MIN && plan.newlyMissing > base * MASS_HIDE_SHARE) {
+    return { ok: false, state: "error", message: massHideMessage(plan.newlyMissing, base) };
   }
   return { ok: true, plan };
 }
@@ -154,7 +156,7 @@ export async function syncTremendousCatalog(env: Env, store: KudosStore, options
     try {
       if (await store.updateCatalogGiftCard(update.prizeId, update.patch)) {
         if (update.patch.showAgain) counts.shownAgain += 1;
-        if (Object.keys(update.patch).some((k) => k !== "showAgain")) counts.updated += 1;
+        if (Object.keys(update.patch).some((k) => k !== "showAgain" && k !== "expect")) counts.updated += 1;
       } else {
         counts.unchanged += 1;
       }
@@ -173,7 +175,10 @@ export async function syncTremendousCatalog(env: Env, store: KudosStore, options
       return;
     }
     try {
-      await store.updateCatalogGiftCard(add.prizeId, { giftCardGroup: add.giftCardGroup });
+      await store.updateCatalogGiftCard(add.prizeId, {
+        giftCardGroup: add.giftCardGroup,
+        expect: { productId: add.productId, amountMode: add.input.amountMode ?? "fixed" },
+      });
     } catch (error) {
       // The card is in the shop; only its subcategory is missing until the next run.
       failed(`subcategory for ${add.productId}`, error);

@@ -36,7 +36,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 const { default: AdminPrizesPage } = await import("@/app/admin/prizes/page");
-const { syncGiftCardsAction } = await import("@/app/admin/points-actions");
+const { savePrizeAction, syncGiftCardsAction } = await import("@/app/admin/points-actions");
 
 const OWNER: SessionUser = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true, signInMethod: "google" };
 const DANIEL_EMAIL = "daniel.levi@example.com";
@@ -127,5 +127,20 @@ describe("Sync all gift cards", () => {
     expect((await run()).message).toMatch(/1 hidden/);
     const html = renderToStaticMarkup(await AdminPrizesPage());
     expect(html).toContain("Hidden: Tremendous can");
+  });
+
+  it("saving a published card that's hidden (or archived) says so, not \"live in the shop\"", async () => {
+    const lunch = ctx.store.prizes.find((p) => p.name === "Team lunch on us")!;
+    const save = async () => {
+      const fd = new FormData();
+      for (const [k, v] of Object.entries({ id: lunch.id, type: "custom", category: lunch.category, name: lunch.name, description: lunch.description, pointCost: String(lunch.pointCost), isPublished: "on" })) fd.append(k, v);
+      return (await savePrizeAction(null, fd))!;
+    };
+    expect(await save()).toEqual({ ok: true, message: "Saved. It's live in the shop." });
+    lunch.stockHidden = true;
+    expect(await save()).toEqual({ ok: true, message: "Saved (hidden from the shop for now)." });
+    lunch.stockHidden = false;
+    lunch.isArchived = true;
+    expect(await save()).toEqual({ ok: true, message: "Saved (archived, so not in the shop)." });
   });
 });

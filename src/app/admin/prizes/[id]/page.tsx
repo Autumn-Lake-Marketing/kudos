@@ -34,7 +34,8 @@ export default async function EditPrizePage({
   const query = await searchParams;
   // A card the catalog sync added: its name, description and picture follow Tremendous.
   const product = prize.type === "gift_card" ? savedGiftCardProduct(prize) : null;
-  const synced = product !== null && prize.id === catalogPrizeId(product);
+  // (Archived cards are never touched by the sync.)
+  const synced = product !== null && prize.id === catalogPrizeId(product) && !prize.isArchived;
 
   return (
     <main>

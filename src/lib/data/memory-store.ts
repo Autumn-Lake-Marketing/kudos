@@ -33,6 +33,7 @@ import { allowanceUsed, balanceOf, leaderboard, MAX_POINTS_PER_PERSON, OVER_MAX_
 import { AMOUNT_FORMAT_MESSAGE, amountLabel, amountProblem, checkAnswers, isAnyAmount, pointsForAmount, questionsOf } from "@/lib/points/amounts";
 import { planTransition, redeemsInOneStep, STATUS_TIMESTAMP } from "@/lib/points/redemptions";
 import type { FakeData } from "@/lib/seed/fake-data";
+import { savedGiftCardProduct } from "@/lib/points/prize-form";
 import { denominationKey, stockToSave, syncChildren, variantKey } from "./prize-sync";
 import {
   BULK_ADJUST_MAX,
@@ -729,6 +730,7 @@ export class MemoryStore implements KudosStore {
   async updateCatalogGiftCard(prizeId: string, patch: CatalogGiftCardPatch) {
     const prize = this.prizes.find((p) => p.id === prizeId);
     if (!prize || prize.type !== "gift_card" || prize.isArchived) return false;
+    if (patch.expect && ((prize.amountMode ?? "fixed") !== patch.expect.amountMode || savedGiftCardProduct(prize) !== patch.expect.productId)) return false;
     if (patch.giftCardGroup !== undefined && patch.giftCardGroup !== null && !/^[a-z0-9_]{1,60}$/.test(patch.giftCardGroup)) {
       throw new Error('new row for relation "prizes" violates check constraint "prizes_gift_card_group_check"');
     }

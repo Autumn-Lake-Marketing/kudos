@@ -3,6 +3,7 @@ import { MemoryStore } from "@/lib/data/memory-store";
 import { clearCatalogCache, loadCatalog } from "@/lib/fulfillment/tremendous/catalog";
 import { toCatalogProduct, type CatalogProduct } from "@/lib/fulfillment/tremendous/catalog-items";
 import { catalogPrizeId, planCatalogSync, storedGroup } from "@/lib/fulfillment/tremendous/sync-plan";
+import { DENOMINATION_ROWS } from "@/lib/points/prize-form";
 import { massHideMessage, SYNC_EMPTY_MESSAGE, SYNC_NEEDS_RATE_NOTE, SYNC_OFF_MESSAGE, syncMessage, syncTremendousCatalog } from "@/lib/fulfillment/tremendous/sync";
 import { FAKE_KEY, FakeTremendous, TREMENDOUS_ON, type FakeProduct } from "./fake-tremendous";
 
@@ -564,25 +565,63 @@ describe("review round 2", () => {
     expect(spy.mock.calls.at(-1)![1]).toMatchObject({ showAgain: true, amountMinCents: 2000, amountMaxCents: 6000 });
   });
 
-  it("the mass-hide guard counts every card whose product is missing (already hidden ones too), not cards hidden for their range", async () => {
+  it("the mass-hide guard: products going one at a time never add up to a refusal; a switch of account does; range hides don't count", async () => {
     await sync();
-    // Three go away: a normal day.
-    fake.products = catalog().filter((p) => !["FAKEBOOKS01", "FAKECOFFEE1", "FAKEWORLD01"].includes(p.id));
+    // Five products go, one per run: each run hides one, nothing is refused.
+    const gone: string[] = [];
+    for (const id of ["FAKEBOOKS01", "FAKECOFFEE1", "FAKEWORLD01", "FAKENOLIST1", "FAKEVISA001"]) {
+      gone.push(id);
+      fake.products = catalog().filter((p) => !gone.includes(p.id));
+      clearCatalogCache();
+      expect(await sync(), id).toMatchObject({ ok: true, counts: { hidden: 1 } });
+    }
+    // And the next normal run (a new card) still works.
+    fake.products.push(product({ id: "FAKENEW0001", name: "Example New Card" }));
     clearCatalogCache();
-    expect(await sync()).toMatchObject({ ok: true, counts: { hidden: 3 } });
-    // Then a catalogue with other product ids: 6 of 6 missing, though only 3 more would be hidden.
+    expect(await sync()).toMatchObject({ ok: true, counts: { added: 1 } });
+
+    // A catalogue with other product ids: every visible card would go at once.
+    clearCatalogCache();
+    store = new MemoryStore();
+    fake.products = catalog();
+    await sync();
     fake.products = [product({ id: "FAKEOTHER01", name: "Example Other Account Card" })];
     clearCatalogCache();
     const spies = spyWrites(store);
     expect(await sync()).toEqual({ ok: false, state: "error", message: massHideMessage(6, 6) });
     expect(writes(spies)).toBe(0);
     vi.restoreAllMocks();
+
     // Every range card now sold only in set amounts: hidden (they're still listed), no refusal.
     fake.products = catalog().map((p) => (p.skus.some((k) => k.max > k.min) ? { ...p, skus: [{ min: 25, max: 25, currency_code: "USD" }] } : p));
     clearCatalogCache();
     const result = await sync();
-    expect(result.ok).toBe(true);
+    expect(result).toMatchObject({ ok: true, counts: { hidden: 5 } });
     expect(store.prizes.filter((p) => p.amountMode === "any").every((p) => p.stockHidden)).toBe(true);
+  });
+
+  it("an update planned for one product doesn't land on a card an admin moved to another meanwhile", async () => {
+    await sync();
+    const coffee = fake.products.find((p) => p.id === "FAKECOFFEE1")!;
+    coffee.skus = [{ min: 20, max: 60, currency_code: "USD" }];
+    clearCatalogCache();
+    const real = store.updateCatalogGiftCard.bind(store);
+    vi.spyOn(store, "updateCatalogGiftCard").mockImplementation(async (id, patch) => {
+      // The admin switches the card to the prepaid product just before the update runs.
+      const c = store.prizes.find((p) => p.id === id)!;
+      if (c.tremendousProductId === "FAKECOFFEE1") c.tremendousProductId = "FAKEVISA001";
+      return real(id, patch);
+    });
+    const result = await sync();
+    expect(result).toMatchObject({ ok: true, counts: { updated: 0 } });
+    expect(card("FAKECOFFEE1")).toMatchObject({ tremendousProductId: "FAKEVISA001", amountMinCents: 500, amountMaxCents: 10_000 });
+  });
+
+  it("a card adds at most as many set amounts as the prize editor has rows (the smallest)", async () => {
+    fake.products.push(product({ id: "FAKEMANYAMT", name: "Example Many Amounts Card", skus: [5, 10, 15, 20, 25, 50, 75, 100].map((v) => ({ min: v, max: v, currency_code: "USD" })) }));
+    await sync();
+    expect(card("FAKEMANYAMT").denominations.map((d) => d.valueCents)).toEqual([500, 1000, 1500, 2000, 2500, 5000]);
+    expect(DENOMINATION_ROWS).toBe(6);
   });
 
   it("set values still count when the ranges it lists can't be used", async () => {

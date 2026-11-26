@@ -265,6 +265,8 @@ export interface CatalogGiftCardPatch {
   image?: { replaceId: string | null; url: string; alt: string };
   /** Shows a card the sync hid again, in the same step as the rest (so never with an old range). */
   showAgain?: true;
+  /** Only while the card still sells this product in this mode (an admin may have changed it since the plan). */
+  expect?: { productId: string; amountMode: "fixed" | "any" };
 }
 
 /** The database's cap on a gift-card amount (prize_denominations.value_cents): $1,000,000. */

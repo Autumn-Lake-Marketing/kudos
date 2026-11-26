@@ -24,7 +24,7 @@ import type { CatalogGiftCardPatch, DenominationInput, PrizeImageInput, PrizeInp
 import { MAX_DENOMINATION_CENTS } from "@/lib/data/store";
 import type { Prize } from "@/lib/domain/types";
 import { pointsForAmount } from "@/lib/points/amounts";
-import { MAX_POINT_COST, savedGiftCardProduct } from "@/lib/points/prize-form";
+import { DENOMINATION_ROWS, MAX_POINT_COST, savedGiftCardProduct } from "@/lib/points/prize-form";
 import { denominationProblem, fillRange, isGiftCardProduct, prizeDefaults, rangeProblem, type CatalogProduct } from "./catalog-items";
 import { TREMENDOUS_ID } from "./config";
 
@@ -61,8 +61,10 @@ export interface CatalogSyncPlan {
   unchanged: number;
   /** Gift cards we have (not archived) that match a Tremendous product: the base for the mass-hide guard. */
   matched: number;
-  /** Of those, how many have a product Tremendous doesn't list now (hidden already or not). */
-  missing: number;
+  /** Of those, how many have a product Tremendous doesn't list now and aren't hidden yet (would be hidden by this run). */
+  newlyMissing: number;
+  /** Of those, how many are already hidden with their product still missing (left out of the guard's base). */
+  stillMissing: number;
   skipped: { productId: string; name: string; reason: SkipReason }[];
 }
 
@@ -116,6 +118,9 @@ function catalogAmount(p: CatalogProduct, dollarsPerPoint: number): CatalogAmoun
     if (pointCost <= MAX_POINT_COST) denominations.push({ valueCents, pointCost, isActive: true, tremendousProductId: p.id });
   }
   if (denominations.length === 0) return { skip: "no_amounts" };
+  // The prize editor has DENOMINATION_ROWS amount rows; more would be dropped by the admin's next
+  // save. The smallest ones are kept.
+  denominations.splice(DENOMINATION_ROWS);
   // The same check the prize form's save runs.
   if (denominationProblem(denominations, [p])) return { skip: "no_amounts" };
   return { mode: "fixed", denominations };
@@ -162,7 +167,7 @@ function unsellableRange(prize: Prize, product: CatalogProduct): boolean {
  * product is still listed is never hidden), `prizes` every prize, archived ones included.
  */
 export function planCatalogSync(catalog: readonly CatalogProduct[], prizes: readonly Prize[], dollarsPerPoint: number): CatalogSyncPlan {
-  const plan: CatalogSyncPlan = { add: [], update: [], hide: [], unhide: [], unchanged: 0, matched: 0, missing: 0, skipped: [] };
+  const plan: CatalogSyncPlan = { add: [], update: [], hide: [], unhide: [], unchanged: 0, matched: 0, newlyMissing: 0, stillMissing: 0, skipped: [] };
   const listed = new Map(catalog.map((p) => [p.id, p]));
   const prizeIds = new Set(prizes.map((p) => p.id));
   // Products we already have a card for (archived ones too: never added again).
@@ -175,7 +180,8 @@ export function planCatalogSync(catalog: readonly CatalogProduct[], prizes: read
     if (!productId) continue;
     plan.matched += 1;
     const product = listed.get(productId);
-    if (!product) plan.missing += 1;
+    if (!product && prize.stockHidden) plan.stillMissing += 1;
+    else if (!product) plan.newlyMissing += 1;
     // Gone from Tremendous, or an any-amount card Tremendous now sells only in set amounts: hidden
     // (members could otherwise spend points on an amount the order would refuse).
     if (!product || unsellableRange(prize, product)) {
@@ -189,7 +195,8 @@ export function planCatalogSync(catalog: readonly CatalogProduct[], prizes: read
     // Coming back with changes (e.g. a new range): shown again in the same step as them, never before.
     if (prize.stockHidden && changes) patch.showAgain = true;
     else if (prize.stockHidden) plan.unhide.push(prize.id);
-    if (changes) plan.update.push({ prizeId: prize.id, productId, name: prize.name, patch });
+    // Only while the card still sells this product in this mode when the update runs.
+    if (changes) plan.update.push({ prizeId: prize.id, productId, name: prize.name, patch: { ...patch, expect: { productId, amountMode: prize.amountMode ?? "fixed" } } });
     else if (!prize.stockHidden) plan.unchanged += 1;
   }
 

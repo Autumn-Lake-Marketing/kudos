@@ -1388,6 +1388,7 @@ export class SupabaseStore implements KudosStore {
     if (patch.amountMaxCents !== undefined) p.amount_max_cents = patch.amountMaxCents;
     if (patch.image) p.image = { replace_id: patch.image.replaceId, url: patch.image.url, alt: patch.image.alt };
     if (patch.showAgain) p.show_again = true;
+    if (patch.expect) Object.assign(p, { expect_product: patch.expect.productId, expect_mode: patch.expect.amountMode });
     const res = await this.db.rpc("kudos_sync_gift_card", { p_prize_id: prizeId, p_patch: p });
     if (res.error) throw new Error(`update gift card: ${res.error.message}`);
     return res.data === true;

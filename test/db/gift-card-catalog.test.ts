@@ -173,6 +173,21 @@ describe("gift card catalog (PGlite)", () => {
       expect((await svc<{ h: boolean }>("select stock_hidden as h from public.prizes where id = $1", [SYNCED])).rows[0]!.h).toBe(false);
     });
 
+    it("expect_product / expect_mode: only while the card still sells that product in that mode", async () => {
+      const before = await row(SYNCED);
+      expect(await sync(SYNCED, { name: "Moved", expect_product: "FAKEOTHER01", expect_mode: "any" })).toBe(false);
+      expect(await sync(SYNCED, { name: "Moved", expect_product: "FAKESYNC001", expect_mode: "fixed" })).toBe(false);
+      expect(await row(SYNCED)).toEqual(before);
+      expect(await sync(SYNCED, { name: "Still it", expect_product: "FAKESYNC001", expect_mode: "any" })).toBe(true);
+      expect((await row(SYNCED)).name).toBe("Still it");
+      // A fixed card: the product all its active amounts share.
+      await svc("insert into public.prize_denominations (prize_id, value_cents, point_cost, is_active, sort_order, tremendous_product_id) values ($1, 1000, 100, true, 0, 'FAKEFIXED01'), ($1, 2500, 250, true, 1, 'FAKEFIXED01')", [FIXED]);
+      expect(await sync(FIXED, { gift_card_group: "fashion", expect_product: "FAKEFIXED01", expect_mode: "fixed" })).toBe(true);
+      await svc("insert into public.prize_denominations (prize_id, value_cents, point_cost, is_active, sort_order, tremendous_product_id) values ($1, 5000, 500, true, 2, 'FAKEOTHER01')", [FIXED]);
+      expect(await sync(FIXED, { gift_card_group: "food_and_drink", expect_product: "FAKEFIXED01", expect_mode: "fixed" })).toBe(false);
+      expect((await row(FIXED)).gift_card_group).toBe("fashion");
+    });
+
     it("an archived card, another type or a missing id: false and nothing changes", async () => {
       await svc("update public.prizes set is_archived = true where id = $1", [GONE]);
       const before = await row(GONE);
