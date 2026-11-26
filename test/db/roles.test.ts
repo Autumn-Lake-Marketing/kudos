@@ -33,8 +33,8 @@ describe("roles and giving mode migration (static)", () => {
     expect(MIGRATION.file).toMatch(/^\d{14}_kudos_roles_and_giving_mode\.sql$/);
     const files = MIGRATIONS.map((m) => m.file);
     expect(files.indexOf(MIGRATION.file)).toBeGreaterThan(files.indexOf("20261117000200_kudos_super_admins.sql"));
-    // Later builds add migrations after it (the Slack approvals ones, 20261119…; prize order, 20261122…; super give, 20261123…; round 1, 20261125…).
-    expect(files.filter((f) => f > MIGRATION.file).every((f) => /^202611(19|22|23|25)\d{6}_kudos_\w+\.sql$/.test(f))).toBe(true);
+    // Later builds add migrations after it (the Slack approvals ones, 20261119…; prize order, 20261122…; super give, 20261123…; round 1, 20261125…; the gift card catalog, 20261126…).
+    expect(files.filter((f) => f > MIGRATION.file).every((f) => /^202611(19|22|23|25|26)\d{6}_kudos_\w+\.sql$/.test(f))).toBe(true);
   });
 
   it("is safe to run twice: columns and checks are added only if missing", () => {

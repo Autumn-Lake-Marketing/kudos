@@ -106,10 +106,16 @@ function catalogAmount(p: CatalogProduct, dollarsPerPoint: number): CatalogAmoun
   return { mode: "fixed", denominations };
 }
 
+/** A subcategory as stored (prizes.gift_card_group: a-z, 0-9 and _, up to 60). */
+export function storedGroup(group: string): string {
+  const g = group.toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60);
+  return g || "other";
+}
+
 /** The catalogue's details for a card (names as the admin picker fills them in). */
 function catalogDetails(p: CatalogProduct) {
   const d = prizeDefaults(p);
-  return { name: d.name, brand: d.brand, description: d.description, imageUrl: d.imageUrl || null, imageAlt: d.imageAlt, group: p.group };
+  return { name: d.name, brand: d.brand, description: d.description, imageUrl: d.imageUrl || null, imageAlt: d.imageAlt, group: storedGroup(p.group) };
 }
 
 /** Every Tremendous product a prize uses (the any-amount product and each active amount's). */

@@ -26,10 +26,11 @@ describe("super give migration (static)", () => {
 
   it("is a new dated kudos_ migration, the last one before round 1, with the live name kudos_super_give", () => {
     expect(MIGRATION.file).toBe("20261123000100_kudos_super_give.sql");
-    // Only the round 1 migrations (20261125…) come after it, and none of them replaces create_kudos_with_points().
+    // Only the round 1 migrations (20261125…) and the gift card catalog column (20261126…) come
+    // after it, and none of them replaces create_kudos_with_points().
     const later = MIGRATIONS.filter((m) => m.file > MIGRATION.file);
     for (const m of later) {
-      expect(m.file).toMatch(/^20261125\d{6}_kudos_\w+\.sql$/);
+      expect(m.file).toMatch(/^202611(25|26)\d{6}_kudos_\w+\.sql$/);
       expect(stripComments(m.sql), m.file).not.toMatch(/function\s+public\.create_kudos_with_points/i);
     }
   });

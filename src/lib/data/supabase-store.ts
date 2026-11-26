@@ -50,6 +50,7 @@ import {
   type NewRedemption,
   type PersonGivingInput,
   type PointsAdjustmentInput,
+  type CatalogGiftCardPatch,
   type PrizeImageInput,
   type PrizeInput,
   type PrizeQuery,
@@ -273,6 +274,8 @@ interface PrizeRow {
   sale_point_cost?: number | null;
   sale_ends_at?: string | null;
   stock_hidden?: boolean | null;
+  /** Missing before the gift card catalog migration. */
+  gift_card_group?: string | null;
   prize_denominations?: DenominationRow[];
   prize_variants?: VariantRow[];
   prize_images?: ImageRow[];
@@ -625,6 +628,7 @@ function toPrize(r: PrizeRow): Prize {
     salePointCost: r.sale_point_cost ?? null,
     saleEndsAt: date(r.sale_ends_at ?? null),
     stockHidden: r.stock_hidden === true,
+    giftCardGroup: r.gift_card_group ?? null,
   };
 }
 
@@ -1369,6 +1373,59 @@ export class SupabaseStore implements KudosStore {
 
   async reorderPrizes(ids: readonly string[]) {
     rpcResult<number>(await this.db.rpc("kudos_reorder_prizes", { p_ids: ids }), "reorder prizes");
+  }
+
+  async updateCatalogGiftCard(prizeId: string, patch: CatalogGiftCardPatch) {
+    const row: Record<string, unknown> = {};
+    if (patch.name !== undefined) row.name = patch.name.trim();
+    if (patch.brand !== undefined) row.brand = patch.brand.trim() || null;
+    if (patch.description !== undefined) row.description = patch.description.trim();
+    if (patch.giftCardGroup !== undefined) row.gift_card_group = patch.giftCardGroup;
+    const range = patch.amountMinCents !== undefined || patch.amountMaxCents !== undefined;
+    if (patch.amountMinCents !== undefined) row.amount_min_cents = patch.amountMinCents;
+    if (patch.amountMaxCents !== undefined) row.amount_max_cents = patch.amountMaxCents;
+    // One statement, only on a gift card that isn't archived (checked by the row itself, so an
+    // admin archiving it a moment earlier wins); it never sets is_published, points or order.
+    if (Object.keys(row).length > 0) {
+      let update = this.db.from("prizes").update(row).eq("id", prizeId).eq("type", "gift_card").eq("is_archived", false);
+      if (range) update = update.eq("amount_mode", "any");
+      const res = await update.select("id");
+      if (res.error) throw new Error(`update gift card: ${res.error.message}`);
+      if (((res.data as unknown[] | null) ?? []).length === 0) return false;
+    } else {
+      const res = await this.db.from("prizes").select("id").eq("id", prizeId).eq("type", "gift_card").eq("is_archived", false).maybeSingle();
+      if (res.error) throw new Error(`read gift card: ${res.error.message}`);
+      if (!res.data) return false;
+    }
+    if (patch.image) {
+      const { replaceId, url, alt } = patch.image;
+      if (replaceId) {
+        // Only a picture by URL (an uploaded photo is the admin's and is never replaced).
+        const res = await this.db.from("prize_images").update({ url, alt }).eq("id", replaceId).eq("prize_id", prizeId).is("storage_path", null);
+        if (res.error) throw new Error(`update gift card picture: ${res.error.message}`);
+      } else {
+        await this.addPrizeImage(prizeId, { storagePath: null, url, alt });
+      }
+    }
+    return true;
+  }
+
+  async setCatalogGiftCardsHidden(prizeIds: readonly string[], hidden: boolean) {
+    let changed = 0;
+    // In chunks, so the id list stays well inside a URL.
+    for (let i = 0; i < prizeIds.length; i += 100) {
+      const res = await this.db
+        .from("prizes")
+        .update({ stock_hidden: hidden })
+        .in("id", prizeIds.slice(i, i + 100))
+        .eq("type", "gift_card")
+        .eq("is_archived", false)
+        .eq("stock_hidden", !hidden)
+        .select("id");
+      if (res.error) throw new Error(`${hidden ? "hide" : "show"} gift cards: ${res.error.message}`);
+      changed += ((res.data as unknown[] | null) ?? []).length;
+    }
+    return changed;
   }
 
   async addPrizeImage(prizeId: string, image: PrizeImageInput) {

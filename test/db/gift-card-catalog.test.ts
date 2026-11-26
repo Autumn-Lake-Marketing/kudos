@@ -1,0 +1,119 @@
+import type { PGlite } from "@electric-sql/pglite";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { readMigrations, stripComments } from "./migrations";
+import { actAs, actAsAnon, actAsSuperuser, createDatabase } from "./pglite";
+
+// The Tremendous catalog sync: one additive column (prizes.gift_card_group) and the existing
+// stock_hidden switch, on a real Postgres (PGlite).
+
+const MIGRATIONS = readMigrations();
+const MIGRATION = MIGRATIONS.find((m) => m.file.includes("kudos_gift_card_catalog"))!;
+
+const P = (n: number) => `83000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
+const MEMBER = P(1);
+const MEMBER_EMAIL = "catalog.member@example.com";
+const CARD = "84000000-0000-4000-8000-000000000001";
+const GONE = "84000000-0000-4000-8000-000000000002";
+const TUMBLER = "84000000-0000-4000-8000-000000000003";
+
+describe("gift card catalog migration (static)", () => {
+  const sql = stripComments(MIGRATION.sql);
+
+  it("is a dated kudos_ migration after kudos types, the latest one", () => {
+    expect(MIGRATION.file).toBe("20261126000100_kudos_gift_card_catalog.sql");
+    const files = MIGRATIONS.map((m) => m.file);
+    expect(files.indexOf(MIGRATION.file)).toBeGreaterThan(files.indexOf("20261125000400_kudos_types.sql"));
+  });
+
+  it("is additive and touches only public.prizes (a kudos table)", () => {
+    expect(sql).not.toMatch(/\bdelete\s+from\b|\btruncate\b|\bdrop\s+(table|column|policy|function)\b|\bupdate\s+public\./i);
+    expect(sql).not.toMatch(/\bcreate\s+(or\s+replace\s+)?function\b|\bgrant\b/i);
+    const tables = [...sql.matchAll(/alter\s+table\s+(public\.\w+)/gi)].map((m) => m[1]);
+    expect(new Set(tables)).toEqual(new Set(["public.prizes"]));
+  });
+});
+
+describe("gift card catalog (PGlite)", () => {
+  let db: PGlite;
+
+  async function svc<T = Record<string, unknown>>(text: string, params: unknown[] = []) {
+    await actAsSuperuser(db);
+    await db.exec("set role service_role");
+    try {
+      return await db.query<T>(text, params);
+    } finally {
+      await actAsSuperuser(db);
+    }
+  }
+
+  beforeAll(async () => {
+    db = await createDatabase({ seed: true });
+    await db.query(`insert into public.people (id, email, display_name, is_active) values ($1, $2, 'Cat Member', true)`, [MEMBER, MEMBER_EMAIL]);
+    await svc(
+      `insert into public.prizes (id, type, category, name, description, brand, is_published, amount_mode, amount_min_cents, amount_max_cents, tremendous_product_id) values
+        ($1, 'gift_card', 'gift_cards', 'Example Coffee eGift', 'Coffee.', 'Example Coffee', true, 'any', 500, 10000, 'FAKECOFFEE1'),
+        ($2, 'gift_card', 'gift_cards', 'Gone card', 'Gone.', 'Gone', true, 'any', 500, 5000, 'FAKEGONE01')`,
+      [CARD, GONE],
+    );
+    await svc(`insert into public.prizes (id, type, category, name, description, point_cost, is_published) values ($1, 'premium_gift', 'premium_gifts', 'Tumbler', 'Hot.', 375, true)`, [TUMBLER]);
+  }, 60_000);
+
+  afterAll(async () => {
+    await db?.close();
+  });
+
+  it("the sync (service role) sets a gift card's subcategory; the check refuses other types and odd values", async () => {
+    await svc("update public.prizes set gift_card_group = 'food_and_drink' where id = $1", [CARD]);
+    expect((await svc<{ g: string }>("select gift_card_group as g from public.prizes where id = $1", [CARD])).rows[0]!.g).toBe("food_and_drink");
+    await expect(svc("update public.prizes set gift_card_group = 'food_and_drink' where id = $1", [TUMBLER])).rejects.toThrow(/prizes_gift_card_group_check/);
+    await expect(svc("update public.prizes set gift_card_group = 'Food & Drink' where id = $1", [CARD])).rejects.toThrow(/prizes_gift_card_group_check/);
+    await expect(svc("update public.prizes set gift_card_group = $2 where id = $1", [CARD, "x".repeat(61)])).rejects.toThrow(/prizes_gift_card_group_check/);
+  });
+
+  it("a card hidden by the sync is invisible to members (row, amounts, picture) and comes back when shown again", async () => {
+    await svc("insert into public.prize_images (prize_id, url, alt, sort_order) values ($1, 'https://images.example.com/fake/gone.png', 'Gone', 0)", [GONE]);
+    await svc("update public.prizes set stock_hidden = true where id = $1 and type = 'gift_card' and not is_archived", [GONE]);
+    await actAs(db, MEMBER_EMAIL);
+    const names = (await db.query<{ name: string; gift_card_group: string | null }>("select name, gift_card_group from public.prizes order by name")).rows;
+    expect(names.map((r) => r.name)).toContain("Example Coffee eGift");
+    expect(names.map((r) => r.name)).not.toContain("Gone card");
+    // Members may read the subcategory (it's the shop's filter, not a cost or a link).
+    expect(names.find((r) => r.name === "Example Coffee eGift")!.gift_card_group).toBe("food_and_drink");
+    expect((await db.query("select 1 from public.prize_images where prize_id = $1", [GONE])).rows).toHaveLength(0);
+    await svc("update public.prizes set stock_hidden = false where id = $1", [GONE]);
+    await actAs(db, MEMBER_EMAIL);
+    expect((await db.query("select 1 from public.prizes where id = $1", [GONE])).rows).toHaveLength(1);
+    await actAsSuperuser(db);
+  });
+
+  it("members and anonymous visitors can't change the subcategory or the hide switch", async () => {
+    // Refused outright or zero rows changed (RLS): either way nothing changes.
+    const tryUpdate = async () => {
+      const res = await db.query("update public.prizes set gift_card_group = 'fashion', stock_hidden = true where id = $1 returning id", [CARD]).catch((e: Error) => e);
+      if (res instanceof Error) expect(res.message).toMatch(/permission denied/);
+      else expect(res.rows).toHaveLength(0);
+    };
+    await actAs(db, MEMBER_EMAIL);
+    await tryUpdate();
+    await actAsAnon(db);
+    await tryUpdate();
+    await actAsSuperuser(db);
+    const row = (await db.query<{ g: string; h: boolean }>("select gift_card_group as g, stock_hidden as h from public.prizes where id = $1", [CARD])).rows[0]!;
+    expect(row).toEqual({ g: "food_and_drink", h: false });
+  });
+
+  it("save_prize() (how the sync adds a card) still works and leaves the new column empty", async () => {
+    const id = "84000000-0000-4000-8000-000000000009";
+    const plan = {
+      prize: { type: "gift_card", category: "gift_cards", name: "Example Books Card", description: "Books.", brand: "Example Books", point_cost: null, stock: null, is_published: true, amount_mode: "any", amount_min_cents: 1000, amount_max_cents: 5000, tremendous_product_id: "FAKEBOOKS01", questions: [] },
+      denominations: { update: [], insert: [], deactivate: [] },
+      variants: { update: [], insert: [], deactivate: [] },
+      images: [{ storage_path: null, url: "https://images.example.com/fake/books-card.png", alt: "Example Books gift card" }],
+    };
+    await svc("select public.save_prize($1, true, $2::jsonb)", [id, JSON.stringify(plan)]);
+    // The same id again (a second sync at the same moment) is refused by the primary key.
+    await expect(svc("select public.save_prize($1, true, $2::jsonb)", [id, JSON.stringify(plan)])).rejects.toThrow(/prizes_pkey|duplicate key/);
+    const row = (await svc<{ g: string | null; n: number }>("select gift_card_group as g, (select count(*)::int from public.prize_images i where i.prize_id = p.id) as n from public.prizes p where id = $1", [id])).rows[0]!;
+    expect(row).toEqual({ g: null, n: 1 });
+  });
+});
