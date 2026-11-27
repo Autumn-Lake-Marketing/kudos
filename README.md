@@ -267,6 +267,7 @@ emoji, the message (up to 1,000 characters, line breaks kept), the order and on/
 | --- | --- | --- | --- |
 | Weekly recap | Sundays 06:00 | 08:00 (winter) / 09:00 (summer) | Recap of last Sunday–Saturday in #kudos |
 | Celebrations | Daily 05:00 | 07:00 / 08:00 | Today's birthdays and work anniversaries; posts nothing on a quiet day |
+| Gift card catalog | Daily 04:00 | 06:00 / 07:00 | Syncs every US Tremendous gift card into Rewards (nothing while Tremendous is off; posts nothing) |
 
 Each job posts at most once per week or day, even if Vercel retries. Birthdays on Feb 29 are
 celebrated on Feb 28 in other years. Admins can turn either job off in Settings.
@@ -1124,6 +1125,66 @@ automatic Vercel builds for `feat/kudos-round1`.
    - `/kudos`: pick **Big win** under Kudos type: the post has the card picture and **Give
      Kudos**. As a member, Shining star isn't offered.
    - Open the **Home** tab in Slack.
+
+## The full Tremendous gift card catalog in Rewards
+
+Every gift card Tremendous sells in US dollars for the US is a gift card in **Rewards**, kept
+current without adding cards one at a time.
+
+- **Sync all gift cards** (Admin → Rewards → Overview, super admins and owners only; the server
+  checks that too) and a **daily run** (`/api/cron/tremendous-catalog`, 04:00 UTC, behind
+  `CRON_SECRET` like the other jobs) do the same thing and answer with the counts: added, updated,
+  hidden, unchanged.
+- **New cards** are published at face value, with no markup (10 points = $1): a card that sells
+  a range is "any amount" over its widest range; one that only sells set values gets those
+  amounts (up to 6, the smallest, as many as the prize editor holds), each ceil(value ÷ the point
+  value) points ($25 = 250 points). The name, brand, blurb,
+  picture and subcategory come from Tremendous, the same as the prize form's picker fills in.
+  New cards go at the end of the prize list, A to Z.
+- **Cards we have** are matched by their Tremendous product. A card the sync added follows
+  Tremendous's name, blurb and picture. A card you added by hand (or a copy) keeps your words and
+  picture and only gets a picture if it has none. Every card gets its subcategory. Your range
+  stays as long as Tremendous still sells it; fixed amounts and their points are never changed. An
+  uploaded photo is never replaced. No point value in Settings: no card is added.
+- **Your switches win.** A card you **unpublish** stays unpublished (that's the per-card off
+  switch: Publish / Unpublish on each row), and an **archived** card is never touched or added
+  again.
+- **A card Tremendous stops offering** (or an any-amount card it now sells only in set amounts)
+  is hidden from Rewards ("Hidden: Tremendous can't sell it now" in the admin list and on its page), never
+  deleted (past requests point at it), and shows again when it's back. If five or more cards, and
+  more than half of the ones in the shop, would be hidden at once, that looks like a different
+  Tremendous account or address, so nothing is changed and the sync says so.
+- **Nothing is written** when Tremendous is off or not set up (no call is made at all), when it
+  answers with an error (401, 429, 5xx, a timeout) or with no gift cards at all; the button and the
+  run say why. Running it twice in a row changes nothing; a big first sync that reaches its time
+  limit says so, and the next run carries on.
+- **Rewards**: the **Gift cards** tab lists cards A to Z with a row of subcategories (Food and
+  drink, Fashion, Prepaid cards, …) to narrow it; search works as before. The **All** view keeps
+  your order from Admin → Prizes, so premium gifts stay up front. Members never see costs, buy
+  links, suppliers or Tremendous product ids. Slack's redeem list holds 100 rewards: every other
+  reward first, then gift cards in your order; the rest are on the website.
+
+## Turning on the gift card catalog for staging (Avi)
+
+**No new environment variables** (it uses the Tremendous settings and `CRON_SECRET` staging
+already has), no Slack app change, and `vercel.json` turns off automatic Vercel builds for
+`feat/kudos-tremendous-catalog`.
+
+1. **Database first.** In the staging Supabase **SQL Editor**, run
+   `20261126000100_kudos_gift_card_catalog.sql` (after the round 1 files). It adds one column,
+   `prizes.gift_card_group` (the Rewards subcategory), and one function the sync uses,
+   `kudos_sync_gift_card()`. It's safe to run twice.
+2. **Then the code:** merge this branch into the Phase 1 branch so staging redeploys with it (the
+   daily job is in `vercel.json`).
+3. **Smoke test against the sandbox:** as a super admin, open **Admin → Rewards → Overview** and
+   press **Sync all gift cards**. Check the counts it shows, then open **Rewards → Gift cards**: the cards are
+   there, A to Z, with the subcategory row. Press it again: everything is "unchanged". Unpublish
+   one card and sync again: it stays unpublished.
+
+Screenshots (demo mode with a local stand-in for Tremendous serving fake cards; the fake super
+admin Tamar) are in [`docs/screenshots/catalog/`](docs/screenshots/catalog/): the first and second
+run, a hidden card in the admin list, Rewards' Gift cards tab (desktop and phone), a subcategory,
+the All view (premium gifts first) and a subcategory after a card was hidden.
 
 ## Update the Slack app (Avi)
 

@@ -33,6 +33,7 @@ import { allowanceUsed, balanceOf, leaderboard, MAX_POINTS_PER_PERSON, OVER_MAX_
 import { AMOUNT_FORMAT_MESSAGE, amountLabel, amountProblem, checkAnswers, isAnyAmount, pointsForAmount, questionsOf } from "@/lib/points/amounts";
 import { planTransition, redeemsInOneStep, STATUS_TIMESTAMP } from "@/lib/points/redemptions";
 import type { FakeData } from "@/lib/seed/fake-data";
+import { savedGiftCardProduct } from "@/lib/points/prize-form";
 import { denominationKey, stockToSave, syncChildren, variantKey } from "./prize-sync";
 import {
   BULK_ADJUST_MAX,
@@ -51,6 +52,7 @@ import {
   type NewRedemption,
   type PersonGivingInput,
   type PointsAdjustmentInput,
+  type CatalogGiftCardPatch,
   type PrizeImageInput,
   type PrizeInput,
   type PrizeQuery,
@@ -631,6 +633,10 @@ export class MemoryStore implements KudosStore {
   async savePrize(id: string | null, input: PrizeInput, options: SavePrizeOptions = {}) {
     const existing = id ? this.prizes.find((p) => p.id === id) : undefined;
     if (id && !existing) throw new Error("Prize not found");
+    // The primary key: a new prize can't take an id that's in use (as the insert in save_prize()).
+    if (!id && options.newId && this.prizes.some((p) => p.id === options.newId)) {
+      throw new Error('duplicate key value violates unique constraint "prizes_pkey"');
+    }
     // The table checks (prize_denominations.value_cents 1..100,000,000).
     const bad = input.denominations.find((d) => !Number.isInteger(d.valueCents) || d.valueCents < 1 || d.valueCents > MAX_DENOMINATION_CENTS);
     if (bad) throw new Error(`new row for relation "prize_denominations" violates check constraint (value_cents ${bad.valueCents})`);
@@ -718,6 +724,40 @@ export class MemoryStore implements KudosStore {
     if (!prize) throw new Error("Prize not found");
     if (flags.isPublished !== undefined) prize.isPublished = flags.isPublished;
     if (flags.isArchived !== undefined) prize.isArchived = flags.isArchived;
+  }
+
+  /** Mirrors kudos_sync_gift_card(): gift cards that aren't archived; a picture added only while there's none. */
+  async updateCatalogGiftCard(prizeId: string, patch: CatalogGiftCardPatch) {
+    const prize = this.prizes.find((p) => p.id === prizeId);
+    if (!prize || prize.type !== "gift_card" || prize.isArchived) return false;
+    if (patch.expect && ((prize.amountMode ?? "fixed") !== patch.expect.amountMode || savedGiftCardProduct(prize) !== patch.expect.productId)) return false;
+    if (patch.giftCardGroup !== undefined && patch.giftCardGroup !== null && !/^[a-z0-9_]{1,60}$/.test(patch.giftCardGroup)) {
+      throw new Error('new row for relation "prizes" violates check constraint "prizes_gift_card_group_check"');
+    }
+    const min = patch.amountMinCents ?? prize.amountMinCents ?? null;
+    const max = patch.amountMaxCents ?? prize.amountMaxCents ?? null;
+    if ((patch.amountMinCents !== undefined || patch.amountMaxCents !== undefined) && prize.amountMode === "any") {
+      if (!min || !max || min < 1 || max < min || max > MAX_DENOMINATION_CENTS) {
+        throw new Error('new row for relation "prizes" violates check constraint "prizes_amount_mode_check"');
+      }
+    }
+    if (patch.name !== undefined) prize.name = patch.name.trim();
+    if (patch.brand !== undefined) prize.brand = patch.brand.trim() || null;
+    if (patch.description !== undefined) prize.description = patch.description.trim();
+    if (patch.giftCardGroup !== undefined) prize.giftCardGroup = patch.giftCardGroup;
+    if (prize.amountMode === "any") {
+      if (patch.amountMinCents !== undefined) prize.amountMinCents = patch.amountMinCents;
+      if (patch.amountMaxCents !== undefined) prize.amountMaxCents = patch.amountMaxCents;
+    }
+    if (patch.hide) prize.stockHidden = true;
+    else if (patch.showAgain) prize.stockHidden = false;
+    if (patch.image) {
+      const { replaceId, url, alt } = patch.image;
+      const old = replaceId ? prize.images.find((i) => i.id === replaceId && !i.storagePath) : undefined;
+      if (old) Object.assign(old, { url, alt });
+      else if (!replaceId && prize.images.length === 0) prize.images.push({ id: newId(), prizeId, storagePath: null, url, alt, sortOrder: 0 });
+    }
+    return true;
   }
 
   async addPrizeImage(prizeId: string, image: PrizeImageInput) {

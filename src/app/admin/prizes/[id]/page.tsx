@@ -7,7 +7,9 @@ import { requireAdminPage } from "@/lib/auth/guards";
 import { getUserStore } from "@/lib/data";
 import { providerEnv } from "@/lib/fulfillment/registry";
 import { loadCatalog } from "@/lib/fulfillment/tremendous/catalog";
+import { catalogPrizeId } from "@/lib/fulfillment/tremendous/sync-plan";
 import { TYPE_LABELS } from "@/lib/points/catalogue";
+import { savedGiftCardProduct } from "@/lib/points/prize-form";
 import { duplicatePrizeAction, refreshTremendousCatalogAction, removePrizeImageAction, savePrizeAction, setPrizeFlagsAction } from "../../points-actions";
 
 export const dynamic = "force-dynamic";
@@ -30,20 +32,33 @@ export default async function EditPrizePage({
     prize.type === "gift_card" ? loadCatalog(providerEnv()) : Promise.resolve(null),
   ]);
   const query = await searchParams;
+  // A card the catalog sync added: its name, description and picture follow Tremendous.
+  const product = prize.type === "gift_card" ? savedGiftCardProduct(prize) : null;
+  // (Archived cards are never touched by the sync.)
+  const synced = product !== null && prize.id === catalogPrizeId(product) && !prize.isArchived;
 
   return (
     <main>
       <nav className="breadcrumb" aria-label="Breadcrumb">
         <Link href="/admin/prizes">Prizes</Link> / {prize.name}
       </nav>
-      {query.saved ? <div className="notice success">Prize saved{prize.isPublished ? " and live in the shop" : " as a draft"}.</div> : null}
+      {query.saved ? <div className="notice success">Prize saved{!prize.isPublished ? " as a draft" : prize.isArchived ? " (archived, so not in the shop)" : prize.stockHidden ? " (hidden from the shop for now)" : " and live in the shop"}.</div> : null}
       {query.copied ? <div className="notice success">This is a copy (unpublished). Edit it, then publish when it&apos;s ready.</div> : null}
       <div className="toolbar">
         <h1>{prize.name}</h1>
         <span className="pill">{TYPE_LABELS[prize.type]}</span>
-        {prize.isArchived ? <span className="status-badge status-declined">Archived</span> : prize.isPublished ? <span className="status-badge status-delivered">In the shop</span> : <span className="status-badge status-requested">Draft</span>}
+        {prize.isArchived ? (
+          <span className="status-badge status-declined">Archived</span>
+        ) : !prize.isPublished ? (
+          <span className="status-badge status-requested">Draft</span>
+        ) : prize.stockHidden ? (
+          // Hidden by the catalog sync (its Tremendous product is gone) or, for a premium gift, a price check.
+          <span className="status-badge status-requested">{prize.type === "gift_card" ? "Hidden: Tremendous can't sell it now" : "Hidden: stock"}</span>
+        ) : (
+          <span className="status-badge status-delivered">In the shop</span>
+        )}
         <div className="toolbar-end">
-          {prize.isPublished && !prize.isArchived ? (
+          {prize.isPublished && !prize.isArchived && !prize.stockHidden ? (
             <Link href={`/prizes/${prize.id}`} className="button ghost">
               View in shop
             </Link>
@@ -57,6 +72,12 @@ export default async function EditPrizePage({
           </ActionForm>
         </div>
       </div>
+      {synced ? (
+        <p className="muted">
+          Added by the gift card sync: its name, description and picture follow Tremendous each day. Your amounts, points and
+          the publish switch are yours.
+        </p>
+      ) : null}
 
       {prize.images.length > 0 ? (
         <section className="card">

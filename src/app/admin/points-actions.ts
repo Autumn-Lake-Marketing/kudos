@@ -13,6 +13,7 @@ import type { Prize, Redemption, RedemptionStatus } from "@/lib/domain/types";
 import { checkVendorOrder, fulfil } from "@/lib/fulfillment/fulfil";
 import { providerEnv } from "@/lib/fulfillment/registry";
 import { catalogProduct, loadCatalog } from "@/lib/fulfillment/tremendous/catalog";
+import { syncTremendousCatalog } from "@/lib/fulfillment/tremendous/sync";
 import { amountProblem, denominationProblem, fillRange, isGiftCardProduct, rangeProblem } from "@/lib/fulfillment/tremendous/catalog-items";
 import { normalizeProductId, TREMENDOUS_ID } from "@/lib/fulfillment/tremendous/config";
 import { bulkResultMessage, parseBulkAmount } from "@/lib/points/bulk";
@@ -40,9 +41,11 @@ import { alreadyHandledText, notifyRequester, refreshAdminMessages } from "@/lib
 import type { ActionResult } from "./actions";
 
 // Every action starts with assertAdmin(), or assertSuperAdmin() for point limits, resets, the
-// giving mode and adding or taking away points by hand (super admins and owners only). Catalogue writes use the admin's own RLS-scoped store
-// (admins-only policies, and admins-only Storage upload); points and redemption writes use the
-// service-role writer, because only it may run the transactional Postgres functions.
+// giving mode, adding or taking away points by hand and the Tremendous gift card sync (super admins
+// and owners only). Catalogue writes use the admin's own RLS-scoped store
+// (admins-only policies, and admins-only Storage upload); points and redemption writes and the
+// gift card sync use the service-role writer, because only it may run the transactional Postgres
+// functions.
 
 const CHANNEL_ID = /^[CG][A-Z0-9]{6,}$/;
 
@@ -131,7 +134,15 @@ export async function savePrizeAction(_prev: ActionResult, formData: FormData): 
   revalidateShop();
   if (!id) redirect(`/admin/prizes/${prizeId}?saved=1`);
   revalidatePath(`/admin/prizes/${prizeId}`);
-  return { ok: true, message: parsed.input.isPublished ? "Saved. It's live in the shop." : "Saved as a draft (not in the shop yet)." };
+  // Saving never changes archive or a hide by the catalog sync / a price check, so say where it stands.
+  const where = !parsed.input.isPublished
+    ? "Saved as a draft (not in the shop yet)."
+    : existing?.isArchived
+      ? "Saved (archived, so not in the shop)."
+      : existing?.stockHidden
+        ? "Saved (hidden from the shop for now)."
+        : "Saved. It's live in the shop.";
+  return { ok: true, message: where };
 }
 
 /**
@@ -197,7 +208,7 @@ const FLAG_CHANGES = {
 } as const;
 
 /** The most prizes one reorder may send (well past any real catalogue). */
-const MAX_REORDER = 1000;
+const MAX_REORDER = 10_000;
 
 /**
  * Admin > Prizes drag and drop: the full new order of the prizes that aren't archived, saved in
@@ -791,4 +802,21 @@ export async function resetAllowancesAction(_prev: ActionResult, formData: FormD
   revalidatePath("/admin/settings");
   revalidatePath("/");
   return { ok: true, message: personId ? "Reset. Their allowance starts fresh from now." : "Reset. Everyone's allowance starts fresh from now." };
+}
+
+/**
+ * Admin > Rewards → "Sync all gift cards" (super admins and owners only, checked here; the page
+ * shows the button only to them): every US-dollar Tremendous gift card for the US becomes a
+ * published gift card, cards we have get the catalogue's details, gone ones are hidden. The same
+ * sync as the daily cron, with the service-role store after assertSuperAdmin().
+ */
+export async function syncGiftCardsAction(_prev: ActionResult, _formData: FormData): Promise<ActionResult> {
+  await assertSuperAdmin();
+  const result = await syncTremendousCatalog(providerEnv(), await getPointsWriter());
+  if (result.ok) {
+    if (result.errors.length > 0) console.error("gift card sync errors", result.errors);
+    revalidateShop();
+    revalidatePath("/rewards");
+  }
+  return { ok: result.ok && result.counts.failed === 0, message: result.message };
 }

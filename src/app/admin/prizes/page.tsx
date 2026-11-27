@@ -2,13 +2,16 @@ import Link from "next/link";
 import { ActionForm } from "@/components/ActionForm";
 import { SortablePrizeList } from "@/components/admin/SortablePrizeList";
 import { PrizeImage } from "@/components/shop/PrizeImage";
+import { canManageGiving } from "@/lib/auth/authorize";
 import { requireAdminPage } from "@/lib/auth/guards";
 import { getUserStore } from "@/lib/data";
 import type { Prize } from "@/lib/domain/types";
 import { CATEGORY_LABELS, minCost, prizeOptions, TYPE_LABELS } from "@/lib/points/catalogue";
-import { duplicatePrizeAction, reorderPrizesAction, setPrizeFlagsAction } from "../points-actions";
+import { duplicatePrizeAction, reorderPrizesAction, setPrizeFlagsAction, syncGiftCardsAction } from "../points-actions";
 
 export const dynamic = "force-dynamic";
+/** "Sync all gift cards" runs here (it stops starting saves at 45 s; the next run carries on). */
+export const maxDuration = 60;
 
 function stockSummary(p: Prize): string {
   const options = prizeOptions(p);
@@ -25,16 +28,21 @@ function stockSummary(p: Prize): string {
 function state(p: Prize) {
   if (p.isArchived) return <span className="status-badge status-declined">Archived</span>;
   if (!p.isPublished) return <span className="status-badge status-requested">Draft</span>;
+  // The catalog sync hides a gift card Tremendous can't sell now (its product is gone, or an
+  // any-amount card it only sells in set amounts) and shows it when it can again.
+  if (p.stockHidden && p.type === "gift_card") return <span className="status-badge status-requested">Hidden: Tremendous can&apos;t sell it now</span>;
+  if (p.stockHidden) return <span className="status-badge status-requested">Hidden: stock</span>;
   return <span className="status-badge status-delivered">In the shop</span>;
 }
 
 export default async function AdminPrizesPage() {
-  await requireAdminPage("/admin/prizes");
+  const user = await requireAdminPage("/admin/prizes");
   const store = await getUserStore();
   const [prizes, config] = await Promise.all([store.listPrizes({ includeHidden: true }), store.getPointsConfig()]);
   const urls = await store.prizeImageUrls(prizes.flatMap((p) => p.images.slice(0, 1)));
   const active = prizes.filter((p) => !p.isArchived);
   const archived = prizes.filter((p) => p.isArchived);
+  const giftCards = active.filter((p) => p.type === "gift_card");
 
   // A row's cells; archived rows are plain, the others get a drag handle (SortablePrizeList).
   const cells = (p: Prize) => (
@@ -94,6 +102,17 @@ export default async function AdminPrizesPage() {
         Published prizes show in the shop. Archiving hides a prize but keeps its history (past requests still show it).
         Seeded <span className="pill warn">Example</span> prizes are there to edit or archive.
       </p>
+      {canManageGiving(user) ? (
+        <section className="card">
+          <h2>Gift card catalog</h2>
+          <p className="muted">
+            Adds every US gift card Tremendous offers to the shop at face value ({giftCards.length.toLocaleString("en-US")} gift card
+            {giftCards.length === 1 ? "" : "s"} now). Cards you unpublish or archive stay that way, and a card Tremendous stops offering is
+            hidden until it&apos;s back. It also runs every day.
+          </p>
+          <ActionForm action={syncGiftCardsAction} submitLabel="Sync all gift cards" variant="secondary" />
+        </section>
+      ) : null}
       <section className="card">
         <h2>Catalogue ({active.length})</h2>
         {active.length === 0 ? (

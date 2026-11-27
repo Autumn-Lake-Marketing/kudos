@@ -86,6 +86,7 @@ describe("catalog products (pure)", () => {
       logoUrl: "https://images.example.com/fake/coffee-logo.png",
       cardUrl: "https://images.example.com/fake/coffee-card.png",
       bands: [{ min: 5, max: 100 }],
+      countries: ["US"],
     });
     // Only a card image: it's the logo too. No images: no logo.
     expect(toCatalogProduct(fake.products[1]!)).toMatchObject({ logoUrl: "https://images.example.com/fake/books-card.png", cardUrl: "https://images.example.com/fake/books-card.png" });

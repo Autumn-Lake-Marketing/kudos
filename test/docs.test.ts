@@ -50,10 +50,11 @@ describe(".env.example", () => {
 describe("vercel.json crons", () => {
   const crons = (JSON.parse(read("vercel.json")) as { crons: { path: string; schedule: string }[] }).crons;
 
-  it("schedules the weekly recap and daily celebrations", () => {
+  it("schedules the weekly recap, daily celebrations and the daily gift card catalog sync", () => {
     expect(crons).toEqual([
       { path: "/api/cron/weekly-recap", schedule: "0 6 * * 0" },
       { path: "/api/cron/celebrations", schedule: "0 5 * * *" },
+      { path: "/api/cron/tremendous-catalog", schedule: "0 4 * * *" },
     ]);
   });
 
@@ -78,6 +79,11 @@ describe("vercel.json crons", () => {
   it("the Slack approvals branch never deploys on its own either", () => {
     const config = JSON.parse(read("vercel.json")) as { git?: { deploymentEnabled?: Record<string, boolean> } };
     expect(config.git?.deploymentEnabled?.["feat/kudos-slack-approve"]).toBe(false);
+  });
+
+  it("the Tremendous catalog sync branch never deploys on its own either", () => {
+    const config = JSON.parse(read("vercel.json")) as { git?: { deploymentEnabled?: Record<string, boolean> } };
+    expect(config.git?.deploymentEnabled?.["feat/kudos-tremendous-catalog"]).toBe(false);
   });
 
   it("the gift card fix is documented for staging: no migrations, no Slack app change, screenshots", () => {
@@ -152,11 +158,28 @@ describe("vercel.json crons", () => {
     }
     for (const words of ["app_home_opened", "kudos-type-images", "the seed step", "No new environment variables"]) expect(section).toContain(words);
     for (const heading of ["### Premium gift shelf", "### Kudos types and cards", "### Slack Home tab", "### Admin sidebar"]) expect(readme).toContain(heading);
-    // Round 1 files are the last migrations.
+    // Round 1 files are the last migrations before the gift card catalog column.
     const all = readdirSync(path.join(root, "supabase", "migrations")).sort();
-    expect(all.slice(-files.length)).toEqual(files);
+    expect(all.slice(-files.length - 1, -1)).toEqual(files);
+    expect(all.at(-1)).toBe("20261126000100_kudos_gift_card_catalog.sql");
     expect(read("CLAUDE.md")).toContain("premiumPoints()");
     expect(read("CLAUDE.md")).toContain("rateRuleText()");
+  });
+
+  it("the gift card catalog sync is documented for staging: one migration, no new env vars, the smoke test", () => {
+    const file = "20261126000100_kudos_gift_card_catalog.sql";
+    expect(existsSync(path.join(root, "supabase", "migrations", file))).toBe(true);
+    const readme = read("README.md");
+    expect(readme).toContain("## The full Tremendous gift card catalog in Rewards");
+    const section = readme.slice(readme.indexOf("## Turning on the gift card catalog for staging (Avi)"));
+    expect(section.length).toBeLessThan(readme.length);
+    for (const words of [file, "No new environment variables", "Sync all gift cards", "Smoke test against the sandbox"]) expect(section).toContain(words);
+    expect(read("supabase/README.md")).toContain(file);
+    expect(readme).toContain("| Gift card catalog | Daily 04:00 |");
+    expect(read("CLAUDE.md")).toContain("syncTremendousCatalog()");
+    for (const shot of ["admin-sync-first-run-desktop", "admin-sync-second-run-desktop", "admin-hidden-card-desktop", "rewards-gift-cards-desktop", "rewards-gift-cards-mobile", "rewards-all-desktop"]) {
+      expect(existsSync(path.join(root, "docs", "screenshots", "catalog", `${shot}.png`)), shot).toBe(true);
+    }
   });
 
   it("the round 1 branch never deploys on its own either", () => {

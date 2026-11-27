@@ -26,6 +26,8 @@ export interface CatalogProduct {
   cardUrl: string | null;
   /** Allowed USD amounts, in dollars: each band runs from min to max. Empty = not listed. */
   bands: { min: number; max: number }[];
+  /** Where it can be sent (country codes, upper case). Empty = not listed (no limit given). */
+  countries: string[];
 }
 
 const GROUP_LABELS: Record<string, string> = {
@@ -61,10 +63,13 @@ export function plainText(text: string | null | undefined, max = 180): string {
   return `${(space > max * 0.6 ? cut.slice(0, space) : cut).replace(/[\s,.;:–-]+$/, "")}…`;
 }
 
+/** An https URL that fits prize_images.url (no spaces, up to 1,000 characters), or null. */
 function httpsUrl(src: unknown): string | null {
   if (typeof src !== "string") return null;
   try {
-    return new URL(src).protocol === "https:" ? src : null;
+    const url = new URL(src.trim());
+    const text = url.toString();
+    return url.protocol === "https:" && text.length <= 1000 && !/\s/.test(text) ? text : null;
   } catch {
     return null;
   }
@@ -93,6 +98,7 @@ export function toCatalogProduct(p: TremendousProduct): CatalogProduct | null {
     logoUrl: logo ?? card,
     cardUrl: card ?? logo,
     bands: usdBands,
+    countries: [...new Set((p.countries ?? []).map((c) => (typeof c?.abbr === "string" ? c.abbr.trim().toUpperCase() : "")).filter(Boolean))],
   };
 }
 
@@ -150,8 +156,9 @@ export function prizeDefaults(p: CatalogProduct): { name: string; brand: string;
   const brand = p.name.replace(/\s*(e-?gift( card)?|gift card|card)$/i, "").trim() || p.name;
   const name = /gift|card/i.test(p.name) ? p.name : `${p.name} gift card`;
   return {
-    name: name.slice(0, 120),
-    brand: brand.slice(0, 120),
+    // Cut, then trimmed (as it's saved), so a re-sync compares like with like.
+    name: name.slice(0, 120).trim(),
+    brand: brand.slice(0, 120).trim(),
     description: p.blurb,
     imageUrl: p.cardUrl ?? p.logoUrl ?? "",
     imageAlt: `${brand} gift card`.slice(0, 200),

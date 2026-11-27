@@ -235,7 +235,10 @@ describe("the redeem modal", () => {
     const select = (view.blocks.find((b) => b.block_id === PRIZE_BLOCK) as { element: { options: unknown[] } }).element;
     expect(select.options).toHaveLength(100);
 
-    const late = prizes.at(-1)!;
+    // A prize that isn't among those 100 (with this many, gift cards make room for the rest).
+    const offered = new Set((select.options as { value: string }[]).map((o) => o.value));
+    const late = prizes.findLast((p) => !offered.has(p.id))!;
+    expect(late).toBeDefined();
     const picked = redeemModal(ctx(prizes), late.id) as { blocks: Block[] };
     assertValidBlocks(picked, "modal");
     const el = (picked.blocks.find((b) => b.block_id === PRIZE_BLOCK) as { element: { options: { value: string }[]; initial_option: { value: string } } }).element;

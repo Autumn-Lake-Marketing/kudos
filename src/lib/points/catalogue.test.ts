@@ -5,6 +5,7 @@ import {
   categoryForType,
   filterPrizes,
   findOption,
+  giftCardGroups,
   formatDenomination,
   isInStock,
   minCost,
@@ -13,6 +14,7 @@ import {
   parseShopFilters,
   parseTrackingUrl,
   prizeOptions,
+  giftCardOrder,
 } from "./catalogue";
 import { canTransition, NEXT_STATUSES, planTransition, REDEMPTION_STATUSES } from "./redemptions";
 
@@ -72,10 +74,57 @@ describe("prize options", () => {
   });
 });
 
+describe("gift card subcategories and the shop order (catalog sync)", () => {
+  const card = (name: string, group: string | null, extra: Partial<Prize> = {}): Prize => ({ ...byName("Coffee gift card"), id: `card-${name}`, name, giftCardGroup: group, sortOrder: 50, ...extra });
+  const many = [
+    card("Zeta Coffee gift card", "food_and_drink", { sortOrder: 1 }),
+    card("alpha Shoes gift card", "fashion", { sortOrder: 99 }),
+    card("Beta Bistro gift card", "food_and_drink", { sortOrder: 2 }),
+    card("Prepaid card", "visa_card"),
+    card("Gone card", "fashion", { stockHidden: true }),
+    card("Draft card", "fashion", { isPublished: false }),
+    ...prizes,
+  ];
+
+  it("reads ?group= (a-z, 0-9 and _ only)", () => {
+    expect(parseShopFilters({ category: "gift_cards", group: "food_and_drink" }).group).toBe("food_and_drink");
+    for (const junk of ["Food", "a b", "x".repeat(61), "../x", ""]) expect(parseShopFilters({ group: junk }).group).toBeNull();
+  });
+
+  it("filters gift cards by subcategory; never shows hidden or unpublished cards", () => {
+    const food = filterPrizes(many, { ...NO_FILTERS, category: "gift_cards", group: "food_and_drink" });
+    expect(food.map((p) => p.name)).toEqual(["Beta Bistro gift card", "Zeta Coffee gift card"]);
+    expect(filterPrizes(many, { ...NO_FILTERS, group: "fashion" }).map((p) => p.name)).toEqual(["alpha Shoes gift card"]);
+  });
+
+  it("lists the subcategories of visible gift cards, A to Z by label, with counts", () => {
+    expect(giftCardGroups(many)).toEqual([
+      { id: "fashion", label: "Fashion", count: 1 },
+      { id: "food_and_drink", label: "Food and drink", count: 2 },
+      { id: "visa_card", label: "Prepaid cards", count: 1 },
+    ]);
+  });
+
+  it("the Gift cards tab: anything else filed there first, then gift cards A to Z (any case)", () => {
+    const custom = { ...byName("Team lunch on us"), id: "custom-card", category: "gift_cards" as const, name: "Lunch voucher", sortOrder: 900 };
+    const shown = filterPrizes([...many, custom], { ...NO_FILTERS, category: "gift_cards" });
+    expect(shown.map((p) => p.name)).toEqual(["Lunch voucher", "alpha Shoes gift card", "Beta Bistro gift card", "Coffee gift card", "Prepaid card", "Zeta Coffee gift card"]);
+    expect(giftCardOrder(card("A", null), card("A", null, { id: "z" }))).toBeLessThan(0);
+  });
+
+  it("everywhere else the shop keeps the admins' order (premium gifts stay where admins put them)", () => {
+    const premium = { ...byName("Team lunch on us"), id: "premium", type: "premium_gift" as const, category: "premium_gifts" as const, name: "Travel tumbler", sortOrder: 0 };
+    const shown = filterPrizes([...many, premium], NO_FILTERS);
+    expect(shown[0]!.name).toBe("Travel tumbler");
+    expect(shown.map((p) => p.sortOrder)).toEqual([...shown.map((p) => p.sortOrder)].sort((a, b) => a - b));
+  });
+});
+
 describe("shop filters", () => {
   it("reads filters from the URL and ignores junk", () => {
     expect(parseShopFilters({ category: "apparel", min: "50", max: "300", stock: "1" })).toEqual({
       category: "apparel",
+      group: null,
       minPoints: 50,
       maxPoints: 300,
       inStockOnly: true,

@@ -8,6 +8,7 @@ import {
   CATEGORIES,
   CATEGORY_LABELS,
   filterPrizes,
+  giftCardGroups,
   isInStock,
   minCost,
   parseShopFilters,
@@ -22,6 +23,7 @@ function shopHref(basePath: string, filters: ShopFilters, patch: Partial<ShopFil
   const params = new URLSearchParams();
   if (f.query) params.set("q", f.query);
   if (f.category) params.set("category", f.category);
+  if (f.group && f.category === "gift_cards") params.set("group", f.group);
   if (f.minPoints !== null) params.set("min", String(f.minPoints));
   if (f.maxPoints !== null) params.set("max", String(f.maxPoints));
   if (f.inStockOnly) params.set("stock", "1");
@@ -37,12 +39,15 @@ export async function ShopView({ searchParams, basePath }: { searchParams: Promi
   const { user, store, me, isAdmin, config } = await getShopContext(basePath);
   if (!config.pointsEnabled) notFound();
 
-  const filters = parseShopFilters(await searchParams);
+  const parsed = parseShopFilters(await searchParams);
+  // A subcategory only means something under Gift cards.
+  const filters: ShopFilters = parsed.category === "gift_cards" ? parsed : { ...parsed, group: null };
   const [prizes, own] = await Promise.all([store.listPrizes(), me ? store.listLedger({ personId: me.id }) : Promise.resolve([])]);
   const shown = filterPrizes(prizes, filters, config.dollarsPerPoint);
   const urls = await store.prizeImageUrls(shown.flatMap((p) => p.images.slice(0, 1)));
   const available = me ? balanceOf(own, me.id).available : 0;
   const counts = new Map(CATEGORIES.map((c) => [c, prizes.filter((p) => p.category === c).length]));
+  const groups = filters.category === "gift_cards" ? giftCardGroups(prizes) : [];
   const filtered = filters.minPoints !== null || filters.maxPoints !== null || filters.inStockOnly || filters.query !== null;
 
   return (
@@ -77,11 +82,33 @@ export async function ShopView({ searchParams, basePath }: { searchParams: Promi
             All <span>{prizes.length}</span>
           </Link>
           {CATEGORIES.map((c) => (
-            <Link key={c} href={shopHref(basePath, filters, { category: c })} className={filters.category === c ? "chip selected" : "chip"} aria-current={filters.category === c ? "page" : undefined}>
+            <Link
+              key={c}
+              href={shopHref(basePath, filters, { category: c, group: null })}
+              className={filters.category === c ? "chip selected" : "chip"}
+              aria-current={filters.category === c && !filters.group ? "page" : undefined}
+            >
               {CATEGORY_LABELS[c]} <span>{counts.get(c)}</span>
             </Link>
           ))}
         </nav>
+        {groups.length > 0 ? (
+          <nav className="category-tabs subcategory-tabs" aria-label="Gift card types">
+            <Link href={shopHref(basePath, filters, { group: null })} className={!filters.group ? "chip selected" : "chip"} aria-current={!filters.group ? "page" : undefined}>
+              All gift cards <span>{counts.get("gift_cards")}</span>
+            </Link>
+            {groups.map((g) => (
+              <Link
+                key={g.id}
+                href={shopHref(basePath, filters, { group: g.id })}
+                className={filters.group === g.id ? "chip selected" : "chip"}
+                aria-current={filters.group === g.id ? "page" : undefined}
+              >
+                {g.label} <span>{g.count}</span>
+              </Link>
+            ))}
+          </nav>
+        ) : null}
 
         <form className="filter-bar" method="get" action={basePath}>
           <label className="field inline search">
@@ -89,6 +116,7 @@ export async function ShopView({ searchParams, basePath }: { searchParams: Promi
             <input type="search" name="q" maxLength={80} defaultValue={filters.query ?? ""} placeholder="Headphones, coffee, tumbler…" />
           </label>
           {filters.category ? <input type="hidden" name="category" value={filters.category} /> : null}
+          {filters.group ? <input type="hidden" name="group" value={filters.group} /> : null}
           <label className="field inline">
             <span>Points from</span>
             <input type="number" name="min" min={0} step={1} inputMode="numeric" defaultValue={filters.minPoints ?? ""} placeholder="0" />

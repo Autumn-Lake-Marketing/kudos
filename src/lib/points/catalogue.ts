@@ -1,6 +1,7 @@
 /** Pure helpers for the prize catalogue: labels, options, stock, filters and checkout input. */
 import type { Prize, PrizeCategory, PrizeDenomination, PrizeType, PrizeVariant, ShippingAddress } from "@/lib/domain/types";
 import { amountLabel, amountRange, pointsForAmount } from "./amounts";
+import { groupLabel } from "@/lib/fulfillment/tremendous/catalog-items";
 import { activePointCost } from "./premium";
 
 export const CATEGORY_LABELS: Readonly<Record<PrizeCategory, string>> = {
@@ -136,12 +137,14 @@ export interface ShopFilters {
   /** Search words (name, brand or description; ?q=). */
   query?: string | null;
   category: PrizeCategory | null;
+  /** Gift cards of one subcategory (?group=food_and_drink; Prize.giftCardGroup). */
+  group?: string | null;
   minPoints: number | null;
   maxPoints: number | null;
   inStockOnly: boolean;
 }
 
-export const NO_FILTERS: ShopFilters = { category: null, minPoints: null, maxPoints: null, inStockOnly: false, query: null };
+export const NO_FILTERS: ShopFilters = { category: null, group: null, minPoints: null, maxPoints: null, inStockOnly: false, query: null };
 
 function wholeNumber(value: string | undefined): number | null {
   if (!value || !/^\d{1,7}$/.test(value.trim())) return null;
@@ -152,8 +155,10 @@ function wholeNumber(value: string | undefined): number | null {
 export function parseShopFilters(params: Record<string, string | string[] | undefined>): ShopFilters {
   const first = (k: string) => (Array.isArray(params[k]) ? params[k][0] : params[k]);
   const category = first("category");
+  const group = first("group")?.trim() ?? "";
   return {
     category: CATEGORIES.includes(category as PrizeCategory) ? (category as PrizeCategory) : null,
+    group: /^[a-z0-9_]{1,60}$/.test(group) ? group : null,
     minPoints: wholeNumber(first("min")),
     maxPoints: wholeNumber(first("max")),
     inStockOnly: first("stock") === "1",
@@ -167,11 +172,43 @@ export function matchesQuery(prize: Pick<Prize, "name" | "brand" | "description"
   return query.toLowerCase().split(" ").filter(Boolean).every((w) => hay.includes(w));
 }
 
-/** Shop grid: visible prizes matching the filters, in admin order. A prize matches the cost range if any option does. */
+/** The admins' order (Admin > Prizes drag and drop), as listPrizes() returns it. */
+export function adminOrder(a: Prize, b: Prize): number {
+  return a.sortOrder - b.sortOrder || a.name.localeCompare(b.name);
+}
+
+/**
+ * The Gift cards tab's order, for 100+ synced cards: anything filed under gift cards that isn't a
+ * gift card first (admin order), then the gift cards A to Z. Everywhere else the shop keeps the
+ * admins' order; the catalog sync adds new cards at the end of it, A to Z, so premium gifts and the
+ * rest stay up front.
+ */
+export function giftCardOrder(a: Prize, b: Prize): number {
+  const card = (p: Prize) => (p.type === "gift_card" ? 1 : 0);
+  if (card(a) !== card(b)) return card(a) - card(b);
+  if (card(a) === 1) return a.name.localeCompare(b.name, "en", { sensitivity: "base" }) || a.id.localeCompare(b.id);
+  return adminOrder(a, b);
+}
+
+/** The gift card subcategories in the shop (visible gift cards only), A to Z by label, with counts. */
+export function giftCardGroups(prizes: readonly Prize[]): { id: string; label: string; count: number }[] {
+  const counts = new Map<string, number>();
+  for (const p of prizes) {
+    if (p.type !== "gift_card" || !p.giftCardGroup || !isVisibleInShop(p)) continue;
+    counts.set(p.giftCardGroup, (counts.get(p.giftCardGroup) ?? 0) + 1);
+  }
+  return [...counts.entries()].map(([id, count]) => ({ id, label: groupLabel(id), count })).sort((a, b) => a.label.localeCompare(b.label));
+}
+
+/**
+ * Shop grid: visible prizes matching the filters, in admin order (the Gift cards tab: giftCardOrder()).
+ * A prize matches the cost range if any option does.
+ */
 export function filterPrizes(prizes: Prize[], filters: ShopFilters, dollarsPerPoint = 0): Prize[] {
   return prizes
     .filter(isVisibleInShop)
     .filter((p) => !filters.category || p.category === filters.category)
+    .filter((p) => !filters.group || (p.type === "gift_card" && p.giftCardGroup === filters.group))
     .filter((p) => !filters.query || matchesQuery(p, filters.query))
     .filter((p) => !filters.inStockOnly || isInStock(p))
     .filter((p) => {
@@ -180,7 +217,7 @@ export function filterPrizes(prizes: Prize[], filters: ShopFilters, dollarsPerPo
         (o) => (filters.minPoints === null || o.pointCost >= filters.minPoints) && (filters.maxPoints === null || o.pointCost <= filters.maxPoints),
       );
     })
-    .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
+    .sort(filters.category === "gift_cards" || filters.group ? giftCardOrder : adminOrder);
 }
 
 // ---------------------------------------------------------------------------

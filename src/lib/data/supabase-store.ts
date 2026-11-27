@@ -50,6 +50,7 @@ import {
   type NewRedemption,
   type PersonGivingInput,
   type PointsAdjustmentInput,
+  type CatalogGiftCardPatch,
   type PrizeImageInput,
   type PrizeInput,
   type PrizeQuery,
@@ -273,6 +274,8 @@ interface PrizeRow {
   sale_point_cost?: number | null;
   sale_ends_at?: string | null;
   stock_hidden?: boolean | null;
+  /** Missing before the gift card catalog migration. */
+  gift_card_group?: string | null;
   prize_denominations?: DenominationRow[];
   prize_variants?: VariantRow[];
   prize_images?: ImageRow[];
@@ -625,6 +628,7 @@ function toPrize(r: PrizeRow): Prize {
     salePointCost: r.sale_point_cost ?? null,
     saleEndsAt: date(r.sale_ends_at ?? null),
     stockHidden: r.stock_hidden === true,
+    giftCardGroup: r.gift_card_group ?? null,
   };
 }
 
@@ -1369,6 +1373,26 @@ export class SupabaseStore implements KudosStore {
 
   async reorderPrizes(ids: readonly string[]) {
     rpcResult<number>(await this.db.rpc("kudos_reorder_prizes", { p_ids: ids }), "reorder prizes");
+  }
+
+  async updateCatalogGiftCard(prizeId: string, patch: CatalogGiftCardPatch) {
+    // kudos_sync_gift_card(): one transaction under the prize's row lock, only on a gift card that
+    // isn't archived (an admin's Archive at the same moment wins), never is_published, points or
+    // order; the picture replaced in place, or added only while the card has none.
+    const p: Record<string, unknown> = {};
+    if (patch.name !== undefined) p.name = patch.name;
+    if (patch.brand !== undefined) p.brand = patch.brand;
+    if (patch.description !== undefined) p.description = patch.description;
+    if (patch.giftCardGroup !== undefined) p.gift_card_group = patch.giftCardGroup;
+    if (patch.amountMinCents !== undefined) p.amount_min_cents = patch.amountMinCents;
+    if (patch.amountMaxCents !== undefined) p.amount_max_cents = patch.amountMaxCents;
+    if (patch.image) p.image = { replace_id: patch.image.replaceId, url: patch.image.url, alt: patch.image.alt };
+    if (patch.showAgain) p.show_again = true;
+    if (patch.hide) p.hide = true;
+    if (patch.expect) Object.assign(p, { expect_product: patch.expect.productId, expect_mode: patch.expect.amountMode });
+    const res = await this.db.rpc("kudos_sync_gift_card", { p_prize_id: prizeId, p_patch: p });
+    if (res.error) throw new Error(`update gift card: ${res.error.message}`);
+    return res.data === true;
   }
 
   async addPrizeImage(prizeId: string, image: PrizeImageInput) {

@@ -249,6 +249,28 @@ export interface SavePrizeOptions {
   images?: PrizeImageInput[];
 }
 
+/**
+ * What the Tremendous catalog sync changes on a gift card it already has (left out = unchanged).
+ * Never the publish switch, archive, points, amounts or place in the list.
+ */
+export interface CatalogGiftCardPatch {
+  name?: string;
+  brand?: string;
+  description?: string;
+  /** Any-amount cards only: a range Tremendous no longer sells is reset to one it does. */
+  amountMinCents?: number;
+  amountMaxCents?: number;
+  giftCardGroup?: string | null;
+  /** The catalog picture: replaces the URL picture `replaceId`, or (null) is added while the card has none. */
+  image?: { replaceId: string | null; url: string; alt: string };
+  /** Shows a card the sync hid again, in the same step as the rest (so never with an old range). */
+  showAgain?: true;
+  /** Hides it from the shop (stock_hidden): its product is gone from Tremendous, or its range can't be sold. */
+  hide?: true;
+  /** Only while the card still sells this product in this mode (an admin may have changed it since the plan). */
+  expect?: { productId: string; amountMode: "fixed" | "any" };
+}
+
 /** The database's cap on a gift-card amount (prize_denominations.value_cents): $1,000,000. */
 export const MAX_DENOMINATION_CENTS = 100_000_000;
 
@@ -537,6 +559,13 @@ export interface KudosStore {
    * PRIZE_ORDER_CHANGED_TEXT and nothing changes.
    */
   reorderPrizes(ids: readonly string[]): Promise<void>;
+  /**
+   * Tremendous catalog sync (service role, after the cron secret or assertSuperAdmin()): updates
+   * one gift card's catalog details, or hides it / shows it again, only while it is a gift card
+   * that isn't archived and (with `expect`) still sells the planned product (false = it was left
+   * alone). Never changes whether it's published, its points, amounts or order.
+   */
+  updateCatalogGiftCard(prizeId: string, patch: CatalogGiftCardPatch): Promise<boolean>;
   addPrizeImage(prizeId: string, image: PrizeImageInput): Promise<PrizeImage>;
   removePrizeImage(imageId: string): Promise<void>;
   /** Uploads to the kudos-prize-images Storage bucket (admins only). */
