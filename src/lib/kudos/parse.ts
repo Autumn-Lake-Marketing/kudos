@@ -26,12 +26,31 @@ const SEPARATOR_BEFORE_MENTION = /^(?:\s|,|&amp;|\band\b)*(?=<@)/i;
 const LEADING_PUNCTUATION = /^[\s:,\-–—]+/;
 // "+25", "+25 pts", "+25 points", ending at a space, comma, colon or the end ("+25%" is text).
 const POINTS = /^\s*\+(\d{1,6})(\s*(?:pts?|points?)\b)?(?=[\s,:;]|$)/i;
-// A super admin's: every digit, so a typo past the limit (`+1000000`) is refused, not message text.
-// The whole run of digits and commas ("+1,500"), ending at a space, a comma that isn't followed
-// by a digit ("+25, thanks"), a colon or the end. So "+100,000" is never read as 100 points, and a
-// badly placed comma ("+1,5000", "+15,00") is never read as its first part.
-const ANY_POINTS = /^\s*\+(\d+(?:,\d+)*)(\s*(?:pts?|points?)\b)?(?=[\s:;]|,(?!\d)|$)/i;
+// A super admin's: the whole run of digits and commas after "+" (so a typo past the limit,
+// `+1000000`, is refused rather than read as message text). One trailing comma is dropped when the
+// run ends in a single comma ("+25, thanks" is 25, "+1,500, great job" is 1,500); what's left must
+// be a whole number or correctly grouped thousands, or it's refused (NaN): "+1,,500", "+1,,",
+// "+,1500", "+1,5000", "+15,00" and "+1,500,,000" are never read as a smaller amount.
+const ANY_POINTS_RUN = /^\s*\+([\d,]+)/;
+const POINTS_WORD = /^\s*(?:pts?|points?)\b/i;
+const ENDS_POINTS = /^(?:[\s:;]|$)/;
 const WHOLE_OR_THOUSANDS = /^(?:\d+|\d{1,3}(?:,\d{3})+)$/;
+
+function readAnyPoints(rest: string): { amount: number; length: number; word: boolean } | null {
+  const m = ANY_POINTS_RUN.exec(rest);
+  if (!m) return null;
+  const run = m[1]!;
+  // A single trailing comma ends the number (it stays in the text, which drops it as punctuation).
+  const single = run.endsWith(",") && !run.endsWith(",,") && run.length > 1;
+  const digits = single ? run.slice(0, -1) : run;
+  let length = m[0].length - (single ? 1 : 0);
+  const word = POINTS_WORD.exec(rest.slice(length));
+  if (word) length += word[0].length;
+  // "+1500abc" is message text, as before; a single trailing comma already ended the number.
+  if (!word && !single && !ENDS_POINTS.test(rest.slice(length))) return null;
+  if (!WHOLE_OR_THOUSANDS.test(digits)) return { amount: Number.NaN, length, word: Boolean(word) };
+  return { amount: Number(digits.replace(/,/g, "")), length, word: Boolean(word) };
+}
 
 /**
  * A `+N` is points when it says so (`+30 pts`) or when N is one of the configured amounts
@@ -39,12 +58,18 @@ const WHOLE_OR_THOUSANDS = /^(?:\d+|\d{1,3}(?:,\d{3})+)$/;
  * For a super admin (`anyAmount`) every `+N` of 1 or more is points: they may give any amount.
  */
 function readPoints(rest: string, options: readonly number[], anyAmount: boolean): { amount: number; length: number } | null {
-  const m = (anyAmount ? ANY_POINTS : POINTS).exec(rest);
+  if (anyAmount) {
+    const read = readAnyPoints(rest);
+    if (!read) return null;
+    // A badly placed comma is NaN: refused with a reason, never read as a smaller amount.
+    if (Number.isNaN(read.amount)) return { amount: read.amount, length: read.length };
+    if (!read.word && !(read.amount > 0)) return null;
+    return { amount: read.amount, length: read.length };
+  }
+  const m = POINTS.exec(rest);
   if (!m) return null;
-  // A super admin's badly placed comma is NaN: refused with a reason, never read as a smaller amount.
-  if (anyAmount && !WHOLE_OR_THOUSANDS.test(m[1]!)) return { amount: Number.NaN, length: m[0].length };
-  const amount = Number(m[1]!.replace(/,/g, ""));
-  if (!m[2] && !(amount > 0 && (anyAmount || options.includes(amount)))) return null;
+  const amount = Number(m[1]!);
+  if (!m[2] && !(amount > 0 && options.includes(amount))) return null;
   return { amount, length: m[0].length };
 }
 const SUBCOMMANDS: Record<string, CommandKind> = { help: "help", "?": "help", balance: "balance", prizes: "prizes" };

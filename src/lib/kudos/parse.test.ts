@@ -147,3 +147,36 @@ describe("parseKudosCommand: +points", () => {
     expect(parseKudosCommand("<@U0ALICE> +25 <@U0ALICE> +50 <@U0BOB> thanks").pointsBySlackId).toEqual({ U0ALICE: 25, U0BOB: 0 });
   });
 });
+
+describe("a super admin's +N with commas (the +1,,500 fix)", () => {
+  const read = (text: string) => parseKudosCommand(`<@U0ALICE> ${text}`, [10, 25, 50], { anyAmount: true });
+
+  for (const bad of ["+1,,500", "+1,,", "+,1500", "+1,5000", "+15,00", "+1,500,,000"]) {
+    it(`refuses ${bad} (NaN), never a smaller amount`, () => {
+      expect(read(`${bad} thanks`).pointsBySlackId.U0ALICE).toBeNaN();
+      expect(read(bad).pointsBySlackId.U0ALICE).toBeNaN();
+    });
+  }
+
+  const good: [string, number, string][] = [
+    ["+1,500 thanks", 1500, "thanks"],
+    ["+1500 thanks", 1500, "thanks"],
+    ["+100,000 thanks", 100000, "thanks"],
+    ["+25, thanks", 25, "thanks"],
+    ["+1,500, great job", 1500, "great job"],
+    ["+1,500 pts", 1500, ""],
+    ["+1,500pts for the launch", 1500, "for the launch"],
+    ["+1,000,000 thanks", 1000000, "thanks"],
+  ];
+  for (const [text, amount, message] of good) {
+    it(`reads ${text} as ${amount}`, () => {
+      expect(read(text)).toMatchObject({ pointsBySlackId: { U0ALICE: amount }, message });
+    });
+  }
+
+  it("members and regular admins (presets) are unchanged", () => {
+    expect(parseKudosCommand("<@U0ALICE> +25, thanks").pointsBySlackId.U0ALICE).toBe(25);
+    expect(parseKudosCommand("<@U0ALICE> +1,,500 thanks")).toMatchObject({ pointsBySlackId: { U0ALICE: 0 }, message: "+1,,500 thanks" });
+    expect(parseKudosCommand("<@U0ALICE> +1,500 thanks")).toMatchObject({ pointsBySlackId: { U0ALICE: 0 }, message: "+1,500 thanks" });
+  });
+});
