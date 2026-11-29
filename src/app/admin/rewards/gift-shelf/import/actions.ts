@@ -147,7 +147,7 @@ export async function importGiftPhotosAction(formData: FormData): Promise<Import
   });
   for (const path of ["/admin/rewards/gift-shelf", `/admin/rewards/gift-shelf/${prize.id}`, "/admin/prizes", `/admin/prizes/${prize.id}`, "/rewards", `/rewards/${prize.id}`, "/prizes"]) revalidatePath(path);
   if (takenBack > 0) {
-    return { slug, status: "error", name: prize.name, photos: photos.length - takenBack, message: `Another photo was added at the same moment, so ${takenBack} of its photos weren't kept (${MAX_IMAGES_PER_PRIZE} max). Run it again with Replace ticked (that also removes the photo added meanwhile), or remove a photo first.` };
+    return { slug, status: "error", name: prize.name, photos: photos.length - takenBack, message: `Another photo was added at the same moment, so ${takenBack} of its photos weren't kept (${MAX_IMAGES_PER_PRIZE} max). Run it again with Replace ticked (that also removes the photo added meanwhile).` };
   }
   return { slug, status: "added", name: prize.name, photos: photos.length, message: `${photos.length} photo${photos.length === 1 ? "" : "s"} and the description added.` };
 }
