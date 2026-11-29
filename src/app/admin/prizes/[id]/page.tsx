@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm } from "@/components/ActionForm";
+import { PhotoUploader } from "@/components/admin/PhotoUploader";
 import { PrizeFields } from "@/components/admin/PrizeFields";
+import { SortablePhotoList } from "@/components/admin/SortablePhotoList";
 import { PrizeImage } from "@/components/shop/PrizeImage";
 import { requireAdminPage } from "@/lib/auth/guards";
 import { getUserStore } from "@/lib/data";
@@ -10,7 +12,9 @@ import { loadCatalog } from "@/lib/fulfillment/tremendous/catalog";
 import { catalogPrizeId } from "@/lib/fulfillment/tremendous/sync-plan";
 import { TYPE_LABELS } from "@/lib/points/catalogue";
 import { savedGiftCardProduct } from "@/lib/points/prize-form";
+import { isPlaceholderImage, MAX_IMAGES_PER_PRIZE, PHOTO_HINT_TEXT, realImages } from "@/lib/points/prize-photos";
 import { duplicatePrizeAction, refreshTremendousCatalogAction, removePrizeImageAction, savePrizeAction, setPrizeFlagsAction } from "../../points-actions";
+import { addPrizePhotoAction, movePrizeImageAction, reorderPrizeImagesAction, savePrizeImageAltAction } from "../photo-actions";
 
 export const dynamic = "force-dynamic";
 
@@ -36,6 +40,7 @@ export default async function EditPrizePage({
   const product = prize.type === "gift_card" ? savedGiftCardProduct(prize) : null;
   // (Archived cards are never touched by the sync.)
   const synced = product !== null && prize.id === catalogPrizeId(product) && !prize.isArchived;
+  const real = realImages(prize.images);
 
   return (
     <main>
@@ -59,7 +64,7 @@ export default async function EditPrizePage({
         )}
         <div className="toolbar-end">
           {prize.isPublished && !prize.isArchived && !prize.stockHidden ? (
-            <Link href={`/prizes/${prize.id}`} className="button ghost">
+            <Link href={`/rewards/${prize.id}`} className="button ghost">
               View in shop
             </Link>
           ) : null}
@@ -79,23 +84,70 @@ export default async function EditPrizePage({
         </p>
       ) : null}
 
-      {prize.images.length > 0 ? (
-        <section className="card">
-          <h2>Current photos</h2>
-          <ul className="photo-list">
-            {prize.images.map((img) => (
-              <li key={img.id}>
-                <PrizeImage src={urls.get(img.id)} alt={img.alt} type={prize.type} className="photo-thumb" />
-                <span className="muted small">{img.storagePath ? "Uploaded" : "Link"}</span>
-                <ActionForm action={removePrizeImageAction} submitLabel="Remove" variant="secondary" className="inline-action">
-                  <input type="hidden" name="imageId" value={img.id} />
-                  <input type="hidden" name="prizeId" value={prize.id} />
-                </ActionForm>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
+      <section className="card" id="photos">
+        <h2>
+          Photos <span className="muted small">{real.length} of {MAX_IMAGES_PER_PRIZE}</span>
+        </h2>
+        <p className="muted small">{PHOTO_HINT_TEXT} The first photo is the cover in Rewards.</p>
+        {prize.images.length > 0 ? (
+          <SortablePhotoList
+            save={reorderPrizeImagesAction.bind(null, prize.id)}
+            photos={prize.images.map((img, i) => ({
+              id: img.id,
+              label: `Photo ${i + 1}`,
+              content: (
+                <div className="photo-row-body">
+                  <PrizeImage src={urls.get(img.id)} alt={img.alt} type={prize.type} className="photo-thumb" />
+                  <div className="photo-row-fields">
+                    <p className="small">
+                      {i === 0 ? <span className="pill ok">Cover</span> : <span className="muted">Photo {i + 1}</span>}{" "}
+                      <span className="muted">· {isPlaceholderImage(img) ? "Placeholder (goes when you add a photo)" : img.storagePath ? "Uploaded" : "Link"}</span>
+                    </p>
+                    <ActionForm action={savePrizeImageAltAction} submitLabel="Save description" variant="secondary" className="inline-form photo-alt">
+                      <input type="hidden" name="prizeId" value={prize.id} />
+                      <input type="hidden" name="imageId" value={img.id} />
+                      <label className="field inline">
+                        <span>Photo description</span>
+                        <input name="alt" maxLength={200} defaultValue={img.alt} />
+                      </label>
+                    </ActionForm>
+                    <div className="row-actions">
+                      {i > 0 ? (
+                        <>
+                          <ActionForm action={movePrizeImageAction} submitLabel="Make cover" variant="secondary" className="inline-action">
+                            <input type="hidden" name="prizeId" value={prize.id} />
+                            <input type="hidden" name="imageId" value={img.id} />
+                            <input type="hidden" name="move" value="cover" />
+                          </ActionForm>
+                          <ActionForm action={movePrizeImageAction} submitLabel="Move up" variant="secondary" className="inline-action">
+                            <input type="hidden" name="prizeId" value={prize.id} />
+                            <input type="hidden" name="imageId" value={img.id} />
+                            <input type="hidden" name="move" value="up" />
+                          </ActionForm>
+                        </>
+                      ) : null}
+                      {i < prize.images.length - 1 ? (
+                        <ActionForm action={movePrizeImageAction} submitLabel="Move down" variant="secondary" className="inline-action">
+                          <input type="hidden" name="prizeId" value={prize.id} />
+                          <input type="hidden" name="imageId" value={img.id} />
+                          <input type="hidden" name="move" value="down" />
+                        </ActionForm>
+                      ) : null}
+                      <ActionForm action={removePrizeImageAction} submitLabel="Remove" variant="secondary" className="inline-action">
+                        <input type="hidden" name="imageId" value={img.id} />
+                        <input type="hidden" name="prizeId" value={prize.id} />
+                      </ActionForm>
+                    </div>
+                  </div>
+                </div>
+              ),
+            }))}
+          />
+        ) : (
+          <p className="muted small">No photos yet.</p>
+        )}
+        <PhotoUploader prizeId={prize.id} room={MAX_IMAGES_PER_PRIZE - real.length} upload={addPrizePhotoAction} />
+      </section>
 
       <section className="card">
         <ActionForm action={savePrizeAction} submitLabel="Save changes" className="prize-form">

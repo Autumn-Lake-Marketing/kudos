@@ -34,6 +34,11 @@ export function realImages<T extends Pick<PrizeImage, "storagePath" | "url">>(im
   return images.filter((i) => !isPlaceholderImage(i));
 }
 
+/** "3 of 6 photos" (a placeholder doesn't count). */
+export function photoCountText(images: readonly Pick<PrizeImage, "storagePath" | "url">[]): string {
+  return `${realImages(images).length} of ${MAX_IMAGES_PER_PRIZE} photos`;
+}
+
 /** Why `adding` more photos don't fit next to `images` (null = they fit). */
 export function photoCapProblem(images: readonly Pick<PrizeImage, "storagePath" | "url">[], adding: number): string | null {
   if (adding <= 0) return null;

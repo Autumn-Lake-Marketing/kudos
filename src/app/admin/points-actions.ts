@@ -203,9 +203,19 @@ async function anyAmountRange(
 
 export async function removePrizeImageAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
   await assertAdmin();
+  const prizeId = text(formData, "prizeId");
+  const imageId = text(formData, "imageId");
   try {
     const { store } = await getAdminDeps();
-    await store.removePrizeImage(text(formData, "imageId"));
+    const image = prizeId ? (await store.getPrize(prizeId))?.images.find((i) => i.id === imageId) : undefined;
+    if (prizeId) await store.removePrizeImages(prizeId, [imageId]);
+    else await store.removePrizeImage(imageId);
+    // Its file goes too, unless another prize (a copy) still shows it.
+    if (image?.storagePath) {
+      await store.removeUnusedPrizeImageObjects(prizeId, [image.storagePath]).catch((error: unknown) => {
+        console.error("photo file not removed", error instanceof Error ? error.message : error);
+      });
+    }
   } catch (error) {
     return { ok: false, message: `Couldn't remove: ${errorMessage(error)}` };
   }

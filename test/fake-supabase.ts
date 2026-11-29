@@ -202,9 +202,45 @@ class Query implements PromiseLike<FakeResult> {
   }
 }
 
+/** Storage calls: `db.storage.from(bucket).upload / remove / createSignedUrls`, recorded in `storageCalls`. */
+export interface StorageCall {
+  bucket: string;
+  action: "upload" | "remove" | "createSignedUrls";
+  paths: string[];
+  options?: unknown;
+}
+
 export class FakeSupabase {
   readonly tables = new Map<string, Row[]>();
   readonly calls: RecordedCall[] = [];
+  /** bucket → object path → content type. */
+  readonly objects = new Map<string, Map<string, string>>();
+  readonly storageCalls: StorageCall[] = [];
+  readonly storage = {
+    from: (bucket: string) => {
+      const objects = () => {
+        if (!this.objects.has(bucket)) this.objects.set(bucket, new Map());
+        return this.objects.get(bucket)!;
+      };
+      return {
+        upload: async (path: string, _data: Blob, options: { contentType?: string; upsert?: boolean } = {}) => {
+          this.storageCalls.push({ bucket, action: "upload", paths: [path], options });
+          if (objects().has(path) && !options.upsert) return { data: null, error: { message: "The resource already exists" } };
+          objects().set(path, options.contentType ?? "");
+          return { data: { path }, error: null };
+        },
+        remove: async (paths: string[]) => {
+          this.storageCalls.push({ bucket, action: "remove", paths: [...paths] });
+          for (const path of paths) objects().delete(path);
+          return { data: paths.map((name) => ({ name })), error: null };
+        },
+        createSignedUrls: async (paths: string[], expiresIn: number) => {
+          this.storageCalls.push({ bucket, action: "createSignedUrls", paths: [...paths], options: { expiresIn } });
+          return { data: paths.map((path) => ({ path, signedUrl: objects().has(path) ? `https://storage.example.com/signed/${path}` : null })), error: null };
+        },
+      };
+    },
+  };
   /** RPC name → handler; returns the `data` of the response, or throws { message, code }. */
   readonly rpcs = new Map<string, (args: Record<string, unknown>) => unknown>();
   counter = 0;
