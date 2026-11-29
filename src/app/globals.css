@@ -3043,3 +3043,13 @@ th {
 .prize-highlights li {
   margin: 0.2rem 0;
 }
+
+/* Rewards: "Group by brand" sections */
+.brand-section {
+  margin-top: 1.5rem;
+}
+
+.brand-heading {
+  font-size: 1.15rem;
+  margin: 0 0 0.75rem;
+}
