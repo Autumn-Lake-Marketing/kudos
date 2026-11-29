@@ -3053,3 +3053,13 @@ th {
   font-size: 1.15rem;
   margin: 0 0 0.75rem;
 }
+
+/* Gift photo import */
+.gift-import .inline-form {
+  flex-wrap: wrap;
+  align-items: end;
+}
+
+.import-table td {
+  vertical-align: top;
+}

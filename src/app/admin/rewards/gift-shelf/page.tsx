@@ -60,6 +60,11 @@ export default async function GiftShelfPage({ searchParams }: { searchParams: Pr
       <div className="toolbar">
         <h1>Gift shelf</h1>
         <div className="toolbar-end">
+          {superAdmin ? (
+            <Link className="button secondary" href="/admin/rewards/gift-shelf/import">
+              Import photos
+            </Link>
+          ) : null}
           <Link className="button secondary" href="/admin/prizes/new">
             Add a gift
           </Link>
