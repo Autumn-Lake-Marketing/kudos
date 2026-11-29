@@ -2926,8 +2926,12 @@ th {
   margin: 0;
 }
 
-.photo-alt input {
-  min-width: min(20rem, 100%);
+.inline-form.photo-alt .field input {
+  width: min(18rem, 100%);
+}
+
+.inline-form.photo-alt .field {
+  flex-wrap: wrap;
 }
 
 .photo-uploader {

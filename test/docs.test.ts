@@ -86,6 +86,19 @@ describe("vercel.json crons", () => {
     expect(config.git?.deploymentEnabled?.["feat/kudos-tremendous-catalog"]).toBe(false);
   });
 
+  it("the gift photos build is documented for staging: no migrations, the import, the licensing note, screenshots", () => {
+    const readme = read("README.md");
+    expect(readme).toContain("## Gift photos, product pages and Rewards sort");
+    expect(readme).toContain("## Turning on gift photos for staging (Avi)");
+    expect(readme).toContain("**No database migrations, no new environment variables**");
+    expect(readme).toContain("**30 gifts and 118 photos**");
+    expect(readme).toContain("### Photo licensing");
+    for (const shot of ["import-check-folder", "import-done", "admin-gallery", "product-page-desktop", "product-page-mobile", "rewards-sort-group"]) {
+      expect(existsSync(path.join(root, "docs", "screenshots", "gift-pages", `${shot}.png`)), shot).toBe(true);
+    }
+    expect(read("CLAUDE.md")).toContain("MAX_IMAGES_PER_PRIZE");
+  });
+
   it("the gift photos and product pages branch never deploys on its own either", () => {
     const config = JSON.parse(read("vercel.json")) as { git?: { deploymentEnabled?: Record<string, boolean> } };
     expect(config.git?.deploymentEnabled?.["feat/kudos-gift-pages"]).toBe(false);

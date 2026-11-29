@@ -250,6 +250,23 @@ lists, nothing from its "Out of scope".
   card without `NEXT_PUBLIC_SITE_URL` or when Slack refuses the image.
 - Slack App Home: `app_home_opened` → `publishHome()` (`src/lib/slack/home.ts`, Block Kit surface
   "home"); "Give Kudos to All" is a channel shout-out, not a kudos.
+- Gift photos: `prize_images` in the private `kudos-prize-images` bucket, at most
+  `MAX_IMAGES_PER_PRIZE` (6) real photos (the `/prize-placeholders/…` seed row doesn't count and is
+  removed by the first real photo, `dropPlaceholderPhotos()`); rules in `src/lib/points/prize-photos.ts`
+  (type sniffed from the bytes, `MAX_UPLOAD_BYTES_PER_REQUEST` per request under the 4 MB
+  `serverActions.bodySizeLimit`). Gallery writes (`src/app/admin/prizes/photo-actions.ts`,
+  `assertAdmin()`, the admin's RLS store): one photo per request, `reorderPrizeImages()` only with
+  exactly that prize's ids, alt per photo. The import (`/admin/rewards/gift-shelf/import`,
+  `assertSuperAdmin()`, one gift per request, `src/lib/premium/photo-import.ts`) matches
+  `prize_sourcing.seed_key`, premium gifts only, skips gifts with uploaded photos unless Replace.
+  Photos are never committed.
+- Product page: `/rewards/[id]` (`PrizeDetailView`; `/prizes/[id]` is a 308 to it; checkout stays at
+  `/prizes/[id]/checkout`). Reads only `prizes` / `prize_images`. Descriptions are plain text
+  (`parseDescription()` / `formatDescription()` in `src/lib/points/description.ts`: blank-line
+  paragraphs, `- ` highlights, 2000 chars). Rewards `?sort=` (`parseShopSort()`, `sortPrizes()`)
+  and `?view=brand` (`groupByBrand()`), carried by `shopHref()` in `catalogue.ts`.
+- The starter shelf's `description` is the member copy; `seed_description` is what the applied seed
+  migration was generated with (`renderPremiumShelfSql()` uses it, so the file never changes).
 - Navigation: the left sidebar (`Header` → `Sidebar`), items in `src/lib/nav/sidebar.ts`
   (`memberNav()`, `adminNav(access)`; `superOnly` items for owners / super admins only). Keep old
   URLs working (`/prizes`, `/redemptions` render the shared views).
