@@ -33,7 +33,7 @@ export default async function CheckoutPage({
   const range = amountRange(prize);
   const option = range ? null : findOption(prize, optionId);
   // Missing or stale option: back to the detail page to pick one.
-  if (!range && !option) redirect(`/prizes/${prize.id}`);
+  if (!range && !option) redirect(`/rewards/${prize.id}`);
   const questions = questionsOf(prize);
 
   const [urls, own, mine] = await Promise.all([
@@ -55,8 +55,8 @@ export default async function CheckoutPage({
       <Header email={user.email} isAdmin={isAdmin} points={config} />
       <main className="page">
         <nav className="breadcrumb" aria-label="Breadcrumb">
-          <Link href="/prizes">Prizes</Link> <span aria-hidden="true">/</span>{" "}
-          <Link href={`/prizes/${prize.id}${option?.id ? `?option=${option.id}` : ""}`}>{prize.name}</Link> <span aria-hidden="true">/</span>{" "}
+          <Link href="/rewards">Rewards</Link> <span aria-hidden="true">/</span>{" "}
+          <Link href={`/rewards/${prize.id}${option?.id ? `?option=${option.id}` : ""}`}>{prize.name}</Link> <span aria-hidden="true">/</span>{" "}
           Checkout
         </nav>
         <h1>Checkout</h1>

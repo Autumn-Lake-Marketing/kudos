@@ -41,7 +41,7 @@ vi.mock("next/navigation", () => ({
 
 const { requestRedemptionAction } = await import("@/app/prizes/actions");
 const { default: PrizesPage } = await import("@/app/prizes/page");
-const { default: PrizePage } = await import("@/app/prizes/[id]/page");
+const { default: PrizePage } = await import("@/app/rewards/[id]/page");
 const { default: CheckoutPage } = await import("@/app/prizes/[id]/checkout/page");
 const { default: GiftShelfPage } = await import("@/app/admin/rewards/gift-shelf/page");
 const { default: GiftPage } = await import("@/app/admin/rewards/gift-shelf/[id]/page");

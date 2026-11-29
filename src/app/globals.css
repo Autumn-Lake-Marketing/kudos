@@ -2952,3 +2952,94 @@ th {
     grid-template-columns: 1fr;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Gift photos: the member product page (/rewards/[id])
+   --------------------------------------------------------------------------- */
+.gallery-main {
+  position: relative;
+}
+
+/* Product photos sit on white and are shown whole, not cropped. */
+.gallery-main .prize-image:not(.placeholder) {
+  object-fit: contain;
+  background: #ffffff;
+}
+
+.gallery-arrow {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 999px;
+  background: var(--surface-raised);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+  font-size: 1.6rem;
+  line-height: 1;
+  text-decoration: none;
+}
+
+.gallery-arrow.prev {
+  left: 0.6rem;
+}
+
+.gallery-arrow.next {
+  right: 0.6rem;
+}
+
+.gallery-arrow:focus-visible,
+.thumb:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.gallery-count {
+  position: absolute;
+  right: 0.6rem;
+  bottom: 0.6rem;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+}
+
+.gallery-thumbs {
+  flex-wrap: wrap;
+}
+
+.gallery-thumbs .prize-image:not(.placeholder) {
+  object-fit: contain;
+  background: #ffffff;
+}
+
+.prize-price-block {
+  margin: 0.4rem 0 0.8rem;
+}
+
+.prize-price-block p {
+  margin: 0 0 0.25rem;
+}
+
+.sale-ends {
+  color: var(--critical);
+  font-weight: 600;
+}
+
+.prize-description p {
+  margin: 0 0 0.75rem;
+}
+
+.prize-highlights {
+  margin: 0 0 1rem;
+  padding-left: 1.2rem;
+  color: var(--ink);
+}
+
+.prize-highlights li {
+  margin: 0.2rem 0;
+}

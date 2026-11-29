@@ -150,7 +150,7 @@ export async function ShopView({ searchParams, basePath }: { searchParams: Promi
               const short = cost - available;
               return (
                 <li key={p.id}>
-                  <Link href={`/prizes/${p.id}`} className={inStock ? "prize-card" : "prize-card sold-out"}>
+                  <Link href={`/rewards/${p.id}`} className={inStock ? "prize-card" : "prize-card sold-out"}>
                     <div className="prize-card-media">
                       <PrizeImage src={urls.get(p.images[0]?.id ?? "")} alt={p.images[0]?.alt ?? ""} type={p.type} />
                       <span className="prize-tag">{CATEGORY_LABELS[p.category]}</span>
