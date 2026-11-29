@@ -10,7 +10,7 @@ type Planned = { item: ImportItem; files: File[] };
 const STATUS_LABELS: Record<ImportResult["status"], string> = { ready: "Ready", added: "Added", skipped: "Skipped", error: "Error" };
 
 /** A listed gift's own files, checked in the browser first (the server checks them again). */
-async function planItem(item: ImportItem, byPath: Map<string, File>): Promise<Planned | ImportResult> {
+export async function planItem(item: ImportItem, byPath: Map<string, File>): Promise<Planned | ImportResult> {
   const files: File[] = [];
   for (const path of item.images) {
     const file = byPath.get(path);

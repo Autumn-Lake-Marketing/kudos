@@ -11,8 +11,9 @@ export function GalleryKeys() {
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.defaultPrevented) return;
-      const target = event.target as HTMLElement | null;
-      if (target?.closest("input, textarea, select, [contenteditable='true']")) return;
+      // The target can be the window or the document (not an element) when nothing is focused.
+      const target = event.target;
+      if (target instanceof Element && target.closest("input, textarea, select, button, [contenteditable='true']")) return;
       const which = event.key === "ArrowLeft" ? "prev" : event.key === "ArrowRight" ? "next" : null;
       if (!which) return;
       const link = document.querySelector<HTMLAnchorElement>(`a[data-gallery="${which}"]`);
