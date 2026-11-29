@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { MAX_IMAGE_BYTES } from "@/lib/points/prize-form";
 import { MAX_UPLOAD_BYTES_PER_REQUEST, sniffImageType } from "@/lib/points/prize-photos";
 import { checkImportPath, IMPORT_MANIFEST, IMPORT_TYPES, parseImportManifest, pathInFolder, type ImportItem, type ImportResult } from "@/lib/premium/photo-import";
@@ -48,8 +48,12 @@ export function GiftPhotoImport({
   const [replace, setReplace] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [checked, setChecked] = useState(false);
+  // Only the latest folder read may set the plan (an earlier, slower read is dropped).
+  const reading = useRef(0);
 
   async function readFolder(list: FileList | null) {
+    const mine = ++reading.current;
+    const stale = () => mine !== reading.current;
     setError(null);
     setResults([]);
     setLocal([]);
@@ -63,8 +67,10 @@ export function GiftPhotoImport({
     try {
       json = JSON.parse(await manifest.text());
     } catch {
-      return setError(`${IMPORT_MANIFEST} isn't valid JSON.`);
+      if (!stale()) setError(`${IMPORT_MANIFEST} isn't valid JSON.`);
+      return;
     }
+    if (stale()) return;
     const parsed = parseImportManifest(json);
     if ("error" in parsed) return setError(parsed.error);
     const ok: Planned[] = [];
@@ -74,6 +80,7 @@ export function GiftPhotoImport({
       if ("status" in plan) out.push(plan);
       else ok.push(plan);
     }
+    if (stale()) return;
     setPlanned(ok);
     setLocal(out);
   }

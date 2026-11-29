@@ -222,3 +222,16 @@ describe("old /prizes/[id] links", () => {
     await expect(old(JBL, { option: "denom-1", image: "2", other: "dropped" })).rejects.toThrow(`PERMANENT_REDIRECT:/rewards/${JBL}?option=denom-1&image=2`);
   });
 });
+
+describe("review round 3 fixes (product page)", () => {
+  it("a sold-out reward says Out of stock, never \"0 more points to go\", even when they have enough points (Neon F1)", async () => {
+    const maya = ctx.store.people.find((p) => p.email === MAYA.email)!;
+    await ctx.store.adjustPoints({ personId: maya.id, amount: 5000, reason: "Test balance", actor: "test@example.com" });
+    const sold = await ctx.store.savePrize(null, { type: "custom", category: "experiences", name: "Sold-out lunch", description: "", brand: null, pointCost: 10, stock: 0, isPublished: true, denominations: [], variants: [] });
+    const html = await page(sold.id);
+    expect(html).toContain('<span class="pill warn">Out of stock</span>');
+    expect(html).not.toContain("more points to go");
+    expect(html).not.toContain("You can redeem this");
+    expect(html).toMatch(/<button type="submit" class="button primary wide" disabled="">Redeem<\/button>/);
+  });
+});

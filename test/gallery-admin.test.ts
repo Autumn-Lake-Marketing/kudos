@@ -423,3 +423,17 @@ describe("review round 1 fixes", () => {
     expect(gift().description.endsWith("🎁")).toBe(true);
   });
 });
+
+describe("review round 3 fixes", () => {
+  it("re-saving the edit form with the same image link (still in the field) adds nothing, even at 6 photos (Grok F1)", async () => {
+    const link = "https://images.example.com/front.png";
+    const save = (name: string) => savePrizeAction(null, form({ id: GIFT, type: "premium_gift", name, pointCost: "100", isPublished: "on", imageUrl: link }));
+    expect(await save("JBL Charge 6")).toMatchObject({ ok: true });
+    await withPhotos(5);
+    expect(gift().images).toHaveLength(6);
+    expect(await save("JBL Charge 6 (renamed)")).toMatchObject({ ok: true });
+    expect(gift().name).toBe("JBL Charge 6 (renamed)");
+    expect(gift().images).toHaveLength(6);
+    expect(gift().images.filter((i) => i.url === link)).toHaveLength(1);
+  });
+});

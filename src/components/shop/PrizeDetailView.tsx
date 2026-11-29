@@ -63,8 +63,9 @@ export async function PrizeDetailView({
   const claim = range && me ? maxClaim(range, available, config.dollarsPerPoint) : null;
   const preselected = first(query.option);
   const canAfford = (cost: number) => cost <= available;
+  const inStock = options.some((o) => o.stock === null || o.stock > 0);
   const anyAffordable = options.some((o) => (o.stock === null || o.stock > 0) && canAfford(o.pointCost));
-  const cheapest = minCost(prize, config.dollarsPerPoint) ?? 0;
+  const cheapest = minCost(prize, config.dollarsPerPoint, now) ?? 0;
   const sale = isSaleActive(prize, now);
   const rate = rateRuleText(config.dollarsPerPoint);
 
@@ -216,6 +217,10 @@ export async function PrizeDetailView({
 
               {!me ? (
                 <p className="muted small">Your sign-in isn&apos;t linked to a teammate, so you can&apos;t redeem.</p>
+              ) : !inStock ? (
+                <p className="prize-status small">
+                  <span className="pill warn">Out of stock</span>
+                </p>
               ) : !anyAffordable ? (
                 <p className="prize-status small">
                   <span className="muted">

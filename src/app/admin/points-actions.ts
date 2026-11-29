@@ -97,6 +97,8 @@ export async function savePrizeAction(_prev: ActionResult, formData: FormData): 
   const id = text(formData, "id") || null;
   const existing = id ? await (await getAdminDeps()).store.getPrize(id) : null;
   if (id && !existing) return { ok: false, message: "That prize doesn't exist anymore." };
+  // A link the prize already shows (e.g. the edit form sent it again with another change) isn't added twice.
+  if (imageUrl.url && existing?.images.some((i) => !i.storagePath && i.url === imageUrl.url)) imageUrl.url = null;
   // At most MAX_IMAGES_PER_PRIZE photos in all (a seed placeholder doesn't count: it goes).
   const adding = files.length + (imageUrl.url ? 1 : 0);
   const cap = photoCapProblem(existing?.images ?? [], adding);
