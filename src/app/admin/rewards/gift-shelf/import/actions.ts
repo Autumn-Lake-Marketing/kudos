@@ -7,7 +7,7 @@ import { getAdminDeps } from "@/lib/data";
 import type { KudosStore } from "@/lib/data/store";
 import type { Prize } from "@/lib/domain/types";
 import { formatDescription } from "@/lib/points/description";
-import { keepPhotoCap } from "@/lib/points/gallery";
+import { keepPhotoCap, putPhotosFirst } from "@/lib/points/gallery";
 import { checkImageUpload, isPlaceholderImage, MAX_IMAGES_PER_PRIZE, MAX_UPLOAD_BYTES_PER_REQUEST } from "@/lib/points/prize-photos";
 import { checkImportItem, checkImportPath, IMPORT_TYPES, importAlt, importObjectPath, isImportSlug, type ImportResult } from "@/lib/premium/photo-import";
 
@@ -96,7 +96,10 @@ export async function importGiftPhotosAction(formData: FormData): Promise<Import
   }
 
   const { store } = await getAdminDeps();
-  const found = findGift(await loadShelf(store), slug);
+  // Just this gift's shelf entry and prize (Check folder reads the whole shelf once).
+  const sourcing = (await store.listPrizeSourcing()).find((s) => s.seedKey === slug);
+  const one = sourcing ? await store.getPrize(sourcing.prizeId) : null;
+  const found = findGift({ byKey: new Map(sourcing ? [[slug, sourcing.prizeId]] : []), byId: new Map(one ? [[one.id, one]] : []) }, slug);
   if ("status" in found) return found;
   const { prize } = found;
   if (hasStoredPhotos(prize) && !replace) {
@@ -108,6 +111,7 @@ export async function importGiftPhotosAction(formData: FormData): Promise<Import
     return { slug, status: "error", name: prize.name, message: `It would have more than ${MAX_IMAGES_PER_PRIZE} photos; remove its other photos first.` };
   }
   let cleanup: string[] = [];
+  let takenBack = 0;
   try {
     const planned = photos.map((p) => importObjectPath(prize.id, found.seedKey, p.number, p.ext));
     // A name some prize_images row still uses (this gift's old photo, or a copy's) is never
@@ -125,11 +129,12 @@ export async function importGiftPhotosAction(formData: FormData): Promise<Import
       paths.map((storagePath, n) => ({ storagePath, url: null, alt: importAlt(prize.name, n + 1) })),
     );
     await store.removePrizeImages(prize.id, old.map((i) => i.id));
-    // The imported photos first (01 is the cover), then anything it kept.
-    await store.reorderPrizeImages(prize.id, [...added.map((i) => i.id), ...kept.map((i) => i.id)]);
-    if ((await keepPhotoCap(store, prize.id, added.map((i) => i.id))) > 0) {
-      return { slug, status: "error", name: prize.name, message: `Another photo was added at the same moment, so it would have more than ${MAX_IMAGES_PER_PRIZE}. Run it again with Replace ticked.` };
-    }
+    // Another photo added at the same moment may push it over the cap: this import's own photos
+    // past it are taken back right away (and reported), before anything else.
+    takenBack = await keepPhotoCap(store, prize.id, added.map((i) => i.id));
+    // The imported photos first (01 is the cover), then anything else it has. Best effort: a
+    // gallery that changed meanwhile keeps its order.
+    await putPhotosFirst(store, prize.id, added.map((i) => i.id));
     await store.setPrizeDescription(prize.id, formatDescription(item.description, item.highlights));
     cleanup = old.map((i) => i.storagePath).filter((p): p is string => Boolean(p) && !paths.includes(p!));
   } catch (error) {
@@ -141,5 +146,8 @@ export async function importGiftPhotosAction(formData: FormData): Promise<Import
     console.error("old photo files not removed", slug, error instanceof Error ? error.message : error);
   });
   for (const path of ["/admin/rewards/gift-shelf", `/admin/rewards/gift-shelf/${prize.id}`, "/admin/prizes", `/admin/prizes/${prize.id}`, "/rewards", `/rewards/${prize.id}`, "/prizes"]) revalidatePath(path);
+  if (takenBack > 0) {
+    return { slug, status: "error", name: prize.name, photos: photos.length - takenBack, message: `Another photo was added at the same moment, so ${takenBack} of its photos weren't kept (${MAX_IMAGES_PER_PRIZE} max). Run it again with Replace ticked.` };
+  }
   return { slug, status: "added", name: prize.name, photos: photos.length, message: `${photos.length} photo${photos.length === 1 ? "" : "s"} and the description added.` };
 }

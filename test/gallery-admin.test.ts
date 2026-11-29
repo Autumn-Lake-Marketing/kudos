@@ -339,24 +339,63 @@ describe("SupabaseStore gallery writes (fake client)", () => {
 });
 
 describe("review round 1 fixes", () => {
-  it("two uploads at the same moment with 5 photos: one is kept, the other refused, never 7 (Codex F2)", async () => {
+  it("two uploads at the same moment with 5 photos: never 7; each refused one is told why, and what's kept matches what was said (Codex F2)", async () => {
     await withPhotos(5);
     const results = await Promise.all([addPhoto(GIFT, png("a.png")), addPhoto(GIFT, png("b.png"))]);
-    expect(results.filter((r) => r?.ok)).toHaveLength(1);
-    expect(results.filter((r) => !r?.ok)).toEqual([{ ok: false, message: PHOTO_CAP_TEXT }]);
+    expect(results.filter((r) => r?.ok).length).toBeLessThanOrEqual(1);
+    for (const r of results.filter((x) => !x?.ok)) expect(r!.message).toMatch(/^A gift holds up to 6 photos\. Remove one first\. \(Another photo may have been added/);
+    expect(gift().images).toHaveLength(5 + results.filter((r) => r?.ok).length);
+    expect(gift().images.length).toBeLessThanOrEqual(6);
+    // Trying again fills the last place.
+    if (gift().images.length === 5) expect(await addPhoto(GIFT, png("c.png"))).toMatchObject({ ok: true });
     expect(gift().images).toHaveLength(6);
   });
 
-  it("keepPhotoCap takes back only this request's photos past the sixth, row and file", async () => {
+  it("keepPhotoCap goes by count: over 6, this request's own photos go (row and file), wherever they sort; never another's", async () => {
     const { keepPhotoCap } = await import("@/lib/points/gallery");
     await withPhotos(6);
     await ctx.store.uploadPrizeImage(`prizes/${GIFT}/extra.png`, png(), "image/png");
     const [extra] = await ctx.store.addPrizeImages(GIFT, [{ storagePath: `prizes/${GIFT}/extra.png`, url: null, alt: "" }]);
-    expect(await keepPhotoCap(ctx.store, GIFT, [gift().images[0]!.id])).toBe(0);
+    // Someone else's request: nothing of theirs to take back.
+    expect(await keepPhotoCap(ctx.store, GIFT, ["not-a-photo-here"])).toBe(0);
     expect(gift().images).toHaveLength(7);
     expect(await keepPhotoCap(ctx.store, GIFT, [extra!.id])).toBe(1);
     expect(gift().images).toHaveLength(6);
     expect(ctx.store.uploads.has(`prizes/${GIFT}/extra.png`)).toBe(false);
+    // At 6 or fewer nothing is taken back.
+    expect(await keepPhotoCap(ctx.store, GIFT, [gift().images[0]!.id])).toBe(0);
+  });
+
+  it("the Postgres race: both inserts get place 5 and the later one sorts first; it still never stays at 7 (round 2: Codex F2, Opus F1, Neon F3)", async () => {
+    const { keepPhotoCap } = await import("@/lib/points/gallery");
+    await withPhotos(5);
+    const row = (id: string) => ({ id, prizeId: GIFT, storagePath: `prizes/${GIFT}/${id}.png`, url: null, alt: "", sortOrder: 5 });
+    const g = ctx.store.prizes.find((p) => p.id === GIFT)!;
+    // A inserts (id sorts last) and checks: 6, fine.
+    g.images.push(row("zzzz-a"));
+    expect(await keepPhotoCap(ctx.store, GIFT, ["zzzz-a"])).toBe(0);
+    // B inserts with the same place and an id that sorts first, then checks: 7, so B's goes.
+    g.images.push(row("0000-b"));
+    expect(await keepPhotoCap(ctx.store, GIFT, ["0000-b"])).toBe(1);
+    expect(gift().images.map((i) => i.id)).toContain("zzzz-a");
+    expect(gift().images.map((i) => i.id)).not.toContain("0000-b");
+    expect(gift().images).toHaveLength(6);
+  });
+
+  it("the prize form never takes back a photo another admin added during its save (round 2: Opus F2, Neon F2, Grok F2)", async () => {
+    await withPhotos(5);
+    const realSave = ctx.store.savePrize.bind(ctx.store);
+    let theirs = "";
+    vi.spyOn(ctx.store, "savePrize").mockImplementationOnce(async (...args) => {
+      // Another admin's gallery upload lands while this form is saving.
+      theirs = (await ctx.store.addPrizeImages(GIFT, [{ storagePath: `prizes/${GIFT}/theirs.png`, url: null, alt: "Theirs" }]))[0]!.id;
+      return realSave(...args);
+    });
+    const result = await savePrizeAction(null, form({ id: GIFT, type: "premium_gift", name: gift().name, pointCost: "100", isPublished: "on", images: png("mine.png") }));
+    expect(result).toEqual({ ok: false, message: "Saved, but A gift holds up to 6 photos. One new photo wasn't added." });
+    expect(gift().images.map((i) => i.id)).toContain(theirs);
+    expect(gift().images).toHaveLength(6);
+    vi.restoreAllMocks();
   });
 
   it("Remove numbers the rest 0..n-1, so a photo added after never shares a place (Opus F1)", async () => {

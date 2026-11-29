@@ -286,6 +286,40 @@ describe("review round 1 fixes (import)", () => {
     vi.restoreAllMocks();
   });
 
+  it("a photo added at the same moment as an import: the import's own extra photos go, the other one stays, the description is still written (round 2: Codex F2, Neon F1, Grok F1)", async () => {
+    // The gift already has 3 photos (a hand upload), and the import brings 3 more without Replace? No:
+    // with Replace the old ones go, so make the gallery hold a kept link photo plus the import.
+    const g = ctx.store.prizes.find((p) => p.id === gift(GO).id)!;
+    g.images = [];
+    await ctx.store.addPrizeImages(g.id, [{ storagePath: null, url: "https://images.example.com/kept.png", alt: "Kept link" }]);
+    const realAdd = ctx.store.addPrizeImages.bind(ctx.store);
+    vi.spyOn(ctx.store, "addPrizeImages").mockImplementationOnce(async (...args) => {
+      const out = await realAdd(...args);
+      // Two photos from a gallery upload arrive right after the import's insert.
+      await realAdd(g.id, [
+        { storagePath: `prizes/${g.id}/other-1.png`, url: null, alt: "Other 1" },
+        { storagePath: `prizes/${g.id}/other-2.png`, url: null, alt: "Other 2" },
+      ]);
+      return out;
+    });
+    const five = ["01", "02", "03", "04", "05"].map((n) => jpeg(`${n}.jpg`, 10 * KB));
+    const result = await importGiftPhotosAction(giftForm(GO, five));
+    expect(result).toMatchObject({ status: "error", photos: 3, message: expect.stringMatching(/2 of its photos weren't kept/) });
+    const now = gift(GO).images;
+    expect(now).toHaveLength(6);
+    expect(now.map((i) => i.alt)).toEqual(expect.arrayContaining(["Kept link", "Other 1", "Other 2"]));
+    expect(now[0]!.alt).toBe("JBL Go 4, photo 1");
+    expect(gift(GO).description).toContain("- Waterproof");
+    vi.restoreAllMocks();
+  });
+
+  it("one gift's import reads only its own shelf entry, not every prize (round 2: Neon F4)", async () => {
+    const list = vi.spyOn(ctx.store, "listPrizes");
+    expect(await importGiftPhotosAction(giftForm(GO, three()))).toMatchObject({ status: "added" });
+    expect(list).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+
   it("Check folder reads the shelf once, however many gifts (Neon F5)", async () => {
     const sourcing = vi.spyOn(ctx.store, "listPrizeSourcing");
     const getPrize = vi.spyOn(ctx.store, "getPrize");

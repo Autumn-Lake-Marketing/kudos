@@ -147,11 +147,15 @@ export async function savePrizeAction(_prev: ActionResult, formData: FormData): 
     const writer = await getPointsWriter();
     const saved = await writer.savePrize(id, parsed.input, { newId: prizeId, images });
     if (images.length > 0 && existing) {
+      // Photos added at the same moment elsewhere may have filled the gallery: only this save's
+      // own rows (its fresh Storage paths, and one new row for its link) can be taken back.
+      const before = new Set(existing.images.map((i) => i.id));
+      const uploaded = new Set(images.map((i) => i.storagePath).filter(Boolean));
+      const ours = saved.images.filter((i) => i.storagePath && uploaded.has(i.storagePath)).map((i) => i.id);
+      const link = imageUrl.url ? saved.images.find((i) => !before.has(i.id) && !i.storagePath && i.url === imageUrl.url) : undefined;
+      capped = await keepPhotoCap(store, prizeId, link ? [...ours, link.id] : ours);
       // The first real photo replaces a gift's generic placeholder.
       await dropPlaceholderPhotos(store, prizeId);
-      // Photos added at the same moment elsewhere may have filled the gallery.
-      const before = new Set(existing.images.map((i) => i.id));
-      capped = await keepPhotoCap(store, prizeId, saved.images.filter((i) => !before.has(i.id)).map((i) => i.id));
     }
   } catch (error) {
     return { ok: false, message: `Couldn't save: ${errorMessage(error)}` };

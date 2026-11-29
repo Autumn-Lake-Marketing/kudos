@@ -49,12 +49,12 @@ export async function addPrizePhotoAction(_prev: ActionResult, formData: FormDat
     const path = imagePath(prizeId, checked.contentType, randomUUID());
     await store.uploadPrizeImage(path, photo, checked.contentType);
     const added = await store.addPrizeImages(prizeId, [{ storagePath: path, url: null, alt: cleanAlt(text(formData, "alt")) || prize.name }]);
-    await dropPlaceholderPhotos(store, prizeId);
     // Another upload at the same moment may have taken the last place.
     if ((await keepPhotoCap(store, prizeId, added.map((i) => i.id))) > 0) {
       revalidateGallery(prizeId);
-      return { ok: false, message: PHOTO_CAP_TEXT };
+      return { ok: false, message: `${PHOTO_CAP_TEXT} (Another photo may have been added at the same moment: reload and try again.)` };
     }
+    await dropPlaceholderPhotos(store, prizeId);
   } catch (error) {
     return failure(error, "add the photo");
   }

@@ -124,16 +124,19 @@ export function GiftPhotoImport({
       <div className="inline-form">
         <label className="field inline">
           <span>Folder</span>
-          <input type="file" multiple {...{ webkitdirectory: "", directory: "" }} onChange={(e) => void readFolder(e.currentTarget.files)} />
+          <input type="file" multiple disabled={busy !== null} {...{ webkitdirectory: "", directory: "" }} onChange={(e) => void readFolder(e.currentTarget.files)} />
         </label>
         <label className="check">
           <input
             type="checkbox"
             checked={replace}
+            // Not while a check or import runs (its answer is for the setting it started with).
+            disabled={busy !== null}
             onChange={(e) => {
               setReplace(e.currentTarget.checked);
               // What Check folder said no longer holds: check again before importing.
               setChecked(false);
+              setResults([]);
             }}
           />{" "}
           Replace existing photos
