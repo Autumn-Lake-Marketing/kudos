@@ -21,6 +21,12 @@ const nextConfig: NextConfig = {
   devIndicators: false,
   // The card picture route reads the built-in card art from public/kudos-types (no HTTP fetch).
   outputFileTracingIncludes: { "/api/cards/[token]": ["./public/kudos-types/*.svg"] },
+  experimental: {
+    // Server actions accept 1 MB by default, too little for a photo upload (2 MB each). 4 MB stays
+    // under Vercel's ~4.5 MB request cap; the forms send at most MAX_UPLOAD_BYTES_PER_REQUEST of
+    // photos at once (src/lib/points/prize-photos.ts), one gift at a time for the import.
+    serverActions: { bodySizeLimit: "4mb" },
+  },
   async headers() {
     return [{ source: "/:path*", headers: SECURITY_HEADERS }];
   },

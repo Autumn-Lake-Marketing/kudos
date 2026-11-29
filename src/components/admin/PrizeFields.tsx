@@ -6,7 +6,9 @@ import type { CatalogResult } from "@/lib/fulfillment/tremendous/catalog";
 import { isGiftCardProduct } from "@/lib/fulfillment/tremendous/catalog-items";
 import { MAX_QUESTIONS } from "@/lib/points/amounts";
 import { CATEGORY_LABELS, categoryForType, CUSTOM_CATEGORIES } from "@/lib/points/catalogue";
-import { ALLOWED_IMAGE_TYPES, savedGiftCardProduct, variantRowCount } from "@/lib/points/prize-form";
+import { PhotoFileInput } from "@/components/admin/PhotoFileInput";
+import { savedGiftCardProduct, variantRowCount } from "@/lib/points/prize-form";
+import { MAX_IMAGES_PER_PRIZE, PHOTO_HINT_TEXT } from "@/lib/points/prize-photos";
 
 export const WIZARD_STEPS = ["Type", "Details", "Photos", "Cost & options", "Publish"] as const;
 
@@ -138,12 +140,16 @@ function Fields({
         <legend>
           <span className="step-number">3</span> Photos
         </legend>
-        <p className="muted small">PNG or JPG, up to 2 MB.</p>
+        <p className="muted small">{PHOTO_HINT_TEXT}</p>
         <div className="form-grid">
-          <label className="field full">
-            <span>Upload photos</span>
-            <input type="file" name="images" multiple accept={Object.keys(ALLOWED_IMAGE_TYPES).join(",")} />
-          </label>
+          {prize ? (
+            <p className="muted small full">Add, reorder or remove photos under Photos at the top of this page.</p>
+          ) : (
+            <label className="field full">
+              <span>Upload photos</span>
+              <PhotoFileInput room={MAX_IMAGES_PER_PRIZE} />
+            </label>
+          )}
           <label className="field">
             <span>Or an image link</span>
             <input name="imageUrl" type="url" placeholder="https://…" />

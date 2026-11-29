@@ -38,6 +38,7 @@ import type {
 import { openGiftCode, sealGiftCode } from "@/lib/points/gift-codes";
 import { isAllowancePeriod, isGivingMode, isKudosRole } from "@/lib/points/giving";
 import { DEFAULT_PREMIUM_MARKUP, DEFAULT_PRICE_REVIEW_THRESHOLD_PCT } from "@/lib/points/premium";
+import { isSameImageSet, PHOTO_ORDER_CHANGED_TEXT } from "@/lib/points/prize-photos";
 import { denominationKey, stockToSave, syncChildren, variantKey } from "./prize-sync";
 import {
   PointsRuleError,
@@ -1414,9 +1415,71 @@ export class SupabaseStore implements KudosStore {
     if (res.error) throw new Error(`remove image: ${res.error.message}`);
   }
 
-  async uploadPrizeImage(path: string, data: Blob, contentType: string) {
-    const res = await this.db.storage.from(PRIZE_IMAGE_BUCKET).upload(path, data, { contentType, upsert: false });
+  async uploadPrizeImage(path: string, data: Blob, contentType: string, options: { upsert?: boolean } = {}) {
+    const res = await this.db.storage.from(PRIZE_IMAGE_BUCKET).upload(path, data, { contentType, upsert: options.upsert === true });
     if (res.error) throw new Error(`upload image: ${res.error.message}`);
+  }
+
+  async reorderPrizeImages(prizeId: string, ids: readonly string[]) {
+    const current = check(await this.db.from("prize_images").select("id").eq("prize_id", prizeId), "load photos") as { id: string }[];
+    if (!isSameImageSet(current, ids)) throw new PointsRuleError(PHOTO_ORDER_CHANGED_TEXT);
+    // One update per photo, each only while it is still this prize's (a photo removed meanwhile
+    // is never written back); a miss is reported, and saving the order again repairs it.
+    const results = await Promise.all(
+      ids.map((id, n) => this.db.from("prize_images").update({ sort_order: n }).eq("id", id).eq("prize_id", prizeId).select("id")),
+    );
+    for (const res of results) {
+      if (res.error) throw new Error(`reorder photos: ${res.error.message}`);
+      if (!Array.isArray(res.data) || res.data.length !== 1) throw new PointsRuleError(PHOTO_ORDER_CHANGED_TEXT);
+    }
+  }
+
+  async setPrizeImageAlt(prizeId: string, imageId: string, alt: string) {
+    const res = await this.db.from("prize_images").update({ alt: alt.slice(0, 200) }).eq("id", imageId).eq("prize_id", prizeId).select("id");
+    if (res.error) throw new Error(`photo description: ${res.error.message}`);
+    if (!Array.isArray(res.data) || res.data.length !== 1) throw new PointsRuleError(PHOTO_ORDER_CHANGED_TEXT);
+  }
+
+  async removePrizeImages(prizeId: string, imageIds: readonly string[]) {
+    if (imageIds.length === 0) return;
+    const res = await this.db.from("prize_images").delete().eq("prize_id", prizeId).in("id", [...imageIds]);
+    if (res.error) throw new Error(`remove photos: ${res.error.message}`);
+  }
+
+  async addPrizeImages(prizeId: string, images: readonly PrizeImageInput[]) {
+    if (images.length === 0) return [];
+    const last = check(
+      await this.db.from("prize_images").select("sort_order").eq("prize_id", prizeId).order("sort_order", { ascending: false }).limit(1),
+      "load photos",
+    ) as { sort_order: number }[];
+    const start = last.length > 0 ? last[0]!.sort_order + 1 : 0;
+    const rows = check(
+      await this.db
+        .from("prize_images")
+        .insert(images.map((image, n) => ({ prize_id: prizeId, storage_path: image.storagePath, url: image.url, alt: image.alt.slice(0, 200), sort_order: start + n })))
+        .select("*"),
+      "add photos",
+    ) as ImageRow[];
+    return rows
+      .map((row) => ({ id: row.id, prizeId: row.prize_id, storagePath: row.storage_path, url: row.url, alt: row.alt, sortOrder: row.sort_order }))
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+  }
+
+  async removeUnusedPrizeImageObjects(prizeId: string, paths: readonly string[]) {
+    const own = [...new Set(paths.filter((path) => path.startsWith(`prizes/${prizeId}/`)))];
+    if (own.length === 0) return;
+    const used = check(await this.db.from("prize_images").select("storage_path").in("storage_path", own), "load photos") as { storage_path: string }[];
+    const inUse = new Set(used.map((r) => r.storage_path));
+    const unused = own.filter((path) => !inUse.has(path));
+    if (unused.length === 0) return;
+    const res = await this.db.storage.from(PRIZE_IMAGE_BUCKET).remove(unused);
+    if (res.error) throw new Error(`remove photo files: ${res.error.message}`);
+  }
+
+  async setPrizeDescription(prizeId: string, description: string) {
+    const res = await this.db.from("prizes").update({ description: description.slice(0, 2000) }).eq("id", prizeId).select("id");
+    if (res.error) throw new Error(`save description: ${res.error.message}`);
+    if (!Array.isArray(res.data) || res.data.length !== 1) throw new Error("save description: that prize isn't there");
   }
 
   async prizeImageUrls(images: PrizeImage[]) {

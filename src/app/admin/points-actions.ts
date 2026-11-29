@@ -34,6 +34,8 @@ import {
   savedGiftCardProduct,
 } from "@/lib/points/prize-form";
 import { isOneStepRedemption, REDEMPTION_STATUSES } from "@/lib/points/redemptions";
+import { dropPlaceholderPhotos } from "@/lib/points/gallery";
+import { checkImageUpload, cleanAlt, photoCapProblem, uploadBudgetProblem } from "@/lib/points/prize-photos";
 import { APPROVAL_MODE_LABELS, isApprovalMode, parseThreshold } from "@/lib/redemptions/approval-modes";
 import { checkLowBalance } from "@/lib/redemptions/balance";
 import { awaitsLinkDelivery, deliverGiftCardLink, type DeliveryResult } from "@/lib/redemptions/deliver";
@@ -74,16 +76,27 @@ export async function savePrizeAction(_prev: ActionResult, formData: FormData): 
 
   const files = formData.getAll("images").filter((f): f is File => f instanceof File && f.size > 0);
   if (files.length > MAX_IMAGES_PER_SAVE) return { ok: false, message: `Upload up to ${MAX_IMAGES_PER_SAVE} photos at a time.` };
+  const budget = uploadBudgetProblem(files);
+  if (budget) return { ok: false, message: budget };
+  // The type comes from the file's own bytes (never the name or what the browser said).
+  const contentTypes: string[] = [];
   for (const file of files) {
     const problem = checkImageFile(file);
     if (problem) return { ok: false, message: `${file.name}: ${problem}` };
+    const sniffed = await checkImageUpload(file);
+    if (!sniffed.ok) return { ok: false, message: `${file.name}: ${sniffed.message}` };
+    contentTypes.push(sniffed.contentType);
   }
   const imageUrl = parseImageUrl(text(formData, "imageUrl"));
   if (!imageUrl.ok) return imageUrl;
-  const alt = text(formData, "imageAlt").slice(0, 200) || parsed.input.name;
+  const alt = cleanAlt(text(formData, "imageAlt")) || parsed.input.name;
   const id = text(formData, "id") || null;
   const existing = id ? await (await getAdminDeps()).store.getPrize(id) : null;
   if (id && !existing) return { ok: false, message: "That prize doesn't exist anymore." };
+  // At most MAX_IMAGES_PER_PRIZE photos in all (a seed placeholder doesn't count: it goes).
+  const adding = files.length + (imageUrl.url ? 1 : 0);
+  const cap = photoCapProblem(existing?.images ?? [], adding);
+  if (cap) return { ok: false, message: cap };
   // A premium gift's points change only on the Gift shelf (with a reason) or by accepting a price
   // review, never from this form: the saved points stay whatever the form sent.
   if (existing && existing.type === "premium_gift") parsed.input.pointCost = existing.pointCost;
@@ -120,14 +133,16 @@ export async function savePrizeAction(_prev: ActionResult, formData: FormData): 
     // Uploads first (a failed save leaves at most an unused file); then the prize, its options
     // and the new photos in one transaction (save_prize(), service role, after assertAdmin()).
     const images: PrizeImageInput[] = [];
-    for (const file of files) {
-      const path = imagePath(prizeId, file.type, randomUUID());
-      await store.uploadPrizeImage(path, file, file.type);
+    for (const [n, file] of files.entries()) {
+      const path = imagePath(prizeId, contentTypes[n]!, randomUUID());
+      await store.uploadPrizeImage(path, file, contentTypes[n]!);
       images.push({ storagePath: path, url: null, alt });
     }
     if (imageUrl.url) images.push({ storagePath: null, url: imageUrl.url, alt });
     const writer = await getPointsWriter();
     await writer.savePrize(id, parsed.input, { newId: prizeId, images });
+    // The first real photo replaces a gift's generic placeholder.
+    if (images.length > 0 && existing) await dropPlaceholderPhotos(store, prizeId);
   } catch (error) {
     return { ok: false, message: `Couldn't save: ${errorMessage(error)}` };
   }

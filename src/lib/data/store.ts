@@ -569,9 +569,32 @@ export interface KudosStore {
   addPrizeImage(prizeId: string, image: PrizeImageInput): Promise<PrizeImage>;
   removePrizeImage(imageId: string): Promise<void>;
   /** Uploads to the kudos-prize-images Storage bucket (admins only). */
-  uploadPrizeImage(path: string, data: Blob, contentType: string): Promise<void>;
+  uploadPrizeImage(path: string, data: Blob, contentType: string, options?: { upsert?: boolean }): Promise<void>;
   /** Displayable URL per image id: short-lived signed URLs for Storage, the URL itself otherwise. */
   prizeImageUrls(images: PrizeImage[]): Promise<Map<string, string>>;
+  /**
+   * Admin > Prizes gallery (admins only, through RLS): saves one prize's photo order, `ids` getting
+   * sort_order 0..n-1 (the first is the cover). `ids` must be exactly that prize's photos, each
+   * once; anything else (an id of another prize, a photo added or removed meanwhile) is refused
+   * with PHOTO_ORDER_CHANGED_TEXT and nothing changes.
+   */
+  reorderPrizeImages(prizeId: string, ids: readonly string[]): Promise<void>;
+  /** A photo's alt text (admins only). Refused (PointsRuleError) when the photo isn't this prize's. */
+  setPrizeImageAlt(prizeId: string, imageId: string, alt: string): Promise<void>;
+  /** Removes these photos of this prize (rows only; ids of another prize are left alone). */
+  removePrizeImages(prizeId: string, imageIds: readonly string[]): Promise<void>;
+  /**
+   * Adds photos after a prize's existing ones, in order, in one insert (admins only). Returns them
+   * with their sort_order.
+   */
+  addPrizeImages(prizeId: string, images: readonly PrizeImageInput[]): Promise<PrizeImage[]>;
+  /**
+   * Deletes kudos-prize-images objects under `prizes/<prizeId>/` that no prize_images row uses
+   * any more (a duplicated prize may share an object, so those stay). Admins only.
+   */
+  removeUnusedPrizeImageObjects(prizeId: string, paths: readonly string[]): Promise<void>;
+  /** The photo import's description write (admins only, through RLS): only that prize's description. */
+  setPrizeDescription(prizeId: string, description: string): Promise<void>;
 
   // Redemptions. Writes go through the service-role Postgres functions (transactional).
   /** Newest first. */
