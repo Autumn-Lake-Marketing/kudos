@@ -178,7 +178,8 @@ async function modalPoints(deps: SlackHandlerDeps, giverSlackId: string): Promis
  * checks the role again from the database and refuses a non-preset amount from anyone else.
  */
 async function readsAnyAmount(deps: SlackHandlerDeps, giverSlackId: string, settings: Settings, text: string): Promise<boolean> {
-  if (!/\+\d/.test(text)) return false;
+  // "+,1500" too: a super admin's badly placed comma is refused, never message text.
+  if (!/\+[\d,]/.test(text)) return false;
   return (await giverGiving(deps, giverSlackId, settings))?.giving.unlimited === true;
 }
 

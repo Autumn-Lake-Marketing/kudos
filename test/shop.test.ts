@@ -36,7 +36,7 @@ vi.mock("next/navigation", () => ({
 const { requestRedemptionAction } = await import("@/app/prizes/actions");
 const { default: HomePage } = await import("@/app/page");
 const { default: PrizesPage } = await import("@/app/prizes/page");
-const { default: PrizePage } = await import("@/app/prizes/[id]/page");
+const { default: PrizePage } = await import("@/app/rewards/[id]/page");
 const { default: CheckoutPage } = await import("@/app/prizes/[id]/checkout/page");
 const { default: MyRedemptionsPage } = await import("@/app/redemptions/page");
 const { default: RedemptionPage } = await import("@/app/redemptions/[id]/page");
@@ -207,7 +207,7 @@ describe("shop pages", () => {
     const digital = await html(CheckoutPage({ params: Promise.resolve({ id: card.id }), searchParams: sp({ option: card.denominations[0]!.id }) }));
     expect(digital).not.toContain("Shipping address");
     expect(digital).toContain("gift card code shows up in a Slack DM");
-    await expect(CheckoutPage({ params: Promise.resolve({ id: card.id }), searchParams: sp() })).rejects.toThrow(`REDIRECT:/prizes/${card.id}`);
+    await expect(CheckoutPage({ params: Promise.resolve({ id: card.id }), searchParams: sp() })).rejects.toThrow(`REDIRECT:/rewards/${card.id}`);
   });
 
   it("My redemptions lists only your own requests with their status", async () => {

@@ -9,6 +9,7 @@ import type { Prize, PrizeSourcing } from "@/lib/domain/types";
 import { formatDate } from "@/lib/format";
 import { rateRuleText } from "@/lib/points/amounts";
 import { centsText, isSaleActive, markupText, premiumPoints, STOCK_LABELS } from "@/lib/points/premium";
+import { photoCountText } from "@/lib/points/prize-photos";
 import { decidePriceReviewAction, saveMarkupAction } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -59,6 +60,11 @@ export default async function GiftShelfPage({ searchParams }: { searchParams: Pr
       <div className="toolbar">
         <h1>Gift shelf</h1>
         <div className="toolbar-end">
+          {superAdmin ? (
+            <Link className="button secondary" href="/admin/rewards/gift-shelf/import">
+              Import photos
+            </Link>
+          ) : null}
           <Link className="button secondary" href="/admin/prizes/new">
             Add a gift
           </Link>
@@ -161,6 +167,7 @@ export default async function GiftShelfPage({ searchParams }: { searchParams: Pr
                         <span>
                           <strong>{g.name}</strong>
                           {s?.tier ? <span className="muted small"> · {s.tier}</span> : null}
+                          <span className="muted small block">{photoCountText(g.images)}</span>
                         </span>
                       </Link>
                     </td>

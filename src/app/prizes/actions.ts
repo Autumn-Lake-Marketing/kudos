@@ -126,6 +126,7 @@ export async function requestRedemptionAction(_prev: CheckoutResult, formData: F
 
   if (!repeat) {
     revalidatePath("/prizes");
+    revalidatePath("/rewards");
     revalidatePath("/redemptions");
   }
   redirect(`/redemptions/${redemptionId}?placed=1`);
@@ -154,6 +155,7 @@ export async function cancelRedemptionAction(_prev: ActionResult, formData: Form
   revalidatePath("/redemptions");
   revalidatePath(`/redemptions/${id}`);
   revalidatePath("/prizes");
+  revalidatePath("/rewards");
   revalidatePath("/admin/redemptions");
   if (!result.cancelled) return { ok: false, message: notCancelledText(result.redemption) };
   const slack = getNotificationSlack();

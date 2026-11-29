@@ -7,6 +7,7 @@ import { appTimezone } from "@/lib/config";
 import { getUserStore } from "@/lib/data";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { centsText, isSaleActive, markupText, premiumPoints, STOCK_LABELS, STOCK_STATUSES, toLocalInput } from "@/lib/points/premium";
+import { photoCountText } from "@/lib/points/prize-photos";
 import { decidePriceReviewAction, recordPriceCheckAction, saveGiftPointsAction, saveSaleAction, saveSourcingAction } from "../../actions";
 
 export const dynamic = "force-dynamic";
@@ -41,11 +42,14 @@ export default async function GiftShelfItemPage({ params }: { params: Promise<{ 
       <div className="toolbar">
         <div className="shelf-gift">
           <PrizeImage src={urls.get(prize.images[0]?.id ?? "")} alt="" type={prize.type} className="thumb-image" />
-          <h1>{prize.name}</h1>
+          <div>
+            <h1>{prize.name}</h1>
+            <p className="muted small">{photoCountText(prize.images)}</p>
+          </div>
         </div>
         <div className="toolbar-end">
-          <Link className="button secondary" href={`/admin/prizes/${prize.id}`}>
-            Photo, description and publish
+          <Link className="button secondary" href={`/admin/prizes/${prize.id}#photos`}>
+            Photos, description and publish
           </Link>
         </div>
       </div>

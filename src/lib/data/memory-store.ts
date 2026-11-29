@@ -34,6 +34,7 @@ import { AMOUNT_FORMAT_MESSAGE, amountLabel, amountProblem, checkAnswers, isAnyA
 import { planTransition, redeemsInOneStep, STATUS_TIMESTAMP } from "@/lib/points/redemptions";
 import type { FakeData } from "@/lib/seed/fake-data";
 import { savedGiftCardProduct } from "@/lib/points/prize-form";
+import { isSameImageSet, PHOTO_ORDER_CHANGED_TEXT } from "@/lib/points/prize-photos";
 import { denominationKey, stockToSave, syncChildren, variantKey } from "./prize-sync";
 import {
   BULK_ADJUST_MAX,
@@ -773,8 +774,55 @@ export class MemoryStore implements KudosStore {
     for (const prize of this.prizes) prize.images = prize.images.filter((i) => i.id !== imageId);
   }
 
-  async uploadPrizeImage(path: string, data: Blob, contentType: string) {
+  async uploadPrizeImage(path: string, data: Blob, contentType: string, options: { upsert?: boolean } = {}) {
+    // Like Storage: an object that's already there is replaced only with upsert.
+    if (this.uploads.has(path) && !options.upsert) throw new Error("upload image: The resource already exists");
     this.uploads.set(path, { data: Buffer.from(await data.arrayBuffer()), contentType });
+  }
+
+  async reorderPrizeImages(prizeId: string, ids: readonly string[]) {
+    const prize = this.prizes.find((p) => p.id === prizeId);
+    if (!prize || !isSameImageSet(prize.images, ids)) throw new PointsRuleError(PHOTO_ORDER_CHANGED_TEXT);
+    const byId = new Map(prize.images.map((i) => [i.id, i]));
+    prize.images = ids.map((id, n) => Object.assign(byId.get(id)!, { sortOrder: n }));
+  }
+
+  async setPrizeImageAlt(prizeId: string, imageId: string, alt: string) {
+    const image = this.prizes.find((p) => p.id === prizeId)?.images.find((i) => i.id === imageId);
+    if (!image) throw new PointsRuleError(PHOTO_ORDER_CHANGED_TEXT);
+    image.alt = alt.slice(0, 200);
+  }
+
+  async removePrizeImages(prizeId: string, imageIds: readonly string[]) {
+    const prize = this.prizes.find((p) => p.id === prizeId);
+    if (prize) prize.images = prize.images.filter((i) => !imageIds.includes(i.id));
+  }
+
+  async addPrizeImages(prizeId: string, images: readonly PrizeImageInput[]) {
+    const prize = this.prizes.find((p) => p.id === prizeId);
+    if (!prize) throw new Error("Prize not found");
+    if (images.some((image) => (image.storagePath === null) === (image.url === null))) throw new Error("An image needs a Storage path or a URL");
+    const start = prize.images.reduce((n, i) => Math.max(n, i.sortOrder + 1), 0);
+    const created = images.map((image, n): PrizeImage => ({ id: newId(), prizeId, ...image, alt: image.alt.slice(0, 200), sortOrder: start + n }));
+    prize.images.push(...created);
+    return created.map((c) => ({ ...c }));
+  }
+
+  async removeUnusedPrizeImageObjects(prizeId: string, paths: readonly string[]) {
+    const used = new Set(this.prizes.flatMap((p) => p.images.map((i) => i.storagePath).filter(Boolean)));
+    for (const path of paths) if (path.startsWith(`prizes/${prizeId}/`) && !used.has(path)) this.uploads.delete(path);
+  }
+
+  async usedPrizeImagePaths(paths: readonly string[]) {
+    const used = new Set(this.prizes.flatMap((p) => p.images.map((i) => i.storagePath).filter((x): x is string => Boolean(x))));
+    return new Set(paths.filter((path) => used.has(path)));
+  }
+
+  async setPrizeDescription(prizeId: string, description: string) {
+    const prize = this.prizes.find((p) => p.id === prizeId);
+    if (!prize) throw new Error("Prize not found");
+    // Like the column's check: 2000 characters (code points), never half an emoji.
+    prize.description = [...description].slice(0, 2000).join("");
   }
 
   async prizeImageUrls(images: PrizeImage[]) {

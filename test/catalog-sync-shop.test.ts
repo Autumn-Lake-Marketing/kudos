@@ -39,7 +39,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 const { default: RewardsPage } = await import("@/app/rewards/page");
-const { default: PrizePage } = await import("@/app/prizes/[id]/page");
+const { default: PrizePage } = await import("@/app/rewards/[id]/page");
 const { default: EditPrizePage } = await import("@/app/admin/prizes/[id]/page");
 
 const MAYA = "maya.cohen@example.com";

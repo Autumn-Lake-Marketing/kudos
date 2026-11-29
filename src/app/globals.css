@@ -2880,3 +2880,190 @@ th {
 .filter-bar .search input {
   min-width: 15rem;
 }
+
+/* ---------------------------------------------------------------------------
+   Gift photos: the admin gallery (drag, move, cover, description, upload)
+   --------------------------------------------------------------------------- */
+.sortable-photos .photo-list {
+  display: grid;
+  gap: 0;
+}
+
+.sortable-photos .photo-list li.photo-row {
+  grid-template-columns: auto 1fr;
+  align-items: start;
+  gap: 0.75rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--hairline);
+  background: var(--surface-raised);
+  position: relative;
+  justify-items: stretch;
+}
+
+.sortable-photos .photo-list li.photo-row:first-child {
+  border-top: 0;
+}
+
+.photo-row.dragging {
+  z-index: 2;
+  box-shadow: var(--shadow);
+  border-radius: 8px;
+}
+
+.photo-row-body {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.9rem;
+  align-items: start;
+}
+
+.photo-row-fields {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.photo-row-fields p {
+  margin: 0;
+}
+
+.inline-form.photo-alt .field input {
+  width: min(18rem, 100%);
+}
+
+.inline-form.photo-alt .field {
+  flex-wrap: wrap;
+}
+
+.photo-uploader {
+  margin-top: 0.9rem;
+  flex-wrap: wrap;
+  align-items: end;
+}
+
+.upload-results {
+  flex-basis: 100%;
+  list-style: none;
+  margin: 0.4rem 0 0;
+  padding: 0;
+}
+
+.upload-results .ok {
+  color: var(--good);
+}
+
+@media (max-width: 640px) {
+  .photo-row-body {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Gift photos: the member product page (/rewards/[id])
+   --------------------------------------------------------------------------- */
+.gallery-main {
+  position: relative;
+}
+
+/* Product photos sit on white and are shown whole, not cropped. */
+.gallery-main .prize-image:not(.placeholder) {
+  object-fit: contain;
+  background: #ffffff;
+}
+
+.gallery-arrow {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 999px;
+  background: var(--surface-raised);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+  font-size: 1.6rem;
+  line-height: 1;
+  text-decoration: none;
+}
+
+.gallery-arrow.prev {
+  left: 0.6rem;
+}
+
+.gallery-arrow.next {
+  right: 0.6rem;
+}
+
+.gallery-arrow:focus-visible,
+.thumb:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.gallery-count {
+  position: absolute;
+  right: 0.6rem;
+  bottom: 0.6rem;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+}
+
+.gallery-thumbs {
+  flex-wrap: wrap;
+}
+
+.gallery-thumbs .prize-image:not(.placeholder) {
+  object-fit: contain;
+  background: #ffffff;
+}
+
+.prize-price-block {
+  margin: 0.4rem 0 0.8rem;
+}
+
+.prize-price-block p {
+  margin: 0 0 0.25rem;
+}
+
+.sale-ends {
+  color: var(--critical);
+  font-weight: 600;
+}
+
+.prize-description p {
+  margin: 0 0 0.75rem;
+}
+
+.prize-highlights {
+  margin: 0 0 1rem;
+  padding-left: 1.2rem;
+  color: var(--ink);
+}
+
+.prize-highlights li {
+  margin: 0.2rem 0;
+}
+
+/* Rewards: "Group by brand" sections */
+.brand-section {
+  margin-top: 1.5rem;
+}
+
+.brand-heading {
+  font-size: 1.15rem;
+  margin: 0 0 0.75rem;
+}
+
+/* Gift photo import */
+.gift-import .inline-form {
+  flex-wrap: wrap;
+  align-items: end;
+}
+
+.import-table td {
+  vertical-align: top;
+}

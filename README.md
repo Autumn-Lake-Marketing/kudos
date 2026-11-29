@@ -1186,6 +1186,69 @@ admin Tamar) are in [`docs/screenshots/catalog/`](docs/screenshots/catalog/): th
 run, a hidden card in the admin list, Rewards' Gift cards tab (desktop and phone), a subcategory,
 the All view (premium gifts first) and a subcategory after a card was hidden.
 
+## Gift photos, product pages and Rewards sort
+
+- **Photos.** Each reward holds up to **6 photos** (PNG, JPG or WebP, up to 2 MB each) in the
+  existing private `kudos-prize-images` bucket. On **Admin → Prizes → a prize → Photos**: drag to
+  reorder (or **Move up / Move down**), **Make cover** (the first photo is the cover in Rewards),
+  edit each photo's description, **Remove**, and **Add photos** (sent one photo per request). The
+  first real photo replaces the starter shelf's generic placeholder. The **Gift shelf** shows each
+  gift's cover and "N of 6 photos". Server actions now accept up to 4 MB (`next.config.ts`), and
+  no request carries more than 3.75 MB of photos, so uploads stay under Vercel's limit.
+- **Product page.** Clicking a reward opens **`/rewards/<id>`** (old `/prizes/<id>` links redirect
+  there): the photos large on the left (previous / next, the arrow keys, thumbnails; works without
+  JavaScript), and on the right the brand, name, points (a sale shows the regular points struck
+  through, the sale points and when the sale ends), "10 points = $1", the description and its
+  highlights, and **Redeem**. Members only ever see what's in `prizes` / `prize_images`: no cost,
+  buy link, supplier, price check or markup. A description is plain text: paragraphs split on a
+  blank line, lines starting with `- ` become the highlights list.
+- **Sort and group.** Every Rewards tab has **Sort by** (Featured = your order, Points low to high
+  / high to low with sale points, Brand, Name) and **Group by brand** (a heading per brand with two
+  or more items; one-of-a-kind brands go under "More brands"). Category, subcategory, search and
+  Clear filters links keep the choice.
+- **Import photos** (Admin → Rewards → Gift shelf → **Import photos**, super admins and owners
+  only): pick a folder laid out like the gift photo folder (`descriptions.json` plus
+  `<slug>/01.jpg…`), **Check folder** first, then **Import**. Each gift is one request, matched by
+  its shelf key (`prize_sourcing.seed_key`); unknown keys are reported, never added; only premium
+  gifts change. Photos go to `prizes/<prize id>/<key>-NN.jpg`, the description becomes the text, a
+  blank line, then one `- ` line per highlight. A gift that already has uploaded photos is skipped
+  unless **Replace existing photos** is ticked (which swaps that gift's photos only), so running it
+  twice changes nothing.
+- **`/kudos` points with commas.** A super admin's `+1,,500` (or `+,1500`, `+1,5000`, `+15,00`,
+  `+1,500,,000`) is refused with "Write the points as a whole number, like +1500 or +1,500."
+  instead of being read as a smaller amount. `+1,500`, `+25, thanks` and `+1,500 pts` work as
+  before.
+
+### Photo licensing
+
+The gift photos are manufacturer or retailer product photos. They're used only to show employees
+the exact item we'll buy and ship, inside a login-only internal catalog. That's common for internal
+gift catalogs, but it isn't a license: keep the source pages (the photo folder's `manifest.json`),
+swap any photo a brand objects to, and check again before the catalog is ever public. The
+photos are never committed to this repo.
+
+## Turning on gift photos for staging (Avi)
+
+**No database migrations, no new environment variables**, no Slack app change. `vercel.json`
+turns off automatic Vercel builds for `feat/kudos-gift-pages`.
+
+1. **The code:** merge this branch into the Phase 1 branch so kudos-staging redeploys.
+2. **The photos:** in the box browser, open
+   `https://kudos-staging-three.vercel.app/admin/rewards/gift-shelf/import` as a super admin, pick
+   `/workspace/kudos/gift-images`, press **Check folder** (expect 30 gifts, all ready), then
+   **Import**. Expect **30 gifts and 118 photos** added. Pressing Import again skips all 30.
+3. **Smoke check** (read-only SQL in the SQL Editor):
+   - `select count(*) from prize_images where storage_path like 'prizes/%';` returns 118.
+   - `select count(*) from prize_images i join prizes p on p.id = i.prize_id where p.type = 'premium_gift' and i.url like '/prize-placeholders/%';` returns 0.
+   - `select count(*) from prizes where type = 'premium_gift' and description not like '%- %';` returns 0.
+   - In Rewards as a member: covers show, `/rewards/<id>` shows the gallery, the page has no cost or
+     supplier text, and Sort by and Group by brand work.
+
+Screenshots (demo mode with generic stand-in pictures, never the product photos; the fake super
+admin Tamar) are in [`docs/screenshots/gift-pages/`](docs/screenshots/gift-pages/): the import
+(Check folder and done: 30 gifts, 118 photos), the admin gallery, the product page (desktop and
+phone) and Rewards sorted and grouped.
+
 ## Update the Slack app (Avi)
 
 Typing `/ku` in Slack should list every Kudos command, so the manifest now registers four:

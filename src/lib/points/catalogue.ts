@@ -113,9 +113,9 @@ export function activeVariants(prize: Pick<Prize, "variants">): PrizeVariant[] {
 
 const inStock = (o: PrizeOption) => o.stock === null || o.stock > 0;
 
-/** Cheapest option that can still be redeemed (or the cheapest at all, if everything is out). */
-export function minCost(prize: Prize, dollarsPerPoint = 0): number | null {
-  const options = prizeOptions(prize, dollarsPerPoint);
+/** Cheapest option that can still be redeemed (or the cheapest at all, if everything is out). Sale points count. */
+export function minCost(prize: Prize, dollarsPerPoint = 0, now: Date = new Date()): number | null {
+  const options = prizeOptions(prize, dollarsPerPoint, now);
   const available = options.filter(inStock);
   const pool = available.length > 0 ? available : options;
   return pool.length === 0 ? null : Math.min(...pool.map((o) => o.pointCost));
@@ -142,9 +142,98 @@ export interface ShopFilters {
   minPoints: number | null;
   maxPoints: number | null;
   inStockOnly: boolean;
+  /** The order (?sort=; missing = featured). */
+  sort?: ShopSort;
+  /** ?view=brand: sections by brand (groupByBrand()). */
+  byBrand?: boolean;
 }
 
-export const NO_FILTERS: ShopFilters = { category: null, group: null, minPoints: null, maxPoints: null, inStockOnly: false, query: null };
+export const NO_FILTERS: ShopFilters = { category: null, group: null, minPoints: null, maxPoints: null, inStockOnly: false, query: null, sort: "featured", byBrand: false };
+
+/** Rewards' "Sort by" (?sort=). Featured is the admins' order (the Gift cards tab: A to Z). */
+export const SHOP_SORTS = ["featured", "points_asc", "points_desc", "brand", "name"] as const;
+export type ShopSort = (typeof SHOP_SORTS)[number];
+export const SHOP_SORT_LABELS: Readonly<Record<ShopSort, string>> = {
+  featured: "Featured",
+  points_asc: "Points: low to high",
+  points_desc: "Points: high to low",
+  brand: "Brand (A to Z)",
+  name: "Name (A to Z)",
+};
+/** The "Group by brand" section for brands with one item (and items without a brand). */
+export const MORE_BRANDS_LABEL = "More brands";
+
+/** ?sort= → a sort; anything else is featured. */
+export function parseShopSort(value: string | string[] | undefined | null): ShopSort {
+  const one = Array.isArray(value) ? value[0] : value;
+  return (SHOP_SORTS as readonly string[]).includes(one ?? "") ? (one as ShopSort) : "featured";
+}
+
+const byText = (a: string, b: string) => a.localeCompare(b, "en", { sensitivity: "base" });
+const brandKey = (p: Pick<Prize, "brand">) => p.brand?.replace(/\s+/g, " ").trim() || null;
+const byName = (a: Prize, b: Prize) => byText(a.name, b.name) || a.id.localeCompare(b.id);
+/** Brand A to Z (no brand last), then name. */
+function byBrandThenName(a: Prize, b: Prize): number {
+  const x = brandKey(a);
+  const y = brandKey(b);
+  if (x === null || y === null) return x === y ? byName(a, b) : x === null ? 1 : -1;
+  return byText(x, y) || byName(a, b);
+}
+
+/**
+ * Rewards in the chosen order. featured: `featured` (adminOrder, or giftCardOrder on the Gift
+ * cards tab); points: the cheapest option that can be redeemed (minCost(), so sale points count),
+ * ties by name; brand: brand A to Z (no brand last), then name; name: A to Z, any case.
+ */
+export function sortPrizes(prizes: readonly Prize[], sort: ShopSort, dollarsPerPoint = 0, now: Date = new Date(), featured: (a: Prize, b: Prize) => number = adminOrder): Prize[] {
+  const list = [...prizes];
+  if (sort === "featured") return list.sort(featured);
+  if (sort === "name") return list.sort(byName);
+  if (sort === "brand") return list.sort(byBrandThenName);
+  const dir = sort === "points_asc" ? 1 : -1;
+  // A reward with no options (no price) goes last either way.
+  const cost = new Map(list.map((p) => [p.id, minCost(p, dollarsPerPoint, now) ?? dir * Number.MAX_SAFE_INTEGER]));
+  return list.sort((a, b) => dir * (cost.get(a.id)! - cost.get(b.id)!) || byName(a, b));
+}
+
+export interface BrandSection {
+  /** null = "More brands". */
+  brand: string | null;
+  label: string;
+  prizes: Prize[];
+  count: number;
+}
+
+/**
+ * "Group by brand": a section per brand with two or more of `prizes`, A to Z, each keeping the
+ * order it was given (the chosen sort); brands with one item, and items without a brand, go into
+ * a last "More brands" section, A to Z by brand. Brands match ignoring case and extra spaces.
+ */
+export function groupByBrand(prizes: readonly Prize[]): BrandSection[] {
+  const groups = new Map<string, { label: string; prizes: Prize[] }>();
+  const more: Prize[] = [];
+  for (const p of prizes) {
+    const brand = brandKey(p);
+    if (!brand) {
+      more.push(p);
+      continue;
+    }
+    const key = brand.toLocaleLowerCase("en");
+    const group = groups.get(key) ?? { label: brand, prizes: [] };
+    group.prizes.push(p);
+    groups.set(key, group);
+  }
+  const sections: BrandSection[] = [];
+  for (const g of [...groups.values()].sort((a, b) => byText(a.label, b.label))) {
+    if (g.prizes.length > 1) sections.push({ brand: g.label, label: g.label, prizes: g.prizes, count: g.prizes.length });
+    else more.push(g.prizes[0]!);
+  }
+  if (more.length > 0) {
+    const sorted = more.sort(byBrandThenName);
+    sections.push({ brand: null, label: MORE_BRANDS_LABEL, prizes: sorted, count: sorted.length });
+  }
+  return sections;
+}
 
 function wholeNumber(value: string | undefined): number | null {
   if (!value || !/^\d{1,7}$/.test(value.trim())) return null;
@@ -163,6 +252,8 @@ export function parseShopFilters(params: Record<string, string | string[] | unde
     maxPoints: wholeNumber(first("max")),
     inStockOnly: first("stock") === "1",
     query: first("q")?.trim().replace(/\s+/g, " ").slice(0, 80) || null,
+    sort: parseShopSort(first("sort")),
+    byBrand: first("view") === "brand",
   };
 }
 
@@ -201,11 +292,11 @@ export function giftCardGroups(prizes: readonly Prize[]): { id: string; label: s
 }
 
 /**
- * Shop grid: visible prizes matching the filters, in admin order (the Gift cards tab: giftCardOrder()).
- * A prize matches the cost range if any option does.
+ * Shop grid: visible prizes matching the filters, in the chosen sort (featured: admin order, the
+ * Gift cards tab giftCardOrder()). A prize matches the cost range if any option does.
  */
-export function filterPrizes(prizes: Prize[], filters: ShopFilters, dollarsPerPoint = 0): Prize[] {
-  return prizes
+export function filterPrizes(prizes: Prize[], filters: ShopFilters, dollarsPerPoint = 0, now: Date = new Date()): Prize[] {
+  const shown = prizes
     .filter(isVisibleInShop)
     .filter((p) => !filters.category || p.category === filters.category)
     .filter((p) => !filters.group || (p.type === "gift_card" && p.giftCardGroup === filters.group))
@@ -213,11 +304,30 @@ export function filterPrizes(prizes: Prize[], filters: ShopFilters, dollarsPerPo
     .filter((p) => !filters.inStockOnly || isInStock(p))
     .filter((p) => {
       if (filters.minPoints === null && filters.maxPoints === null) return true;
-      return prizeOptions(p, dollarsPerPoint).some(
+      return prizeOptions(p, dollarsPerPoint, now).some(
         (o) => (filters.minPoints === null || o.pointCost >= filters.minPoints) && (filters.maxPoints === null || o.pointCost <= filters.maxPoints),
       );
-    })
-    .sort(filters.category === "gift_cards" || filters.group ? giftCardOrder : adminOrder);
+    });
+  return sortPrizes(shown, filters.sort ?? "featured", dollarsPerPoint, now, filters.category === "gift_cards" || filters.group ? giftCardOrder : adminOrder);
+}
+
+/**
+ * A Rewards link with the current filters, sort and grouping, changed by `patch` (category,
+ * subcategory, search and filter links all keep the sort and "Group by brand").
+ */
+export function shopHref(basePath: string, filters: ShopFilters, patch: Partial<ShopFilters>): string {
+  const f = { ...filters, ...patch };
+  const params = new URLSearchParams();
+  if (f.query) params.set("q", f.query);
+  if (f.category) params.set("category", f.category);
+  if (f.group && f.category === "gift_cards") params.set("group", f.group);
+  if (f.minPoints !== null) params.set("min", String(f.minPoints));
+  if (f.maxPoints !== null) params.set("max", String(f.maxPoints));
+  if (f.inStockOnly) params.set("stock", "1");
+  if (f.sort && f.sort !== "featured") params.set("sort", f.sort);
+  if (f.byBrand) params.set("view", "brand");
+  const query = params.toString();
+  return query ? `${basePath}?${query}` : basePath;
 }
 
 // ---------------------------------------------------------------------------

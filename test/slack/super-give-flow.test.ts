@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { OVER_MAX_POINTS_TEXT, POINTS_FORMAT_TEXT } from "@/lib/points/math";
 import type { Block } from "@/lib/slack/client";
 import { handleInteraction, handleSlashCommand } from "@/lib/slack/handlers";
 import { KUDOS_MODAL_CALLBACK_ID, MESSAGE_SHORTCUT_CALLBACK_ID } from "@/lib/slack/ids";
@@ -391,6 +392,34 @@ describe("/kudos text with a custom number", () => {
     expect(slack.openedViews).toHaveLength(0);
     expect(given(store)).toEqual([]);
     expect(store.kudos.map((k) => k.message)).toEqual(["+1,500. thanks"]);
+  });
+
+  it("the +1,,500 fix: doubled or misplaced commas get the format reply (nothing saved); good amounts still work", async () => {
+    const { deps, store, slack, flush } = await withPeople();
+    await setRole(store, "super_admin");
+    for (const bad of ["+1,,500", "+1,,", "+,1500", "+1,5000", "+15,00", "+1,500,,000"]) {
+      for (const text of [`<@U0ALICE> ${bad} thanks`, `<@U0ALICE> ${bad}`]) {
+        expect((await send(deps, text)).text, text).toBe(POINTS_FORMAT_TEXT);
+      }
+    }
+    await flush();
+    expect(slack.openedViews).toHaveLength(0);
+    expect(store.kudos).toHaveLength(0);
+    expect(given(store)).toEqual([]);
+    expect((await send(deps, "<@U0ALICE> +1,000,000 thanks")).text).toBe(OVER_MAX_POINTS_TEXT);
+    for (const [text, points] of [
+      ["<@U0ALICE> +1,500 thanks", 1500],
+      ["<@U0ALICE> +1500 thanks", 1500],
+      ["<@U0ALICE> +100,000 thanks", 100000],
+      ["<@U0ALICE> +25, thanks", 25],
+      ["<@U0ALICE> +1,500, great job", 1500],
+      ["<@U0ALICE> +1,500 pts thanks", 1500],
+    ] as const) {
+      expect((await send(deps, text)).text, text).toMatch(new RegExp(`^:tada: Kudos sent to <@U0ALICE> with ${points.toLocaleString("en-US")} points!`));
+    }
+    await flush();
+    expect(given(store).sort((a, b) => a - b)).toEqual([25, 1500, 1500, 1500, 1500, 100000]);
+    expect(store.kudos.find((k) => k.message === "great job")).toBeDefined();
   });
 
   it("a super admin with just people and +N opens the form with the amount typed in", async () => {
