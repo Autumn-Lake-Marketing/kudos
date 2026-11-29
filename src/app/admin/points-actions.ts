@@ -21,7 +21,6 @@ import { formatDenomination, parseTrackingUrl } from "@/lib/points/catalogue";
 import { GIVING_MODE_HELP, GIVING_MODE_LABELS, isAllowancePeriod, isGivingMode, ONLY_SUPER_ADMINS_LIMITS_TEXT } from "@/lib/points/giving";
 import { parsePointOptions } from "@/lib/points/math";
 import {
-  checkImageFile,
   duplicatePrizeInput,
   imagePath,
   isPrizeType,
@@ -34,8 +33,8 @@ import {
   savedGiftCardProduct,
 } from "@/lib/points/prize-form";
 import { isOneStepRedemption, REDEMPTION_STATUSES } from "@/lib/points/redemptions";
-import { dropPlaceholderPhotos } from "@/lib/points/gallery";
-import { checkImageUpload, cleanAlt, photoCapProblem, uploadBudgetProblem } from "@/lib/points/prize-photos";
+import { dropPlaceholderPhotos, keepPhotoCap, renumberPhotos } from "@/lib/points/gallery";
+import { checkImageUpload, cleanAlt, PHOTO_CAP_TEXT, photoCapProblem, uploadBudgetProblem } from "@/lib/points/prize-photos";
 import { APPROVAL_MODE_LABELS, isApprovalMode, parseThreshold } from "@/lib/redemptions/approval-modes";
 import { checkLowBalance } from "@/lib/redemptions/balance";
 import { awaitsLinkDelivery, deliverGiftCardLink, type DeliveryResult } from "@/lib/redemptions/deliver";
@@ -59,7 +58,13 @@ function errorMessage(error: unknown): string {
 }
 
 function revalidateShop() {
-  for (const path of ["/admin/prizes", "/admin/redemptions", "/admin/points", "/prizes", "/redemptions", "/"]) revalidatePath(path);
+  for (const path of ["/admin/prizes", "/admin/redemptions", "/admin/points", "/admin/rewards/gift-shelf", "/prizes", "/rewards", "/redemptions", "/"]) revalidatePath(path);
+}
+
+/** One prize's pages: its admin page, its Gift shelf page and its product page. */
+function revalidatePrize(prizeId: string) {
+  if (!prizeId) return;
+  for (const path of [`/admin/prizes/${prizeId}`, `/admin/rewards/gift-shelf/${prizeId}`, `/rewards/${prizeId}`]) revalidatePath(path);
 }
 
 // ---------------------------------------------------------------------------
@@ -81,8 +86,7 @@ export async function savePrizeAction(_prev: ActionResult, formData: FormData): 
   // The type comes from the file's own bytes (never the name or what the browser said).
   const contentTypes: string[] = [];
   for (const file of files) {
-    const problem = checkImageFile(file);
-    if (problem) return { ok: false, message: `${file.name}: ${problem}` };
+    // Size and the real type from the bytes (whatever type, if any, the browser claimed).
     const sniffed = await checkImageUpload(file);
     if (!sniffed.ok) return { ok: false, message: `${file.name}: ${sniffed.message}` };
     contentTypes.push(sniffed.contentType);
@@ -127,6 +131,7 @@ export async function savePrizeAction(_prev: ActionResult, formData: FormData): 
   }
   // A new prize's id is picked here, so its photos can be uploaded first under it.
   const prizeId = id ?? randomUUID();
+  let capped = 0;
   try {
     const { store } = await getAdminDeps();
     if (existing && existing.type !== type) return { ok: false, message: "A prize's type can't change. Duplicate it instead." };
@@ -140,15 +145,21 @@ export async function savePrizeAction(_prev: ActionResult, formData: FormData): 
     }
     if (imageUrl.url) images.push({ storagePath: null, url: imageUrl.url, alt });
     const writer = await getPointsWriter();
-    await writer.savePrize(id, parsed.input, { newId: prizeId, images });
-    // The first real photo replaces a gift's generic placeholder.
-    if (images.length > 0 && existing) await dropPlaceholderPhotos(store, prizeId);
+    const saved = await writer.savePrize(id, parsed.input, { newId: prizeId, images });
+    if (images.length > 0 && existing) {
+      // The first real photo replaces a gift's generic placeholder.
+      await dropPlaceholderPhotos(store, prizeId);
+      // Photos added at the same moment elsewhere may have filled the gallery.
+      const before = new Set(existing.images.map((i) => i.id));
+      capped = await keepPhotoCap(store, prizeId, saved.images.filter((i) => !before.has(i.id)).map((i) => i.id));
+    }
   } catch (error) {
     return { ok: false, message: `Couldn't save: ${errorMessage(error)}` };
   }
   revalidateShop();
   if (!id) redirect(`/admin/prizes/${prizeId}?saved=1`);
-  revalidatePath(`/admin/prizes/${prizeId}`);
+  revalidatePrize(prizeId);
+  if (capped > 0) return { ok: false, message: `Saved, but ${PHOTO_CAP_TEXT.replace(" Remove one first.", "")} ${capped === 1 ? "One new photo wasn't" : `${capped} new photos weren't`} added.` };
   // Saving never changes archive or a hide by the catalog sync / a price check, so say where it stands.
   const where = !parsed.input.isPublished
     ? "Saved as a draft (not in the shop yet)."
@@ -208,8 +219,11 @@ export async function removePrizeImageAction(_prev: ActionResult, formData: Form
   try {
     const { store } = await getAdminDeps();
     const image = prizeId ? (await store.getPrize(prizeId))?.images.find((i) => i.id === imageId) : undefined;
-    if (prizeId) await store.removePrizeImages(prizeId, [imageId]);
-    else await store.removePrizeImage(imageId);
+    if (prizeId) {
+      await store.removePrizeImages(prizeId, [imageId]);
+      // No gaps in the order (a photo added later must never share a place).
+      await renumberPhotos(store, prizeId);
+    } else await store.removePrizeImage(imageId);
     // Its file goes too, unless another prize (a copy) still shows it.
     if (image?.storagePath) {
       await store.removeUnusedPrizeImageObjects(prizeId, [image.storagePath]).catch((error: unknown) => {
@@ -220,7 +234,7 @@ export async function removePrizeImageAction(_prev: ActionResult, formData: Form
     return { ok: false, message: `Couldn't remove: ${errorMessage(error)}` };
   }
   revalidateShop();
-  revalidatePath(`/admin/prizes/${text(formData, "prizeId")}`);
+  revalidatePrize(prizeId);
   return { ok: true, message: "Photo removed." };
 }
 
@@ -269,7 +283,7 @@ export async function setPrizeFlagsAction(_prev: ActionResult, formData: FormDat
     return { ok: false, message: `Couldn't update: ${errorMessage(error)}` };
   }
   revalidateShop();
-  revalidatePath(`/admin/prizes/${text(formData, "id")}`);
+  revalidatePrize(text(formData, "id"));
   const done = { publish: "Published.", unpublish: "Unpublished.", archive: "Archived.", unarchive: "Restored (still unpublished until you publish it)." };
   return { ok: true, message: done[change] };
 }
@@ -560,7 +574,7 @@ export async function setPrizeProductAction(_prev: ActionResult, formData: FormD
       if (!range.ok) return range;
       await (await getPointsWriter()).savePrize(prize.id, { ...prizeInputOf(prize), tremendousProductId: product.id, amountMinCents: range.minCents, amountMaxCents: range.maxCents });
       revalidateShop();
-      revalidatePath(`/admin/prizes/${prizeId}`);
+      revalidatePrize(prizeId);
       return { ok: true, message: `Any amount from ${formatDenomination(range.minCents)} to ${formatDenomination(range.maxCents)} now uses ${product.name}.` };
     }
     const amounts = prize.denominations.filter((d) => d.isActive);
@@ -590,7 +604,7 @@ export async function setPrizeProductAction(_prev: ActionResult, formData: FormD
     return { ok: false, message: `Couldn't save: ${errorMessage(error)}` };
   }
   revalidateShop();
-  revalidatePath(`/admin/prizes/${prizeId}`);
+  revalidatePrize(prizeId);
   return { ok: true, message };
 }
 

@@ -153,7 +153,8 @@ export async function ShopView({ searchParams, basePath }: { searchParams: Promi
           </nav>
         ) : null}
 
-        <form className="filter-bar" method="get" action={basePath}>
+        {/* Keyed on the URL: after a link changes the filters, the fields show the new ones. */}
+        <form className="filter-bar" method="get" action={basePath} key={shopHref(basePath, filters, {})}>
           <label className="field inline search">
             <span>Search</span>
             <input type="search" name="q" maxLength={80} defaultValue={filters.query ?? ""} placeholder="Headphones, coffee, tumbler…" />

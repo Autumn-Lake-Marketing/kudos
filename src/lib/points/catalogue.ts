@@ -190,8 +190,9 @@ export function sortPrizes(prizes: readonly Prize[], sort: ShopSort, dollarsPerP
   if (sort === "featured") return list.sort(featured);
   if (sort === "name") return list.sort(byName);
   if (sort === "brand") return list.sort(byBrandThenName);
-  const cost = new Map(list.map((p) => [p.id, minCost(p, dollarsPerPoint, now) ?? Number.MAX_SAFE_INTEGER]));
   const dir = sort === "points_asc" ? 1 : -1;
+  // A reward with no options (no price) goes last either way.
+  const cost = new Map(list.map((p) => [p.id, minCost(p, dollarsPerPoint, now) ?? dir * Number.MAX_SAFE_INTEGER]));
   return list.sort((a, b) => dir * (cost.get(a.id)! - cost.get(b.id)!) || byName(a, b));
 }
 
@@ -303,7 +304,7 @@ export function filterPrizes(prizes: Prize[], filters: ShopFilters, dollarsPerPo
     .filter((p) => !filters.inStockOnly || isInStock(p))
     .filter((p) => {
       if (filters.minPoints === null && filters.maxPoints === null) return true;
-      return prizeOptions(p, dollarsPerPoint).some(
+      return prizeOptions(p, dollarsPerPoint, now).some(
         (o) => (filters.minPoints === null || o.pointCost >= filters.minPoints) && (filters.maxPoints === null || o.pointCost <= filters.maxPoints),
       );
     });

@@ -552,7 +552,9 @@ const PRIZE_SELECT = "*, prize_denominations(*), prize_variants(*), prize_images
 const SIGNED_URL_SECONDS = 3600;
 
 const date = (v: string | null) => (v ? new Date(v) : null);
-const bySort = <T extends { sort_order: number }>(rows: T[] | undefined) => [...(rows ?? [])].sort((a, b) => a.sort_order - b.sort_order);
+const bySort = <T extends { sort_order: number; id?: string }>(rows: T[] | undefined) =>
+  // Ties (an older numbering) are broken by id, so every page shows the same order.
+  [...(rows ?? [])].sort((a, b) => a.sort_order - b.sort_order || String(a.id ?? "").localeCompare(String(b.id ?? "")));
 
 function toLedger(r: LedgerRow): LedgerEntry {
   return {
@@ -1468,16 +1470,23 @@ export class SupabaseStore implements KudosStore {
   async removeUnusedPrizeImageObjects(prizeId: string, paths: readonly string[]) {
     const own = [...new Set(paths.filter((path) => path.startsWith(`prizes/${prizeId}/`)))];
     if (own.length === 0) return;
-    const used = check(await this.db.from("prize_images").select("storage_path").in("storage_path", own), "load photos") as { storage_path: string }[];
-    const inUse = new Set(used.map((r) => r.storage_path));
+    const inUse = await this.usedPrizeImagePaths(own);
     const unused = own.filter((path) => !inUse.has(path));
     if (unused.length === 0) return;
     const res = await this.db.storage.from(PRIZE_IMAGE_BUCKET).remove(unused);
     if (res.error) throw new Error(`remove photo files: ${res.error.message}`);
   }
 
+  async usedPrizeImagePaths(paths: readonly string[]) {
+    const unique = [...new Set(paths)];
+    if (unique.length === 0) return new Set<string>();
+    const rows = check(await this.db.from("prize_images").select("storage_path").in("storage_path", unique), "load photos") as { storage_path: string }[];
+    return new Set(rows.map((r) => r.storage_path));
+  }
+
   async setPrizeDescription(prizeId: string, description: string) {
-    const res = await this.db.from("prizes").update({ description: description.slice(0, 2000) }).eq("id", prizeId).select("id");
+    // The column's check counts code points: cut there, never in the middle of an emoji.
+    const res = await this.db.from("prizes").update({ description: [...description].slice(0, 2000).join("") }).eq("id", prizeId).select("id");
     if (res.error) throw new Error(`save description: ${res.error.message}`);
     if (!Array.isArray(res.data) || res.data.length !== 1) throw new Error("save description: that prize isn't there");
   }

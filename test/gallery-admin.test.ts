@@ -337,3 +337,50 @@ describe("SupabaseStore gallery writes (fake client)", () => {
     expect(writes(db).filter((c) => c.action === "insert")).toHaveLength(1);
   });
 });
+
+describe("review round 1 fixes", () => {
+  it("two uploads at the same moment with 5 photos: one is kept, the other refused, never 7 (Codex F2)", async () => {
+    await withPhotos(5);
+    const results = await Promise.all([addPhoto(GIFT, png("a.png")), addPhoto(GIFT, png("b.png"))]);
+    expect(results.filter((r) => r?.ok)).toHaveLength(1);
+    expect(results.filter((r) => !r?.ok)).toEqual([{ ok: false, message: PHOTO_CAP_TEXT }]);
+    expect(gift().images).toHaveLength(6);
+  });
+
+  it("keepPhotoCap takes back only this request's photos past the sixth, row and file", async () => {
+    const { keepPhotoCap } = await import("@/lib/points/gallery");
+    await withPhotos(6);
+    await ctx.store.uploadPrizeImage(`prizes/${GIFT}/extra.png`, png(), "image/png");
+    const [extra] = await ctx.store.addPrizeImages(GIFT, [{ storagePath: `prizes/${GIFT}/extra.png`, url: null, alt: "" }]);
+    expect(await keepPhotoCap(ctx.store, GIFT, [gift().images[0]!.id])).toBe(0);
+    expect(gift().images).toHaveLength(7);
+    expect(await keepPhotoCap(ctx.store, GIFT, [extra!.id])).toBe(1);
+    expect(gift().images).toHaveLength(6);
+    expect(ctx.store.uploads.has(`prizes/${GIFT}/extra.png`)).toBe(false);
+  });
+
+  it("Remove numbers the rest 0..n-1, so a photo added after never shares a place (Opus F1)", async () => {
+    const [a, b, c] = ids(await withPhotos(3));
+    expect(await removePrizeImageAction(null, form({ prizeId: GIFT, imageId: a! }))).toMatchObject({ ok: true });
+    expect(gift().images.map((i) => [i.id, i.sortOrder])).toEqual([
+      [b, 0],
+      [c, 1],
+    ]);
+    await savePrizeAction(null, form({ id: GIFT, type: "premium_gift", name: gift().name, pointCost: "100", isPublished: "on", imageUrl: "https://images.example.com/link.png" }));
+    expect(gift().images.map((i) => i.sortOrder)).toEqual([0, 1, 2]);
+  });
+
+  it("the prize form trusts the bytes, not the browser's type: a PNG sent with no type saves (Neon F3)", async () => {
+    const body = new Uint8Array(1000);
+    body.set([0x89, 0x50, 0x4e, 0x47]);
+    const untyped = new File([body], "photo", { type: "" });
+    expect(await savePrizeAction(null, form({ id: GIFT, type: "premium_gift", name: gift().name, pointCost: "100", isPublished: "on", images: untyped }))).toMatchObject({ ok: true });
+    expect(ctx.store.uploads.get(gift().images[0]!.storagePath!)?.contentType).toBe("image/png");
+  });
+
+  it("a description is cut at 2000 characters, never in the middle of an emoji (Opus F2)", async () => {
+    await ctx.store.setPrizeDescription(GIFT, "🎁".repeat(2100));
+    expect([...gift().description]).toHaveLength(2000);
+    expect(gift().description.endsWith("🎁")).toBe(true);
+  });
+});

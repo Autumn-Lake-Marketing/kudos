@@ -145,7 +145,9 @@ describe("importing a gift", () => {
     const result = await importGiftPhotosAction(giftForm(GO, [png("01.png"), jpeg("02.jpg")], { replace: true, description: "New words.", highlights: ["One"] }));
     expect(result).toMatchObject({ status: "added", photos: 2 });
     const g = gift(GO);
-    expect(g.images.map((i) => i.storagePath)).toEqual([`prizes/${g.id}/jbl-go-4-01.png`, `prizes/${g.id}/jbl-go-4-02.jpg`]);
+    // 01.png is a new name; 02.jpg was still the old photo's, so the new one gets a fresh name.
+    expect(g.images.map((i) => i.storagePath)).toEqual([`prizes/${g.id}/jbl-go-4-01.png`, expect.stringMatching(new RegExp(`^prizes/${g.id}/jbl-go-4-02-[0-9a-f]{8}\\.jpg$`))]);
+    expect(ctx.store.uploads.has(`prizes/${g.id}/jbl-go-4-02.jpg`)).toBe(false);
     expect(ctx.store.uploads.has(oldThird)).toBe(false);
     expect(ctx.store.uploads.has(`prizes/${g.id}/jbl-go-4-01.jpg`)).toBe(false);
     expect(g.description).toBe("New words.\n\n- One");
@@ -234,5 +236,63 @@ describe("who may import", () => {
     expect(await shelf()).not.toContain("gift-shelf/import");
     expect(await shelf()).not.toMatch(/only super admins/i);
     await expect(ImportPage()).rejects.toThrow("NOT_FOUND");
+  });
+});
+
+describe("review round 1 fixes (import)", () => {
+  it("Replace never overwrites a file a duplicated prize still shows (Codex F1, Opus F3, Grok F1)", async () => {
+    await importGiftPhotosAction(giftForm(GO, three()));
+    const original = gift(GO);
+    const firstPath = original.images[0]!.storagePath!;
+    const before = Buffer.from(ctx.store.uploads.get(firstPath)!.data);
+    // A copy of the gift shares its photo files.
+    const copy = await ctx.store.savePrize(null, { type: "custom", category: "experiences", name: "Copy", description: "", brand: null, pointCost: 1, stock: null, isPublished: false, denominations: [], variants: [] }, { images: original.images.map((i) => ({ storagePath: i.storagePath, url: null, alt: i.alt })) });
+    const replacement = jpeg("01.jpg", 77 * KB);
+    expect(await importGiftPhotosAction(giftForm(GO, [replacement], { replace: true }))).toMatchObject({ status: "added", photos: 1 });
+    // The copy's files are untouched and still there.
+    expect(Buffer.compare(ctx.store.uploads.get(firstPath)!.data, before)).toBe(0);
+    const copied = ctx.store.prizes.find((p) => p.id === copy.id)!;
+    expect(copied.images.every((i) => ctx.store.uploads.has(i.storagePath!))).toBe(true);
+    // The gift has its new photo under a fresh name.
+    const now = gift(GO).images;
+    expect(now).toHaveLength(1);
+    expect(now[0]!.storagePath).toMatch(new RegExp(`^prizes/${original.id}/jbl-go-4-01-[0-9a-f]{8}\\.jpg$`));
+    expect(ctx.store.uploads.get(now[0]!.storagePath!)!.data.byteLength).toBe(77 * KB);
+  });
+
+  it("Replace without a copy: old files go, a name nobody uses keeps the plain name", async () => {
+    await importGiftPhotosAction(giftForm(GO, three()));
+    const id = gift(GO).id;
+    expect(await importGiftPhotosAction(giftForm(GO, [png("01.png")], { replace: true }))).toMatchObject({ status: "added" });
+    expect(gift(GO).images.map((i) => i.storagePath)).toEqual([`prizes/${id}/jbl-go-4-01.png`]);
+    for (const n of ["01", "02", "03"]) expect(ctx.store.uploads.has(`prizes/${id}/jbl-go-4-${n}.jpg`)).toBe(false);
+  });
+
+  it("a file left by an unfinished run (no row uses it) is simply replaced", async () => {
+    const id = gift(GO).id;
+    await ctx.store.uploadPrizeImage(`prizes/${id}/jbl-go-4-01.jpg`, jpeg("x", 10), "image/jpeg");
+    expect(await importGiftPhotosAction(giftForm(GO, three()))).toMatchObject({ status: "added" });
+    expect(gift(GO).images[0]!.storagePath).toBe(`prizes/${id}/jbl-go-4-01.jpg`);
+    expect(ctx.store.uploads.get(`prizes/${id}/jbl-go-4-01.jpg`)!.data.byteLength).toBe(50 * KB);
+  });
+
+  it("the description is written even if removing old files fails, and the gift counts as added (Neon F7)", async () => {
+    await importGiftPhotosAction(giftForm(GO, three()));
+    const spy = vi.spyOn(ctx.store, "removeUnusedPrizeImageObjects").mockRejectedValue(new Error("storage down"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await importGiftPhotosAction(giftForm(GO, [jpeg("01.jpg")], { replace: true, description: "Fresh words.", highlights: ["New"] }))).toMatchObject({ status: "added" });
+    expect(spy).toHaveBeenCalled();
+    expect(gift(GO).description).toBe("Fresh words.\n\n- New");
+    vi.restoreAllMocks();
+  });
+
+  it("Check folder reads the shelf once, however many gifts (Neon F5)", async () => {
+    const sourcing = vi.spyOn(ctx.store, "listPrizeSourcing");
+    const getPrize = vi.spyOn(ctx.store, "getPrize");
+    const answer = await checkGiftImportAction([GO, "yeti-rambler-20-oz-tumbler", "ember-mug-2-10-oz", "nope"], false);
+    expect(answer.map((r) => r.status)).toEqual(["ready", "ready", "ready", "error"]);
+    expect(sourcing).toHaveBeenCalledTimes(1);
+    expect(getPrize).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
   });
 });

@@ -41,6 +41,8 @@ export function GiftPhotoImport({
   importGift: (formData: FormData) => Promise<ImportResult>;
 }) {
   const [planned, setPlanned] = useState<Planned[]>([]);
+  // Problems found in the folder itself (kept as they are, whatever the server says later).
+  const [local, setLocal] = useState<ImportResult[]>([]);
   const [results, setResults] = useState<ImportResult[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [replace, setReplace] = useState(false);
@@ -50,6 +52,7 @@ export function GiftPhotoImport({
   async function readFolder(list: FileList | null) {
     setError(null);
     setResults([]);
+    setLocal([]);
     setPlanned([]);
     setChecked(false);
     const files = [...(list ?? [])];
@@ -72,18 +75,16 @@ export function GiftPhotoImport({
       else ok.push(plan);
     }
     setPlanned(ok);
-    setResults(out);
+    setLocal(out);
   }
 
   async function runCheck() {
     setBusy("Checking…");
+    setError(null);
     try {
       const answer = await check(planned.map((p) => p.item.slug), replace);
       const byslug = new Map(answer.map((r) => [r.slug, r]));
-      setResults((prev) => [
-        ...prev.filter((r) => r.status === "error" && !byslug.has(r.slug)),
-        ...planned.map((p) => ({ ...(byslug.get(p.item.slug) ?? { slug: p.item.slug, status: "error" as const, message: "No answer." }), photos: p.files.length })),
-      ]);
+      setResults(planned.map((p) => ({ ...(byslug.get(p.item.slug) ?? { slug: p.item.slug, status: "error" as const, message: "No answer." }), photos: p.files.length })));
       setChecked(true);
     } catch {
       setError("Couldn't check the folder. Try again.");
@@ -93,7 +94,7 @@ export function GiftPhotoImport({
   }
 
   async function runImport() {
-    const local = results.filter((r) => r.status === "error" && !planned.some((p) => p.item.slug === r.slug));
+    setError(null);
     const done: ImportResult[] = [];
     for (const [i, p] of planned.entries()) {
       setBusy(`Importing ${i + 1} of ${planned.length}…`);
@@ -107,15 +108,17 @@ export function GiftPhotoImport({
       try {
         result = await importGift(fd);
       } catch {
-        result = { slug: p.item.slug, status: "error", message: "Couldn't send this gift. Run the import again." };
+        // The server may have stored part of it already, and a plain rerun skips a gift with photos.
+        result = { slug: p.item.slug, status: "error", message: "Couldn't send this gift. Run the import again with Replace ticked." };
       }
       done.push(result);
-      setResults([...local, ...done]);
+      setResults([...done]);
     }
     setBusy(null);
   }
 
-  const counts = (["added", "ready", "skipped", "error"] as const).map((s) => [s, results.filter((r) => r.status === s).length] as const).filter(([, n]) => n > 0);
+  const rows = [...local, ...results];
+  const counts = (["added", "ready", "skipped", "error"] as const).map((s) => [s, rows.filter((r) => r.status === s).length] as const).filter(([, n]) => n > 0);
   return (
     <div className="gift-import">
       <div className="inline-form">
@@ -124,7 +127,16 @@ export function GiftPhotoImport({
           <input type="file" multiple {...{ webkitdirectory: "", directory: "" }} onChange={(e) => void readFolder(e.currentTarget.files)} />
         </label>
         <label className="check">
-          <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.currentTarget.checked)} /> Replace existing photos
+          <input
+            type="checkbox"
+            checked={replace}
+            onChange={(e) => {
+              setReplace(e.currentTarget.checked);
+              // What Check folder said no longer holds: check again before importing.
+              setChecked(false);
+            }}
+          />{" "}
+          Replace existing photos
         </label>
         <button type="button" className="button secondary small" disabled={planned.length === 0 || busy !== null} onClick={() => void runCheck()}>
           Check folder
@@ -137,7 +149,7 @@ export function GiftPhotoImport({
         {busy ?? (error ? "" : planned.length > 0 ? `${planned.length} gift${planned.length === 1 ? "" : "s"} found. ${checked ? "Import when you're ready." : "Check the folder first."}` : "")}
       </p>
       {error ? <p className="result error">{error}</p> : null}
-      {results.length > 0 ? (
+      {rows.length > 0 ? (
         <>
           <p className="small">{counts.map(([s, n]) => `${STATUS_LABELS[s]}: ${n}`).join(" · ")}</p>
           <div className="table-scroll">
@@ -152,8 +164,8 @@ export function GiftPhotoImport({
                 </tr>
               </thead>
               <tbody>
-                {results.map((r) => (
-                  <tr key={r.slug} className={`import-${r.status}`}>
+                {rows.map((r, i) => (
+                  <tr key={`${r.slug}-${i}`} className={`import-${r.status}`}>
                     <td>
                       <strong>{r.name ?? r.slug}</strong>
                       {r.name ? <span className="muted small block">{r.slug}</span> : null}

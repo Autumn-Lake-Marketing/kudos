@@ -813,10 +813,16 @@ export class MemoryStore implements KudosStore {
     for (const path of paths) if (path.startsWith(`prizes/${prizeId}/`) && !used.has(path)) this.uploads.delete(path);
   }
 
+  async usedPrizeImagePaths(paths: readonly string[]) {
+    const used = new Set(this.prizes.flatMap((p) => p.images.map((i) => i.storagePath).filter((x): x is string => Boolean(x))));
+    return new Set(paths.filter((path) => used.has(path)));
+  }
+
   async setPrizeDescription(prizeId: string, description: string) {
     const prize = this.prizes.find((p) => p.id === prizeId);
     if (!prize) throw new Error("Prize not found");
-    prize.description = description.slice(0, 2000);
+    // Like the column's check: 2000 characters (code points), never half an emoji.
+    prize.description = [...description].slice(0, 2000).join("");
   }
 
   async prizeImageUrls(images: PrizeImage[]) {

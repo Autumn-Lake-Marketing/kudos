@@ -202,3 +202,12 @@ describe("Rewards with sort and grouping (member GET)", () => {
     expect(page).not.toContain('class="brand-heading"');
   });
 });
+
+describe("review round 1 fixes (sort)", () => {
+  it("a reward with no price sorts last both ways (Neon F6)", () => {
+    const priced = prize("Mug", { pointCost: 100 });
+    const empty = prize("Empty card", { type: "gift_card", category: "gift_cards", amountMode: "fixed", denominations: [] });
+    expect(names(sortPrizes([empty, priced], "points_asc", 0.1, NOW))).toEqual(["Mug", "Empty card"]);
+    expect(names(sortPrizes([empty, priced], "points_desc", 0.1, NOW))).toEqual(["Mug", "Empty card"]);
+  });
+});

@@ -593,6 +593,8 @@ export interface KudosStore {
    * any more (a duplicated prize may share an object, so those stay). Admins only.
    */
   removeUnusedPrizeImageObjects(prizeId: string, paths: readonly string[]): Promise<void>;
+  /** Which of these kudos-prize-images paths any prize_images row (of any prize) uses. */
+  usedPrizeImagePaths(paths: readonly string[]): Promise<Set<string>>;
   /** The photo import's description write (admins only, through RLS): only that prize's description. */
   setPrizeDescription(prizeId: string, description: string): Promise<void>;
 

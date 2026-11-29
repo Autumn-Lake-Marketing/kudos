@@ -5,9 +5,9 @@ import { revalidatePath } from "next/cache";
 import { assertAdmin } from "@/lib/auth/guards";
 import { getAdminDeps } from "@/lib/data";
 import { PointsRuleError } from "@/lib/data/store";
-import { dropPlaceholderPhotos } from "@/lib/points/gallery";
+import { dropPlaceholderPhotos, keepPhotoCap } from "@/lib/points/gallery";
 import { imagePath } from "@/lib/points/prize-form";
-import { checkImageUpload, cleanAlt, isSameImageSet, movedImageOrder, PHOTO_ORDER_CHANGED_TEXT, photoCapProblem } from "@/lib/points/prize-photos";
+import { checkImageUpload, cleanAlt, isSameImageSet, movedImageOrder, PHOTO_CAP_TEXT, PHOTO_ORDER_CHANGED_TEXT, photoCapProblem } from "@/lib/points/prize-photos";
 import type { ActionResult } from "../actions";
 
 // The gallery on Admin > Prizes > a prize: add one photo per request, reorder (drag, or Move up /
@@ -48,8 +48,13 @@ export async function addPrizePhotoAction(_prev: ActionResult, formData: FormDat
     if (cap) return { ok: false, message: cap };
     const path = imagePath(prizeId, checked.contentType, randomUUID());
     await store.uploadPrizeImage(path, photo, checked.contentType);
-    await store.addPrizeImages(prizeId, [{ storagePath: path, url: null, alt: cleanAlt(text(formData, "alt")) || prize.name }]);
+    const added = await store.addPrizeImages(prizeId, [{ storagePath: path, url: null, alt: cleanAlt(text(formData, "alt")) || prize.name }]);
     await dropPlaceholderPhotos(store, prizeId);
+    // Another upload at the same moment may have taken the last place.
+    if ((await keepPhotoCap(store, prizeId, added.map((i) => i.id))) > 0) {
+      revalidateGallery(prizeId);
+      return { ok: false, message: PHOTO_CAP_TEXT };
+    }
   } catch (error) {
     return failure(error, "add the photo");
   }
