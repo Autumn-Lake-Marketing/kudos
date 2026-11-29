@@ -22,7 +22,8 @@
       "feat/kudos-roles-ui": false,
       "feat/kudos-super-give": false,
       "feat/kudos-round1": false,
-      "feat/kudos-tremendous-catalog": false
+      "feat/kudos-tremendous-catalog": false,
+      "feat/kudos-gift-pages": false
     }
   }
 }

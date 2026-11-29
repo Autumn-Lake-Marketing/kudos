@@ -86,6 +86,11 @@ describe("vercel.json crons", () => {
     expect(config.git?.deploymentEnabled?.["feat/kudos-tremendous-catalog"]).toBe(false);
   });
 
+  it("the gift photos and product pages branch never deploys on its own either", () => {
+    const config = JSON.parse(read("vercel.json")) as { git?: { deploymentEnabled?: Record<string, boolean> } };
+    expect(config.git?.deploymentEnabled?.["feat/kudos-gift-pages"]).toBe(false);
+  });
+
   it("the gift card fix is documented for staging: no migrations, no Slack app change, screenshots", () => {
     expect(read("README.md")).toContain("## Gift card editor and `/kudos-prizes` fix for staging (Avi)");
     expect(read("README.md")).toContain("No database migrations,\nno Slack app or manifest change");
