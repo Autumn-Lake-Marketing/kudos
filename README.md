@@ -272,7 +272,7 @@ emoji, the message (up to 1,000 characters, line breaks kept), the order and on/
 | Celebrations | Daily 05:00 | 07:00 / 08:00 | Today's birthdays and work anniversaries; posts nothing on a quiet day |
 | Gift card catalog | Daily 04:00 | 06:00 / 07:00 | Syncs every US Tremendous gift card into Rewards (nothing while Tremendous is off; posts nothing) |
 | Surveys | Daily 06:00 | 08:00 / 09:00 | Opens due survey rounds and DMs a **Start survey** button, sends the one reminder the day before a round closes, closes rounds (nothing while surveys are off) |
-| Challenges | Daily 05:30 | 07:30 / 08:30 | Ends challenges whose last day has passed and takes the **Submit a claim** button off their post; posts an announcement that didn't go out (award budgets need nothing: they follow the calendar) |
+| Challenges | Daily 05:30 | 07:30 / 08:30 | Ends challenges whose last day has passed and takes the **Submit a claim** button off their post; posts an announcement that didn't go out; DMs the admins about claims nobody was told about (award budgets need nothing: they follow the calendar) |
 
 Each job posts at most once per week or day, even if Vercel retries. Birthdays on Feb 29 are
 celebrated on Feb 28 in other years. Admins can turn either job off in Settings.

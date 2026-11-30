@@ -326,5 +326,7 @@ lists, nothing from its "Out of scope".
   WebP, PDF; 3.75 MB on the site), the server uploads with the service role after the sign-in
   check, Slack never links a file. Groups: `kudos_groups` (Admin > People > Groups, counted people
   only). Points off = no points words and no ledger rows. The daily `/api/cron/challenges` (run
-  marker `lastChallengesDate`) ends challenges past their end date.
+  marker `lastChallengesDate`) ends challenges past their end date, redraws posts of challenges
+  ended or archived in the last week, posts missing announcements and DMs reviewers about waiting
+  claims with no saved reviewer DM (10+ minutes old).
 

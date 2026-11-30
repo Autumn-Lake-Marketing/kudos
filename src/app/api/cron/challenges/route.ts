@@ -8,8 +8,9 @@ export const maxDuration = 60;
 
 /**
  * Vercel Cron, daily (see vercel.json): end the challenges whose end date has passed and redraw
- * their announcements; post any announcement that didn't go out. Only with the CRON_SECRET bearer
- * token. Once per local day (its own run marker, given back if the run fails). Errors are logged
+ * their announcements (and those of challenges ended or archived in the last week); post any
+ * announcement that didn't go out; DM the reviewers about waiting claims nobody was told about.
+ * Only with the CRON_SECRET bearer token. Once per local day (its own run marker, given back if the run fails). Errors are logged
  * with ids only.
  */
 export async function GET(request: Request) {
