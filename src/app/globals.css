@@ -3179,23 +3179,68 @@ th {
   font-size: 2rem;
   font-weight: 700;
 }
+/* eNPS split: a diverging pair (red detractors, blue promoters) with a gray middle; 2px surface
+   gaps between segments and a text legend with the counts, so color is never the only cue. */
+:root {
+  --enps-detractors: #e34948;
+  --enps-passives: #b8b7b0;
+  --enps-promoters: #2a78d6;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --enps-detractors: #e66767;
+    --enps-passives: #6f6e68;
+    --enps-promoters: #3987e5;
+  }
+}
 .enps-split {
   display: flex;
-  height: 0.75rem;
-  border-radius: 999px;
-  overflow: hidden;
-  background: var(--border, #e3e1ec);
+  gap: 2px;
+  height: 14px;
 }
 .enps-split span {
   display: block;
   height: 100%;
+  min-width: 2px;
+}
+.enps-split span:first-child {
+  border-radius: 4px 0 0 4px;
+}
+.enps-split span:last-child {
+  border-radius: 0 4px 4px 0;
 }
 .enps-split .detractors {
-  background: #c2410c;
+  background: var(--enps-detractors);
 }
 .enps-split .passives {
-  background: #a3a3a3;
+  background: var(--enps-passives);
 }
 .enps-split .promoters {
-  background: #15803d;
+  background: var(--enps-promoters);
+}
+.enps-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.enps-legend li::before {
+  content: "";
+  display: inline-block;
+  width: 0.65rem;
+  height: 0.65rem;
+  border-radius: 2px;
+  margin-right: 0.35rem;
+  vertical-align: baseline;
+}
+.enps-legend .detractors::before {
+  background: var(--enps-detractors);
+}
+.enps-legend .passives::before {
+  background: var(--enps-passives);
+}
+.enps-legend .promoters::before {
+  background: var(--enps-promoters);
 }
