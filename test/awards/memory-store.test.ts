@@ -85,6 +85,8 @@ describe("awards (MemoryStore)", () => {
     await expect(store.saveAward(id, award())).rejects.toThrow(/archived/);
     expect(await store.listAwards()).toEqual([]);
     expect(await store.listAwards({ includeArchived: true })).toHaveLength(1);
+    // Its name can be used again.
+    expect(await store.saveAward(null, award({ budgetCount: 1, period: "manual" }))).toBeTruthy();
   });
 });
 

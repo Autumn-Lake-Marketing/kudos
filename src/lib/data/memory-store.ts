@@ -2034,7 +2034,7 @@ export class MemoryStore implements KudosStore {
     const problem = awardProblem(input);
     if (problem) throw new PointsRuleError(problem);
     const name = input.name.trim();
-    if (this.awards.some((a) => a.name.trim().toLowerCase() === name.toLowerCase() && a.id !== id)) throw new PointsRuleError(`There's already an award called ${name}`);
+    if (this.awards.some((a) => a.name.trim().toLowerCase() === name.toLowerCase() && a.archivedAt === null && a.id !== id)) throw new PointsRuleError(`There's already an award called ${name}`);
     const giverIds = input.giverIds ? [...new Set(input.giverIds)] : undefined;
     if (giverIds?.some((pid) => !isCountedPerson(this.people.find((p) => p.id === pid)))) throw new PointsRuleError("Only active teammates (not guests or bots) can be added");
     const now = this.now();

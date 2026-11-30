@@ -330,6 +330,8 @@ describe("awards and challenges in Postgres (PGlite)", () => {
       expect((await one<{ r: { changed: boolean } }>("select public.kudos_set_award_state($1, 'archive') as r", [id])).r.changed).toBe(true);
       await expect(give(id, HEAD, CARA)).rejects.toThrow(/isn't being given right now/);
       await expect(saveAward({ name: "Renamed" }, id)).rejects.toThrow(/archived/);
+      // An archived award's name can be used again.
+      expect(await saveAward({})).toBeTruthy();
     });
 
     it("grants are append-only: only the Slack card is added, once; never deleted", async () => {
@@ -454,6 +456,19 @@ describe("awards and challenges in Postgres (PGlite)", () => {
       await asService();
       await expect(db.query("update public.kudos_challenge_claims set status = 'submitted' where id = $1", [x])).rejects.toThrow(/already decided/);
       await expect(db.query("insert into public.points_ledger (kind, person_id, amount, source, source_id) values ('reward', $1, 5, 'challenge', $2)", [ALICE, x])).rejects.toThrow(/kudos_points_ledger_one_challenge_reward_idx/);
+      await expect(db.query("update public.kudos_challenge_claims set points = 0, reviewed_by_person_id = null where id = $1", [x])).rejects.toThrow(/already decided/);
+    });
+
+    it("deleting a reviewer's person row clears it on the decided claim (and nothing else changes)", async () => {
+      const c = await saveChallenge({ points: 0 });
+      await status(c, "live");
+      const x = (await claim(c, ALICE)).claim.id;
+      await su("insert into public.people (id, email, display_name) values ($1, 'temp.reviewer@example.com', 'Temp')", [P(60)]);
+      await su("insert into public.people_giving_settings (person_id, role) values ($1, 'admin')", [P(60)]);
+      await review(x, P(60), "approve");
+      await su("delete from public.people_giving_settings where person_id = $1", [P(60)]);
+      await su("delete from public.people where id = $1", [P(60)]);
+      expect(await su("select status, reviewed_by_person_id, reviewed_by from public.kudos_challenge_claims where id = $1", [x])).toEqual([{ status: "approved", reviewed_by_person_id: null, reviewed_by: "temp.reviewer@example.com" }]);
     });
 
     it("reject pays nothing and needs a reason; points off pays nothing on approve; members and the claimant can't review", async () => {

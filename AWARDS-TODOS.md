@@ -32,5 +32,7 @@ file only: `20261130000200_kudos_awards_challenges.sql`. Ticked after every step
 - "Same workspace" in SQL: people from other workspaces and guests are never active (`upsert_person_from_slack()`), so `active, not guest, not bot` covers it; Slack and the site also check `outsider()`.
 - Evidence files: the bucket allows 5 MB (the brief), but a server action's request is capped at 4 MB, so the site takes files up to 3.75 MB (the photo uploads' per-request budget). Uploads go through the service role after the sign-in check (no member insert policy), under `claims/<person id>/`, and the claim function accepts only the claimant's own folder.
 - Challenges' announcement and award cards are Block Kit (no new public image route).
+- Award names are unique among awards that aren't archived (an archived award's name can be used again).
+- A decided claim takes one change only: its reviewer's person row being deleted (`on delete set null`); anything else is refused by the guard.
 - "Give an award" lives on Home, Feedback, Admin > Spot awards and the Slack App Home (for givers and admins), not in the sidebar: the sidebar is built on every page without knowing who can give, and members who can't give shouldn't see it. The member sidebar gets "Challenges" (step 7).
 - Award messages are stored as plain text (escaped when posted to Slack), unlike kudos' Slack-safe mrkdwn.

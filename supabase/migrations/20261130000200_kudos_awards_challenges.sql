@@ -160,7 +160,8 @@ create table if not exists public.kudos_awards (
   updated_at timestamptz not null default now(),
   check (archived_at is null or not active)
 );
-create unique index if not exists kudos_awards_name_idx on public.kudos_awards (lower(btrim(name)));
+-- Names are unique among awards that aren't archived (an archived award's name can be used again).
+create unique index if not exists kudos_awards_name_idx on public.kudos_awards (lower(btrim(name))) where archived_at is null;
 
 create table if not exists public.kudos_award_givers (
   award_id uuid not null references public.kudos_awards (id) on delete cascade,
@@ -307,6 +308,11 @@ security definer
 set search_path = ''
 as $$
 begin
+  -- The reviewer's person row was deleted (on delete set null): the only change a decided claim takes.
+  if old.status <> 'submitted' and new.reviewed_by_person_id is null and old.reviewed_by_person_id is not null
+     and (to_jsonb(new) - 'reviewed_by_person_id') = (to_jsonb(old) - 'reviewed_by_person_id') then
+    return new;
+  end if;
   if old.status <> 'submitted' or new.status not in ('approved', 'rejected', 'withdrawn') then
     raise exception 'This claim was already decided, so it can''t change';
   end if;
@@ -578,7 +584,7 @@ begin
   if char_length(v_name) not between 1 and 60 then
     raise exception 'Give the award a name (up to 60 characters)';
   end if;
-  if exists (select 1 from public.kudos_awards x where lower(btrim(x.name)) = lower(v_name) and x.id is distinct from p_id) then
+  if exists (select 1 from public.kudos_awards x where lower(btrim(x.name)) = lower(v_name) and x.archived_at is null and x.id is distinct from p_id) then
     raise exception 'There''s already an award called %', v_name;
   end if;
   if char_length(coalesce(p ->> 'description', '')) > 500 then
