@@ -2,11 +2,13 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { assertAdmin, assertSuperAdmin } from "@/lib/auth/guards";
 import { appTimezone } from "@/lib/config";
-import { getAdminDeps } from "@/lib/data";
+import { getAdminDeps, getNotificationSlack, getPointsWriter } from "@/lib/data";
 import { PointsRuleError } from "@/lib/data/store";
 import { surveyAnswered } from "@/lib/surveys/admin";
+import { runSurveys } from "@/lib/surveys/deliver";
 import { parseSurveyForm, readForm } from "@/lib/surveys/form";
 import type { ActionResult } from "../actions";
 
@@ -46,7 +48,11 @@ export async function saveSurveyAction(_prev: ActionResult, formData: FormData):
   return { ok: true, message: "Saved." };
 }
 
-/** Launch a draft: it goes live (and its first round is sent right away). */
+/**
+ * Launch a draft: it goes live, and the same steps as the daily cron run for it right after the
+ * response (after()): its first round opens if it's due and everyone it's for gets the Slack DM.
+ * Rounds and invites are written by the service role (after assertAdmin() here).
+ */
 export async function launchSurveyAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
   await assertAdmin();
   const id = field(formData, "id");
@@ -58,9 +64,25 @@ export async function launchSurveyAction(_prev: ActionResult, formData: FormData
   } catch (error) {
     return failure(error, "launch it");
   }
+  const slack = getNotificationSlack();
+  if (slack) {
+    const writer = await getPointsWriter();
+    after(async () => {
+      try {
+        const result = await runSurveys({ store: writer, slack }, { now: new Date(), timeZone: appTimezone(), surveyId: id });
+        if (result.errors.length > 0) console.error("survey launch errors", result.errors);
+      } catch (error) {
+        console.error("survey launch failed", id, error instanceof Error ? error.name : typeof error);
+      }
+      revalidatePath(`/admin/surveys/${id}`);
+    });
+  }
   revalidatePath("/admin/surveys");
   revalidatePath(`/admin/surveys/${id}`);
-  return { ok: true, message: "Launched." };
+  return {
+    ok: true,
+    message: slack ? "Launched. It's being sent now (reload in a moment to see the round)." : "Launched. Slack isn't connected here, so it goes out with the next daily run.",
+  };
 }
 
 /** Archive: no more rounds, and any open round closes now. */

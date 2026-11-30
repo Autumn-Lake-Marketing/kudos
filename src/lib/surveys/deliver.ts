@@ -1,0 +1,189 @@
+/**
+ * Sending surveys: the daily cron (`/api/cron/surveys`) and a launch from Admin → Surveys run the
+ * same steps.
+ *
+ * 1. Open the rounds that are due (dueRounds(): custom at its send date, pulse once per period,
+ *    onboarding Day 7 / 30 / 60 / 90 after each start date in KUDOS_TIMEZONE, never back-filled).
+ * 2. Invite everyone a round is for (counted teammates in the audience; an onboarding round's one
+ *    person) and DM those with Slack a "Start survey" button. The invite row is the claim: only the
+ *    run that added it sends the DM; a DM that fails gives the invite back for the next run.
+ * 3. One reminder per round, the day before it closes, to people who haven't answered.
+ * 4. Close rounds whose time is up.
+ *
+ * Every step is safe to run again (unique rounds, invites and reminder claims). The cron also claims
+ * the day first (its own run marker) and gives it back if the run fails. Errors are logged with
+ * ids only; nothing here ever reads an answer.
+ */
+import type { KudosStore } from "@/lib/data/store";
+import type { Person, Settings, Survey, SurveyRound } from "@/lib/domain/types";
+import type { SlackClient } from "@/lib/slack/client";
+import { surveyAnnouncement, surveyInviteMessage, surveyReminderMessage } from "@/lib/slack/survey-messages";
+import { toIsoDate, zonedDate } from "@/lib/time/zoned";
+import { isCountedTeammate } from "./rules";
+import { closeDue, dueRounds, isRoundOpen, reminderDue, roundWindow, startDates } from "./schedule";
+
+export interface SurveyRunResult {
+  status: "ran" | "skipped";
+  detail: string;
+  opened: number;
+  invited: number;
+  dms: number;
+  reminded: number;
+  closed: number;
+  announced: number;
+  /** Short reasons with ids only (never an answer or a message). */
+  errors: string[];
+}
+
+const empty = (status: SurveyRunResult["status"], detail: string): SurveyRunResult => ({ status, detail, opened: 0, invited: 0, dms: 0, reminded: 0, closed: 0, announced: 0, errors: [] });
+const reason = (error: unknown) => (error instanceof Error ? error.name === "Error" ? error.message.slice(0, 120) : error.name : typeof error);
+
+/** Who a round is for: its one person (onboarding), or the counted teammates in the audience. */
+export function roundAudience(survey: Pick<Survey, "audience" | "audienceIds">, round: Pick<SurveyRound, "personId">, people: readonly Person[]): Person[] {
+  const counted = people.filter(isCountedTeammate);
+  if (round.personId) return counted.filter((p) => p.id === round.personId);
+  if (survey.audience === "people") {
+    const picked = new Set(survey.audienceIds);
+    return counted.filter((p) => picked.has(p.id));
+  }
+  return counted;
+}
+
+/**
+ * One run. `surveyId`: a launch (only that survey, right away, without the day's run marker).
+ * Without it: the daily cron (once per local day; `force` skips that check, for tests and test mode).
+ */
+export async function runSurveys(
+  deps: { store: KudosStore; slack: SlackClient },
+  options: { now: Date; timeZone: string; surveyId?: string; force?: boolean },
+): Promise<SurveyRunResult> {
+  const settings = await deps.store.getSettings();
+  if (!settings.surveysEnabled) return empty("skipped", "Surveys are turned off in settings.");
+  const daily = !options.surveyId;
+  const key = toIsoDate(zonedDate(options.now, options.timeZone));
+  if (daily && !options.force) {
+    const already = empty("skipped", `Surveys for ${key} were already sent.`);
+    if (settings.lastSurveysDate === key) return already;
+    if (!(await deps.store.claimRunMarker("lastSurveysDate", key))) return already;
+  }
+  try {
+    return await run(deps, settings, options);
+  } catch (error) {
+    if (daily && !options.force) await deps.store.releaseRunMarker("lastSurveysDate", key, settings.lastSurveysDate);
+    throw error;
+  }
+}
+
+async function run(deps: { store: KudosStore; slack: SlackClient }, settings: Settings, options: { now: Date; timeZone: string; surveyId?: string }): Promise<SurveyRunResult> {
+  const { store, slack } = deps;
+  const { now, timeZone } = options;
+  const result = empty("ran", "");
+  const surveys = await store.listSurveys({ statuses: ["live"], ...(options.surveyId ? { ids: [options.surveyId] } : {}) });
+  const surveyIds = surveys.map((s) => s.id);
+  const [people, rounds, celebrations] = await Promise.all([
+    store.listPeople(),
+    surveyIds.length ? store.listSurveyRounds({ surveyIds }) : Promise.resolve([]),
+    surveys.some((s) => s.kind === "onboarding") ? store.listCelebrations() : Promise.resolve([]),
+  ]);
+  const starts = startDates(celebrations);
+  const peopleById = new Map(people.map((p) => [p.id, p]));
+  const eligible = new Set(people.filter(isCountedTeammate).map((p) => p.id));
+  const opts = { timeZone, minResponses: settings.surveyMinResponses, pointsEnabled: settings.pointsEnabled };
+  const announceTo = settings.surveysChannelId ?? settings.kudosChannelId;
+
+  // 1. Open what's due.
+  const allRounds = [...rounds];
+  for (const survey of surveys) {
+    const existingKeys = new Set(rounds.filter((r) => r.surveyId === survey.id).map((r) => r.roundKey));
+    for (const due of dueRounds({ survey, existingKeys, now, timeZone, starts, eligible })) {
+      try {
+        const { created, round } = await store.openSurveyRound({ surveyId: survey.id, roundKey: due.roundKey, personId: due.personId, ...roundWindow(now, survey.closeAfterDays) });
+        if (!created) continue;
+        result.opened += 1;
+        allRounds.push(round);
+        if (survey.announce && survey.kind !== "onboarding" && announceTo) {
+          try {
+            await slack.postMessage(surveyAnnouncement(announceTo, survey, round, opts));
+            result.announced += 1;
+          } catch (error) {
+            result.errors.push(`announce round ${round.id}: ${reason(error)}`);
+          }
+        }
+      } catch (error) {
+        result.errors.push(`open ${survey.id} ${due.roundKey}: ${reason(error)}`);
+      }
+    }
+  }
+
+  const bySurvey = new Map(surveys.map((s) => [s.id, s]));
+  const open = allRounds.filter((r) => bySurvey.has(r.surveyId) && isRoundOpen(r, now));
+  const [invites, completions] = await Promise.all([
+    open.length ? store.listSurveyInvites({ roundIds: open.map((r) => r.id) }) : Promise.resolve([]),
+    open.length ? store.listSurveyCompletions({ roundIds: open.map((r) => r.id) }) : Promise.resolve([]),
+  ]);
+  const invited = new Set(invites.map((i) => `${i.roundId}:${i.personId}`));
+  const done = new Set(completions.map((c) => `${c.roundId}:${c.personId}`));
+
+  // 2. Invite and DM (the insert is the claim).
+  for (const round of open) {
+    const survey = bySurvey.get(round.surveyId)!;
+    for (const person of roundAudience(survey, round, people)) {
+      if (invited.has(`${round.id}:${person.id}`) || done.has(`${round.id}:${person.id}`)) continue;
+      try {
+        if (!(await store.inviteToSurveyRound(round.id, person.id))) continue;
+      } catch (error) {
+        result.errors.push(`invite ${round.id} ${person.id}: ${reason(error)}`);
+        continue;
+      }
+      result.invited += 1;
+      invited.add(`${round.id}:${person.id}`);
+      if (!person.slackUserId) continue;
+      try {
+        const sent = await slack.postMessage(surveyInviteMessage(person.slackUserId, survey, round, opts));
+        result.dms += 1;
+        await store.setSurveyInviteMessage({ roundId: round.id, personId: person.id, channel: sent.channel, ts: sent.ts });
+      } catch (error) {
+        result.errors.push(`DM ${round.id} ${person.id}: ${reason(error)}`);
+        // Give the invite back so the next run tries the DM again.
+        await store.releaseSurveyInvite(round.id, person.id).catch(() => undefined);
+        invited.delete(`${round.id}:${person.id}`);
+        result.invited -= 1;
+      }
+    }
+  }
+
+  // 3. One reminder per round, to people who were asked in Slack and haven't answered.
+  for (const round of open) {
+    if (!reminderDue(round, now)) continue;
+    if (!(await store.claimSurveyReminder(round.id, now))) continue;
+    const survey = bySurvey.get(round.surveyId)!;
+    const waiting = (await store.listSurveyInvites({ roundIds: [round.id] })).filter((i) => !done.has(`${round.id}:${i.personId}`));
+    const answered = new Set((await store.listSurveyCompletions({ roundIds: [round.id] })).map((c) => c.personId));
+    for (const invite of waiting) {
+      const person = peopleById.get(invite.personId);
+      if (!person?.slackUserId || answered.has(person.id) || !isCountedTeammate(person)) continue;
+      try {
+        await slack.postMessage(surveyReminderMessage(person.slackUserId, survey, round, opts));
+        result.reminded += 1;
+      } catch (error) {
+        result.errors.push(`reminder ${round.id} ${person.id}: ${reason(error)}`);
+      }
+    }
+  }
+
+  // 4. Close what's past its time (only the daily run; a launch never closes anything).
+  if (!options.surveyId) {
+    const unclosed = await store.listSurveyRounds({ unclosed: true });
+    for (const round of unclosed) {
+      if (!closeDue(round, now)) continue;
+      try {
+        if (await store.closeSurveyRound(round.id)) result.closed += 1;
+      } catch (error) {
+        result.errors.push(`close ${round.id}: ${reason(error)}`);
+      }
+    }
+  }
+
+  result.detail = `Opened ${result.opened}, invited ${result.invited} (${result.dms} DMs), reminded ${result.reminded}, closed ${result.closed}.`;
+  return result;
+}

@@ -55,6 +55,7 @@ describe("vercel.json crons", () => {
       { path: "/api/cron/weekly-recap", schedule: "0 6 * * 0" },
       { path: "/api/cron/celebrations", schedule: "0 5 * * *" },
       { path: "/api/cron/tremendous-catalog", schedule: "0 4 * * *" },
+      { path: "/api/cron/surveys", schedule: "0 6 * * *" },
     ]);
   });
 
