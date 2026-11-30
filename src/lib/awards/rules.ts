@@ -8,6 +8,7 @@
 import type { Award, AwardPeriod, Person } from "@/lib/domain/types";
 import { periodDates } from "@/lib/points/giving";
 import { formatCalendarDate, startOfZonedDay, zonedDate, type CalendarDate } from "@/lib/time/zoned";
+import { webEmoji } from "./emoji";
 
 export const AWARD_PERIODS: readonly AwardPeriod[] = ["monthly", "quarterly", "yearly", "manual"];
 
@@ -83,9 +84,9 @@ export function budgetLine(award: Pick<Award, "budgetCount" | "period">, used: n
   return `${left.toLocaleString("en-US")} of ${award.budgetCount!.toLocaleString("en-US")} left ${phrase}`;
 }
 
-/** The award's label with its emoji: ":trophy: Culture Champion". */
+/** The award's label on the site, with its emoji: "⭐ Culture Champion" (webEmoji()). */
 export function awardLabel(award: Pick<Award, "name" | "emoji">): string {
-  return `${award.emoji.trim() || DEFAULT_AWARD_EMOJI} ${award.name}`;
+  return `${webEmoji(award)} ${award.name}`;
 }
 
 /** An award can be given now: active and not archived. */

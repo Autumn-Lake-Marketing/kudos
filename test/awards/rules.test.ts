@@ -79,8 +79,10 @@ describe("who may give an award", () => {
   });
 
   it("labels, points lines (none with points off) and message checks", () => {
-    expect(awardLabel({ name: "Star", emoji: "" })).toBe(":trophy: Star");
-    expect(awardLabel({ name: "Star", emoji: ":star:" })).toBe(":star: Star");
+    expect(awardLabel({ name: "Star", emoji: "" })).toBe("🏆 Star");
+    expect(awardLabel({ name: "Star", emoji: ":star:" })).toBe("⭐ Star");
+    expect(awardLabel({ name: "Star", emoji: ":unknown_code:" })).toBe("🏆 Star");
+    expect(awardLabel({ name: "Star", emoji: "🦄" })).toBe("🦄 Star");
     expect(awardPointsLine(50, true)).toBe("50 points");
     expect(awardPointsLine(50, false)).toBeNull();
     expect(awardPointsLine(0, true)).toBeNull();

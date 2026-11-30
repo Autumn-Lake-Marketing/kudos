@@ -1,48 +1,8 @@
-/**
- * Spot awards on the site (pure): the emoji to show (Slack codes like ":trophy:" become the
- * emoji where we know it, else the trophy) and the award form's fields.
- */
-import type { Award, Person } from "@/lib/domain/types";
+/** Spot awards on the site (pure): who can get one, and the give form's fields. */
+import type { Person } from "@/lib/domain/types";
 import { awardMessageProblem, isCountedPerson } from "./rules";
 
-const SLACK_EMOJI: Record<string, string> = {
-  trophy: "🏆",
-  star: "⭐",
-  star2: "🌟",
-  glowing_star: "🌟",
-  medal: "🏅",
-  sports_medal: "🏅",
-  first_place_medal: "🥇",
-  rocket: "🚀",
-  tada: "🎉",
-  heart: "❤️",
-  fire: "🔥",
-  crown: "👑",
-  gem: "💎",
-  sparkles: "✨",
-  raised_hands: "🙌",
-  clap: "👏",
-  muscle: "💪",
-  bulb: "💡",
-  handshake: "🤝",
-  seedling: "🌱",
-  star_struck: "🤩",
-  sunny: "☀️",
-  dart: "🎯",
-  books: "📚",
-  mortar_board: "🎓",
-  runner: "🏃",
-  running: "🏃",
-};
-
-/** The emoji for the site: a known Slack code's emoji, an emoji typed as is, or the trophy. */
-export function webEmoji(award: Pick<Award, "emoji">): string {
-  const e = award.emoji.trim();
-  if (!e) return "🏆";
-  const code = /^:([a-z0-9_+-]+):$/i.exec(e);
-  if (code) return SLACK_EMOJI[code[1]!.toLowerCase()] ?? "🏆";
-  return /^[\p{L}\p{N}\s:_-]+$/u.test(e) ? "🏆" : e;
-}
+export { webEmoji } from "./emoji";
 
 /** Who can get an award from `giver` on the site: counted teammates other than themselves, by name. */
 export function awardRecipients(people: readonly Person[], giverId: string): Person[] {
