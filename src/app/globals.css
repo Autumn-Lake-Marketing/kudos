@@ -3067,3 +3067,135 @@ th {
 .import-table td {
   vertical-align: top;
 }
+
+/* Surveys: the answer form (site and builder preview) and the builder */
+.survey-fields {
+  display: grid;
+  gap: 1rem;
+}
+.survey-question {
+  border: 1px solid var(--border, #e3e1ec);
+  border-radius: 10px;
+  padding: 0.75rem 1rem 1rem;
+  margin: 0;
+  min-width: 0;
+}
+.survey-question legend {
+  font-weight: 600;
+  padding: 0 0.25rem;
+}
+.survey-scale {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.5rem;
+}
+.survey-scale-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  border: 1px solid var(--border, #e3e1ec);
+  border-radius: 8px;
+  padding: 0.3rem 0.55rem;
+  cursor: pointer;
+}
+.survey-scale.enps .survey-scale-option {
+  min-width: 2.6rem;
+  justify-content: center;
+}
+.survey-scale-ends {
+  display: flex;
+  justify-content: space-between;
+  flex-basis: 100%;
+}
+.survey-choices {
+  display: grid;
+  gap: 0.35rem;
+  margin-top: 0.5rem;
+}
+.survey-section {
+  border: 1px solid var(--border, #e3e1ec);
+  border-radius: 10px;
+  padding: 0.75rem 1rem;
+  margin: 0;
+  min-width: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+.survey-section legend {
+  font-weight: 600;
+  padding: 0 0.25rem;
+}
+.survey-people {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  gap: 0.25rem 1rem;
+  max-height: 14rem;
+  overflow: auto;
+  padding: 0.25rem;
+}
+.survey-question-list,
+.survey-locked-questions {
+  display: grid;
+  gap: 0.75rem;
+  padding-left: 1.25rem;
+}
+.survey-question-edit {
+  display: grid;
+  gap: 0.4rem;
+}
+.survey-starters h4 {
+  margin: 0.75rem 0 0.25rem;
+}
+.survey-starters ul {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 0.25rem;
+}
+.survey-list {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+.survey-list li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem;
+  align-items: center;
+}
+.survey-text-answers {
+  display: grid;
+  gap: 0.5rem;
+  padding-left: 1.25rem;
+}
+.enps-gauge {
+  display: grid;
+  gap: 0.35rem;
+}
+.enps-score {
+  font-size: 2rem;
+  font-weight: 700;
+}
+.enps-split {
+  display: flex;
+  height: 0.75rem;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--border, #e3e1ec);
+}
+.enps-split span {
+  display: block;
+  height: 100%;
+}
+.enps-split .detractors {
+  background: #c2410c;
+}
+.enps-split .passives {
+  background: #a3a3a3;
+}
+.enps-split .promoters {
+  background: #15803d;
+}

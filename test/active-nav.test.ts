@@ -95,6 +95,8 @@ describe("the admin sidebar highlights the current section, also on nested pages
     ["/admin/rewards/direct-gifts", ["Direct gifts"]],
     ["/admin/rewards/reports", ["Reports"]],
     ["/admin/recognition/kudos-types/new", ["Kudos types"]],
+    ["/admin/surveys", ["Surveys"]],
+    ["/admin/surveys/abc/results", ["Surveys"]],
     ["/admin/approvals", ["Approvals"]],
     ["/admin/points", ["Points"]],
     ["/admin/settings", ["Settings"]],

@@ -83,7 +83,7 @@ describe("member pages", () => {
     const regular = adminNav("admin").flatMap((g) => g.items.map((i) => i.label));
     const owner = adminNav("owner").flatMap((g) => g.items.map((i) => i.label));
     expect(owner.filter((l) => !regular.includes(l))).toEqual(["Point giving"]);
-    expect(adminNav("owner").map((g) => g.label)).toEqual([null, "Recognition", "Rewards", null, "Settings"]);
+    expect(adminNav("owner").map((g) => g.label)).toEqual([null, "Recognition", "Feedback", "Rewards", null, "Settings"]);
   });
 });
 
