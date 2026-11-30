@@ -8,7 +8,8 @@ import { openDirectGiftAddress, submitDirectGiftAddress, type AddressView } from
 import { DIRECT_GIFT_ADDRESS_ACTION_ID, DIRECT_GIFT_ADDRESS_CALLBACK_ID, SURVEY_MODAL_CALLBACK_ID, SURVEY_START_ACTION_ID } from "./ids";
 import { openSurveyModal, submitSurveyModal, type SurveyModalView } from "./surveys";
 import { openAwardModal, submitAwardModal, type AwardModalView } from "./awards";
-import { AWARD_MODAL_CALLBACK_ID, GIVE_AWARD_ACTION_ID } from "./ids";
+import { AWARD_MODAL_CALLBACK_ID, CHALLENGE_CLAIM_ACTION_ID, CHALLENGE_CLAIM_CALLBACK_ID, CLAIM_REJECT_CALLBACK_ID, GIVE_AWARD_ACTION_ID } from "./ids";
+import { handleClaimButton, openClaimModal, submitClaimModal, submitRejectModal, type ClaimModalView, type RejectModalView } from "./challenges";
 import { isAdminEmail } from "@/lib/auth/allowlist";
 import { appLink, appTimezone } from "@/lib/config";
 import { PointsRuleError, type SavedKudos } from "@/lib/data/store";
@@ -487,6 +488,24 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
   }
   if (payload.type === "view_submission" && payload.view?.callback_id === SURVEY_MODAL_CALLBACK_ID && userId) {
     return submitSurveyModal(deps, userId, payload.view as SurveyModalView);
+  }
+
+  // "Submit a claim" (a challenge's announcement or the App Home): the modal opens now; who may
+  // claim is checked for whoever clicked.
+  if (payload.type === "block_actions" && payload.actions?.[0]?.action_id === CHALLENGE_CLAIM_ACTION_ID && userId) {
+    await openClaimModal(deps, { slackUserId: userId, triggerId: payload.trigger_id ?? "", challengeId: payload.actions[0].value ?? "" });
+    return ack();
+  }
+  if (payload.type === "view_submission" && payload.view?.callback_id === CHALLENGE_CLAIM_CALLBACK_ID && userId) {
+    return submitClaimModal(deps, userId, payload.view as ClaimModalView);
+  }
+  if (payload.type === "view_submission" && payload.view?.callback_id === CLAIM_REJECT_CALLBACK_ID && userId) {
+    return submitRejectModal(deps, userId, payload.view as RejectModalView);
+  }
+  // Approve / Reject on a reviewer's claim DM.
+  if (payload.type === "block_actions" && !payload.view) {
+    const handled = await handleClaimButton(deps, payload);
+    if (handled) return handled;
   }
 
   if (payload.type === "block_actions" && payload.view?.callback_id === KUDOS_MODAL_CALLBACK_ID) {

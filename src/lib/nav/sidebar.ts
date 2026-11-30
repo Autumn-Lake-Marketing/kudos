@@ -28,8 +28,9 @@ export function memberNav(points: Pick<PointsConfig, "pointsEnabled"> | null): N
   return [
     { href: "/", label: "Home", exact: true },
     ...(points?.pointsEnabled ? [{ href: "/rewards", label: "Rewards", also: ["/prizes", "/redemptions"] }] : []),
-    // The points leaderboard is linked from Feedback.
-    { href: "/feedback", label: "Feedback", also: ["/leaderboard"] },
+    // The points leaderboard is linked from Feedback; giving an award from Home and Feedback.
+    { href: "/feedback", label: "Feedback", also: ["/leaderboard", "/awards"] },
+    { href: "/challenges", label: "Challenges" },
   ];
 }
 

@@ -169,7 +169,7 @@ export function reviewProblem(decision: "approve" | "reject", note: string): str
 
 /** The text shown to the claimant and admins when a review changed nothing (someone got there first). */
 export function alreadyReviewedText(claim: Pick<ChallengeClaim, "status">, reviewer: string | null): string {
-  if (claim.status === "withdrawn") return "The claimant withdrew this claim, so nothing changed.";
-  const word = claim.status === "approved" ? "approved" : "not approved";
+  if (claim.status === "withdrawn") return "They withdrew this claim, so nothing changed.";
+  const word = claim.status === "approved" ? "approved" : "rejected";
   return `Already ${word}${reviewer ? ` by ${reviewer}` : ""}. Nothing changed.`;
 }
