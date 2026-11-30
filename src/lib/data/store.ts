@@ -32,8 +32,16 @@ import type {
   Settings,
   ShippingAddress,
   StockStatus,
+  Survey,
+  SurveyAnswers,
+  SurveyCompletion,
+  SurveyInvite,
+  SurveyResults,
+  SurveyRound,
+  SurveyStatus,
 } from "@/lib/domain/types";
 import type { LeaderboardRow } from "@/lib/points/math";
+import type { SurveyInput } from "@/lib/surveys/rules";
 
 /** Person fields we learn from Slack (users.list / users.info / events). */
 export interface SlackPersonInput {
@@ -91,7 +99,7 @@ export interface KudosCounts {
 }
 
 /** The settings columns that say a cron already posted (week start / day, as YYYY-MM-DD). */
-export type RunMarker = "lastRecapWeekStart" | "lastCelebrationsDate";
+export type RunMarker = "lastRecapWeekStart" | "lastCelebrationsDate" | "lastSurveysDate";
 
 /** What the admin "Message templates" page saves (the legacy description is left as it is). */
 export type TemplateInput = Pick<MessageTemplate, "name" | "emoji" | "templateText" | "sortOrder" | "isActive">;
@@ -457,6 +465,41 @@ export interface DirectGiftInput {
   requestKey: string;
 }
 
+// ---------------------------------------------------------------------------
+// Surveys
+// ---------------------------------------------------------------------------
+
+/** The surveys settings any signed-in teammate may read (kudos_surveys_config()). */
+export interface SurveysConfig {
+  surveysEnabled: boolean;
+  minResponses: number;
+}
+
+export interface SurveyRoundQuery {
+  ids?: string[];
+  surveyIds?: string[];
+  /** Only rounds not closed yet (closed_at is null; one past its close may still be listed until the cron closes it). */
+  unclosed?: boolean;
+  /** Newest first, at most this many. */
+  limit?: number;
+}
+
+/** A finished survey form (kudos_submit_survey_response()). */
+export interface SurveySubmission {
+  roundId: string;
+  /** Matched on the server (Slack's signature, the signed-in email), never from the browser. */
+  personId: string;
+  answers: SurveyAnswers;
+  /** The form's one-time key (a Slack view id, or the site form's key). Kept on the completion only. */
+  requestKey: string;
+}
+
+/** submitted = false: they had already answered (nothing written, no second reward). */
+export interface SurveySubmitResult {
+  submitted: boolean;
+  rewardPoints: number;
+}
+
 /**
  * Everything the app reads and writes. Implemented by SupabaseStore (production) and
  * MemoryStore (tests and local demo mode).
@@ -708,4 +751,40 @@ export interface KudosStore {
   setKudosType(input: { kudosId: string; typeId: string; giverId: string }): Promise<{ set: boolean }>;
   /** The kudos behind a card URL's token. */
   findKudosByCardToken(token: string): Promise<Kudos | null>;
+
+  // Surveys. Config writes go through kudos_save_survey() / kudos_set_survey_status() /
+  // kudos_close_survey_round() (admins, through their own session, or the service role after
+  // assertAdmin()); answers through kudos_submit_survey_response() (service role only, after the
+  // person is matched on the server); rounds and invites are written by the cron (service role).
+  /** Surveys on / off and the anonymity threshold (members may read it). */
+  getSurveysConfig(): Promise<SurveysConfig>;
+  /** Newest first, with their questions. With a member's session, RLS limits it to surveys they were invited to. */
+  listSurveys(query?: { statuses?: SurveyStatus[]; ids?: string[] }): Promise<Survey[]>;
+  getSurvey(id: string): Promise<Survey | null>;
+  /** Creates (id null) or updates a survey (kudos_save_survey()); throws PointsRuleError with the reason. Returns its id. */
+  saveSurvey(id: string | null, input: SurveyInput): Promise<string>;
+  /** Launch (live) or archive (open rounds close); changed = false when it already was. */
+  setSurveyStatus(id: string, status: Exclude<SurveyStatus, "draft">): Promise<{ changed: boolean }>;
+  /** Newest first. */
+  listSurveyRounds(query?: SurveyRoundQuery): Promise<SurveyRound[]>;
+  getSurveyRound(id: string): Promise<SurveyRound | null>;
+  /** Opens a round once (unique per survey and key); created = false returns the existing one. Service role. */
+  openSurveyRound(input: { surveyId: string; roundKey: string; personId: string | null; opensAt: Date; closesAt: Date }): Promise<{ created: boolean; round: SurveyRound }>;
+  /** Closes it now (kudos_close_survey_round()); true only for the call that closed it. */
+  closeSurveyRound(roundId: string): Promise<boolean>;
+  /** Claims the round's one reminder (reminded_at was null); false when another run has it. Service role. */
+  claimSurveyReminder(roundId: string, at: Date): Promise<boolean>;
+  listSurveyInvites(query: { roundIds?: string[]; personId?: string }): Promise<SurveyInvite[]>;
+  /** Invites once (the insert is the claim): true for the call that added it. Service role. */
+  inviteToSurveyRound(roundId: string, personId: string): Promise<boolean>;
+  /** Remembers the DM the invite went in. Service role. */
+  setSurveyInviteMessage(input: { roundId: string; personId: string; channel: string; ts: string }): Promise<void>;
+  /** Gives an invite back when its DM couldn't be sent (only while there's no DM and no completion), so a later run tries again. */
+  releaseSurveyInvite(roundId: string, personId: string): Promise<void>;
+  /** Who finished (never what they answered). */
+  listSurveyCompletions(query: { roundIds?: string[]; personId?: string }): Promise<SurveyCompletion[]>;
+  /** kudos_submit_survey_response(): throws PointsRuleError with a reason that never quotes an answer. */
+  submitSurveyResponse(input: SurveySubmission): Promise<SurveySubmitResult>;
+  /** kudos_survey_results() (admins): aggregates, locked for an anonymous round until it's closed with enough responses. */
+  surveyResults(roundId: string): Promise<SurveyResults>;
 }

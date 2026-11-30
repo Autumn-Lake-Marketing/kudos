@@ -38,7 +38,7 @@ const TABS = [
   { id: "who", label: "Who can give", help: "Turn giving on or off per person, and set their own allowance." },
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
-const KIND_LABELS: Record<LedgerEntry["kind"], string> = { give: "Kudos points", hold: "Hold", release: "Returned", spend: "Spent", adjust: "Adjustment" };
+const KIND_LABELS: Record<LedgerEntry["kind"], string> = { give: "Kudos points", hold: "Hold", release: "Returned", spend: "Spent", adjust: "Adjustment", reward: "Reward" };
 
 function detail(e: LedgerEntry, people: Map<string, Person>, redemptions: Map<string, Redemption>): string {
   if (e.kind === "give") return `from ${people.get(e.giverId ?? "")?.displayName ?? "someone"}`;

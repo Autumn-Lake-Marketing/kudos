@@ -182,9 +182,11 @@ describe("vercel.json crons", () => {
     for (const words of ["app_home_opened", "kudos-type-images", "the seed step", "No new environment variables"]) expect(section).toContain(words);
     for (const heading of ["### Premium gift shelf", "### Kudos types and cards", "### Slack Home tab", "### Admin sidebar"]) expect(readme).toContain(heading);
     // Round 1 files are the last migrations before the gift card catalog column.
+    // (The gift card catalog column comes next, then the surveys build's migration.)
     const all = readdirSync(path.join(root, "supabase", "migrations")).sort();
-    expect(all.slice(-files.length - 1, -1)).toEqual(files);
-    expect(all.at(-1)).toBe("20261126000100_kudos_gift_card_catalog.sql");
+    expect(all.slice(-files.length - 2, -2)).toEqual(files);
+    expect(all.at(-2)).toBe("20261126000100_kudos_gift_card_catalog.sql");
+    expect(all.at(-1)).toBe("20261130000100_kudos_surveys.sql");
     expect(read("CLAUDE.md")).toContain("premiumPoints()");
     expect(read("CLAUDE.md")).toContain("rateRuleText()");
   });
