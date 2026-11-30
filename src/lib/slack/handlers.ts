@@ -5,7 +5,8 @@ import { usableTypes } from "@/lib/kudos/types";
 import { GIVE_KUDOS_ACTION_ID } from "./ids";
 import type { ModalCard } from "./views";
 import { openDirectGiftAddress, submitDirectGiftAddress, type AddressView } from "./direct-gift";
-import { DIRECT_GIFT_ADDRESS_ACTION_ID, DIRECT_GIFT_ADDRESS_CALLBACK_ID } from "./ids";
+import { DIRECT_GIFT_ADDRESS_ACTION_ID, DIRECT_GIFT_ADDRESS_CALLBACK_ID, SURVEY_MODAL_CALLBACK_ID, SURVEY_START_ACTION_ID } from "./ids";
+import { openSurveyModal, submitSurveyModal, type SurveyModalView } from "./surveys";
 import { isAdminEmail } from "@/lib/auth/allowlist";
 import { appLink, appTimezone } from "@/lib/config";
 import { PointsRuleError, type SavedKudos } from "@/lib/data/store";
@@ -85,7 +86,12 @@ export interface HelpAudience {
   canGivePoints: boolean;
   /** An owner (allowlisted email), admin or super admin: the help links to Kudos admin on the site. */
   isAdmin: boolean;
+  /** Surveys are on (Settings): one line about answering them. */
+  surveysEnabled?: boolean;
 }
+
+/** The help's one survey line (and the App Home's). */
+export const SURVEY_HELP_LINE = "• Kudos sends you short surveys in a DM: tap *Start survey* to answer, or answer on the Kudos site under Feedback";
 
 function adminLine(): string {
   const admin = appLink("/admin");
@@ -113,6 +119,7 @@ export function helpText(audience: Partial<HelpAudience> = {}): string {
   if (pointsEnabled) {
     sections.push(["*Points and prizes* :gem:", `• \`${BALANCE_COMMAND}\` shows your points balance`, `• \`${PRIZES_COMMAND}\` shows prizes you can redeem`].join("\n"));
   }
+  if (audience.surveysEnabled) sections.push(["*Surveys* :memo:", SURVEY_HELP_LINE].join("\n"));
   if (isAdmin) sections.push(["*Kudos admin* :gear:", adminLine()].join("\n"));
   sections.push(`Type \`${HELP_COMMAND}\` any time to see this list.`);
   return sections.join("\n\n");
@@ -192,9 +199,9 @@ async function readsAnyAmount(deps: SlackHandlerDeps, giverSlackId: string, sett
 async function helpAudience(deps: SlackHandlerDeps, slackUserId: string, settings: Settings): Promise<HelpAudience> {
   const [templates, people] = await Promise.all([deps.store.listTemplates(), ensurePeople(deps, [slackUserId])]);
   const me = people.get(slackUserId);
-  const base = { hasTemplates: offeredTemplates(templates).length > 0, pointsEnabled: settings.pointsEnabled };
+  const base = { hasTemplates: offeredTemplates(templates).length > 0, pointsEnabled: settings.pointsEnabled, surveysEnabled: settings.surveysEnabled };
   // Not found, a guest, someone from another organization or someone who left: no points to give, not an admin here.
-  if (!me || !me.id || me.isGuest || !me.isActive) return { ...base, canGivePoints: false, isAdmin: false };
+  if (!me || !me.id || me.isGuest || !me.isActive) return { ...base, surveysEnabled: false, canGivePoints: false, isAdmin: false };
   const giving = await givingFor(deps.store, me.id, settings);
   return {
     ...base,
@@ -468,6 +475,16 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
       ),
     );
     return ack();
+  }
+
+  // "Start survey" (a DM, the reminder, the channel post or the App Home): the modal opens now; who
+  // may answer is checked for whoever clicked.
+  if (payload.type === "block_actions" && payload.actions?.[0]?.action_id === SURVEY_START_ACTION_ID && userId) {
+    await openSurveyModal(deps, { slackUserId: userId, triggerId: payload.trigger_id ?? "", roundId: payload.actions[0].value ?? "" });
+    return ack();
+  }
+  if (payload.type === "view_submission" && payload.view?.callback_id === SURVEY_MODAL_CALLBACK_ID && userId) {
+    return submitSurveyModal(deps, userId, payload.view as SurveyModalView);
   }
 
   if (payload.type === "block_actions" && payload.view?.callback_id === KUDOS_MODAL_CALLBACK_ID) {
