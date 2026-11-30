@@ -1,4 +1,5 @@
 import { ActionForm } from "@/components/ActionForm";
+import { PeopleTabs } from "@/components/admin/PeopleTabs";
 import { RoleControl } from "@/components/admin/RoleControl";
 import { Avatar } from "@/components/Avatar";
 import { normalizeEmail } from "@/lib/auth/allowlist";
@@ -30,6 +31,7 @@ export default async function PeoplePage() {
   return (
     <main>
       <h1>People</h1>
+      <PeopleTabs current="team" />
       <div className="columns">
         <section className="card column">
           <h2>Slack user sync</h2>
