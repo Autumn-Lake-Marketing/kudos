@@ -3890,3 +3890,31 @@ th {
 .celebration-list .pill {
   margin-left: 0.5rem;
 }
+
+/* Admin > Analytics: the segment picker and saved segments. */
+.segment-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem 1.25rem;
+  margin: 0 0 1rem;
+}
+.segment-picker > p {
+  flex-basis: 100%;
+  margin: 0;
+}
+.segment-groups summary {
+  cursor: pointer;
+}
+.segment-groups form {
+  margin-top: 0.5rem;
+}
+.segment-list {
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0;
+}
+.segment-list > li {
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--border);
+}
