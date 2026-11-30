@@ -221,7 +221,8 @@ export default async function SettingsPage() {
         <p className="muted">
           Timezone: <strong>{appTimezone()}</strong> (set with the <code>KUDOS_TIMEZONE</code> env var). Weeks run Sunday to
           Saturday. Last recap posted for the week of <strong>{settings.lastRecapWeekStart ?? "never"}</strong>; last
-          celebrations posted on <strong>{settings.lastCelebrationsDate ?? "never"}</strong>.
+          celebrations posted on <strong>{settings.lastCelebrationsDate ?? "never"}</strong>; last weekly reminder sent for the week of{" "}
+          <strong>{settings.lastKudosReminderWeekStart ?? "never"}</strong> (<a href="/admin/recognition/celebrations#reminder">reminder settings</a>).
         </p>
       </section>
     </main>

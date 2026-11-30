@@ -7,6 +7,7 @@ import { assertAdmin } from "@/lib/auth/guards";
 import { parseCelebrationPoints } from "@/lib/celebrations/rewards";
 import { getAdminDeps } from "@/lib/data";
 import type { Settings } from "@/lib/domain/types";
+import { parseWeekday } from "@/lib/reminders/schedule";
 
 const CHANNEL_ID = /^[CG][A-Z0-9]{6,}$/;
 const text = (formData: FormData, name: string) => formData.get(name)?.toString().trim() ?? "";
@@ -53,4 +54,32 @@ export async function saveCelebrationSettingsAction(_prev: ActionResult, formDat
   revalidatePath("/admin/recognition/celebrations");
   revalidatePath("/admin/settings");
   return { ok: true, message: "Celebration settings saved." };
+}
+
+/**
+ * The weekly recognition reminder (every admin, their own session): on / off, the weekday (in
+ * KUDOS_TIMEZONE), the channel (empty = the kudos channel), the DMs to people who gave no kudos
+ * this week, and the coming week's celebrations in the post. A weekday changed mid-week never
+ * sends a second reminder that week (the week's marker).
+ */
+export async function saveReminderSettingsAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  await assertAdmin();
+  const weekday = parseWeekday(text(formData, "kudosReminderWeekday"));
+  if (weekday === null) return { ok: false, message: "Pick a day of the week." };
+  const channel = text(formData, "kudosReminderChannelId");
+  if (channel && !CHANNEL_ID.test(channel)) return { ok: false, message: `“${channel}” doesn't look like a Slack channel ID (e.g. C0123456789).` };
+  try {
+    const { store } = await getAdminDeps();
+    await store.updateSettings({
+      kudosReminderEnabled: formData.get("kudosReminderEnabled") === "on",
+      kudosReminderWeekday: weekday,
+      kudosReminderChannelId: channel || null,
+      kudosReminderDmEnabled: formData.get("kudosReminderDmEnabled") === "on",
+      kudosReminderIncludeUpcoming: formData.get("kudosReminderIncludeUpcoming") === "on",
+    });
+  } catch (error) {
+    return { ok: false, message: `Couldn't save: ${errorName(error)}` };
+  }
+  revalidatePath("/admin/recognition/celebrations");
+  return { ok: true, message: "Reminder settings saved." };
 }

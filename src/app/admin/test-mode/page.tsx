@@ -3,7 +3,7 @@ import { requireAdminPage } from "@/lib/auth/guards";
 import { appTimezone } from "@/lib/config";
 import { getUserStore } from "@/lib/data";
 import { toIsoDate, zonedDate } from "@/lib/time/zoned";
-import { runCelebrationsAction, runRecapAction, syncSlackUsersAction } from "../actions";
+import { runCelebrationsAction, runRecapAction, runReminderAction, syncSlackUsersAction } from "../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -35,8 +35,18 @@ export default async function TestModePage() {
         </section>
         <section className="card">
           <h2>🎂 Celebrations</h2>
-          <p className="muted small">Posts birthdays and work anniversaries. Nothing is posted on a day with none.</p>
+          <p className="muted small">Posts birthdays and work anniversaries (no DMs or points from here). Nothing is posted on a day with none.</p>
           <ActionForm action={runCelebrationsAction} submitLabel="Run celebrations now">
+            <label className="field">
+              <span>Pretend today is</span>
+              <input type="date" name="asOf" defaultValue={today} />
+            </label>
+          </ActionForm>
+        </section>
+        <section className="card">
+          <h2>🙌 Weekly reminder</h2>
+          <p className="muted small">Posts the nudge to recognize someone, whatever the day (no DMs from here).</p>
+          <ActionForm action={runReminderAction} submitLabel="Send reminder now">
             <label className="field">
               <span>Pretend today is</span>
               <input type="date" name="asOf" defaultValue={today} />

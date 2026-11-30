@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ActionForm } from "@/components/ActionForm";
 import { ChannelField } from "@/components/admin/ChannelField";
-import { runCelebrationsAction } from "@/app/admin/actions";
+import { runCelebrationsAction, runReminderAction } from "@/app/admin/actions";
 import { canManageGiving } from "@/lib/auth/authorize";
 import { requireAdminPage } from "@/lib/auth/guards";
 import { MAX_CELEBRATION_POINTS } from "@/lib/celebrations/rewards";
@@ -11,7 +11,8 @@ import { getAdminDeps } from "@/lib/data";
 import type { CelebrationPrefs } from "@/lib/domain/types";
 import type { SlackChannel } from "@/lib/slack/client";
 import { formatCalendarDate, zonedDate } from "@/lib/time/zoned";
-import { saveCelebrationSettingsAction } from "./actions";
+import { nextReminderDate, WEEKDAY_NAMES } from "@/lib/reminders/schedule";
+import { saveCelebrationSettingsAction, saveReminderSettingsAction } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +20,8 @@ const years = (n: number) => `${n} ${n === 1 ? "year" : "years"}`;
 
 /**
  * Admin > Recognition > Celebrations (every admin): what's coming up in the next N days (people who
- * turned a post off are shown greyed, "not posted"), the celebration settings, and a test run.
+ * turned a post off are shown greyed, "not posted"), the celebration settings, the weekly
+ * recognition reminder's settings (with the next send date), and test runs of both.
  * Celebration points are for owners and super admins only (regular admins don't see the fields),
  * and only while points are on.
  */
@@ -39,6 +41,7 @@ export default async function CelebrationsAdminPage() {
   const today = zonedDate(new Date(), timeZone);
   const upcoming = upcomingCelebrations({ today, days: settings.celebrationUpcomingDays, dates, people, prefs });
   const byId = new Map(people.map((p) => [p.id, p]));
+  const nextReminder = nextReminderDate(new Date(), timeZone, settings);
   let channels: SlackChannel[] | null = null;
   try {
     channels = await deps.slack.listPublicChannels();
@@ -123,10 +126,56 @@ export default async function CelebrationsAdminPage() {
         </section>
       </div>
 
+      <section className="card" id="reminder">
+        <h2>Weekly reminder</h2>
+        <p className="muted">
+          A post in Slack nudging everyone to recognize a teammate, with this week&apos;s kudos so far, a Give kudos button and (if you like)
+          the coming week&apos;s celebrations. At most once a week.{" "}
+          {nextReminder ? (
+            <strong>Next: {formatCalendarDate(nextReminder, { weekday: "long", month: "short", day: "numeric" })}.</strong>
+          ) : (
+            <strong>It&apos;s turned off.</strong>
+          )}
+        </p>
+        <ActionForm action={saveReminderSettingsAction} submitLabel="Save reminder settings" className="settings-form">
+          <label className="check">
+            <input type="checkbox" name="kudosReminderEnabled" defaultChecked={settings.kudosReminderEnabled} /> Send the weekly reminder
+          </label>
+          <label className="field">
+            <span>Day ({timeZone} time)</span>
+            <select name="kudosReminderWeekday" defaultValue={String(settings.kudosReminderWeekday)}>
+              {WEEKDAY_NAMES.map((d, i) => (
+                <option key={d} value={i}>
+                  {d}
+                </option>
+              ))}
+            </select>
+          </label>
+          <ChannelField name="kudosReminderChannelId" label="Channel" value={settings.kudosReminderChannelId} channels={channels} optionalLabel="Same as the kudos channel" />
+          <label className="check">
+            <input type="checkbox" name="kudosReminderIncludeUpcoming" defaultChecked={settings.kudosReminderIncludeUpcoming} /> Include the coming
+            week&apos;s birthdays and work anniversaries (people who turned their posts off are left out)
+          </label>
+          <label className="check">
+            <input type="checkbox" name="kudosReminderDmEnabled" defaultChecked={settings.kudosReminderDmEnabled} /> Also DM teammates who
+            haven&apos;t given kudos this week
+          </label>
+        </ActionForm>
+      </section>
+
       <section className="card">
         <h2>Try it</h2>
-        <p className="muted">Posts the celebration message for a day now. Test runs don&apos;t count as that day&apos;s post, never pay points and send no DMs.</p>
+        <p className="muted">
+          Posts the message now, whatever the day. Test runs don&apos;t count as that day&apos;s or week&apos;s post, never pay points and send
+          no DMs.
+        </p>
         <ActionForm action={runCelebrationsAction} submitLabel="Run celebrations now" variant="secondary" className="inline-form">
+          <label className="field">
+            <span>Pretend today is (optional)</span>
+            <input type="date" name="asOf" />
+          </label>
+        </ActionForm>
+        <ActionForm action={runReminderAction} submitLabel="Send reminder now" variant="secondary" className="inline-form">
           <label className="field">
             <span>Pretend today is (optional)</span>
             <input type="date" name="asOf" />
