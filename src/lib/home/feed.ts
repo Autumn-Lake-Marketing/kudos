@@ -52,17 +52,23 @@ export function showMoreHref(
   return `/?${params.toString()}${anchor ? `#${anchor}` : ""}`;
 }
 
-/** One item of a mixed feed: a kudos or a spot award, newest first by when it happened. */
-export type FeedEntry<K, A> = { kind: "kudos"; at: Date; item: K } | { kind: "award"; at: Date; item: A };
+/** One item of a mixed feed: a kudos, a spot award or a visitor's note, newest first by when it happened. */
+export type FeedEntry<K, A, V = never> = { kind: "kudos"; at: Date; item: K } | { kind: "award"; at: Date; item: A } | { kind: "visitor"; at: Date; item: V };
 
 /**
- * Kudos and awards in one list, newest first (ties by id, so pages are stable). Fetch `limit:
- * shown + 1` of each: the first `shown + 1` of the merged list only ever needs that many of either.
+ * Kudos, awards and approved visitor notes in one list, newest first (a visitor note by when it was
+ * shared; ties by id, so pages are stable). Fetch `limit: shown + 1` of each: the first `shown + 1`
+ * of the merged list only ever needs that many of any one of them.
  */
-export function mergeFeed<K extends { id: string; createdAt: Date }, A extends { id: string; createdAt: Date }>(kudos: readonly K[], awards: readonly A[]): FeedEntry<K, A>[] {
-  const entries: FeedEntry<K, A>[] = [
+export function mergeFeed<K extends { id: string; createdAt: Date }, A extends { id: string; createdAt: Date }, V extends { id: string; sharedAt: Date } = never>(
+  kudos: readonly K[],
+  awards: readonly A[],
+  visitors: readonly V[] = [],
+): FeedEntry<K, A, V>[] {
+  const entries: FeedEntry<K, A, V>[] = [
     ...kudos.map((k) => ({ kind: "kudos" as const, at: k.createdAt, item: k })),
     ...awards.map((a) => ({ kind: "award" as const, at: a.createdAt, item: a })),
+    ...visitors.map((v) => ({ kind: "visitor" as const, at: v.sharedAt, item: v })),
   ];
   return entries.sort((a, b) => b.at.getTime() - a.at.getTime() || b.item.id.localeCompare(a.item.id));
 }

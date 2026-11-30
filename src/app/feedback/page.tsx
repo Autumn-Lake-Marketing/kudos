@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Header } from "@/components/Header";
-import { AwardItem, buildKudosContext, KudosList } from "@/components/KudosItem";
+import { AwardItem, buildKudosContext, KudosList, VisitorItem } from "@/components/KudosItem";
 import { giverAwards } from "@/lib/awards/give";
 import { StatTile } from "@/components/StatTile";
 import { isAdminUser, requireUserPage } from "@/lib/auth/guards";
@@ -30,7 +30,7 @@ export default async function FeedbackPage({ searchParams }: { searchParams?: Pr
     store.getSurveysConfig().catch(() => ({ surveysEnabled: false, minResponses: 3 })),
   ]);
   const showSurveys = surveysConfig.surveysEnabled && me !== null;
-  const [received, given, counts, surveys, awardsReceived, awards, canGiveAwards] = await Promise.all([
+  const [received, given, counts, surveys, awardsReceived, awards, canGiveAwards, visitorNotes] = await Promise.all([
     me ? store.listKudos({ receivedBy: me.id, limit: LIMIT }) : Promise.resolve([]),
     me ? store.listKudos({ givenBy: me.id, limit: LIMIT }) : Promise.resolve([]),
     me ? store.kudosCounts(me.id) : Promise.resolve({ received: 0, given: 0, givers: 0 }),
@@ -39,6 +39,8 @@ export default async function FeedbackPage({ searchParams }: { searchParams?: Pr
     me ? store.listAwardGrants({ recipientId: me.id, limit: LIMIT }).catch(() => []) : Promise.resolve([]),
     store.listAwards({ includeArchived: true }).catch(() => []),
     me ? giverAwards(store, me, new Date(), appTimezone()).then((g) => g.awards.length > 0, () => false) : Promise.resolve(false),
+    // Approved notes from visitors (QR codes) about them (before the QR migration: none).
+    me ? store.listVisitorRecognitions({ recipientId: me.id, limit: LIMIT }).catch(() => []) : Promise.resolve([]),
   ]);
   const awardById = new Map(awards.map((a) => [a.id, a]));
   const flash = (await searchParams) ?? {};
@@ -123,6 +125,17 @@ export default async function FeedbackPage({ searchParams }: { searchParams?: Pr
                 ))}
               </ul>
             )}
+          </section>
+        ) : null}
+        {visitorNotes.length > 0 ? (
+          <section className="card" id="visitors">
+            <h2>Notes from visitors</h2>
+            <p className="muted small">Customers and visitors who thanked you through a Kudos QR code, shared after a quick review.</p>
+            <ul className="kudos-list">
+              {visitorNotes.map((n) => (
+                <VisitorItem key={n.id} note={n} ctx={ctx} />
+              ))}
+            </ul>
           </section>
         ) : null}
         <div className="stat-row">

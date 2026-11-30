@@ -27,7 +27,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   const store = await getUserStore();
   const range = { start: weeks[0]!.start, end: weeks[weeks.length - 1]!.end };
   const month = monthWindow(new Date(), timeZone);
-  const [kudos, people, templates, settings, grants, completed, waitingClaims] = await Promise.all([
+  const [kudos, people, templates, settings, grants, completed, waitingClaims, qr] = await Promise.all([
     store.listKudos({ from: range.start, to: range.end }),
     store.listPeople(),
     store.listTemplates({ includeInactive: true }),
@@ -36,6 +36,8 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
     store.listAwardGrants({ from: range.start, to: range.end }).catch(() => []),
     store.listChallengeClaims({ statuses: ["approved"], reviewedFrom: range.start, reviewedTo: range.end }).catch(() => []),
     store.listChallengeClaims({ statuses: ["submitted"] }).catch(() => []),
+    // QR recognitions by mode in the range, and visitor notes waiting now (before their migration: none).
+    store.qrCounts({ from: range.start, to: range.end }).catch(() => null),
   ]);
   const recognition = recognitionCounts(grants, completed, range);
   // Points analytics only when points are on (Phase 1 dashboard otherwise).
@@ -90,6 +92,14 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
         <StatTile label="Challenges completed" value={recognition.challengesCompleted.toLocaleString("en-US")} note={`Claims approved, ${period}`} />
         <StatTile label="Claims waiting" value={waitingClaims.length.toLocaleString("en-US")} note="For an admin to review now" />
       </div>
+
+      {qr ? (
+        <div className="stat-row">
+          <StatTile label="QR kudos" value={qr.internal.toLocaleString("en-US")} note={`From teammates' QR codes, ${period}`} />
+          <StatTile label="Visitor notes shared" value={qr.external.toLocaleString("en-US")} note={`Approved from visitors' QR codes, ${period}`} />
+          <StatTile label="Visitor notes waiting" value={qr.waiting.toLocaleString("en-US")} note="QR notes for an admin to review now" />
+        </div>
+      ) : null}
 
       {ledger ? (
         <div className="stat-row">

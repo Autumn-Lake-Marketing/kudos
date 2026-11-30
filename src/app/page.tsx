@@ -24,7 +24,7 @@ export default async function HomePage({ searchParams }: { searchParams?: Promis
     received: shownCount(params.received, MINE_WINDOW),
     given: shownCount(params.given, MINE_WINDOW),
   };
-  const [me, people, latest, latestAwards, awards, config, isAdmin, cardTypes] = await Promise.all([
+  const [me, people, latest, latestAwards, awards, config, isAdmin, cardTypes, visitors] = await Promise.all([
     user.email ? store.getPersonByEmail(user.email) : Promise.resolve(null),
     store.listPeople(),
     // One extra tells us whether there's more to show.
@@ -37,6 +37,8 @@ export default async function HomePage({ searchParams }: { searchParams?: Promis
     isAdminUser(user),
     // Kudos cards (turned-off ones too: old kudos keep their card). No cards table yet: plain kudos.
     store.listKudosTypes({ includeInactive: true }).catch(() => []),
+    // Approved visitors' notes share the team feed (before the QR migration: none).
+    store.listVisitorRecognitions({ limit: shown.feed + 1 }).catch(() => []),
   ]);
   // Only what's shown (plus one, to know there's more) and the totals: never the whole history.
   const [received, given, counts, points, canGiveAwards] = await Promise.all([
@@ -48,7 +50,7 @@ export default async function HomePage({ searchParams }: { searchParams?: Promis
     // "Give an award" only for someone who can give one now (a failed read only costs the button).
     me ? giverAwards(store, me, new Date(), appTimezone()).then((g) => g.awards.length > 0, () => false) : Promise.resolve(false),
   ]);
-  const feed = listWindow(mergeFeed(latest, latestAwards), shown.feed, FEED_WINDOW);
+  const feed = listWindow(mergeFeed(latest, latestAwards, visitors), shown.feed, FEED_WINDOW);
   const awardById = new Map(awards.map((a) => [a.id, a]));
   const receivedList = listWindow(received, shown.received, MINE_WINDOW);
   const givenList = listWindow(given, shown.given, MINE_WINDOW);
