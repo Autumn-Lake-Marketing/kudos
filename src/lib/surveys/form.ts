@@ -131,3 +131,17 @@ export function readAnswers(questions: readonly SurveyQuestion[], value: (name: 
   }
   return out;
 }
+
+/** The form shows exactly the survey's current questions (their ids change whenever the questions do). */
+export function sameQuestionSet(formIds: readonly string[], questions: readonly Pick<SurveyQuestion, "id">[]): boolean {
+  const current = new Set(questions.map((q) => q.id));
+  return formIds.length === current.size && new Set(formIds).size === formIds.length && formIds.every((id) => current.has(id));
+}
+
+/**
+ * The answers to send: every question the form showed, unanswered ones as null. If the questions
+ * changed after the form's check, the database sees ids it doesn't know and refuses the answer.
+ */
+export function formAnswers(formIds: readonly string[], answers: SurveyAnswers): Record<string, SurveyAnswers[string] | null> {
+  return { ...Object.fromEntries(formIds.map((id) => [id, null])), ...answers };
+}

@@ -7,8 +7,8 @@ import { getSessionUser } from "@/lib/auth/session";
 import { getNotificationSlack, getPointsWriter, getUserStore } from "@/lib/data";
 import { PointsRuleError } from "@/lib/data/store";
 import { markSurveyDmDone } from "@/lib/slack/surveys";
-import { readAnswers } from "@/lib/surveys/form";
-import { checkSurveyAnswers, isCountedTeammate } from "@/lib/surveys/rules";
+import { formAnswers, readAnswers, sameQuestionSet } from "@/lib/surveys/form";
+import { checkSurveyAnswers, isCountedTeammate, SURVEY_CHANGED_TEXT } from "@/lib/surveys/rules";
 
 /** The form's one-time key (a UUID made when the page renders). */
 const REQUEST_KEY = /^[A-Za-z0-9-]{16,64}$/;
@@ -31,11 +31,14 @@ export async function submitSurveyAction(_prev: ActionResult, formData: FormData
   const round = roundId ? await store.getSurveyRound(roundId) : null;
   const survey = round ? await store.getSurvey(round.surveyId) : null;
   if (!round || !survey) return { ok: false, message: "That survey isn't for you, or it doesn't exist anymore." };
+  // Questions edited since the page opened: never save it without its answers.
+  const questionIds = formData.getAll("questionIds").filter((v): v is string => typeof v === "string");
+  if (!sameQuestionSet(questionIds, survey.questions)) return { ok: false, message: `${SURVEY_CHANGED_TEXT}: reload the page.` };
   const checked = checkSurveyAnswers(survey.questions, readAnswers(survey.questions, (name) => formData.getAll(name).filter((v): v is string => typeof v === "string")));
   if (!checked.ok) return { ok: false, message: `${checked.message}.` };
   let result: { submitted: boolean; rewardPoints: number };
   try {
-    result = await (await getPointsWriter()).submitSurveyResponse({ roundId: round.id, personId: me.id, answers: checked.answers, requestKey });
+    result = await (await getPointsWriter()).submitSurveyResponse({ roundId: round.id, personId: me.id, answers: formAnswers(questionIds, checked.answers), requestKey });
   } catch (error) {
     if (error instanceof PointsRuleError) return { ok: false, message: error.message.replace(/\.?$/, ".") };
     console.error("survey submit failed", round.id, error instanceof Error ? error.name : typeof error);

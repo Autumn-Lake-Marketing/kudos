@@ -410,6 +410,29 @@ describe("surveys in Postgres (PGlite)", () => {
       await expect(submit(onb.roundId, ALICE, full(onb.q))).rejects.toThrow(/has closed/);
     });
 
+    it("keeps the questions (and their ids) when a save sends the same ones, even after answers; a live survey keeps a question and its people", async () => {
+      const { surveyId, roundId, q } = await liveRound({ audience: "people", audienceIds: [ALICE] });
+      await asService();
+      await save(surveyId, base({ title: "Renamed", audience: "people", audienceIds: [ALICE] }));
+      const after = Object.fromEntries((await rows<{ id: string; type: string }>("select id, type from public.kudos_survey_questions where survey_id = $1", [surveyId])).map((x) => [x.type, x.id]));
+      expect(after).toEqual(q);
+      await expect(save(surveyId, base({ questions: [], audience: "people", audienceIds: [ALICE] }))).rejects.toThrow(/A live survey needs at least one question/);
+      await expect(save(surveyId, base({ audience: "people", audienceIds: [] }))).rejects.toThrow(/Pick at least one person/);
+      await submit(roundId, ALICE, full(q));
+      await asService();
+      await save(surveyId, base({ title: "Same questions after an answer", audience: "people", audienceIds: [ALICE] }));
+      expect(await su("select title from public.kudos_surveys where id = $1", [surveyId])).toEqual([{ title: "Same questions after an answer" }]);
+    });
+
+    it("refuses a stale form even with nothing answered: every question it showed is sent, unknown ids are refused", async () => {
+      const { surveyId, roundId } = await liveRound({ questions: QUESTIONS.map((x) => ({ ...x, required: false })) });
+      const old = (await su<{ id: string }>("select id from public.kudos_survey_questions where survey_id = $1", [surveyId])).map((x) => x.id);
+      await asService();
+      await save(surveyId, base({ questions: QUESTIONS.map((x) => ({ ...x, required: false, prompt: `${x.prompt} (edited)` })) }));
+      await expect(submit(roundId, ALICE, Object.fromEntries(old.map((id) => [id, null])))).rejects.toThrow(/survey changed/);
+      expect(await su("select count(*)::int as n from public.kudos_survey_completions")).toEqual([{ n: 0 }]);
+    });
+
     it("locks anonymity once the survey has been sent (a round exists), and questions once someone answered; the title still changes", async () => {
       // Before any round: anonymity can change.
       await asService();

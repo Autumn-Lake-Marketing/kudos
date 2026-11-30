@@ -1690,11 +1690,24 @@ export class MemoryStore implements KudosStore {
     if (sent && anonymity !== existing!.anonymity) {
       throw new PointsRuleError("This survey has been sent, so it can't change between anonymous and attributed");
     }
-    if (answered && input.questions) throw new PointsRuleError("Someone has already answered, so the questions can't change");
     if (input.audienceIds?.some((pid) => !this.people.some((p) => p.id === pid))) throw new PointsRuleError("Unknown person");
     const now = this.now();
     const surveyId = existing?.id ?? newId();
     const audience = kind === "onboarding" ? "everyone" : input.audience;
+    const live = existing?.status === "live";
+    if (live && audience === "people" && (input.audienceIds ?? existing?.audienceIds ?? []).length === 0) {
+      throw new PointsRuleError("Pick at least one person, or send it to everyone");
+    }
+    // The same questions sent again are kept (ids and all); a change needs nobody to have answered.
+    const tidy = (q: { type: string; prompt: string; options: string[]; required: boolean; category: string | null }) =>
+      JSON.stringify([q.type, q.prompt.trim(), q.type === "single" || q.type === "multi" ? q.options.map((o) => o.trim()) : [], q.required, q.category?.trim() || null]);
+    const sameQuestions =
+      !input.questions ||
+      (existing !== undefined && JSON.stringify(input.questions.map(tidy)) === JSON.stringify([...existing.questions].sort((a, b) => a.position - b.position).map(tidy)));
+    if (!sameQuestions) {
+      if (answered) throw new PointsRuleError("Someone has already answered, so the questions can't change");
+      if (live && input.questions!.length === 0) throw new PointsRuleError("A live survey needs at least one question");
+    }
     const next: Survey = {
       id: surveyId,
       kind,
@@ -1716,8 +1729,8 @@ export class MemoryStore implements KudosStore {
       updatedAt: now,
       launchedAt: existing?.launchedAt ?? null,
       archivedAt: existing?.archivedAt ?? null,
-      questions: input.questions
-        ? input.questions.map((q, position): SurveyQuestion => ({
+      questions: !sameQuestions
+        ? input.questions!.map((q, position): SurveyQuestion => ({
             id: newId(),
             surveyId,
             position,

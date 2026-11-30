@@ -143,6 +143,16 @@ describe("custom surveys", () => {
     expect(slack.posted.filter((m) => m.text.startsWith("Reminder"))).toEqual([]);
   });
 
+  it("a reminder isn't used up while everyone waiting still has their invite DM to be retried", async () => {
+    await live({ closeAfterDays: 3 });
+    slack.failPostsTo.add("U0ANN").add("U0BEN");
+    await daily();
+    expect(store.surveyInvites.every((i) => i.dmTs === null)).toBe(true);
+    now = new Date(now.getTime() + 2 * DAY);
+    expect(await daily()).toMatchObject({ reminded: 0 });
+    expect(store.surveyRounds[0]!.remindedAt).toBeNull();
+  });
+
   it("a reminder nobody could get is given back, and the next run sends it", async () => {
     await live({ closeAfterDays: 3 });
     await daily();

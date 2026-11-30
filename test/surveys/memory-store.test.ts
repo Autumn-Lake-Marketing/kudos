@@ -111,7 +111,11 @@ describe("MemoryStore surveys", () => {
     const { id, round, enps } = await liveRound();
     await expect(store.saveSurvey(id, input({ anonymity: "attributed", questions: undefined }))).rejects.toThrow(/has been sent/);
     await store.submitSurveyResponse({ roundId: round.id, personId: "ann", answers: { [enps]: 10 }, requestKey: "form-key-001" });
-    await expect(store.saveSurvey(id, input())).rejects.toThrow(/questions can't change/);
+    // The same questions again are kept, ids and all; changed ones are refused.
+    const before = (await store.getSurvey(id))!.questions.map((q) => q.id);
+    await store.saveSurvey(id, input({ title: "Same questions" }));
+    expect((await store.getSurvey(id))!.questions.map((q) => q.id)).toEqual(before);
+    await expect(store.saveSurvey(id, input({ questions: [{ type: "text", prompt: "Changed", options: [], required: false, category: null }] }))).rejects.toThrow(/questions can't change/);
     await store.saveSurvey(id, input({ title: "Renamed", questions: undefined }));
     expect((await store.getSurvey(id))!.title).toBe("Renamed");
     const onb = await store.saveSurvey(null, input({ kind: "onboarding", anonymity: "attributed", onboardingDay: 7 }));

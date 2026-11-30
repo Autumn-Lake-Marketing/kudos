@@ -504,7 +504,9 @@ create policy kudos_survey_answers_select_attributed on public.kudos_survey_answ
 -- Left out: rewardPoints keeps the saved reward; questions keeps the saved questions;
 -- audienceIds keeps the saved people. Called with the admin's own session (is_admin(), and
 -- is_super_admin_user() to change the reward) or by the service role after the app checked.
--- Once a round has been sent, its anonymity can't change; once someone answered, its questions.
+-- Once a round has been sent, its anonymity can't change; once someone answered, its questions
+-- (the same questions sent again are kept as they are, ids and all). A live survey keeps at least
+-- one question and, sent to picked people, at least one person.
 create or replace function public.kudos_save_survey(p_id uuid, p jsonb)
 returns uuid
 language plpgsql
@@ -530,6 +532,7 @@ declare
   v_id uuid;
   q jsonb;
   o jsonb;
+  qs jsonb := '[]'::jsonb;
   i integer := 0;
   enps integer := 0;
 begin
@@ -566,9 +569,6 @@ begin
   -- Once a round went out, its DM and form already told people who sees their answers.
   if sent and v_anonymity <> s.anonymity then
     raise exception 'This survey has been sent, so it can''t change between anonymous and attributed';
-  end if;
-  if answered and p ? 'questions' then
-    raise exception 'Someone has already answered, so the questions can''t change';
   end if;
   v_audience := case when v_kind = 'onboarding' then 'everyone' else coalesce(p->>'audience', s.audience, 'everyone') end;
   if v_audience not in ('everyone', 'people') then
@@ -636,11 +636,16 @@ begin
     delete from public.kudos_survey_audience where survey_id = v_id;
   end if;
 
+  if v_audience = 'people' and coalesce(s.status, 'draft') = 'live'
+     and not exists (select 1 from public.kudos_survey_audience a where a.survey_id = v_id) then
+    raise exception 'Pick at least one person, or send it to everyone';
+  end if;
+
   if p ? 'questions' then
     if jsonb_typeof(p->'questions') <> 'array' or jsonb_array_length(p->'questions') > 15 then
       raise exception 'A survey has at most 15 questions';
     end if;
-    delete from public.kudos_survey_questions where survey_id = v_id;
+    -- Checked and tidied first...
     for q in select * from jsonb_array_elements(p->'questions') loop
       if q->>'type' not in ('enps', 'scale', 'single', 'multi', 'text') then
         raise exception 'Question %: pick a question type', i + 1;
@@ -670,11 +675,32 @@ begin
       elsif jsonb_array_length(o) > 0 then
         raise exception 'Question %: only choice questions have choices', i + 1;
       end if;
-      insert into public.kudos_survey_questions (survey_id, position, type, prompt, options, required, category)
-      values (v_id, i, q->>'type', btrim(q->>'prompt'), o, coalesce((q->>'required')::boolean, true),
-        nullif(btrim(coalesce(q->>'category', '')), ''));
+      qs := qs || jsonb_build_array(jsonb_build_object(
+        'type', q->>'type',
+        'prompt', btrim(q->>'prompt'),
+        'options', o,
+        'required', coalesce((q->>'required')::boolean, true),
+        'category', nullif(btrim(coalesce(q->>'category', '')), '')
+      ));
       i := i + 1;
     end loop;
+    -- ...then replaced only if they changed: the same questions keep their ids, which forms that
+    -- are already open carry (a stale form is refused, never saved without its answers).
+    if qs is distinct from (
+      select coalesce(jsonb_agg(jsonb_build_object('type', x.type, 'prompt', x.prompt, 'options', x.options, 'required', x.required, 'category', x.category) order by x.position), '[]'::jsonb)
+      from public.kudos_survey_questions x where x.survey_id = v_id
+    ) then
+      if answered then
+        raise exception 'Someone has already answered, so the questions can''t change';
+      end if;
+      if coalesce(s.status, 'draft') = 'live' and jsonb_array_length(qs) = 0 then
+        raise exception 'A live survey needs at least one question';
+      end if;
+      delete from public.kudos_survey_questions where survey_id = v_id;
+      insert into public.kudos_survey_questions (survey_id, position, type, prompt, options, required, category)
+      select v_id, (x.n - 1)::integer, x.q->>'type', x.q->>'prompt', x.q->'options', (x.q->>'required')::boolean, x.q->>'category'
+      from jsonb_array_elements(qs) with ordinality as x(q, n);
+    end if;
   end if;
   return v_id;
 end;

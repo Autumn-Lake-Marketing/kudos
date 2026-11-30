@@ -278,9 +278,13 @@ lists, nothing from its "Out of scope".
   `categoryAverages()`, `resultsLock()`; `schedule.ts`: `dueRounds()`, reminders, closes) and
   `MemoryStore` mirrors the SQL. Sending is `runSurveys()` (`deliver.ts`): the daily
   `/api/cron/surveys` (run marker `lastSurveysDate`) and a launch (`after()`, one survey); the
-  invite insert is the DM claim. Slack: `kudos_survey_start` (value = round id) opens the modal
-  (`src/lib/slack/surveys.ts`; eNPS `static_select`, `private_metadata` = round id only), checked
-  per click; the site fallback is `/feedback/surveys/[roundId]` (person from the sign-in). Answers
+  invite insert is the DM claim (an invite with no DM is retried by a later run). Slack:
+  `kudos_survey_start` (value = round id) opens a Loading modal, then the survey
+  (`src/lib/slack/surveys.ts`; eNPS `static_select`, `private_metadata` = the round and question
+  ids only), checked per click; the site fallback is `/feedback/surveys/[roundId]` (person from the
+  sign-in). Both forms carry their question ids and send every one (blank = null): a form opened
+  before the questions changed is refused (`sameQuestionSet()`, and the database's unknown-id check),
+  never saved without its answers; a save that sends the same questions keeps their ids. Answers
   only through `kudos_submit_survey_response()` (service role; completion → response → answers →
   reward, once per person per round); results only through `kudos_survey_results()` (admins).
   Survey config writes go through `kudos_save_survey()` / `kudos_set_survey_status()` /

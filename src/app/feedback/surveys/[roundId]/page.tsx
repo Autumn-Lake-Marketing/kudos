@@ -64,6 +64,11 @@ export default async function AnswerSurveyPage({ params }: { params: Promise<{ r
             </p>
             <ActionForm action={submitSurveyAction} submitLabel="Send answers" className="survey-form" requestKey={randomUUID()}>
               <input type="hidden" name="roundId" value={round.id} />
+              {[...survey.questions]
+                .sort((a, b) => a.position - b.position)
+                .map((q) => (
+                  <input key={q.id} type="hidden" name="questionIds" value={q.id} />
+                ))}
               <SurveyFields questions={[...survey.questions].sort((a, b) => a.position - b.position)} />
             </ActionForm>
           </>

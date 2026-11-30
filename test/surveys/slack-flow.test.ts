@@ -65,11 +65,16 @@ function values(over: Values = {}): Values {
     ...over,
   };
 }
-const submit = (userId: string, roundId: string, state: Values = values(), viewId = `V${Math.random().toString(36).slice(2, 10).toUpperCase()}`) =>
+/** The question ids a modal built now would carry. */
+const questionIdsOf = (roundId: string) => {
+  const round = ctx.store.surveyRounds.find((r) => r.id === roundId)!;
+  return [...ctx.store.surveys.find((s) => s.id === round.surveyId)!.questions].sort((a, b) => a.position - b.position).map((q) => q.id);
+};
+const submit = (userId: string, roundId: string, state: Values = values(), viewId = `V${Math.random().toString(36).slice(2, 10).toUpperCase()}`, questionIds: string[] = questionIdsOf(roundId)) =>
   handleInteraction(ctx.deps, {
     type: "view_submission",
     user: { id: userId },
-    view: { id: viewId, callback_id: SURVEY_MODAL_CALLBACK_ID, private_metadata: JSON.stringify({ roundId }), state: { values: state } } as never,
+    view: { id: viewId, callback_id: SURVEY_MODAL_CALLBACK_ID, private_metadata: JSON.stringify({ roundId, questionIds }), state: { values: state } } as never,
   });
 
 let logs: unknown[][];
@@ -95,7 +100,7 @@ describe("Block Kit", () => {
     expect(types).toEqual(["static_select", "radio_buttons", "radio_buttons", "checkboxes", "plain_text_input"]);
     expect((modal.blocks as { element?: { type: string; options?: unknown[] } }[]).find((b) => b.element?.type === "static_select")!.element!.options).toHaveLength(11);
     expect(modal.title).toEqual({ type: "plain_text", text: "Survey", emoji: true });
-    expect(JSON.parse(modal.private_metadata as string)).toEqual({ roundId: "round-1" });
+    expect(JSON.parse(modal.private_metadata as string)).toEqual({ roundId: "round-1", questionIds: ["q0", "q1", "q2", "q3", "q4"] });
     const big = surveyModal({ ...survey, questions: Array.from({ length: 15 }, (_, i) => ({ id: `q${i}`, surveyId: "s", position: i, type: "single" as const, prompt: "x".repeat(300), options: Array.from({ length: 10 }, (__, k) => `${"o".repeat(70)}${k}`), required: true, category: null })) }, "r", { minResponses: 3, pointsEnabled: true });
     expect(() => guardView(big, "test")).not.toThrow();
     expect((big.blocks as Block[]).length).toBeLessThan(100);
@@ -125,12 +130,12 @@ describe("Start survey", () => {
     expect(opened().callback_id).toBe(SURVEY_MODAL_CALLBACK_ID);
   });
 
-  it("opens the modal for someone it's for (round id only in the metadata)", async () => {
+  it("opens the modal for someone it's for (ids only in the metadata: the round and its questions)", async () => {
     const { round } = await launch();
     expect(ctx.slack.posted.filter((p) => p.channel === "U0ALICE")).toHaveLength(1);
     expect((await click("U0ALICE", round.id)).status).toBe(200);
     expect(opened().callback_id).toBe(SURVEY_MODAL_CALLBACK_ID);
-    expect(JSON.parse(opened().private_metadata!)).toEqual({ roundId: round.id });
+    expect(JSON.parse(opened().private_metadata!)).toEqual({ roundId: round.id, questionIds: questionIdsOf(round.id) });
     expect(JSON.stringify(opened())).toContain("Your answers are anonymous.");
   });
 
@@ -179,6 +184,41 @@ describe("submitting", () => {
     expect(ctx.store.surveyResponses).toHaveLength(1);
     expect(ctx.store.ledger.filter((e) => e.kind === "reward")).toHaveLength(1);
     expect(ctx.store.slackEvents.size).toBe(0);
+  });
+
+  it("a modal opened before the questions were edited is refused, never saved without its answers (even all optional)", async () => {
+    const id = await ctx.store.saveSurvey(null, input({ questions: ALL_TYPES.map((q) => ({ ...q, required: false })) }));
+    await ctx.store.setSurveyStatus(id, "live");
+    await runSurveys(ctx.deps, { now: new Date(), timeZone: "Asia/Hebron", surveyId: id });
+    const round = ctx.store.surveyRounds.find((r) => r.surveyId === id)!;
+    const stale = questionIdsOf(round.id);
+    const staleIds = Object.fromEntries((await ctx.store.getSurvey(id))!.questions.map((q) => [q.type, q.id]));
+    // An admin edits the questions before anyone answered (new ids).
+    await ctx.store.saveSurvey(id, input({ questions: ALL_TYPES.map((q) => ({ ...q, required: false, prompt: `${q.prompt} (edited)` })) }));
+    ids = staleIds;
+    const res = (await (await submit("U0ALICE", round.id, values(), "V0STALEFORM", stale)).json()) as { response_action: string; view: Block };
+    expect(res.response_action).toBe("update");
+    expect(JSON.stringify(res.view)).toContain("This survey changed since you opened it. Open it again to answer.");
+    expect(ctx.store.surveyCompletions).toHaveLength(0);
+    // The database refuses it too (the same form, answers keyed by the old ids, sent straight to the store).
+    const alice = ctx.store.people.find((p) => p.slackUserId === "U0ALICE")!;
+    await expect(ctx.store.submitSurveyResponse({ roundId: round.id, personId: alice.id, answers: Object.fromEntries(stale.map((q) => [q, null])), requestKey: "form-key-stale" })).rejects.toThrow(/survey changed/);
+  });
+
+  it("a late answer from someone without an invite DM (the channel post) gets a Done DM", async () => {
+    const { round } = await launch({ rewardPoints: 3 });
+    const alice = ctx.store.people.find((p) => p.slackUserId === "U0ALICE")!;
+    ctx.store.surveyInvites = ctx.store.surveyInvites.filter((i) => i.personId !== alice.id);
+    ctx.deps.replyBudgetMs = 20;
+    const settings = ctx.store.getSettings.bind(ctx.store);
+    vi.spyOn(ctx.store, "getSettings").mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      return settings();
+    });
+    const posts = ctx.slack.posted.length;
+    expect((await submit("U0ALICE", round.id)).status).toBe(200);
+    await ctx.flush();
+    expect(ctx.slack.posted.slice(posts).map((m) => [m.channel, m.text])).toEqual([["U0ALICE", "Done, thanks for answering Office check. 3 points added to your balance."]]);
   });
 
   it("required and bad answers come back as errors on the question's block, naming the question, never the answer", async () => {

@@ -113,6 +113,7 @@ async function run(deps: { store: KudosStore; slack: SlackClient }, settings: Se
 
   // 1. Open what's due.
   const allRounds = [...rounds];
+  const opened: SurveyRound[] = [];
   for (const survey of surveys) {
     const existingKeys = new Set(rounds.filter((r) => r.surveyId === survey.id).map((r) => r.roundKey));
     for (const due of dueRounds({ survey, existingKeys, now, timeZone, starts, eligible })) {
@@ -121,14 +122,7 @@ async function run(deps: { store: KudosStore; slack: SlackClient }, settings: Se
         if (!created) continue;
         result.opened += 1;
         allRounds.push(round);
-        if (survey.announce && survey.kind !== "onboarding" && announceTo) {
-          try {
-            await slack.postMessage(surveyAnnouncement(announceTo, survey, round, opts));
-            result.announced += 1;
-          } catch (error) {
-            result.errors.push(`announce round ${round.id}: ${reason(error)}`);
-          }
-        }
+        opened.push(round);
       } catch (error) {
         result.errors.push(`open ${survey.id} ${due.roundKey}: ${reason(error)}`);
       }
@@ -138,6 +132,18 @@ async function run(deps: { store: KudosStore; slack: SlackClient }, settings: Se
   // The surveys again: their anonymity is fixed once a round exists, so the DMs say what holds.
   const bySurvey = new Map((surveyIds.length ? await store.listSurveys({ statuses: ["live"], ids: surveyIds }) : []).map((s) => [s.id, s]));
   const open = allRounds.filter((r) => bySurvey.has(r.surveyId) && isRoundOpen(r, now));
+
+  // The optional channel post for each round opened now, from the survey as it is now.
+  for (const round of opened) {
+    const survey = bySurvey.get(round.surveyId);
+    if (!survey?.announce || survey.kind === "onboarding" || !announceTo) continue;
+    try {
+      await slack.postMessage(surveyAnnouncement(announceTo, survey, round, opts));
+      result.announced += 1;
+    } catch (error) {
+      result.errors.push(`announce round ${round.id}: ${reason(error)}`);
+    }
+  }
   const [invites, completions] = await Promise.all([
     open.length ? store.listSurveyInvites({ roundIds: open.map((r) => r.id) }) : Promise.resolve([]),
     open.length ? store.listSurveyCompletions({ roundIds: open.map((r) => r.id) }) : Promise.resolve([]),
@@ -190,8 +196,9 @@ async function run(deps: { store: KudosStore; slack: SlackClient }, settings: Se
   }
   await inBatches(jobs, DM_CONCURRENCY);
 
-  // 3. One reminder per round, to people who were asked in Slack and haven't answered. If none
-  // of them could be reached, the claim is given back so a later run tries again.
+  // 3. One reminder per round, to people who were asked in Slack and haven't answered. If someone
+  // is still waiting but nobody could be reached (Slack refused, or their invite DM is still to be
+  // retried), the claim is given back so a later run tries again.
   for (const round of open) {
     if (!reminderDue(round, now)) continue;
     if (!(await store.claimSurveyReminder(round.id, now))) continue;
@@ -200,13 +207,15 @@ async function run(deps: { store: KudosStore; slack: SlackClient }, settings: Se
       store.listSurveyInvites({ roundIds: [round.id] }),
       store.listSurveyCompletions({ roundIds: [round.id] }).then((c) => new Set(c.map((x) => x.personId))),
     ]);
-    let tried = 0;
+    let waiting = 0;
     let reached = 0;
     await inBatches(
       roundInvites.map((invite) => async () => {
         const person = peopleById.get(invite.personId);
-        if (!person?.slackUserId || answered.has(person.id) || !isCountedTeammate(person) || invite.dmTs === null) return;
-        tried += 1;
+        if (!person?.slackUserId || answered.has(person.id) || !isCountedTeammate(person)) return;
+        waiting += 1;
+        // Their invite DM never went out: it's retried as an invite, not reminded.
+        if (invite.dmTs === null) return;
         try {
           await slack.postMessage(surveyReminderMessage(person.slackUserId, survey, round, opts));
           reached += 1;
@@ -217,7 +226,7 @@ async function run(deps: { store: KudosStore; slack: SlackClient }, settings: Se
       }),
       DM_CONCURRENCY,
     );
-    if (tried > 0 && reached === 0) await store.releaseSurveyReminder(round.id, now).catch(() => undefined);
+    if (waiting > 0 && reached === 0) await store.releaseSurveyReminder(round.id, now).catch(() => undefined);
   }
 
   // 4. Close what's past its time (only the daily run; a launch never closes anything).

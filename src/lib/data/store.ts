@@ -33,7 +33,7 @@ import type {
   ShippingAddress,
   StockStatus,
   Survey,
-  SurveyAnswers,
+  SurveyAnswerValue,
   SurveyCompletion,
   SurveyInvite,
   SurveyResults,
@@ -489,7 +489,8 @@ export interface SurveySubmission {
   roundId: string;
   /** Matched on the server (Slack's signature, the signed-in email), never from the browser. */
   personId: string;
-  answers: SurveyAnswers;
+  /** By question id; null = left blank (forms send every question they showed, so a stale form is refused). */
+  answers: Record<string, SurveyAnswerValue | null>;
   /** The form's one-time key (a Slack view id, or the site form's key). Kept on the completion only. */
   requestKey: string;
 }
