@@ -108,16 +108,52 @@ describe("custom surveys", () => {
     expect(store.surveyRounds[0]!.closedAt).not.toBeNull();
   });
 
-  it("a DM that fails gives the invite back, and the next run sends it", async () => {
+  it("a DM that fails keeps its invite without a DM, and a later run sends it (once)", async () => {
     await live();
     slack.failPostsTo.add("U0BEN");
     const first = await daily();
     expect(first.errors).toEqual([`DM ${store.surveyRounds[0]!.id} ben: fake post to U0BEN failed`]);
-    expect(store.surveyInvites.some((i) => i.personId === "ben")).toBe(false);
+    expect(store.surveyInvites.find((i) => i.personId === "ben")).toMatchObject({ dmTs: null });
+    // A forced re-run minutes later leaves it alone (another run may still be sending it).
     slack.failPostsTo.clear();
+    now = new Date(now.getTime() + 5 * 60_000);
+    expect(await runSurveys(deps(), { now, timeZone: TZ, force: true })).toMatchObject({ invited: 0, dms: 0 });
     now = new Date(now.getTime() + DAY);
-    expect(await daily()).toMatchObject({ invited: 1, dms: 1 });
+    expect(await daily()).toMatchObject({ invited: 0, dms: 1 });
     expect(dmsTo("U0BEN")).toHaveLength(1);
+    expect(store.surveyInvites.find((i) => i.personId === "ben")!.dmTs).not.toBeNull();
+    now = new Date(now.getTime() + DAY);
+    expect(await daily()).toMatchObject({ dms: 0 });
+    expect(dmsTo("U0BEN")).toHaveLength(1);
+  });
+
+  it("a run cut off between the invite and its DM: the next run sends the DM", async () => {
+    await live();
+    const round = (await store.openSurveyRound({ surveyId: store.surveys[0]!.id, roundKey: "once", personId: null, opensAt: now, closesAt: new Date(now.getTime() + 7 * DAY) })).round;
+    await store.inviteToSurveyRound(round.id, "ann");
+    now = new Date(now.getTime() + DAY);
+    await daily();
+    expect(dmsTo("U0ANN")).toHaveLength(1);
+    expect(dmsTo("U0BEN")).toHaveLength(1);
+  });
+
+  it("a 1-day round gets no reminder right after its invite", async () => {
+    await live({ closeAfterDays: 1 });
+    expect(await daily()).toMatchObject({ dms: 2, reminded: 0 });
+    expect(slack.posted.filter((m) => m.text.startsWith("Reminder"))).toEqual([]);
+  });
+
+  it("a reminder nobody could get is given back, and the next run sends it", async () => {
+    await live({ closeAfterDays: 3 });
+    await daily();
+    slack.failPostsTo.add("U0ANN").add("U0BEN");
+    now = new Date(now.getTime() + 2 * DAY);
+    expect(await daily()).toMatchObject({ reminded: 0 });
+    expect(store.surveyRounds[0]!.remindedAt).toBeNull();
+    slack.failPostsTo.clear();
+    now = new Date(now.getTime() + 3 * 3600_000);
+    expect(await runSurveys(deps(), { now, timeZone: TZ, force: true })).toMatchObject({ reminded: 2 });
+    expect(store.surveyRounds[0]!.remindedAt).not.toBeNull();
   });
 
   it("the channel post goes out once with the same button when asked for", async () => {

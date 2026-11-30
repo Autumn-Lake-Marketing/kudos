@@ -15,6 +15,8 @@ import { addDays, toIsoDate, zonedDate, type CalendarDate } from "@/lib/time/zon
 
 /** The run that's within this long of the close sends the reminder (the daily run a day before, whatever its minute). */
 export const REMINDER_LEAD_MS = 36 * 60 * 60 * 1000;
+/** …but only once the round has been open this long (a 1-day round never gets its reminder with its invite). */
+export const REMINDER_MIN_OPEN_MS = 12 * 60 * 60 * 1000;
 /** A missed run still opens an onboarding check-in up to this many days after it was due. */
 export const ONBOARDING_GRACE_DAYS = 6;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -118,9 +120,14 @@ export function isRoundOpen(round: Pick<SurveyRound, "opensAt" | "closesAt" | "c
   return round.closedAt === null && now >= round.opensAt && now < round.closesAt;
 }
 
-/** The reminder is due: open, not reminded yet, and within REMINDER_LEAD_MS of the close. */
+/** The reminder is due: open for at least REMINDER_MIN_OPEN_MS, not reminded yet, and within REMINDER_LEAD_MS of the close. */
 export function reminderDue(round: Pick<SurveyRound, "opensAt" | "closesAt" | "closedAt" | "remindedAt">, now: Date): boolean {
-  return isRoundOpen(round, now) && round.remindedAt === null && round.closesAt.getTime() - now.getTime() <= REMINDER_LEAD_MS;
+  return (
+    isRoundOpen(round, now) &&
+    round.remindedAt === null &&
+    now.getTime() - round.opensAt.getTime() >= REMINDER_MIN_OPEN_MS &&
+    round.closesAt.getTime() - now.getTime() <= REMINDER_LEAD_MS
+  );
 }
 
 /** Past its close and not marked closed yet. */

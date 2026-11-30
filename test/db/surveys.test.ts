@@ -217,6 +217,23 @@ describe("surveys in Postgres (PGlite)", () => {
       await expect(save(null, base())).rejects.toThrow(/permission denied/);
     });
 
+    it("trusts only the service role, never a signed-in session that lacks a user id", async () => {
+      await actAsSuperuser(db);
+      await db.query("select set_config('request.jwt.claim.sub', '', false)");
+      await db.exec("set role authenticated");
+      await expect(save(null, base())).rejects.toThrow(/Only Kudos admins/);
+      await expect(db.query("select public.kudos_close_survey_round(gen_random_uuid())")).rejects.toThrow(/Only Kudos admins/);
+      await expect(db.query("select public.kudos_survey_results(gen_random_uuid())")).rejects.toThrow(/Only Kudos admins/);
+      expect((await db.query("select * from public.kudos_surveys_config()")).rows).toEqual([]);
+      // The service role through its JWT claim works, as for points_config().
+      await actAsSuperuser(db);
+      await db.query("select set_config('request.jwt.claims', $1, false)", [JSON.stringify({ role: "service_role" })]);
+      await db.exec("set role authenticated");
+      expect(await save(null, base())).toBeTruthy();
+      await actAsSuperuser(db);
+      await db.query("select set_config('request.jwt.claims', '', false)");
+    });
+
     it("only super admins and owners set or change the reward; a regular admin's save keeps it", async () => {
       await actAs(db, EMAIL[HEAD]!);
       await expect(save(null, base({ rewardPoints: 25 }))).rejects.toThrow(/Only super admins can set a survey reward/);
@@ -393,21 +410,28 @@ describe("surveys in Postgres (PGlite)", () => {
       await expect(submit(onb.roundId, ALICE, full(onb.q))).rejects.toThrow(/has closed/);
     });
 
-    it("locks anonymity and questions once someone answered (title still changes)", async () => {
+    it("locks anonymity once the survey has been sent (a round exists), and questions once someone answered; the title still changes", async () => {
+      // Before any round: anonymity can change.
+      await asService();
+      const draft = await save(null, base());
+      await save(draft, base({ anonymity: "attributed" }));
+      expect(await su("select anonymity from public.kudos_surveys where id = $1", [draft])).toEqual([{ anonymity: "attributed" }]);
+      // Sent (a round exists, nobody answered yet): the DM and form already said who sees the answers.
       const { surveyId, roundId, q } = await liveRound();
       await asService();
-      await save(surveyId, base({ questions: QUESTIONS.slice(0, 2), anonymity: "attributed" }));
+      await expect(save(surveyId, base({ anonymity: "attributed", questions: undefined }))).rejects.toThrow(/has been sent, so it can't change between anonymous and attributed/);
+      // Questions can still change until someone answers.
+      await save(surveyId, base({ questions: QUESTIONS.slice(0, 2) }));
       const fresh = await rows<{ id: string; type: string }>("select id, type from public.kudos_survey_questions where survey_id = $1", [surveyId]);
       expect(fresh).toHaveLength(2);
       const ids = Object.fromEntries(fresh.map((x) => [x.type, x.id]));
-      await submit(roundId, ALICE, { [ids.enps!]: 8, [ids.scale!]: 3 });
       expect(q.enps).not.toBe(ids.enps);
+      await submit(roundId, ALICE, { [ids.enps!]: 8, [ids.scale!]: 3 });
       await asService();
-      await expect(save(surveyId, base({ anonymity: "anonymous", questions: undefined }))).rejects.toThrow(/between anonymous and attributed/);
-      await expect(save(surveyId, base({ anonymity: "attributed" }))).rejects.toThrow(/questions can't change/);
-      const { questions: _q, ...rest } = base({ anonymity: "attributed", title: "Still fine" });
+      await expect(save(surveyId, base())).rejects.toThrow(/questions can't change/);
+      const { questions: _q, ...rest } = base({ title: "Still fine" });
       await save(surveyId, rest);
-      expect(await su("select title from public.kudos_surveys where id = $1", [surveyId])).toEqual([{ title: "Still fine" }]);
+      expect(await su("select title, anonymity from public.kudos_surveys where id = $1", [surveyId])).toEqual([{ title: "Still fine", anonymity: "anonymous" }]);
     });
   });
 
@@ -416,10 +440,14 @@ describe("surveys in Postgres (PGlite)", () => {
       for (const [i, person] of people.entries()) await submit(roundId, person, full(q, { [q.enps!]: scores[i], [q.text!]: `note ${i}` }));
     }
 
-    it("rule 2: an anonymous round is locked while open (even with enough answers) and when closed with too few", async () => {
+    it("rule 2: an anonymous round is locked while open (even with enough answers), past its time until it's closed, and when closed with too few", async () => {
       const { roundId, q } = await liveRound();
       await answerAll(roundId, q, [ALICE, BOB, CARA], [10, 9, 3]);
       expect(await results(roundId)).toEqual({ locked: true, reason: "open", anonymity: "anonymous", responses: 3, minResponses: 3, closed: false });
+      // Its time ran out, but nobody closed it yet (an answer that started before may still be saving).
+      await asService();
+      await db.query("update public.kudos_survey_rounds set closes_at = now() - interval '1 second', opens_at = now() - interval '2 days' where id = $1", [roundId]);
+      expect(await results(roundId)).toMatchObject({ locked: true, reason: "open", closed: false });
       await actAsSuperuser(db);
       await db.exec("update public.settings set survey_min_responses = 4");
       await close(roundId);
@@ -489,6 +517,15 @@ describe("surveys in Postgres (PGlite)", () => {
       for (const t of ["kudos_surveys", "kudos_survey_questions", "kudos_survey_rounds", "kudos_survey_invites", "kudos_survey_completions", "kudos_survey_responses", "kudos_survey_answers", "kudos_survey_audience"]) {
         await expect(db.query(`select * from public.${t}`), t).rejects.toThrow(/permission denied/);
       }
+    });
+
+    it("a member who answered without an invite (the channel post) still reads that survey and round", async () => {
+      const { surveyId, roundId, q } = await liveRound();
+      await submit(roundId, DAN, full(q));
+      await actAs(db, EMAIL[DAN]!);
+      expect((await rows<{ id: string }>("select id from public.kudos_surveys")).map((r) => r.id)).toContain(surveyId);
+      expect((await rows<{ id: string }>("select id from public.kudos_survey_rounds")).map((r) => r.id)).toContain(roundId);
+      expect(await rows("select * from public.kudos_survey_responses")).toEqual([]);
     });
 
     it("a member reads only the surveys, questions, rounds, invites and completions that are theirs", async () => {

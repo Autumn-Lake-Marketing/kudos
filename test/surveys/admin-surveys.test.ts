@@ -202,6 +202,7 @@ describe("launch, close now, archive and the lock", () => {
     await ctx.store.submitSurveyResponse({ roundId: round.id, personId: person(NOA).id, answers: { [s.questions[0]!.id]: 9, [s.questions[1]!.id]: 4 }, requestKey: "form-key-noa" });
     const page = await html(SurveyPage({ params: Promise.resolve({ id }), searchParams: Promise.resolve({}) }));
     expect(page).toContain("the questions are locked");
+    expect(page).toContain("It has been sent, so this can&#x27;t change");
     expect(page).not.toContain('name="questions"');
     expect(page).toContain("1 of 1");
     // Anonymous: counts, never names, and the help text says the ledger lists who finished.

@@ -2256,6 +2256,11 @@ export class SupabaseStore implements KudosStore {
     return (res.data ?? []).length === 1;
   }
 
+  async releaseSurveyReminder(roundId: string, at: Date) {
+    const res = await this.db.from("kudos_survey_rounds").update({ reminded_at: null }).eq("id", roundId).eq("reminded_at", at.toISOString());
+    if (res.error) throw new Error(`release survey reminder: ${res.error.message}`);
+  }
+
   async listSurveyInvites(query: { roundIds?: string[]; personId?: string }) {
     if (query.roundIds && query.roundIds.length === 0) return [];
     const rows = await allRows<SurveyInviteRow>("list survey invites", () => {
@@ -2287,14 +2292,18 @@ export class SupabaseStore implements KudosStore {
     if (res.error) throw new Error(`save survey DM: ${res.error.message}`);
   }
 
-  async releaseSurveyInvite(roundId: string, personId: string) {
-    const done = check(
-      await this.db.from("kudos_survey_completions").select("round_id").eq("round_id", roundId).eq("person_id", personId),
-      "read survey completion",
-    ) as unknown[];
-    if (done.length > 0) return;
-    const res = await this.db.from("kudos_survey_invites").delete().eq("round_id", roundId).eq("person_id", personId).is("dm_ts", null);
-    if (res.error) throw new Error(`release survey invite: ${res.error.message}`);
+  async reclaimSurveyInvite(input: { roundId: string; personId: string; olderThan: Date; at: Date }) {
+    // One conditional update: of two runs at once, only one moves invited_at.
+    const res = await this.db
+      .from("kudos_survey_invites")
+      .update({ invited_at: input.at.toISOString() })
+      .eq("round_id", input.roundId)
+      .eq("person_id", input.personId)
+      .is("dm_ts", null)
+      .lt("invited_at", input.olderThan.toISOString())
+      .select("round_id");
+    if (res.error) throw new Error(`reclaim survey invite: ${res.error.message}`);
+    return (res.data ?? []).length === 1;
   }
 
   async listSurveyCompletions(query: { roundIds?: string[]; personId?: string }) {

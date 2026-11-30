@@ -93,7 +93,7 @@ describe("an anonymous round", () => {
     const r = await round(id, "2026-12");
     for (let i = 0; i < 4; i += 1) await answer(id, r.id, i, 9, 4, `${SECRET_TEXT} ${i}`);
     const html = await page(id);
-    expect(html).toContain("Results are locked while this round is open");
+    expect(html).toContain("Results are locked until this round is closed");
     expect(html).toContain("4 of 4 answered");
     expect(html).toContain("Anonymous: counts only, never names.");
     for (const p of people.slice(0, 4)) expect(html).not.toContain(p.name);

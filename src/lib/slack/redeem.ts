@@ -218,7 +218,7 @@ async function whoIsRedeeming(deps: SlackHandlerDeps, slackUserId: string): Prom
 }
 
 /** Open the redeem modal (the trigger id only lasts 3 seconds, so this runs before Slack is answered). */
-export async function openRedeemModal(deps: SlackHandlerDeps, input: { slackUserId: string; triggerId: string; prizeId: string | null }): Promise<void> {
+export async function openRedeemModal(deps: SlackHandlerDeps, input: { slackUserId: string; triggerId: string; prizeId: string | null }): Promise<unknown> {
   if (!input.triggerId) return;
   const me = await whoIsRedeeming(deps, input.slackUserId);
   if (!me.ok) return deps.slack.openView(input.triggerId, noticeModal("Redeem a reward", me.text));

@@ -119,7 +119,7 @@ export function readAddressView(view: AddressView): { giftId: string | null; inp
 }
 
 /** "Confirm shipping address": opens the modal now (the trigger id lasts 3 seconds). */
-export async function openDirectGiftAddress(deps: SlackHandlerDeps, input: { slackUserId: string; triggerId: string; giftId: string }): Promise<void> {
+export async function openDirectGiftAddress(deps: SlackHandlerDeps, input: { slackUserId: string; triggerId: string; giftId: string }): Promise<unknown> {
   if (!input.triggerId) return;
   const [me, gift] = await Promise.all([ensurePeople(deps, [input.slackUserId]).then((m) => m.get(input.slackUserId)), deps.store.getDirectGift(input.giftId)]);
   if (!gift || !me?.id || gift.personId !== me.id) return deps.slack.openView(input.triggerId, notice(NOT_YOUR_GIFT_TEXT));

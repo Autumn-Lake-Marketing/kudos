@@ -123,6 +123,29 @@ describe.skipIf(!TEST_DATABASE_URL)("surveys (Postgres, many connections)", () =
     await expect(submit(roundId, b, { [q.enps!]: 7 }, "late-key-123456")).rejects.toThrow(/has closed/);
   });
 
+  it("a save of the questions waits for an answer being saved, then refuses (someone answered)", async () => {
+    const { surveyId, roundId, q } = await liveRound({ title: "Lock check" });
+    const me = await person();
+    const writer = await db.connect();
+    let saved: "saved" | "refused" | null = null;
+    try {
+      await writer.query("begin");
+      await submit(roundId, me, { [q.enps!]: 6 }, "lock-key-1234567", writer);
+      const p = { kind: "custom", title: "Lock check", anonymity: "anonymous", audience: "everyone", closeAfterDays: 7, questions: [{ type: "text", prompt: "New question", options: [], required: false, category: null }] };
+      const saving = db
+        .service("select public.kudos_save_survey($1, $2::jsonb)", [surveyId, JSON.stringify(p)])
+        .then(() => (saved = "saved"), (error: Error) => (saved = /questions can't change/.test(error.message) ? "refused" : "saved"));
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(saved).toBeNull();
+      await writer.query("commit");
+      await saving;
+    } finally {
+      writer.release();
+    }
+    expect(saved).toBe("refused");
+    expect(await count("select count(*)::int as n from public.kudos_survey_questions where survey_id = $1 and type = 'enps'", [surveyId])).toBe(1);
+  });
+
   it("RLS: members never read responses or answers, nor run the submit; admins never select anonymous rows, but read attributed ones", async () => {
     const anon = await liveRound();
     const attr = await liveRound({ anonymity: "attributed", title: "Attributed" });

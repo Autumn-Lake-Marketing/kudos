@@ -289,7 +289,11 @@ lists, nothing from its "Out of scope".
 - Survey anonymity (hard rules, each tested): an anonymous response row has no person, Slack id,
   time or key and nothing joins it to completions, invites, the ledger or event receipts; nobody
   signed in selects anonymous response / answer rows (no policy); anonymous results stay locked
-  until the round is closed AND has ≥ `survey_min_responses` (never below 3); admin pages show
+  until the round is closed (`closed_at` set by `kudos_close_survey_round()`, which waits for
+  answers in progress; never on the clock alone) AND has ≥ `survey_min_responses` (never below 3);
+  anonymity can't change once a round exists; answering locks person → survey → round (`for no key
+  update`, `for share`, `for share`), and survey functions trust only the service role by the
+  `role` setting / JWT claim (never `auth.uid() is null`); admin pages show
   counts, never names, for anonymous surveys; never log, store or echo answers (errors: ids and the
   error's name only); onboarding is always attributed; anonymous exports are totals only.
 - Ledger kind `reward` (`source` survey / award / challenge, `source_id`; a survey's is the round id,

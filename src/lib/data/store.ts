@@ -774,13 +774,18 @@ export interface KudosStore {
   closeSurveyRound(roundId: string): Promise<boolean>;
   /** Claims the round's one reminder (reminded_at was null); false when another run has it. Service role. */
   claimSurveyReminder(roundId: string, at: Date): Promise<boolean>;
+  /** Gives the reminder claim back (only if it's still the one made at `at`) when no reminder could be sent. */
+  releaseSurveyReminder(roundId: string, at: Date): Promise<void>;
   listSurveyInvites(query: { roundIds?: string[]; personId?: string }): Promise<SurveyInvite[]>;
   /** Invites once (the insert is the claim): true for the call that added it. Service role. */
   inviteToSurveyRound(roundId: string, personId: string): Promise<boolean>;
   /** Remembers the DM the invite went in. Service role. */
   setSurveyInviteMessage(input: { roundId: string; personId: string; channel: string; ts: string }): Promise<void>;
-  /** Gives an invite back when its DM couldn't be sent (only while there's no DM and no completion), so a later run tries again. */
-  releaseSurveyInvite(roundId: string, personId: string): Promise<void>;
+  /**
+   * Claims a retry of an invite whose DM never went out (no DM saved, invited before `olderThan`):
+   * moves invited_at to `at`, true for the one run that did. Service role.
+   */
+  reclaimSurveyInvite(input: { roundId: string; personId: string; olderThan: Date; at: Date }): Promise<boolean>;
   /** Who finished (never what they answered). */
   listSurveyCompletions(query: { roundIds?: string[]; personId?: string }): Promise<SurveyCompletion[]>;
   /** kudos_submit_survey_response(): throws PointsRuleError with a reason that never quotes an answer. */

@@ -62,6 +62,7 @@ export function SurveyBuilder({
   minResponses,
   opensOn,
   defaultOnboardingDay = 7,
+  anonymityLocked = questionsLocked,
 }: {
   action: (prev: ActionResult, formData: FormData) => Promise<ActionResult>;
   survey: Survey | null;
@@ -79,6 +80,8 @@ export function SurveyBuilder({
   opensOn: string;
   /** A new onboarding check-in: the day picked on the New survey page. */
   defaultOnboardingDay?: OnboardingDay;
+  /** It has been sent (a round exists): the DM and form already said who sees the answers. */
+  anonymityLocked?: boolean;
 }) {
   const [title, setTitle] = useState(survey?.title ?? "");
   const [intro, setIntro] = useState(survey?.intro ?? "");
@@ -179,20 +182,20 @@ export function SurveyBuilder({
           </>
         ) : (
           <>
-            {questionsLocked ? <input type="hidden" name="anonymity" value={anonymity} /> : null}
+            {anonymityLocked ? <input type="hidden" name="anonymity" value={anonymity} /> : null}
             <label className="check">
-              <input type="radio" name={questionsLocked ? "anonymityShown" : "anonymity"} value="anonymous" checked={anonymity === "anonymous"} disabled={questionsLocked} onChange={() => setAnonymity("anonymous")} />{" "}
+              <input type="radio" name={anonymityLocked ? "anonymityShown" : "anonymity"} value="anonymous" checked={anonymity === "anonymous"} disabled={anonymityLocked} onChange={() => setAnonymity("anonymous")} />{" "}
               <span>
                 <strong>Anonymous</strong>: admins see totals only, after a round closes with at least {minResponses} answers.
               </span>
             </label>
             <label className="check">
-              <input type="radio" name={questionsLocked ? "anonymityShown" : "anonymity"} value="attributed" checked={anonymity === "attributed"} disabled={questionsLocked} onChange={() => setAnonymity("attributed")} />{" "}
+              <input type="radio" name={anonymityLocked ? "anonymityShown" : "anonymity"} value="attributed" checked={anonymity === "attributed"} disabled={anonymityLocked} onChange={() => setAnonymity("attributed")} />{" "}
               <span>
                 <strong>Attributed</strong>: admins see each person&apos;s answers.
               </span>
             </label>
-            {questionsLocked ? <p className="muted small">Someone has answered, so this can&apos;t change.</p> : null}
+            {anonymityLocked ? <p className="muted small">It has been sent, so this can&apos;t change (people were told who sees their answers).</p> : null}
             <label className="check">
               <input type="radio" name="audience" value="everyone" checked={audience === "everyone"} onChange={() => setAudience("everyone")} /> Everyone on the team
             </label>

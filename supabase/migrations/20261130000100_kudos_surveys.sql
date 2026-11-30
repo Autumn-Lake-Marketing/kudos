@@ -12,8 +12,9 @@
 --      finished is in kudos_survey_completions; what they said is in kudos_survey_responses /
 --      kudos_survey_answers; the two are written in one transaction and never linked.
 --   2. Nobody selects anonymous response or answer rows (no policy). Results come only from
---      kudos_survey_results(), which answers "locked" until the round is closed AND has at least
---      settings.survey_min_responses (never below 3) responses, then aggregates only.
+--      kudos_survey_results(), which answers "locked" until the round is closed (closed_at set,
+--      after every answer in progress is saved) AND has at least settings.survey_min_responses
+--      (never below 3) responses, then aggregates only.
 --   3. The reward row is "survey round X, N points" (kind reward, source survey, source_id = the
 --      round id, never a response id), written in the same transaction as the completion.
 --   4-6. Handled in the app (no answers in logs; onboarding always attributed; exports).
@@ -48,7 +49,12 @@ set search_path = ''
 as $$
   select s.surveys_enabled, s.survey_min_responses
   from public.settings s
-  where s.id and (auth.uid() is null or public.is_member())
+  where s.id and (
+    -- The Slack integration and server code (the role PostgREST switched to, or its JWT claim).
+    current_setting('role', true) = 'service_role'
+    or coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role', '') = 'service_role'
+    or public.is_member()
+  )
 $$;
 
 revoke execute on function public.kudos_surveys_config() from public, anon;
@@ -321,7 +327,7 @@ as $$
 declare
   s public.kudos_surveys;
 begin
-  select * into s from public.kudos_surveys where id = new.survey_id;
+  select * into s from public.kudos_surveys where id = new.survey_id for share;
   if not found or s.status <> 'live' then
     raise exception 'Only a live survey can open a round';
   end if;
@@ -378,7 +384,7 @@ create trigger kudos_survey_invites_guard before insert on public.kudos_survey_i
 -- 6. Row level security: no anon grants; members read only what they were invited to
 -- ---------------------------------------------------------------------------
 
--- The signed-in teammate has an invite to a round of this survey / to this round.
+-- The signed-in teammate was invited to (or answered) a round of this survey / this round.
 create or replace function public.kudos_survey_invited(p_survey_id uuid)
 returns boolean
 language sql
@@ -391,6 +397,11 @@ as $$
     from public.kudos_survey_invites i
     join public.kudos_survey_rounds o on o.id = i.round_id
     where o.survey_id = p_survey_id and i.person_id = public.my_person_id()
+  ) or exists (
+    select 1
+    from public.kudos_survey_completions c
+    join public.kudos_survey_rounds o on o.id = c.round_id
+    where o.survey_id = p_survey_id and c.person_id = public.my_person_id()
   )
 $$;
 
@@ -404,6 +415,9 @@ as $$
   select exists (
     select 1 from public.kudos_survey_invites i
     where i.round_id = p_round_id and i.person_id = public.my_person_id()
+  ) or exists (
+    select 1 from public.kudos_survey_completions c
+    where c.round_id = p_round_id and c.person_id = public.my_person_id()
   )
 $$;
 
@@ -490,7 +504,7 @@ create policy kudos_survey_answers_select_attributed on public.kudos_survey_answ
 -- Left out: rewardPoints keeps the saved reward; questions keeps the saved questions;
 -- audienceIds keeps the saved people. Called with the admin's own session (is_admin(), and
 -- is_super_admin_user() to change the reward) or by the service role after the app checked.
--- Once a round of the survey has a response, its anonymity and questions can't change.
+-- Once a round has been sent, its anonymity can't change; once someone answered, its questions.
 create or replace function public.kudos_save_survey(p_id uuid, p jsonb)
 returns uuid
 language plpgsql
@@ -498,9 +512,11 @@ security definer
 set search_path = ''
 as $$
 declare
-  trusted boolean := auth.uid() is null;
+  -- The service role (the role PostgREST switched to, or its JWT claim), like points_config().
+  trusted boolean := (current_setting('role', true) = 'service_role' or coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role', '') = 'service_role');
   s public.kudos_surveys;
   answered boolean := false;
+  sent boolean := false;
   v_kind text;
   v_anonymity text;
   v_audience text;
@@ -536,6 +552,7 @@ begin
       join public.kudos_survey_rounds o on o.id = c.round_id
       where o.survey_id = p_id
     );
+    sent := exists (select 1 from public.kudos_survey_rounds o where o.survey_id = p_id);
   end if;
 
   v_kind := coalesce(s.kind, p->>'kind');
@@ -546,8 +563,9 @@ begin
   if v_anonymity not in ('anonymous', 'attributed') then
     raise exception 'Pick anonymous or attributed';
   end if;
-  if answered and v_anonymity <> s.anonymity then
-    raise exception 'Someone has already answered, so this survey can''t change between anonymous and attributed';
+  -- Once a round went out, its DM and form already told people who sees their answers.
+  if sent and v_anonymity <> s.anonymity then
+    raise exception 'This survey has been sent, so it can''t change between anonymous and attributed';
   end if;
   if answered and p ? 'questions' then
     raise exception 'Someone has already answered, so the questions can''t change';
@@ -674,7 +692,8 @@ security definer
 set search_path = ''
 as $$
 declare
-  trusted boolean := auth.uid() is null;
+  -- The service role (the role PostgREST switched to, or its JWT claim), like points_config().
+  trusted boolean := (current_setting('role', true) = 'service_role' or coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role', '') = 'service_role');
   s public.kudos_surveys;
 begin
   if not trusted and not public.is_admin() then
@@ -717,7 +736,8 @@ security definer
 set search_path = ''
 as $$
 declare
-  trusted boolean := auth.uid() is null;
+  -- The service role (the role PostgREST switched to, or its JWT claim), like points_config().
+  trusted boolean := (current_setting('role', true) = 'service_role' or coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role', '') = 'service_role');
   done boolean;
 begin
   if not trusted and not public.is_admin() then
@@ -774,16 +794,20 @@ begin
     raise exception 'Surveys are turned off right now';
   end if;
   -- The person first (every person lock in the points functions is `for no key update`), then
-  -- the round `for share`, so a close waits until this answer is saved.
+  -- the survey and the round `for share`, so a save or a close waits until this answer is saved.
   select * into who from public.people where id = p_person for no key update;
   if not found or not who.is_active or who.is_guest or who.is_bot then
     raise exception 'Only teammates can answer surveys';
   end if;
-  select * into o from public.kudos_survey_rounds where id = p_round for share;
+  select * into o from public.kudos_survey_rounds where id = p_round;
   if not found then
     raise exception 'That survey doesn''t exist';
   end if;
-  select * into s from public.kudos_surveys where id = o.survey_id;
+  -- The survey `for share` (a save of its anonymity or questions, or an archive, waits for this
+  -- answer), then the round `for share` (a close waits too): survey before round, the order
+  -- kudos_set_survey_status() uses.
+  select * into s from public.kudos_surveys where id = o.survey_id for share;
+  select * into o from public.kudos_survey_rounds where id = p_round for share;
   if s.status <> 'live' or o.closed_at is not null or now() >= o.closes_at or now() < o.opens_at then
     raise exception 'This survey has closed';
   end if;
@@ -906,7 +930,7 @@ declare
   questions jsonb;
   people jsonb := null;
 begin
-  if auth.uid() is not null and not public.is_admin() then
+  if not (current_setting('role', true) = 'service_role' or coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role', '') = 'service_role') and not public.is_admin() then
     raise exception 'Only Kudos admins can see survey results' using errcode = '42501';
   end if;
   select * into o from public.kudos_survey_rounds where id = p_round;
@@ -916,7 +940,11 @@ begin
   select * into s from public.kudos_surveys where id = o.survey_id;
   select * into st from public.settings where id;
   select count(*)::integer into n from public.kudos_survey_responses r where r.round_id = o.id;
-  closed := o.closed_at is not null or now() >= o.closes_at;
+  -- Closed means closed_at is set (Close now, or the daily run once its time is up). That close
+  -- waits for answers being saved (they hold the round `for share`), so nothing lands after it.
+  -- The clock alone never unlocks anything: an answer that started before closes_at can still
+  -- be committing.
+  closed := o.closed_at is not null;
 
   if s.anonymity = 'anonymous' and (not closed or n < st.survey_min_responses) then
     return jsonb_build_object(

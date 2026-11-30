@@ -1686,8 +1686,9 @@ export class MemoryStore implements KudosStore {
     const problem = surveyProblem({ ...input, kind, anonymity });
     if (problem) throw new PointsRuleError(problem);
     const answered = existing ? this.surveyAnswered(existing.id) : false;
-    if (answered && anonymity !== existing!.anonymity) {
-      throw new PointsRuleError("Someone has already answered, so this survey can't change between anonymous and attributed");
+    const sent = existing ? this.surveyRounds.some((r) => r.surveyId === existing.id) : false;
+    if (sent && anonymity !== existing!.anonymity) {
+      throw new PointsRuleError("This survey has been sent, so it can't change between anonymous and attributed");
     }
     if (answered && input.questions) throw new PointsRuleError("Someone has already answered, so the questions can't change");
     if (input.audienceIds?.some((pid) => !this.people.some((p) => p.id === pid))) throw new PointsRuleError("Unknown person");
@@ -1797,6 +1798,11 @@ export class MemoryStore implements KudosStore {
     return true;
   }
 
+  async releaseSurveyReminder(roundId: string, at: Date) {
+    const r = this.surveyRounds.find((x) => x.id === roundId);
+    if (r?.remindedAt?.getTime() === at.getTime()) r.remindedAt = null;
+  }
+
   async listSurveyInvites(query: { roundIds?: string[]; personId?: string }) {
     return this.surveyInvites.filter((i) => (!query.roundIds || query.roundIds.includes(i.roundId)) && (!query.personId || i.personId === query.personId)).map(clone);
   }
@@ -1820,9 +1826,11 @@ export class MemoryStore implements KudosStore {
     if (i) Object.assign(i, { dmChannel: input.channel, dmTs: input.ts });
   }
 
-  async releaseSurveyInvite(roundId: string, personId: string) {
-    if (this.surveyCompletions.some((c) => c.roundId === roundId && c.personId === personId)) return;
-    this.surveyInvites = this.surveyInvites.filter((i) => !(i.roundId === roundId && i.personId === personId && i.dmTs === null));
+  async reclaimSurveyInvite(input: { roundId: string; personId: string; olderThan: Date; at: Date }) {
+    const i = this.surveyInvites.find((x) => x.roundId === input.roundId && x.personId === input.personId);
+    if (!i || i.dmTs !== null || i.invitedAt >= input.olderThan) return false;
+    i.invitedAt = input.at;
+    return true;
   }
 
   async listSurveyCompletions(query: { roundIds?: string[]; personId?: string }) {
@@ -1888,7 +1896,7 @@ export class MemoryStore implements KudosStore {
     const survey = this.surveys.find((s) => s.id === round.surveyId)!;
     const responses = this.surveyResponses.filter((r) => r.roundId === round.id);
     const minResponses = this.settings.surveyMinResponses;
-    const closed = roundClosed(round, this.now());
+    const closed = roundClosed(round);
     const lock = resultsLock({ anonymity: survey.anonymity, closed, responses: responses.length, minResponses });
     if (lock.locked) return { locked: true, reason: lock.reason, anonymity: survey.anonymity, responses: responses.length, minResponses, closed };
     const ids = new Set(responses.map((r) => r.id));

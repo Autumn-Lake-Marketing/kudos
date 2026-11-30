@@ -40,7 +40,8 @@ export interface SlackClient {
   postMessage(message: SlackMessage): Promise<{ channel: string; ts: string }>;
   /** Replace a message the app posted (chat.update; needs only chat:write). */
   updateMessage(message: SlackMessage & { ts: string }): Promise<void>;
-  openView(triggerId: string, view: Block): Promise<void>;
+  /** Opens a modal (views.open); resolves to its view id (null if Slack didn't say), for views.update later. */
+  openView(triggerId: string, view: Block): Promise<string | null>;
   /**
    * Replace an open modal (views.update). `hash` is the one Slack sent with the view: if the
    * modal changed since, Slack refuses with `hash_conflict` (a SlackApiError).
@@ -139,7 +140,8 @@ export class WebSlackClient implements SlackClient {
   }
 
   async openView(triggerId: string, view: Block) {
-    await this.call("views.open", { trigger_id: triggerId, view: guardView(view, "views.open") });
+    const res = await this.call<{ view?: { id?: string } }>("views.open", { trigger_id: triggerId, view: guardView(view, "views.open") });
+    return res.view?.id ?? null;
   }
 
   async updateView({ viewId, hash, view }: { viewId: string; hash?: string; view: Block }) {

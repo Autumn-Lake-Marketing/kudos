@@ -2,12 +2,14 @@
  * Answering a survey in Slack: "Start survey" (the DM, the reminder, the channel post or the App
  * Home) opens the modal, and its submit saves through kudos_submit_survey_response().
  *
- * - The modal opens straight away (a Slack trigger lasts 3 seconds): a few reads, then views.open.
- *   Who may answer is checked per click (a counted teammate the round is for, not done yet).
+ * - A "Loading…" modal opens straight away (a Slack trigger lasts 3 seconds, so nothing is read
+ *   first); after Slack is answered the survey is read and the modal is updated to it (or to a
+ *   notice). Who may answer is checked per click (a counted teammate the round is for, not done).
  * - eNPS is a static_select 0–10 (radio buttons allow only 10 options), a 1–5 scale is radio
  *   buttons, one choice radio buttons, several choices checkboxes, text a multiline input.
  *   Required questions are Slack's own required inputs, and the server checks again
- *   (`response_action: errors` on the question's block).
+ *   (`response_action: errors` on the question's block). The whole submit (its reads too) runs
+ *   inside the reply budget; past it the modal closes and the result arrives as a DM.
  * - private_metadata carries the round id only.
  * - Anonymity rule 4: nothing here logs, stores or echoes what someone answered. Errors are logged
  *   with ids and the error's name only. A repeat (Slack retrying, a second click) is caught by the
@@ -35,6 +37,8 @@ export const SURVEY_NOT_FOR_YOU_TEXT = "This survey isn't for you, so there's no
 export const SURVEY_OFF_TEXT = "Surveys are turned off right now.";
 export const SURVEY_OUTSIDER_TEXT = "Surveys are for teammates in this workspace.";
 export const SURVEY_FAILED_TEXT = "Sorry, your answers couldn't be saved. Please try again.";
+export const SURVEY_OPEN_FAILED_TEXT = "Sorry, the survey couldn't be opened. Please try again.";
+const LOADING_TEXT = ":hourglass_flowing_sand: Loading the survey…";
 
 const blockId = (questionId: string) => `q_${questionId}`;
 const section = (text: string): Block => ({ type: "section", text: { type: "mrkdwn", text: clip(text, 3000) } });
@@ -131,11 +135,23 @@ async function load(deps: SlackHandlerDeps, slackUserId: string, roundId: string
   return { ok: true, loaded: { person, round, survey }, minResponses: settings.surveyMinResponses, pointsEnabled: settings.pointsEnabled };
 }
 
-/** "Start survey": opens the modal now (or a notice saying why not). */
+/**
+ * "Start survey": a "Loading…" modal opens now (nothing is read before views.open), then, after
+ * Slack is answered, the survey is read and the modal becomes the survey (or a notice saying why not).
+ */
 export async function openSurveyModal(deps: SlackHandlerDeps, input: { slackUserId: string; triggerId: string; roundId: string }): Promise<void> {
   if (!input.triggerId) return;
-  const found = await load(deps, input.slackUserId, input.roundId);
-  await deps.slack.openView(input.triggerId, found.ok ? surveyModal(found.loaded.survey, found.loaded.round.id, found) : surveyNotice(found.text));
+  const viewId = await deps.slack.openView(input.triggerId, surveyNotice(LOADING_TEXT));
+  if (!viewId) return;
+  deps.defer(async () => {
+    try {
+      const found = await load(deps, input.slackUserId, input.roundId);
+      await deps.slack.updateView({ viewId, view: found.ok ? surveyModal(found.loaded.survey, found.loaded.round.id, found) : surveyNotice(found.text) });
+    } catch (error) {
+      console.error("survey open failed", input.roundId, error instanceof Error ? error.name : typeof error);
+      await deps.slack.updateView({ viewId, view: surveyNotice(SURVEY_OPEN_FAILED_TEXT) }).catch(() => undefined);
+    }
+  });
 }
 
 function thanksView(survey: Pick<Survey, "title">, rewardPoints: number): Block {
@@ -163,53 +179,65 @@ async function afterAnswer(deps: SlackHandlerDeps, loaded: Loaded, slackUserId: 
   await publishHome(deps, slackUserId).catch((error: unknown) => console.error("survey home refresh failed", loaded.round.id, error instanceof Error ? error.name : typeof error));
 }
 
+type SubmitOutcome =
+  | { kind: "notice"; text: string }
+  | { kind: "errors"; blockId: string | null; message: string }
+  | { kind: "already" }
+  | { kind: "saved"; loaded: Loaded; rewardPoints: number }
+  | { kind: "failed" };
+
+/** Everything a submit does (reads, checks, the save), as one outcome. Never throws; never logs an answer. */
+async function submitWork(deps: SlackHandlerDeps, slackUserId: string, view: SurveyModalView): Promise<SubmitOutcome> {
+  const roundId = modalRoundId(view);
+  try {
+    const found = await load(deps, slackUserId, roundId ?? "");
+    if (!found.ok) return { kind: "notice", text: found.text };
+    const { loaded } = found;
+    const checked = checkSurveyAnswers(loaded.survey.questions, readSurveyModal(view, loaded.survey.questions));
+    if (!checked.ok) {
+      const first = loaded.survey.questions[0];
+      return { kind: "errors", blockId: checked.questionId ? blockId(checked.questionId) : first ? blockId(first.id) : null, message: checked.message };
+    }
+    // Slack keeps the view id when a submit is retried: the database's completion row makes a repeat
+    // a no-op either way. The key is kept on the completion only, never on the response.
+    const result = await deps.store.submitSurveyResponse({ roundId: loaded.round.id, personId: loaded.person.id, answers: checked.answers, requestKey: view.id || `slack-${loaded.round.id}` });
+    return result.submitted ? { kind: "saved", loaded, rewardPoints: result.rewardPoints } : { kind: "already" };
+  } catch (error) {
+    if (error instanceof PointsRuleError) return { kind: "notice", text: error.message.replace(/\.?$/, ".") };
+    console.error("survey submit failed", roundId, error instanceof Error ? error.name : typeof error);
+    return { kind: "failed" };
+  }
+}
+
 /** The modal's submit. Answers go only to the database function; they're never logged or echoed. */
 export async function submitSurveyModal(deps: SlackHandlerDeps, slackUserId: string, view: SurveyModalView): Promise<Response> {
   const startedAt = Date.now();
-  const roundId = modalRoundId(view);
-  const found = await load(deps, slackUserId, roundId ?? "");
-  if (!found.ok) return slackJson({ response_action: "update", view: surveyNotice(found.text) });
-  const { loaded } = found;
-  const checked = checkSurveyAnswers(loaded.survey.questions, readSurveyModal(view, loaded.survey.questions));
-  if (!checked.ok) {
-    const first = loaded.survey.questions[0];
-    const block = checked.questionId ? blockId(checked.questionId) : first ? blockId(first.id) : null;
-    if (!block) return slackJson({ response_action: "update", view: surveyNotice(checked.message) });
-    return Response.json({ response_action: "errors", errors: { [block]: checked.message } });
-  }
-  // Slack keeps the view id when a submit is retried: the database's completion row makes a repeat
-  // a no-op either way. The key is kept on the completion only, never on the response.
-  const save = deps.store.submitSurveyResponse({ roundId: loaded.round.id, personId: loaded.person.id, answers: checked.answers, requestKey: view.id || `slack-${loaded.round.id}` });
+  const work = submitWork(deps, slackUserId, view);
   const budget = Math.max(0, (deps.replyBudgetMs ?? DEFAULT_BUDGET_MS) - (Date.now() - startedAt));
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<"late">((resolve) => {
     timer = setTimeout(() => resolve("late"), budget);
   });
-  let outcome: Awaited<typeof save> | "late";
-  try {
-    outcome = await Promise.race([save, late]);
-  } catch (error) {
-    if (error instanceof PointsRuleError) return slackJson({ response_action: "update", view: surveyNotice(error.message.replace(/\.?$/, ".")) });
-    console.error("survey submit failed", loaded.round.id, error instanceof Error ? error.name : typeof error);
-    return slackJson({ response_action: "update", view: surveyNotice(SURVEY_FAILED_TEXT) });
-  } finally {
-    clearTimeout(timer);
-  }
+  const outcome = await Promise.race([work, late]).finally(() => clearTimeout(timer));
   if (outcome === "late") {
-    // Too slow for Slack: the modal closes now; the DM says "Done" once it's saved.
+    // Too slow for Slack: the modal closes now; the result arrives as a DM (never with an answer).
     deps.defer(async () => {
-      try {
-        const result = await save;
-        if (result.submitted) await afterAnswer(deps, loaded, slackUserId, result.rewardPoints);
-      } catch (error) {
-        console.error("survey submit failed", loaded.round.id, error instanceof Error ? error.name : typeof error);
-        await deps.slack.postMessage({ channel: slackUserId, text: SURVEY_FAILED_TEXT }).catch(() => undefined);
-      }
+      const result = await work;
+      if (result.kind === "saved") return afterAnswer(deps, result.loaded, slackUserId, result.rewardPoints);
+      const text =
+        result.kind === "already" ? SURVEY_ALREADY_TEXT : result.kind === "failed" ? SURVEY_FAILED_TEXT : `Your survey answers weren't saved: ${result.kind === "errors" ? `${result.message}.` : result.text} Open the survey again to answer.`;
+      await deps.slack.postMessage({ channel: slackUserId, text }).catch(() => undefined);
     });
     return new Response(null, { status: 200 });
   }
-  if (!outcome.submitted) return slackJson({ response_action: "update", view: surveyNotice(SURVEY_ALREADY_TEXT) });
-  const points = outcome.rewardPoints;
-  deps.defer(() => afterAnswer(deps, loaded, slackUserId, points));
-  return slackJson({ response_action: "update", view: thanksView(loaded.survey, points) });
+  if (outcome.kind === "notice") return slackJson({ response_action: "update", view: surveyNotice(outcome.text) });
+  if (outcome.kind === "failed") return slackJson({ response_action: "update", view: surveyNotice(SURVEY_FAILED_TEXT) });
+  if (outcome.kind === "already") return slackJson({ response_action: "update", view: surveyNotice(SURVEY_ALREADY_TEXT) });
+  if (outcome.kind === "errors") {
+    if (!outcome.blockId) return slackJson({ response_action: "update", view: surveyNotice(outcome.message) });
+    return slackJson({ response_action: "errors", errors: { [outcome.blockId]: outcome.message } });
+  }
+  const { loaded, rewardPoints } = outcome;
+  deps.defer(() => afterAnswer(deps, loaded, slackUserId, rewardPoints));
+  return slackJson({ response_action: "update", view: thanksView(loaded.survey, rewardPoints) });
 }

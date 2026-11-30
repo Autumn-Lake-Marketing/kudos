@@ -82,7 +82,10 @@ describe("MemoryStore surveys", () => {
     }
     expect(await store.surveyResults(round.id)).toEqual({ locked: true, reason: "open", anonymity: "anonymous", responses: 3, minResponses: 3, closed: false });
     store.settings.surveyMinResponses = 4;
+    // Its time ran out, but it isn't closed yet: still locked (an answer may still be saving).
     now = new Date(now.getTime() + 8 * 86_400_000);
+    expect(await store.surveyResults(round.id)).toMatchObject({ locked: true, reason: "open", closed: false });
+    await store.closeSurveyRound(round.id);
     expect(await store.surveyResults(round.id)).toMatchObject({ locked: true, reason: "few", closed: true });
     store.settings.surveyMinResponses = 3;
     store.random = () => 0;
@@ -101,10 +104,13 @@ describe("MemoryStore surveys", () => {
     expect(r.locked === false && r.people).toEqual([{ personId: "ann", submittedAt: now, answers: { [enps]: 10 } }]);
   });
 
-  it("locks anonymity and questions after the first answer; onboarding is always attributed", async () => {
+  it("locks anonymity once sent, questions after the first answer; onboarding is always attributed", async () => {
+    const draft = await store.saveSurvey(null, input());
+    await store.saveSurvey(draft, input({ anonymity: "attributed" }));
+    expect((await store.getSurvey(draft))!.anonymity).toBe("attributed");
     const { id, round, enps } = await liveRound();
+    await expect(store.saveSurvey(id, input({ anonymity: "attributed", questions: undefined }))).rejects.toThrow(/has been sent/);
     await store.submitSurveyResponse({ roundId: round.id, personId: "ann", answers: { [enps]: 10 }, requestKey: "form-key-001" });
-    await expect(store.saveSurvey(id, input({ anonymity: "attributed", questions: undefined }))).rejects.toThrow(/between anonymous and attributed/);
     await expect(store.saveSurvey(id, input())).rejects.toThrow(/questions can't change/);
     await store.saveSurvey(id, input({ title: "Renamed", questions: undefined }));
     expect((await store.getSurvey(id))!.title).toBe("Renamed");

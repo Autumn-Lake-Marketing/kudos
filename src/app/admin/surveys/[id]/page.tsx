@@ -36,7 +36,6 @@ export default async function SurveyPage({ params, searchParams }: { params: Pro
   const answered = [...counts.values()].some((p) => p.answered > 0);
   const peopleById = new Map(people.map((p) => [p.id, p]));
   const timeZone = appTimezone();
-  const now = new Date();
   const reward = rewardLine(survey.rewardPoints, points.pointsEnabled);
 
   return (
@@ -106,7 +105,8 @@ export default async function SurveyPage({ params, searchParams }: { params: Pro
               <tbody>
                 {rounds.map((r) => {
                   const p = counts.get(r.id) ?? { asked: 0, answered: 0 };
-                  const closed = roundClosed(r, now);
+                  // Until it's closed (closed_at), even past its time: closing is what makes results final.
+                  const closed = roundClosed(r);
                   return (
                     <tr key={r.id}>
                       <td>{roundLabel(survey, r, peopleById, timeZone)}</td>
@@ -148,6 +148,7 @@ export default async function SurveyPage({ params, searchParams }: { params: Pro
             canSetReward={canManageGiving(admin)}
             pointsEnabled={points.pointsEnabled}
             questionsLocked={answered}
+            anonymityLocked={rounds.length > 0}
             minResponses={config.minResponses}
             opensOn={survey.opensAt ? toIsoDate(zonedDate(survey.opensAt, timeZone)) : ""}
           />

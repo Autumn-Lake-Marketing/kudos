@@ -104,7 +104,6 @@ export default async function SurveyResultsPage({ params, searchParams }: { para
   const rounds = await store.listSurveyRounds({ surveyIds: [survey.id] });
   const round = rounds.find((r) => r.id === roundParam) ?? rounds[0];
   const timeZone = appTimezone();
-  const now = new Date();
   const people = await store.listPeople();
   const peopleById = new Map(people.map((p) => [p.id, p]));
 
@@ -124,7 +123,7 @@ export default async function SurveyResultsPage({ params, searchParams }: { para
     store.surveyResults(round.id),
     participation(store, [round.id]),
     survey.anonymity === "attributed" ? store.listSurveyCompletions({ roundIds: [round.id] }) : Promise.resolve([]),
-    survey.kind === "pulse" ? pulseTrend(store, rounds, now) : Promise.resolve([]),
+    survey.kind === "pulse" ? pulseTrend(store, rounds) : Promise.resolve([]),
   ]);
   const p = counts.get(round.id) ?? { asked: 0, answered: 0 };
   const categories = results.locked ? [] : categoryAverages(results.questions);

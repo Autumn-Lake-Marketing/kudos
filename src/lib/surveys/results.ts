@@ -22,9 +22,9 @@ export interface TrendPoint {
  * The pulse trend: the latest `limit` closed rounds, oldest first, each read through
  * kudos_survey_results() (so an anonymous round that stayed locked is simply left out).
  */
-export async function pulseTrend(store: KudosStore, rounds: readonly SurveyRound[], now: Date, limit = 12): Promise<TrendPoint[]> {
+export async function pulseTrend(store: KudosStore, rounds: readonly SurveyRound[], limit = 12): Promise<TrendPoint[]> {
   const closed = rounds
-    .filter((r) => roundClosed(r, now))
+    .filter((r) => roundClosed(r))
     .sort((a, b) => b.opensAt.getTime() - a.opensAt.getTime())
     .slice(0, limit)
     .reverse();

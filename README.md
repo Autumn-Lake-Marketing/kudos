@@ -1268,10 +1268,12 @@ Admins build surveys in **Admin → Feedback → Surveys**; people answer in Sla
   can type your own). Results show each round's eNPS, category averages and a trend across rounds.
 - Up to **15 questions** each: recommend score (eNPS, at most one), agree scale (1–5), one choice,
   several choices, written answer. The builder has our own starter questions for pulse and
-  onboarding surveys, and a preview. Once someone answered, the questions and anonymity lock.
+  onboarding surveys, and a preview. Once a survey has been sent, anonymous / attributed can't
+  change (people were told who sees their answers); once someone answered, the questions lock.
 - **Sending.** A launch sends right away; the daily job opens the next pulse round on its day,
   starts onboarding check-ins, sends **one reminder** the day before a round closes (to people who
-  haven't answered) and closes rounds (7 days by default, 3 for onboarding). A survey can also post
+  haven't answered; never in a round's first 12 hours) and closes rounds (7 days by default, 3 for
+  onboarding). DMs go out a few at a time; one that Slack refused is tried again by the next run. A survey can also post
   its Start button in the surveys channel (Settings); each person can still answer once, and only
   if it's for them. The Slack **Home** tab lists surveys to answer, and `/kudos-help` has a line.
 - **Settings → Surveys**: on / off (off: nothing is sent, nobody can answer, no survey lines
@@ -1284,7 +1286,9 @@ Admins build surveys in **Admin → Feedback → Surveys**; people answer in Sla
    (`kudos_survey_invites`), the points ledger or Slack's event receipts.
 2. Anonymous results stay **locked until the round is closed and at least the minimum number of
    people answered** (Settings, never below 3), so watching results after each answer, or comparing
-   them with reward times, tells you nothing. Then you see totals only (written answers in a random
+   them with reward times, tells you nothing. "Closed" means closed by **Close now** or the daily
+   job once its time is up; that close waits for any answer still being saved, so nothing lands
+   after results show. Then you see totals only (written answers in a random
    order, with nothing to say whose). Nobody signed in can read anonymous answer rows directly.
 3. The reward entry says only "survey round X, N points", saved together with the completion. Its
    time shows **who finished** (Admin → Points lists rewards), never what they said. Admin pages

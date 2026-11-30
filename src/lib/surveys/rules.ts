@@ -312,9 +312,13 @@ export function shuffled<T>(items: readonly T[], random: () => number = Math.ran
   return out;
 }
 
-/** A round is closed once it's been closed or its time is up (nobody can answer after closesAt). */
-export function roundClosed(round: { closedAt: Date | null; closesAt: Date }, now: Date): boolean {
-  return round.closedAt !== null || now.getTime() >= round.closesAt.getTime();
+/**
+ * A round's results can be final only once it's been closed (Close now, or the daily run once its
+ * time is up), which waits for answers still being saved. Its time running out isn't enough: an
+ * answer that started just before closesAt may still be committing (kudos_survey_results()).
+ */
+export function roundClosed(round: { closedAt: Date | null }): boolean {
+  return round.closedAt !== null;
 }
 
 /**
@@ -335,7 +339,7 @@ const people = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "person"
 /** Why the results are locked, for the admin page. */
 export function lockText(reason: "open" | "few", responses: number, minResponses: number): string {
   if (reason === "open") {
-    return `Results are locked while this round is open. This survey is anonymous: totals show after it closes, and only if at least ${people(minResponses)} answered.`;
+    return `Results are locked until this round is closed. This survey is anonymous: totals show once it's closed, and only if at least ${people(minResponses)} answered.`;
   }
   return `Results stay locked: ${people(responses)} answered, and an anonymous survey needs at least ${people(minResponses)} before anyone sees totals.`;
 }

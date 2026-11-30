@@ -175,11 +175,9 @@ describe("eNPS and averages", () => {
 });
 
 describe("the anonymity lock (rule 2)", () => {
-  const closesAt = new Date("2026-12-08T05:00:00Z");
-  it("is closed once closed or past its time", () => {
-    expect(roundClosed({ closedAt: null, closesAt }, new Date("2026-12-08T04:59:59Z"))).toBe(false);
-    expect(roundClosed({ closedAt: null, closesAt }, closesAt)).toBe(true);
-    expect(roundClosed({ closedAt: new Date("2026-12-01T00:00:00Z"), closesAt }, new Date("2026-12-02T00:00:00Z"))).toBe(true);
+  it("is closed (results can be final) only once it's been closed, never because its time ran out", () => {
+    expect(roundClosed({ closedAt: null })).toBe(false);
+    expect(roundClosed({ closedAt: new Date("2026-12-01T00:00:00Z") })).toBe(true);
   });
 
   it("locks an anonymous round until closed AND at least the minimum (never below 3); attributed never", () => {
@@ -188,7 +186,7 @@ describe("the anonymity lock (rule 2)", () => {
     expect(resultsLock({ anonymity: "anonymous", closed: true, responses: 2, minResponses: 1 })).toEqual({ locked: true, reason: "few" });
     expect(resultsLock({ anonymity: "anonymous", closed: true, responses: 3, minResponses: 3 })).toEqual({ locked: false });
     expect(resultsLock({ anonymity: "attributed", closed: false, responses: 1, minResponses: 3 })).toEqual({ locked: false });
-    expect(lockText("open", 4, 5)).toMatch(/locked while this round is open.*at least 5 people/);
+    expect(lockText("open", 4, 5)).toMatch(/locked until this round is closed.*at least 5 people/);
     expect(lockText("few", 1, 3)).toMatch(/1 person answered.*at least 3 people/);
   });
 

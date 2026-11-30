@@ -101,6 +101,14 @@ describe("reminders and closing", () => {
     expect(reminderDue({ ...short, closedAt: null, remindedAt: null }, at("2026-12-03T06:00:10Z"))).toBe(true);
   });
 
+  it("never in the round's first 12 hours (a 1-day round's invite isn't followed by its reminder)", () => {
+    const day = roundWindow(now, 1);
+    const fresh = { ...day, closedAt: null, remindedAt: null };
+    expect(reminderDue(fresh, now)).toBe(false);
+    expect(reminderDue(fresh, at("2026-12-01T17:59:00Z"))).toBe(false);
+    expect(reminderDue(fresh, at("2026-12-01T18:00:00Z"))).toBe(true);
+  });
+
   it("closes once its time is up", () => {
     expect(closeDue(round, at("2026-12-08T05:59:59Z"))).toBe(false);
     expect(closeDue(round, closesAt)).toBe(true);

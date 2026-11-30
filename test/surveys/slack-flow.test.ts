@@ -42,9 +42,18 @@ async function launch(over: Partial<SurveyInput> = {}) {
   ids = Object.fromEntries(survey.questions.map((q) => [q.type, q.id]));
   return { id, round: ctx.store.surveyRounds.find((r) => r.surveyId === id)! };
 }
-const click = (userId: string, roundId: string, extra: Record<string, unknown> = {}) =>
-  handleInteraction(ctx.deps, { type: "block_actions", user: { id: userId }, trigger_id: `trig-${userId}`, actions: [{ action_id: SURVEY_START_ACTION_ID, value: roundId }], ...extra });
-const opened = () => ctx.slack.openedViews.at(-1)!.view as { callback_id?: string; private_metadata?: string; blocks: { type: string; block_id?: string; text?: { text: string }; element?: { type: string; options?: unknown[] } }[] };
+/** "Start survey", then the deferred work (the loading modal is replaced after Slack is answered). */
+const click = async (userId: string, roundId: string, extra: Record<string, unknown> = {}) => {
+  const res = await handleInteraction(ctx.deps, { type: "block_actions", user: { id: userId }, trigger_id: `trig-${userId}`, actions: [{ action_id: SURVEY_START_ACTION_ID, value: roundId }], ...extra });
+  await ctx.flush();
+  return res;
+};
+type View = { callback_id?: string; private_metadata?: string; blocks: { type: string; block_id?: string; text?: { text: string }; element?: { type: string; options?: unknown[] } }[] };
+/** What the last opened modal shows now (the loading modal, or what it was updated to). */
+const opened = () => {
+  const open = ctx.slack.openedViews.at(-1)!;
+  return (ctx.slack.updatedViews.filter((u) => u.viewId === open.viewId).at(-1)?.view ?? open.view) as View;
+};
 type Values = Record<string, Record<string, unknown>>;
 function values(over: Values = {}): Values {
   return {
@@ -104,6 +113,18 @@ describe("Block Kit", () => {
 });
 
 describe("Start survey", () => {
+  it("opens a loading modal before reading anything, then fills it in after Slack is answered", async () => {
+    const { round } = await launch();
+    const reads = vi.spyOn(ctx.store, "getSurveyRound");
+    const opens = vi.spyOn(ctx.slack, "openView");
+    expect((await handleInteraction(ctx.deps, { type: "block_actions", user: { id: "U0ALICE" }, trigger_id: "trig-1", actions: [{ action_id: SURVEY_START_ACTION_ID, value: round.id }] })).status).toBe(200);
+    expect(JSON.stringify(ctx.slack.openedViews.at(-1)!.view)).toContain("Loading the survey");
+    await ctx.flush();
+    // views.open went out before anything was read (the trigger id lasts 3 seconds).
+    expect(opens.mock.invocationCallOrder[0]!).toBeLessThan(reads.mock.invocationCallOrder[0]!);
+    expect(opened().callback_id).toBe(SURVEY_MODAL_CALLBACK_ID);
+  });
+
   it("opens the modal for someone it's for (round id only in the metadata)", async () => {
     const { round } = await launch();
     expect(ctx.slack.posted.filter((p) => p.channel === "U0ALICE")).toHaveLength(1);
@@ -184,6 +205,40 @@ describe("submitting", () => {
     expect(JSON.stringify(opened())).toContain(SURVEY_NOT_FOR_YOU_TEXT);
     await submit("U0ALICE", round.id, { [`q_${ids.enps}`]: { value: { selected_option: { value: "10" } } }, [`q_${ids.scale}`]: { value: { selected_option: { value: "5" } } } });
     expect(ctx.store.surveyResponses[0]).toMatchObject({ personId: alice.id });
+  });
+
+  it("answers Slack within the reply budget even when a read is slow; the result follows (Done DM)", async () => {
+    const { round } = await launch({ rewardPoints: 5 });
+    ctx.deps.replyBudgetMs = 50;
+    const settings = ctx.store.getSettings.bind(ctx.store);
+    vi.spyOn(ctx.store, "getSettings").mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      return settings();
+    });
+    const started = Date.now();
+    const res = await submit("U0ALICE", round.id);
+    expect(Date.now() - started).toBeLessThan(250);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe("");
+    await ctx.flush();
+    expect(ctx.store.surveyCompletions).toHaveLength(1);
+    expect(ctx.slack.updatedMessages.at(-1)!.text).toBe("Done, thanks for answering Office check. 5 points added to your balance.");
+  });
+
+  it("a late answer that turns out to be invalid is told by DM (naming the question, never the answer)", async () => {
+    const { round } = await launch();
+    ctx.deps.replyBudgetMs = 50;
+    const settings = ctx.store.getSettings.bind(ctx.store);
+    vi.spyOn(ctx.store, "getSettings").mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      return settings();
+    });
+    const res = await submit("U0ALICE", round.id, values({ [`q_${ids.enps}`]: { value: { selected_option: null } } }));
+    expect(res.status).toBe(200);
+    await ctx.flush();
+    const dm = ctx.slack.posted.filter((m) => m.channel === "U0ALICE").at(-1)!;
+    expect(dm.text).toBe("Your survey answers weren't saved: Question 1 needs an answer. Open the survey again to answer.");
+    expect(ctx.store.surveyCompletions).toHaveLength(0);
   });
 
   it("rule 4: a save that fails logs ids only, and the person just hears it didn't work", async () => {
