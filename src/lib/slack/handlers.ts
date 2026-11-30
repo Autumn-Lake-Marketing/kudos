@@ -7,6 +7,8 @@ import type { ModalCard } from "./views";
 import { openDirectGiftAddress, submitDirectGiftAddress, type AddressView } from "./direct-gift";
 import { DIRECT_GIFT_ADDRESS_ACTION_ID, DIRECT_GIFT_ADDRESS_CALLBACK_ID, SURVEY_MODAL_CALLBACK_ID, SURVEY_START_ACTION_ID } from "./ids";
 import { openSurveyModal, submitSurveyModal, type SurveyModalView } from "./surveys";
+import { openAwardModal, submitAwardModal, type AwardModalView } from "./awards";
+import { AWARD_MODAL_CALLBACK_ID, GIVE_AWARD_ACTION_ID } from "./ids";
 import { isAdminEmail } from "@/lib/auth/allowlist";
 import { appLink, appTimezone } from "@/lib/config";
 import { PointsRuleError, type SavedKudos } from "@/lib/data/store";
@@ -237,7 +239,7 @@ async function prepareAndSave(deps: SlackHandlerDeps, draft: KudosDraft): Promis
  * Waits for `work` up to the reply budget. In time: its result. Late: Slack is answered now and
  * `late` runs with the result once it's ready (after the response, like defer()).
  */
-async function answerInTime<T>(
+export async function answerInTime<T>(
   deps: SlackHandlerDeps,
   startedAt: number,
   work: Promise<T>,
@@ -512,6 +514,14 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
       return ack();
     }
     if (actionId.startsWith(HOME_LINK_ACTION_ID)) return ack();
+    // "Give an award" (shown to givers and admins; who may give is checked again on submit).
+    if (actionId === GIVE_AWARD_ACTION_ID) {
+      await openAwardModal(deps, { slackUserId: userId, triggerId: payload.trigger_id ?? "" });
+      return ack();
+    }
+  }
+  if (payload.type === "view_submission" && payload.view?.callback_id === AWARD_MODAL_CALLBACK_ID && userId) {
+    return submitAwardModal(deps, userId, payload.view as AwardModalView);
   }
   if (payload.type === "view_submission" && payload.view?.callback_id === GIVE_ALL_CALLBACK_ID && userId) {
     return submitGiveAll(deps, userId, payload.view as Parameters<typeof submitGiveAll>[2]);

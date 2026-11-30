@@ -1,4 +1,6 @@
-import type { Kudos, KudosType, Person } from "@/lib/domain/types";
+import type { Award, AwardGrant, Kudos, KudosType, Person } from "@/lib/domain/types";
+import { webEmoji } from "@/lib/awards/web";
+import type { FeedEntry } from "@/lib/home/feed";
 import { cardModel } from "@/lib/kudos/card";
 import { KudosCard } from "./KudosCard";
 import { timeAgo } from "@/lib/format";
@@ -93,6 +95,59 @@ export function KudosList({
       {kudos.map((k, i) => (
         <KudosItem key={k.id} kudos={k} ctx={ctx} id={idPrefix ? `${idPrefix}-${i + 1}` : undefined} />
       ))}
+    </ul>
+  );
+}
+
+/** A spot award in a list: who gave whom which award, why, and when (no points: like kudos, those stay private). */
+export function AwardItem({ grant, award, ctx, id }: { grant: AwardGrant; award: Pick<Award, "name" | "emoji"> | undefined; ctx: KudosContext; id?: string }) {
+  const giver = ctx.peopleById.get(grant.giverId) ?? unknownPerson;
+  const recipient = ctx.peopleById.get(grant.recipientId) ?? unknownPerson;
+  return (
+    <li className="kudos-item award-item" id={id}>
+      <span className="award-badge" aria-hidden="true">
+        {award ? webEmoji(award) : "🏆"}
+      </span>
+      <div className="kudos-body">
+        <p className="kudos-line">
+          <strong>{recipient.displayName}</strong> <span className="muted">received the</span> <strong>{award?.name ?? "spot"}</strong>{" "}
+          <span className="muted">award from</span> <strong>{giver.displayName}</strong>
+        </p>
+        <p className="kudos-message">{grant.message}</p>
+        <p className="kudos-meta">
+          <time dateTime={grant.createdAt.toISOString()} className="muted small">
+            {timeAgo(grant.createdAt, ctx.now, ctx.timeZone)}
+          </time>
+        </p>
+      </div>
+    </li>
+  );
+}
+
+/** Kudos and spot awards together, newest first (the Home feed). */
+export function FeedList({
+  entries,
+  awards,
+  ctx,
+  empty,
+  idPrefix,
+}: {
+  entries: FeedEntry<Kudos, AwardGrant>[];
+  awards: ReadonlyMap<string, Pick<Award, "name" | "emoji">>;
+  ctx: KudosContext;
+  empty: string;
+  idPrefix?: string;
+}) {
+  if (entries.length === 0) return <p className="muted empty">{empty}</p>;
+  return (
+    <ul className="kudos-list">
+      {entries.map((e, i) =>
+        e.kind === "kudos" ? (
+          <KudosItem key={`k-${e.item.id}`} kudos={e.item} ctx={ctx} id={idPrefix ? `${idPrefix}-${i + 1}` : undefined} />
+        ) : (
+          <AwardItem key={`a-${e.item.id}`} grant={e.item} award={awards.get(e.item.awardId)} ctx={ctx} id={idPrefix ? `${idPrefix}-${i + 1}` : undefined} />
+        ),
+      )}
     </ul>
   );
 }

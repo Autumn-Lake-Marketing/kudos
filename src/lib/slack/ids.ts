@@ -34,3 +34,13 @@ export const HOME_LINK_ACTION_ID = "kudos_home_link";
 /** A survey's "Start survey" button (DM, reminder, channel post, App Home; value = the round id) and its modal. */
 export const SURVEY_START_ACTION_ID = "kudos_survey_start";
 export const SURVEY_MODAL_CALLBACK_ID = "kudos_survey_modal";
+/** "Give an award" (the App Home, for givers and admins) and the award modal. */
+export const GIVE_AWARD_ACTION_ID = "kudos_award_open";
+export const AWARD_MODAL_CALLBACK_ID = "kudos_award_modal";
+/** "Submit a claim" (a challenge's announcement and the App Home; value = the challenge id) and the claim modal. */
+export const CHALLENGE_CLAIM_ACTION_ID = "kudos_challenge_claim";
+export const CHALLENGE_CLAIM_CALLBACK_ID = "kudos_challenge_claim_modal";
+/** Approve / Reject on the admins' claim DMs (value = the claim id); Reject opens a modal for the reason. */
+export const CLAIM_APPROVE_ACTION_ID = "kudos_claim_approve";
+export const CLAIM_REJECT_ACTION_ID = "kudos_claim_reject";
+export const CLAIM_REJECT_CALLBACK_ID = "kudos_claim_reject_modal";
