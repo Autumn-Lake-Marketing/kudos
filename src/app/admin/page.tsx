@@ -4,7 +4,7 @@ import { BarList } from "@/components/charts/BarList";
 import { ColumnChart } from "@/components/charts/ColumnChart";
 import { Meter } from "@/components/charts/Meter";
 import { StatTile } from "@/components/StatTile";
-import { anyTemplateUsed, kudosByPerson, kudosByTemplate, kudosPerWeek, participation } from "@/lib/analytics/analytics";
+import { anyTemplateUsed, kudosByPerson, kudosByTemplate, kudosPerWeek, participation, recognitionCounts } from "@/lib/analytics/analytics";
 import { weekAxis } from "@/lib/analytics/axis";
 import { DEFAULT_RANGE, parseRange, rangeById, RANGES, rangeWeeks } from "@/lib/analytics/ranges";
 import { requireAdminPage } from "@/lib/auth/guards";
@@ -27,12 +27,17 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   const store = await getUserStore();
   const range = { start: weeks[0]!.start, end: weeks[weeks.length - 1]!.end };
   const month = monthWindow(new Date(), timeZone);
-  const [kudos, people, templates, settings] = await Promise.all([
+  const [kudos, people, templates, settings, grants, completed, waitingClaims] = await Promise.all([
     store.listKudos({ from: range.start, to: range.end }),
     store.listPeople(),
     store.listTemplates({ includeInactive: true }),
     store.getSettings(),
+    // Spot awards and challenges in the range (before their migration: none).
+    store.listAwardGrants({ from: range.start, to: range.end }).catch(() => []),
+    store.listChallengeClaims({ statuses: ["approved"], reviewedFrom: range.start, reviewedTo: range.end }).catch(() => []),
+    store.listChallengeClaims({ statuses: ["submitted"] }).catch(() => []),
   ]);
+  const recognition = recognitionCounts(grants, completed, range);
   // Points analytics only when points are on (Phase 1 dashboard otherwise).
   const ledger = settings.pointsEnabled
     ? await store.listLedger({ kinds: ["give", "spend"], from: range.start < month.start ? range.start : month.start })
@@ -78,6 +83,12 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
         <StatTile label="Teammates recognized" value={String(recognized)} note={`of ${part.activePeople} active`} />
         <StatTile label="Giving participation" value={percent(part.givingRate)} note={`${part.givers} of ${part.activePeople} gave kudos`} />
         <StatTile label="Average per week" value={(kudos.length / weeks.length).toFixed(1)} />
+      </div>
+
+      <div className="stat-row">
+        <StatTile label="Awards given" value={recognition.awardsGiven.toLocaleString("en-US")} note={`Spot awards, ${period}`} />
+        <StatTile label="Challenges completed" value={recognition.challengesCompleted.toLocaleString("en-US")} note={`Claims approved, ${period}`} />
+        <StatTile label="Claims waiting" value={waitingClaims.length.toLocaleString("en-US")} note="For an admin to review now" />
       </div>
 
       {ledger ? (
