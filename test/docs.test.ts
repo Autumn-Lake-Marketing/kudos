@@ -50,13 +50,14 @@ describe(".env.example", () => {
 describe("vercel.json crons", () => {
   const crons = (JSON.parse(read("vercel.json")) as { crons: { path: string; schedule: string }[] }).crons;
 
-  it("schedules the weekly recap, daily celebrations, the daily gift card catalog sync, surveys and challenges", () => {
+  it("schedules the weekly recap, daily celebrations, the daily gift card catalog sync, surveys, challenges and the QR run", () => {
     expect(crons).toEqual([
       { path: "/api/cron/weekly-recap", schedule: "0 6 * * 0" },
       { path: "/api/cron/celebrations", schedule: "0 5 * * *" },
       { path: "/api/cron/tremendous-catalog", schedule: "0 4 * * *" },
       { path: "/api/cron/surveys", schedule: "0 6 * * *" },
       { path: "/api/cron/challenges", schedule: "30 5 * * *" },
+      { path: "/api/cron/qr-recognition", schedule: "45 5 * * *" },
     ]);
   });
 
@@ -115,6 +116,24 @@ describe("vercel.json crons", () => {
     expect(readme).toContain("| Challenges | Daily 05:30 |");
     expect(read("supabase/README.md")).toContain(file);
     for (const words of ["kudos_give_award()", "kudos_review_challenge_claim()", "kudos-challenge-evidence", "Points off = no points words"]) expect(read("CLAUDE.md")).toContain(words);
+  });
+
+  it("QR code recognition is documented for staging: one migration, the new env vars, no Slack app change, the cron", () => {
+    const file = "20261130000300_kudos_qr_recognition.sql";
+    expect(existsSync(path.join(root, "supabase", "migrations", file))).toBe(true);
+    const readme = read("README.md");
+    for (const heading of ["## QR code recognition", "### Branding", "### QR codes", "### Approving notes (QR inbox)", "### Abuse protection", "## Turning on QR code recognition for staging (Avi)"]) expect(readme).toContain(heading);
+    const section = readme.slice(readme.indexOf("## Turning on QR code recognition for staging (Avi)"));
+    for (const words of [file, "KUDOS_QR_HASH_KEY", "KUDOS_TURNSTILE_SITE_KEY", "KUDOS_TURNSTILE_SECRET_KEY", "No Slack app change", "Smoke test"]) expect(section).toContain(words);
+    expect(readme).toContain("| QR codes | Daily 05:45 |");
+    expect(read("supabase/README.md")).toContain(file);
+    for (const name of ["KUDOS_QR_HASH_KEY", "KUDOS_TURNSTILE_SITE_KEY", "KUDOS_TURNSTILE_SECRET_KEY"]) expect(envExample.has(name), name).toBe(true);
+    for (const words of ["resolveQrCode()", "kudos_qr_moderate()", "slackSafe()", "kudos-branding", "never the IP"]) expect(read("CLAUDE.md")).toContain(words);
+  });
+
+  it("the QR recognition branch never deploys on its own either (its migration is applied by hand first)", () => {
+    const config = JSON.parse(read("vercel.json")) as { git?: { deploymentEnabled?: Record<string, boolean> } };
+    expect(config.git?.deploymentEnabled?.["feat/kudos-qr-recognition"]).toBe(false);
   });
 
   it("the awards and challenges branch never deploys on its own either (its migration is applied by hand first)", () => {
@@ -214,12 +233,13 @@ describe("vercel.json crons", () => {
     for (const heading of ["### Premium gift shelf", "### Kudos types and cards", "### Slack Home tab", "### Admin sidebar"]) expect(readme).toContain(heading);
     // Round 1 files are the last migrations before the gift card catalog column.
     // (The gift card catalog column comes next, then the surveys build's migration, then the awards
-    // and challenges build's.)
+    // and challenges build's, then the QR recognition build's.)
     const all = readdirSync(path.join(root, "supabase", "migrations")).sort();
-    expect(all.slice(-files.length - 3, -3)).toEqual(files);
-    expect(all.at(-3)).toBe("20261126000100_kudos_gift_card_catalog.sql");
-    expect(all.at(-2)).toBe("20261130000100_kudos_surveys.sql");
-    expect(all.at(-1)).toBe("20261130000200_kudos_awards_challenges.sql");
+    expect(all.slice(-files.length - 4, -4)).toEqual(files);
+    expect(all.at(-4)).toBe("20261126000100_kudos_gift_card_catalog.sql");
+    expect(all.at(-3)).toBe("20261130000100_kudos_surveys.sql");
+    expect(all.at(-2)).toBe("20261130000200_kudos_awards_challenges.sql");
+    expect(all.at(-1)).toBe("20261130000300_kudos_qr_recognition.sql");
     expect(read("CLAUDE.md")).toContain("premiumPoints()");
     expect(read("CLAUDE.md")).toContain("rateRuleText()");
   });

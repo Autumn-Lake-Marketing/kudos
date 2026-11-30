@@ -53,7 +53,7 @@ describe("gift photos (PGlite)", () => {
 
   it("adds no migration (the gift card catalog one is followed only by the surveys build's and the awards and challenges build's)", () => {
     const files = readMigrations().map((m) => m.file);
-    expect(files.filter((f) => f > "20261126000100_kudos_gift_card_catalog.sql")).toEqual(["20261130000100_kudos_surveys.sql", "20261130000200_kudos_awards_challenges.sql"]);
+    expect(files.filter((f) => f > "20261126000100_kudos_gift_card_catalog.sql")).toEqual(["20261130000100_kudos_surveys.sql", "20261130000200_kudos_awards_challenges.sql", "20261130000300_kudos_qr_recognition.sql"]);
     expect(files).toContain("20261126000100_kudos_gift_card_catalog.sql");
   });
 

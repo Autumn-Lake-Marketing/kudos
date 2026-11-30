@@ -33,7 +33,8 @@ export interface MessageTemplate {
   isActive: boolean;
 }
 
-export type KudosSource = "slash_command" | "modal" | "message_shortcut";
+/** Where a kudos came from: Slack (slash command, the form, a message shortcut) or a QR code's page. */
+export type KudosSource = "slash_command" | "modal" | "message_shortcut" | "qr";
 
 export interface Kudos {
   id: string;
@@ -143,6 +144,15 @@ export interface Settings {
   lastSurveysDate: string | null;
   /** The challenges cron's run marker (the local day it last ran, YYYY-MM-DD). */
   lastChallengesDate: string | null;
+  /** The brand on QR pages and posters (null = "Kudos"); 1–60 characters. */
+  brandName: string | null;
+  /** The logo in the private kudos-branding bucket (logo/<uuid>.<png|jpg|webp>), or null. */
+  brandLogoPath: string | null;
+  /** "#rrggbb" (lowercase), or null for the default. */
+  brandPrimary: string | null;
+  brandAccent: string | null;
+  /** The QR run's marker (the local day it last ran, YYYY-MM-DD). */
+  lastQrDate: string | null;
 }
 
 /** How often a giving allowance resets: calendar periods in KUDOS_TIMEZONE, or only by an admin. */
@@ -773,4 +783,84 @@ export interface ChallengeClaim {
   reviewedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
+}
+
+// ---------------------------------------------------------------------------
+// QR code recognition
+// ---------------------------------------------------------------------------
+
+/** internal: teammates, signed in with Google (a kudos, source "qr"). external: visitors (always moderated). */
+export type QrMode = "internal" | "external";
+/** Who a code may recognize: every counted teammate, the members of some groups, or some people. */
+export type QrScope = "everyone" | "groups" | "people";
+
+/** A QR code (Admin > Recognition > QR codes). The token is only ever shown in its URL. */
+export interface QrCode {
+  id: string;
+  /** 1–60 characters (admins only; never on the public page). */
+  label: string;
+  /** 32 random bytes, base64url (43 characters). Rotating it kills the old URL. */
+  token: string;
+  mode: QrMode;
+  /** Notes go to a moderator before anything is posted (always on for external codes). */
+  moderated: boolean;
+  scope: QrScope;
+  groupIds: string[];
+  personIds: string[];
+  /** The page's headline and prompt (up to 200 characters each), or null for the defaults. */
+  headline: string | null;
+  prompt: string | null;
+  active: boolean;
+  createdBy: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+  rotatedAt: Date | null;
+}
+
+export type QrRecognitionStatus = "pending" | "approved" | "rejected" | "spam";
+
+/**
+ * A note that went to moderation (table kudos_external_recognitions): every visitor's note, and a
+ * teammate's note from a moderated internal code (which becomes a kudos when approved). Admins only.
+ */
+export interface QrRecognition {
+  id: string;
+  qrCodeId: string;
+  /** The code's mode when it was sent. */
+  mode: QrMode;
+  /** Internal: the teammate who sent it. */
+  giverId: string | null;
+  /** The visitor's name (or the teammate's), 1–80 characters, plain text. */
+  submitterName: string;
+  submitterOrg: string | null;
+  /** Admins only: never shown to members or in Slack. */
+  submitterEmail: string | null;
+  /** Plain text, 1–1000 characters (escaped wherever it's shown). */
+  message: string;
+  recipientIds: string[];
+  status: QrRecognitionStatus;
+  moderatedBy: string | null;
+  moderatedByPersonId: string | null;
+  moderatedAt: Date | null;
+  /** The moderator's note (admins only). */
+  note: string | null;
+  /** Approved internal: the kudos it became. */
+  kudosId: string | null;
+  slackChannelId: string | null;
+  slackMessageTs: string | null;
+  /** HMAC of the client's IP (never the IP). */
+  clientHash: string;
+  createdAt: Date;
+}
+
+/** An approved visitor note as members see it: names, organization and message only. */
+export interface VisitorRecognition {
+  id: string;
+  submitterName: string;
+  submitterOrg: string | null;
+  message: string;
+  recipientIds: string[];
+  /** When it was approved (the feed sorts by this). */
+  sharedAt: Date;
+  createdAt: Date;
 }

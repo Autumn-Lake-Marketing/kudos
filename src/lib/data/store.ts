@@ -46,8 +46,15 @@ import type {
   ChallengeStatus,
   ClaimStatus,
   KudosGroup,
+  QrCode,
+  QrRecognition,
+  QrRecognitionStatus,
+  QrMode,
+  VisitorRecognition,
 } from "@/lib/domain/types";
 import type { AwardInput } from "@/lib/awards/rules";
+import type { QrCodeInput } from "@/lib/qr/codes";
+import type { RateKind, RateRule } from "@/lib/qr/limits";
 import type { ChallengeInput } from "@/lib/challenges/rules";
 import type { LeaderboardRow } from "@/lib/points/math";
 import type { SurveyInput } from "@/lib/surveys/rules";
@@ -108,7 +115,7 @@ export interface KudosCounts {
 }
 
 /** The settings columns that say a cron already posted (week start / day, as YYYY-MM-DD). */
-export type RunMarker = "lastRecapWeekStart" | "lastCelebrationsDate" | "lastSurveysDate" | "lastChallengesDate";
+export type RunMarker = "lastRecapWeekStart" | "lastCelebrationsDate" | "lastSurveysDate" | "lastChallengesDate" | "lastQrDate";
 
 /** What the admin "Message templates" page saves (the legacy description is left as it is). */
 export type TemplateInput = Pick<MessageTemplate, "name" | "emoji" | "templateText" | "sortOrder" | "isActive">;
@@ -610,6 +617,66 @@ export interface ClaimAdminMessage {
  * Everything the app reads and writes. Implemented by SupabaseStore (production) and
  * MemoryStore (tests and local demo mode).
  */
+/** What the public QR form sends (after the token resolved and every abuse check passed). */
+export interface QrSubmission {
+  codeId: string;
+  /** The mode the form was made for (a code switched since refuses it). */
+  mode: QrMode;
+  /** The form token's nonce: the same form again returns what the first one made. */
+  requestKey: string;
+  /** HMAC of the client's IP (never the IP). */
+  clientHash: string;
+  recipientIds: string[];
+  /** Plain text, already cleaned (cleanMessage()). */
+  message: string;
+  /** Internal: the signed-in teammate (matched on the server, never from the browser). */
+  giverId?: string | null;
+  /** External: the visitor's name, organization and email (cleaned). */
+  name?: string;
+  org?: string | null;
+  email?: string | null;
+  /** KUDOS_TIMEZONE. */
+  timeZone: string;
+}
+
+export type QrSubmitResult =
+  /** An unmoderated internal code: the kudos (source "qr", no points). */
+  | { kind: "kudos"; created: boolean; kudos: Kudos }
+  /** Waiting for a moderator. */
+  | { kind: "recognition"; created: boolean; recognition: QrRecognition };
+
+export interface QrRecognitionQuery {
+  ids?: string[];
+  statuses?: QrRecognitionStatus[];
+  /** Sent before (the daily run's untold ones). */
+  createdBefore?: Date;
+  createdAfter?: Date;
+  /** Decided in [moderatedAfter, moderatedBefore] (the daily run's reposts of approved notes). */
+  moderatedAfter?: Date;
+  moderatedBefore?: Date;
+  /** Newest first, at most this many (oldest first with `oldestFirst`). */
+  limit?: number;
+  oldestFirst?: boolean;
+}
+
+export interface QrModerationInput {
+  recognitionId: string;
+  /** The moderating admin's person row (checked again in the database; never the teammate who sent it). */
+  adminPersonId: string;
+  decision: "approve" | "reject" | "spam";
+  note: string | null;
+  /** The admin's email (or name). */
+  actor: string;
+  /** KUDOS_TIMEZONE (an approved teammate's note becomes a kudos). */
+  timeZone: string;
+}
+
+export interface QrAdminMessage {
+  recognitionId: string;
+  channel: string;
+  ts: string;
+}
+
 export interface KudosStore {
   /** Everyone in the directory (all pages). */
   listPeople(): Promise<Person[]>;
@@ -955,4 +1022,50 @@ export interface KudosStore {
   removeEvidence(path: string): Promise<void>;
   /** A short-lived link to an evidence file, or null when the reader may not see it (Storage RLS). */
   evidenceUrl(path: string): Promise<string | null>;
+
+  // QR code recognition. Codes are saved by admins (kudos_save_qr_code() / kudos_rotate_qr_code() /
+  // kudos_set_qr_code_active(), their own session). The public routes use the service role, and
+  // only after getQrCodeByToken() found an active code: kudos_qr_take() (rate limits), then
+  // kudos_qr_submit(). Moderation through kudos_qr_moderate() (service role, after the admin was
+  // matched on the server).
+  /** Newest first (admins). */
+  listQrCodes(): Promise<QrCode[]>;
+  getQrCode(id: string): Promise<QrCode | null>;
+  /** The code a token belongs to, active or not (null: no such token). The public routes' first read. */
+  getQrCodeByToken(token: string): Promise<QrCode | null>;
+  /** Creates (id null; input.token required) or updates a code; throws PointsRuleError with the reason. Returns its id. */
+  saveQrCode(id: string | null, input: QrCodeInput): Promise<string>;
+  /** A new token: the old URL stops working. */
+  rotateQrCode(id: string, token: string): Promise<void>;
+  setQrCodeActive(id: string, active: boolean): Promise<{ changed: boolean }>;
+  /** Counts one lookup or submit against every rule: null = allowed (counted), else the bucket at its limit (nothing counted). */
+  takeQrRate(kind: RateKind, rules: readonly RateRule[]): Promise<string | null>;
+  /** Deletes rate events older than 2 days. Returns how many. */
+  pruneQrRateEvents(): Promise<number>;
+  /** Is this client blocked on this code (a note of theirs marked spam in the last 24 hours)? kudos_qr_submit() checks it again. */
+  qrClientBlocked(codeId: string, clientHash: string): Promise<boolean>;
+  /** kudos_qr_submit(): throws PointsRuleError with the reason (shown to the sender, or a generic one). */
+  submitQr(input: QrSubmission): Promise<QrSubmitResult>;
+  /** Newest first (admins). */
+  listQrRecognitions(query?: QrRecognitionQuery): Promise<QrRecognition[]>;
+  getQrRecognition(id: string): Promise<QrRecognition | null>;
+  /** kudos_qr_moderate(): acted = false when it was no longer pending (nothing changed). */
+  moderateQr(input: QrModerationInput): Promise<{ acted: boolean; recognition: QrRecognition; kudos: Kudos | null }>;
+  /** Remembers an approved visitor note's channel post, only while none is saved; true when this one was. */
+  setQrPost(id: string, channel: string, ts: string): Promise<boolean>;
+  saveQrAdminMessage(message: QrAdminMessage): Promise<void>;
+  listQrAdminMessages(recognitionId: string): Promise<QrAdminMessage[]>;
+  /** Which of these have a saved moderator DM. */
+  qrRecognitionsWithMessages(ids: readonly string[]): Promise<Set<string>>;
+  /** Approved visitor notes (names, organization and message only), newest shared first. */
+  listVisitorRecognitions(query?: { recipientId?: string; limit?: number }): Promise<VisitorRecognition[]>;
+  /** Analytics: kudos from internal codes and approved visitor notes in [from, to), and how many wait now. */
+  qrCounts(query: { from: Date; to: Date }): Promise<{ internal: number; external: number; waiting: number }>;
+  /** Uploads the brand logo (admins, their own session). */
+  uploadBrandLogo(path: string, data: Blob, contentType: string): Promise<void>;
+  removeBrandLogo(path: string): Promise<void>;
+  /** A short-lived link to the logo (an admin's session, or the service role for the public page). */
+  brandLogoUrl(path: string): Promise<string | null>;
+  /** The logo's bytes (for the QR image and poster), or null. */
+  readBrandLogo(path: string): Promise<{ data: Uint8Array; contentType: string } | null>;
 }

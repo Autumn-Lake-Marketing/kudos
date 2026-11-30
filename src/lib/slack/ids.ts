@@ -44,3 +44,7 @@ export const CHALLENGE_CLAIM_CALLBACK_ID = "kudos_challenge_claim_modal";
 export const CLAIM_APPROVE_ACTION_ID = "kudos_claim_approve";
 export const CLAIM_REJECT_ACTION_ID = "kudos_claim_reject";
 export const CLAIM_REJECT_CALLBACK_ID = "kudos_claim_reject_modal";
+/** Approve / Reject / Mark spam on the moderators' QR note DMs (value = the note's id). */
+export const QR_APPROVE_ACTION_ID = "kudos_qr_approve";
+export const QR_REJECT_ACTION_ID = "kudos_qr_reject";
+export const QR_SPAM_ACTION_ID = "kudos_qr_spam";

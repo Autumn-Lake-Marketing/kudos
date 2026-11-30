@@ -43,6 +43,8 @@ const ADMIN_NAV: NavGroup[] = [
       { href: "/admin/recognition/awards", label: "Spot awards" },
       { href: "/admin/recognition/challenges", label: "Challenges" },
       { href: "/admin/recognition/claims", label: "Challenge claims" },
+      { href: "/admin/recognition/qr-codes", label: "QR codes" },
+      { href: "/admin/recognition/qr-inbox", label: "QR inbox" },
     ],
   },
   { label: "Feedback", items: [{ href: "/admin/surveys", label: "Surveys" }] },
@@ -71,6 +73,7 @@ const ADMIN_NAV: NavGroup[] = [
     items: [
       { href: "/admin/settings", label: "Settings" },
       { href: "/admin/settings/giving", label: "Point giving", superOnly: true },
+      { href: "/admin/settings/branding", label: "Branding" },
       { href: "/admin/test-mode", label: "Test mode" },
     ],
   },

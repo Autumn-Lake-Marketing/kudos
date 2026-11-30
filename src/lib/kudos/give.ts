@@ -266,8 +266,11 @@ export interface AnnounceResult {
   errors: string[];
 }
 
+/** What announceKudos() needs (a prepared kudos, or a QR code's kudos: no points, no card). */
+export type AnnounceInput = Pick<PreparedKudos, "giver" | "recipients" | "channelId" | "points" | "cardType">;
+
 /** Posts one card to the kudos channel, then one DM per recipient. Failures are collected, not thrown. */
-export async function announceKudos(deps: KudosDeps, prepared: PreparedKudos, kudos: Kudos): Promise<AnnounceResult> {
+export async function announceKudos(deps: KudosDeps, prepared: AnnounceInput, kudos: Kudos): Promise<AnnounceResult> {
   const result: AnnounceResult = { cardTs: null, cardPermalink: null, dmsSent: 0, errors: [] };
   const cardInput = {
     giver: prepared.giver,

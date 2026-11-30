@@ -10,6 +10,7 @@ import { openSurveyModal, submitSurveyModal, type SurveyModalView } from "./surv
 import { openAwardModal, submitAwardModal, type AwardModalView } from "./awards";
 import { AWARD_MODAL_CALLBACK_ID, CHALLENGE_CLAIM_ACTION_ID, CHALLENGE_CLAIM_CALLBACK_ID, CLAIM_REJECT_CALLBACK_ID, GIVE_AWARD_ACTION_ID } from "./ids";
 import { handleClaimButton, openClaimModal, submitClaimModal, submitRejectModal, type ClaimModalView, type RejectModalView } from "./challenges";
+import { handleQrButton } from "./qr";
 import { isAdminEmail } from "@/lib/auth/allowlist";
 import { appLink, appTimezone } from "@/lib/config";
 import { PointsRuleError, type SavedKudos } from "@/lib/data/store";
@@ -502,9 +503,9 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
   if (payload.type === "view_submission" && payload.view?.callback_id === CLAIM_REJECT_CALLBACK_ID && userId) {
     return submitRejectModal(deps, userId, payload.view as RejectModalView);
   }
-  // Approve / Reject on a reviewer's claim DM.
+  // Approve / Reject on a reviewer's claim DM; Approve / Reject / Mark spam on a QR note DM.
   if (payload.type === "block_actions" && !payload.view) {
-    const handled = await handleClaimButton(deps, payload);
+    const handled = (await handleClaimButton(deps, payload)) ?? (await handleQrButton(deps, payload));
     if (handled) return handled;
   }
 

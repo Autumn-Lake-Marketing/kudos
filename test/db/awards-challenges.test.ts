@@ -43,10 +43,11 @@ const MIGRATION = MIGRATIONS.find((m) => m.file === FILE)!;
 describe("awards and challenges migration (static)", () => {
   const sql = stripComments(MIGRATION?.sql ?? "");
 
-  it("is the one new migration, after the surveys one and every other", () => {
+  it("is the one new migration, after the surveys one and every other (only the QR recognition build's follows it)", () => {
     expect(MIGRATION).toBeDefined();
-    expect(MIGRATIONS.at(-1)!.file).toBe(FILE);
-    expect(MIGRATIONS.at(-2)!.file).toBe("20261130000100_kudos_surveys.sql");
+    expect(MIGRATIONS.at(-2)!.file).toBe(FILE);
+    expect(MIGRATIONS.at(-3)!.file).toBe("20261130000100_kudos_surveys.sql");
+    expect(MIGRATIONS.at(-1)!.file).toBe("20261130000300_kudos_qr_recognition.sql");
   });
 
   it("creates only kudos_* tables, functions, indexes, policies and triggers", () => {

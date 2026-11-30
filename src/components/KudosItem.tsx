@@ -1,4 +1,4 @@
-import type { Award, AwardGrant, Kudos, KudosType, Person } from "@/lib/domain/types";
+import type { Award, AwardGrant, Kudos, KudosType, Person, VisitorRecognition } from "@/lib/domain/types";
 import { webEmoji } from "@/lib/awards/web";
 import type { FeedEntry } from "@/lib/home/feed";
 import { cardModel } from "@/lib/kudos/card";
@@ -71,6 +71,35 @@ export function KudosItem({ kudos, ctx, id }: { kudos: Kudos; ctx: KudosContext;
           <time dateTime={kudos.createdAt.toISOString()} className="muted small">
             {timeAgo(kudos.createdAt, ctx.now, ctx.timeZone)}
           </time>
+          {kudos.source === "qr" ? <span className="muted small"> · from a QR code</span> : null}
+        </p>
+      </div>
+    </li>
+  );
+}
+
+/**
+ * An approved note from a visitor (a QR code): their name and organization, who it's for and what
+ * they wrote, marked as from a visitor. Plain text (React escapes it); never their email.
+ */
+export function VisitorItem({ note, ctx, id }: { note: VisitorRecognition; ctx: KudosContext; id?: string }) {
+  const recipients = note.recipientIds.map((personId) => ctx.peopleById.get(personId) ?? unknownPerson);
+  return (
+    <li className="kudos-item visitor-item" id={id}>
+      <span className="award-badge" aria-hidden="true">
+        👋
+      </span>
+      <div className="kudos-body">
+        <p className="kudos-line">
+          <strong>{note.submitterName}</strong>
+          {note.submitterOrg ? <span className="muted"> from {note.submitterOrg}</span> : null} <span className="muted">recognized</span>{" "}
+          <strong>{names(recipients)}</strong> <span className="pill">Visitor</span>
+        </p>
+        <p className="kudos-message">{note.message}</p>
+        <p className="kudos-meta">
+          <time dateTime={note.sharedAt.toISOString()} className="muted small">
+            {timeAgo(note.sharedAt, ctx.now, ctx.timeZone)}
+          </time>
         </p>
       </div>
     </li>
@@ -124,7 +153,7 @@ export function AwardItem({ grant, award, ctx, id }: { grant: AwardGrant; award:
   );
 }
 
-/** Kudos and spot awards together, newest first (the Home feed). */
+/** Kudos, spot awards and visitors' notes together, newest first (the Home feed). */
 export function FeedList({
   entries,
   awards,
@@ -132,7 +161,7 @@ export function FeedList({
   empty,
   idPrefix,
 }: {
-  entries: FeedEntry<Kudos, AwardGrant>[];
+  entries: FeedEntry<Kudos, AwardGrant, VisitorRecognition>[];
   awards: ReadonlyMap<string, Pick<Award, "name" | "emoji">>;
   ctx: KudosContext;
   empty: string;
@@ -144,6 +173,8 @@ export function FeedList({
       {entries.map((e, i) =>
         e.kind === "kudos" ? (
           <KudosItem key={`k-${e.item.id}`} kudos={e.item} ctx={ctx} id={idPrefix ? `${idPrefix}-${i + 1}` : undefined} />
+        ) : e.kind === "visitor" ? (
+          <VisitorItem key={`v-${e.item.id}`} note={e.item} ctx={ctx} id={idPrefix ? `${idPrefix}-${i + 1}` : undefined} />
         ) : (
           <AwardItem key={`a-${e.item.id}`} grant={e.item} award={awards.get(e.item.awardId)} ctx={ctx} id={idPrefix ? `${idPrefix}-${i + 1}` : undefined} />
         ),
