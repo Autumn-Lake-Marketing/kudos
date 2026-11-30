@@ -43,6 +43,7 @@ const ADMIN_NAV: NavGroup[] = [
       { href: "/admin/recognition/awards", label: "Spot awards" },
       { href: "/admin/recognition/challenges", label: "Challenges" },
       { href: "/admin/recognition/claims", label: "Challenge claims" },
+      { href: "/admin/recognition/qr-codes", label: "QR codes" },
     ],
   },
   { label: "Feedback", items: [{ href: "/admin/surveys", label: "Surveys" }] },

@@ -3486,3 +3486,110 @@ th {
     position: static;
   }
 }
+.qr-admin {
+  display: grid;
+  grid-template-columns: minmax(0, 18rem) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+.qr-admin-image {
+  text-align: center;
+}
+.qr-admin-image img {
+  max-width: 100%;
+  height: auto;
+}
+.qr-admin-downloads,
+.qr-admin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: center;
+}
+.qr-admin-actions {
+  justify-content: flex-start;
+  margin-top: 0.75rem;
+}
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85rem;
+}
+.qr-people {
+  max-height: 18rem;
+  overflow: auto;
+}
+.qr-poster {
+  max-width: 40rem;
+  margin: 1rem auto;
+  border: 6px solid;
+  border-radius: 24px;
+  overflow: hidden;
+  background: #ffffff;
+  color: #111111;
+  text-align: center;
+  padding-bottom: 2rem;
+}
+.qr-poster-brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  padding: 1.25rem;
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+.qr-poster-logo {
+  width: 3.5rem;
+  height: 3.5rem;
+  object-fit: contain;
+  background: #ffffff;
+  border-radius: 10px;
+  padding: 4px;
+}
+.qr-poster-headline {
+  font-size: 2.25rem;
+  margin: 1.5rem 1.5rem 0.5rem;
+  line-height: 1.15;
+}
+.qr-poster-prompt {
+  font-size: 1.2rem;
+  margin: 0 2rem 1rem;
+  color: #333333;
+}
+.qr-poster-code {
+  width: min(22rem, 80%);
+  height: auto;
+}
+.qr-poster-how {
+  margin: 1rem 2rem 0;
+  padding-top: 1rem;
+  border-top: 4px solid;
+  font-size: 1rem;
+  color: #333333;
+}
+@media (max-width: 760px) {
+  .qr-admin {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media print {
+  .site-header,
+  .app-sidebar,
+  .sidebar-toggle,
+  .no-print,
+  .staging-banner {
+    display: none !important;
+  }
+  body,
+  .page {
+    background: #ffffff !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+  .qr-poster {
+    margin: 0 auto;
+    break-inside: avoid;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}

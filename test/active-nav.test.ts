@@ -102,6 +102,7 @@ describe("the admin sidebar highlights the current section, also on nested pages
     ["/admin/settings", ["Settings"]],
     ["/admin/settings/giving", ["Point giving"]],
     ["/admin/settings/branding", ["Branding"]],
+    ["/admin/recognition/qr-codes/abc/poster", ["QR codes"]],
     ["/admin/test-mode", ["Test mode"]],
   ])("%s → %j", async (path, want) => {
     expect((await tabs(path)).lit).toEqual(want);
