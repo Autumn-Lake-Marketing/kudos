@@ -71,6 +71,7 @@ const ADMIN_NAV: NavGroup[] = [
     items: [
       { href: "/admin/settings", label: "Settings" },
       { href: "/admin/settings/giving", label: "Point giving", superOnly: true },
+      { href: "/admin/settings/branding", label: "Branding" },
       { href: "/admin/test-mode", label: "Test mode" },
     ],
   },

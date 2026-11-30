@@ -21,7 +21,7 @@ const hash = (i = 1) => `memory-hash-${i.toString().padStart(8, "0")}`;
 
 beforeEach(() => {
   store = MemoryStore.fromFakeData(buildFakeData(), new Date());
-  store.giving.set(byEmail(OMAR).id, { personId: byEmail(OMAR).id, canGive: null, allowance: null, resetPeriod: null, lastResetAt: null, role: "admin" } as never);
+  store.giving.set(byEmail(OMAR).id, { personId: byEmail(OMAR).id, canGive: null, allowance: null, resetPeriod: null, manualResetAt: null, role: "admin" });
 });
 
 const saveCode = (over: Record<string, unknown> = {}) =>
