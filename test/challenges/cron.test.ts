@@ -103,6 +103,31 @@ describe("runChallenges()", () => {
     expect((await store.getChallenge(id))!.slackMessageTs).toBe("1700000000.888888");
   });
 
+  it("DMs the reviewers about a waiting claim nobody was told about (older than 10 minutes), once", async () => {
+    store.people.push(
+      { id: "rev", slackUserId: "U0REV", email: "rev@example.com", displayName: "Rev", realName: null, avatarUrl: null, title: null, isActive: true, isBot: false },
+      { id: "ann", slackUserId: "U0ANN", email: "ann@example.com", displayName: "Ann", realName: null, avatarUrl: null, title: null, isActive: true, isBot: false },
+    );
+    store.giving.set("rev", { personId: "rev", canGive: null, allowance: null, resetPeriod: null, manualResetAt: null, role: "admin" });
+    const id = await live({ announce: false, maxClaimsPerPerson: 5 });
+    const claim = (k: string) => store.submitChallengeClaim({ challengeId: id, personId: "ann", note: "", evidenceUrl: null, evidencePath: null, evidenceName: null, requestKey: k });
+    const untold = (await claim("cron-claim-00001")).claim;
+    const told = (await claim("cron-claim-00002")).claim;
+    await store.saveClaimAdminMessage({ claimId: told.id, channel: "D0REV", ts: "1700000000.000001" });
+    // A claim from a minute ago may still have its DMs on the way.
+    now = new Date(now.getTime() + 11 * 60_000);
+    const fresh = (await claim("cron-claim-00003")).claim;
+    expect(await runChallenges({ store, slack }, { now, timeZone: TZ })).toMatchObject({ reviewersTold: 1, errors: [] });
+    expect(slack.posted.filter((p) => p.channel === "U0REV")).toHaveLength(1);
+    expect(await store.listClaimAdminMessages(untold.id)).toHaveLength(1);
+    expect(await store.listClaimAdminMessages(fresh.id)).toEqual([]);
+    // Later, the newer one is told too; nobody is told twice.
+    now = new Date(now.getTime() + 20 * 60_000);
+    expect(await runChallenges({ store, slack }, { now, timeZone: TZ, force: true })).toMatchObject({ reviewersTold: 1 });
+    expect(await runChallenges({ store, slack }, { now, timeZone: TZ, force: true })).toMatchObject({ reviewersTold: 0 });
+    expect(slack.posted.filter((p) => p.channel === "U0REV")).toHaveLength(2);
+  });
+
   it("once per local day; a failed run gives the day back; force runs anyway", async () => {
     expect((await runChallenges({ store, slack }, { now, timeZone: TZ })).status).toBe("ran");
     expect(await runChallenges({ store, slack }, { now, timeZone: TZ })).toMatchObject({ status: "skipped" });

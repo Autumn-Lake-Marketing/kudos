@@ -67,32 +67,32 @@ export async function submitClaimAction(_prev: ActionResult, formData: FormData)
       if (path) await writer.removeEvidence(path).catch(() => undefined);
       return { ok: false, message: `${error.message.replace(/\.$/, "")}.` };
     }
-    // Anything else (e.g. the reply was lost): the claim may have been saved, so its file stays.
+    // Anything else (e.g. the reply was lost): the claim may have been saved, so its file stays, and
+    // the page is refreshed so Your claims shows it if it was (its reviewers are DMed by the daily
+    // run if nobody was told).
     console.error("claim failed", challengeId, error instanceof Error ? error.name : typeof error);
+    revalidateClaimPages(challengeId);
     return { ok: false, message: "Sorry, we couldn't confirm your claim. Check Your claims before sending it again." };
+  }
+  revalidateClaimPages(challengeId);
+  if (!done.submitted) {
+    if (path) await writer.removeEvidence(path).catch(() => undefined);
+    return { ok: true, message: "That claim was already sent, so nothing changed." };
   }
   const slack = getNotificationSlack();
   const claim = done.claim;
-  if (!done.submitted) {
-    if (path) await writer.removeEvidence(path).catch(() => undefined);
-    // The first send's reply was lost before the reviewers were told: tell them now.
-    if (slack && claim.status === "submitted" && (await writer.listClaimAdminMessages(claim.id)).length === 0) {
-      after(async () => {
-        const result = await notifyReviewers({ store: writer, slack }, claim);
-        if (result.errors.length > 0) console.error("claim notice errors", claim.id, result.errors);
-      });
-    }
-    return { ok: true, message: "That claim was already sent, so nothing changed." };
-  }
   if (slack) {
     after(async () => {
       const result = await notifyReviewers({ store: writer, slack }, claim);
       if (result.errors.length > 0) console.error("claim notice errors", claim.id, result.errors);
     });
   }
+  return { ok: true, message: "Claim sent! An admin will review it, and you'll get a Slack DM with the result." };
+}
+
+function revalidateClaimPages(challengeId: string) {
   revalidatePath(`/challenges/${challengeId}`);
   revalidatePath("/challenges");
-  return { ok: true, message: "Claim sent! An admin will review it, and you'll get a Slack DM with the result." };
 }
 
 /** Take back your own waiting claim. */
