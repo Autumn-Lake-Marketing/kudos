@@ -15,6 +15,7 @@ export const QR_TEXT = {
   thanksReview: "Thanks! It will be shared after a quick review.",
   sent: "Sent! It's posted in the kudos channel, and they'll get a DM.",
   tryLater: "Sorry, we couldn't send that right now. Please try again later.",
+  tooFast: "That was quick! Wait a few seconds, then send it again.",
   expired: "This form expired. Reload the page and try again.",
   signIn: "Please sign in with your work Google account to recognize a teammate.",
   notTeammate: "This code is for teammates. Sign in with your work Google account.",

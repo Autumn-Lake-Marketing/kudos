@@ -65,10 +65,16 @@ export function xmlEscape(text: string): string {
 
 const EMAIL = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 
-export function messageProblem(message: string): string | null {
+/** kudos.message holds at most this many characters (a teammate's note is stored Slack-safe there). */
+export const MAX_KUDOS_MESSAGE = 3000;
+export const TOO_LONG_FOR_SLACK = "That message is too long once it's formatted for Slack. Please shorten it";
+
+export function messageProblem(message: string, options: { kudos?: boolean } = {}): string | null {
   if (!message) return "Write a message";
   if (charLength(message) > MAX_QR_MESSAGE) return `Keep the message to ${MAX_QR_MESSAGE.toLocaleString("en-US")} characters`;
   if (linkCount(message) > MAX_QR_LINKS) return `Keep it to ${MAX_QR_LINKS} links or fewer`;
+  // Escaping (& → &amp;) makes it longer; a kudos can't be over 3,000 characters.
+  if (options.kudos && charLength(slackSafe(message)) > MAX_KUDOS_MESSAGE) return TOO_LONG_FOR_SLACK;
   return null;
 }
 
@@ -83,6 +89,9 @@ export function visitorProblem(fields: VisitorFields): { field: "name" | "org" |
   if (!fields.name) return { field: "name", error: "Add your name" };
   if (charLength(fields.name) > MAX_QR_NAME) return { field: "name", error: `Keep your name to ${MAX_QR_NAME} characters` };
   if (charLength(fields.org) > MAX_QR_ORG) return { field: "org", error: `Keep the organization to ${MAX_QR_ORG} characters` };
+  // They're shown in Slack's headline: no links there (the message may have up to 2).
+  if (linkCount(fields.name) > 0) return { field: "name", error: "Leave links out of your name" };
+  if (linkCount(fields.org) > 0) return { field: "org", error: "Leave links out of the organization" };
   if (fields.email && (fields.email.length > MAX_QR_EMAIL || !EMAIL.test(fields.email))) return { field: "email", error: "That email doesn't look right" };
   return null;
 }

@@ -40,8 +40,11 @@ export function issueFormToken(input: { key: string; codeId: string; now: Date; 
 
 export type FormTokenCheck = { ok: true; nonce: string } | { ok: false; reason: "invalid" | "too_fast" | "expired" };
 
-/** Checks a token sent back with the form: signed by us, for this code, between 3 seconds and 2 hours old. */
-export function checkFormToken(token: string, input: { key: string; codeId: string; now: Date }): FormTokenCheck {
+/**
+ * Checks a token sent back with the form: signed by us, for this code, between 3 seconds and 2
+ * hours old. The picker passes `minAgeMs: 0` (a search may come right after the page loads).
+ */
+export function checkFormToken(token: string, input: { key: string; codeId: string; now: Date; minAgeMs?: number }): FormTokenCheck {
   if (!input.key || typeof token !== "string" || token.length > 300) return { ok: false, reason: "invalid" };
   const parts = token.split(".");
   if (parts.length !== 4) return { ok: false, reason: "invalid" };
@@ -52,15 +55,45 @@ export function checkFormToken(token: string, input: { key: string; codeId: stri
   if (expected.length !== given.length || !timingSafeEqual(expected, given)) return { ok: false, reason: "invalid" };
   if (codeId !== input.codeId) return { ok: false, reason: "invalid" };
   const age = input.now.getTime() - Number(issued);
-  if (age < FORM_MIN_AGE_MS) return { ok: false, reason: "too_fast" };
+  if (age < (input.minAgeMs ?? FORM_MIN_AGE_MS)) return { ok: false, reason: "too_fast" };
   if (age > FORM_MAX_AGE_MS) return { ok: false, reason: "expired" };
   return { ok: true, nonce };
 }
 
-/** The client hash: HMAC of the IP address (base64url, 43 characters). Never stores or returns the IP. */
-export function clientHash(ip: string, key: string): string {
+/**
+ * The part of an address that names one client: IPv4 as it is, an IPv4-mapped IPv6 address as its
+ * IPv4, and any other IPv6 address by its /64 (one subscriber gets a whole /64, so counting single
+ * addresses would let one connection rotate past every per-client limit). Anything else: "unknown".
+ */
+export function clientKey(ip: string): string {
+  const v = ip.trim().toLowerCase();
+  const mapped = /^(?:::ffff:|0{1,4}(?::0{1,4}){4}:ffff:)(\d{1,3}(?:\.\d{1,3}){3})$/.exec(v);
+  if (mapped) return mapped[1]!;
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(v)) return v;
+  if (!v.includes(":") || v.split("::").length > 2) return "unknown";
+  // An embedded IPv4 tail (e.g. 64:ff9b::1.2.3.4) takes two groups; only the first four are kept.
+  const plain = v.replace(/\d{1,3}(?:\.\d{1,3}){3}$/, "0:0");
+  const [head, tail] = plain.includes("::") ? plain.split("::") : [plain, null];
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const groups = tail === null ? left : [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right];
+  if (groups.length !== 8 || !groups.every((g) => /^[0-9a-f]{1,4}$/.test(g))) return "unknown";
+  return `${groups.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(":")}::/64`;
+}
+
+function hashFor(subject: string, key: string): string {
   if (!key) throw new Error("clientHash: no key");
-  return createHmac("sha256", subkey(key, "client")).update(ip.trim().toLowerCase() || "unknown").digest("base64url");
+  return createHmac("sha256", subkey(key, "client")).update(subject).digest("base64url");
+}
+
+/** The client hash of a visitor: HMAC of their address's clientKey() (base64url, 43 characters). Never stores or returns the IP. */
+export function clientHash(ip: string, key: string): string {
+  return hashFor(`ip:${clientKey(ip)}`, key);
+}
+
+/** The client hash of a signed-in teammate (internal codes): their own limits and spam block, not their office network's. */
+export function personClientHash(personId: string, key: string): string {
+  return hashFor(`person:${personId}`, key);
 }
 
 /**

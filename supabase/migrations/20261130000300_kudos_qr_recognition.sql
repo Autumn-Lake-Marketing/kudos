@@ -631,6 +631,10 @@ begin
     if v_giver = any (v_recipients) then
       raise exception 'You can''t recognize yourself. Pick a teammate instead';
     end if;
+    -- Stored Slack-safe in kudos.message (at most 3,000 characters); escaping makes it longer.
+    if char_length(public.kudos_qr_slack_safe(v_message)) > 3000 then
+      raise exception 'That message is too long once it''s formatted for Slack. Please shorten it';
+    end if;
     if not c.moderated then
       made := public.create_kudos_once('qr:' || v_key, v_giver, v_recipients, null, null,
         public.kudos_qr_slack_safe(v_message), 'qr', null, coalesce(nullif(p ->> 'timezone', ''), 'Asia/Hebron'));
@@ -648,6 +652,13 @@ begin
     end if;
     if char_length(coalesce(v_org, '')) > 80 then
       raise exception 'Keep the organization to 80 characters';
+    end if;
+    -- Shown in Slack's headline: no links there (the message may have up to 2).
+    if public.kudos_qr_link_count(v_name) > 0 then
+      raise exception 'Leave links out of your name';
+    end if;
+    if public.kudos_qr_link_count(coalesce(v_org, '')) > 0 then
+      raise exception 'Leave links out of the organization';
     end if;
     if v_email is not null and (char_length(v_email) > 254 or v_email !~ '^[^[:space:]@<>]+@[^[:space:]@<>]+\.[^[:space:]@<>]+$') then
       raise exception 'That email doesn''t look right';
@@ -717,6 +728,13 @@ begin
     raise exception 'You can''t moderate your own note. Another admin will';
   end if;
   select coalesce(nullif(btrim(coalesce(p_actor, '')), ''), p.email, p.display_name) into v_actor from public.people p where p.id = p_admin;
+  -- Approving shares it with (or as) teammates: refused when one of them has left since it was sent.
+  if p_decision = 'approve' and (
+    exists (select 1 from public.kudos_external_recipients r where r.recognition_id = x.id and not public.kudos_is_counted(r.person_id))
+    or (x.giver_id is not null and not public.kudos_is_counted(x.giver_id))
+  ) then
+    raise exception 'Someone on this note has left the team, so it can''t be approved. Reject it instead';
+  end if;
   if p_decision = 'approve' and x.mode = 'internal' then
     select coalesce(array_agg(r.person_id order by r.person_id), '{}') into v_recipients from public.kudos_external_recipients r where r.recognition_id = x.id;
     made := public.create_kudos_once('qr:' || x.request_key, x.giver_id, v_recipients, null, null,

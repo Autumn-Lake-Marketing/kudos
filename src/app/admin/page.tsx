@@ -97,7 +97,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
         <div className="stat-row">
           <StatTile label="QR kudos" value={qr.internal.toLocaleString("en-US")} note={`From teammates' QR codes, ${period}`} />
           <StatTile label="Visitor notes shared" value={qr.external.toLocaleString("en-US")} note={`Approved from visitors' QR codes, ${period}`} />
-          <StatTile label="Visitor notes waiting" value={qr.waiting.toLocaleString("en-US")} note="QR notes for an admin to review now" />
+          <StatTile label="QR notes waiting" value={qr.waiting.toLocaleString("en-US")} note="From visitors and moderated codes, for an admin to review now" />
         </div>
       ) : null}
 

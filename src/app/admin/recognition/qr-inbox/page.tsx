@@ -92,6 +92,9 @@ export default async function QrInboxPage({ searchParams }: { searchParams?: Pro
                   {n.moderatedByPersonId || n.moderatedBy ? ` by ${n.moderatedByPersonId ? name(n.moderatedByPersonId) : n.moderatedBy}` : ""}
                   {n.moderatedAt ? ` · ${formatDateTime(n.moderatedAt, timeZone)}` : ""}
                   {n.note ? <span className="muted"> · {n.note}</span> : null}
+                  {n.status === "approved" && n.mode === "external" && !n.slackMessageTs ? (
+                    <span className="muted"> · Not posted in Slack yet: the daily run tries again for a week.</span>
+                  ) : null}
                 </p>
               )}
             </li>

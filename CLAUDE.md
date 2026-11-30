@@ -339,22 +339,27 @@ lists, nothing from its "Out of scope".
   The public routes (`/q/[token]`, `POST /api/qr/[token]/people`, `submitQrAction`) are untrusted:
   `resolveQrCode()` is the only read before the code is known to be active (`getQrStore()`, the
   service role; anything else = the one generic "This code isn't active" page); same origin
-  (`isSameOrigin()` / `allowedOrigins()`); rate limits through `kudos_qr_take()` (`QR_LIMITS`,
-  per client hash per code and per code; the client is `clientHash()`, an HMAC of the IP with
-  `KUDOS_QR_HASH_KEY`, never the IP); the honeypot `website`; the signed form token
-  (`checkFormToken()`, 3 s – 2 h, its nonce is the one-time key); Turnstile on visitor forms when
-  both `KUDOS_TURNSTILE_*` keys are set (`verifyTurnstile()`, fails closed, tests mock fetch); the
-  picker returns ≤ 8 `{id, displayName}` (+ avatar on internal codes) after 2 letters, never emails,
+  (`isSameOrigin()` / `allowedOrigins()`); rate limits through `kudos_qr_take()` (`QR_LIMITS`;
+  `clientRules()` per client per code, then `codeRules()` per code, counted only after the honeypot
+  (`HONEYPOT_FIELD`), the signed form token (`checkFormToken()`, 3 s – 2 h, its nonce is the
+  one-time key; the picker sends it too, `minAgeMs: 0`), the spam block (`qrClientBlocked()`) and
+  Turnstile; the client is `clientHash()`, an HMAC of `clientKey()` (IPv6 by /64) with
+  `KUDOS_QR_HASH_KEY`, never the IP, or `personClientHash()` for a signed-in teammate on an
+  internal code); Turnstile on visitor forms when both `KUDOS_TURNSTILE_*` keys are set
+  (`verifyTurnstile()`, fails closed, tests mock fetch); the picker returns ≤ 8 `{id, displayName}`
+  (+ avatar on internal codes) once a typed word has 2 letters (`pickerQuery()`), never emails,
   titles, Slack ids or the list. Saving only through `kudos_qr_submit()` (code `for share`, scope,
-  ≤ 5 people, ≤ 1000 characters, ≤ 2 links, control characters, the 24 h spam block); internal
+  ≤ 5 people, ≤ 1000 characters, ≤ 2 links and none in the name or organization, control
+  characters, a teammate's note ≤ 3000 characters once Slack-escaped, the 24 h spam block); internal
   codes need the signed-in counted teammate (`qrTeammate()`), never yourself, and save a kudos with
   source `qr` and no points (or queue it when moderated). Moderation only through
-  `kudos_qr_moderate()` (row lock, `acted: false` + who, no self-moderation; approving a teammate's
-  note makes the kudos), from the QR inbox (`moderateQrAction`) or Slack (`handleQrButton()`,
+  `kudos_qr_moderate()` (row lock, `acted: false` + who, no self-moderation, no approving once
+  someone on the note has left; approving a teammate's note makes the kudos), from the QR inbox (`moderateQrAction`) or Slack (`handleQrButton()`,
   `defer()`); moderator DMs in `kudos_qr_admin_messages`, redrawn by `refreshQrMessages()`;
   moderators = `listRedemptionAdmins()` minus the sender. Every visitor or QR text sent to Slack goes
   through `slackSafe()` / `slackSafeName()` (mirrors `kudos_qr_slack_safe()`); a visitor's email is
   never shown to members or in Slack. Approved visitor notes: `visitorCard()` once
   (`kudos_qr_set_post()`; a losing duplicate is deleted), `visitorDm()`, Feedback and the Home feed
   (`listVisitorRecognitions()`). The daily `/api/cron/qr-recognition` (run marker `lastQrDate`)
-  prunes rate events older than 2 days and DMs moderators about untold notes.
+  prunes rate events older than 2 days, DMs moderators about untold notes and posts approved visitor
+  notes whose channel post failed (a week, the card only; "Shared" only once a post is saved).

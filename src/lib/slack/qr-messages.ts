@@ -40,7 +40,8 @@ export function qrStatusLine(r: QrRecognition, moderator: Pick<Person, "slackUse
   const who = moderator ? ` by ${mention(moderator)}` : r.moderatedBy ? ` by ${escapeMrkdwn(r.moderatedBy)}` : "";
   const when = r.moderatedAt ? ` · ${slackDate(r.moderatedAt)}` : "";
   const icon = r.status === "approved" ? ":white_check_mark:" : r.status === "spam" ? ":no_entry_sign:" : ":leftwards_arrow_with_hook:";
-  const after = r.status === "approved" ? (r.mode === "external" ? " Shared in the kudos channel." : " Sent as a kudos.") : "";
+  // "Shared" only once the post is saved (a failed post is tried again by the daily run, then redrawn).
+  const after = r.status === "approved" ? (r.mode === "internal" ? " Sent as a kudos." : r.slackMessageTs ? " Shared in the kudos channel." : "") : "";
   return `${icon} *${DECISION_WORDS[r.status]}*${who}${when}.${after}`;
 }
 

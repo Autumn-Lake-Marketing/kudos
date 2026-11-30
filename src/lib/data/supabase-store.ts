@@ -60,7 +60,7 @@ import type {
   VisitorRecognition,
 } from "@/lib/domain/types";
 import type { QrCodeInput } from "@/lib/qr/codes";
-import type { RateKind, RateRule } from "@/lib/qr/limits";
+import { SPAM_BLOCK_HOURS, type RateKind, type RateRule } from "@/lib/qr/limits";
 import { BRANDING_BUCKET } from "@/lib/qr/logo";
 import { QR_TOKEN } from "@/lib/qr/token";
 import type { SurveyInput } from "@/lib/surveys/rules";
@@ -2983,6 +2983,21 @@ export class SupabaseStore implements KudosStore {
 
   async pruneQrRateEvents() {
     return rpcResult<number>(await this.db.rpc("kudos_qr_prune_rate_events", {}), "prune QR rate events");
+  }
+
+  async qrClientBlocked(codeId: string, clientHash: string) {
+    if (!UUID.test(codeId)) return false;
+    const since = new Date(Date.now() - SPAM_BLOCK_HOURS * 60 * 60_000).toISOString();
+    const res = await this.db
+      .from("kudos_external_recognitions")
+      .select("id")
+      .eq("qr_code_id", codeId)
+      .eq("client_hash", clientHash)
+      .eq("status", "spam")
+      .gt("moderated_at", since)
+      .limit(1);
+    if (res.error) throw new Error(`QR spam block: ${res.error.message}`);
+    return (res.data ?? []).length > 0;
   }
 
   async submitQr(input: QrSubmission): Promise<QrSubmitResult> {

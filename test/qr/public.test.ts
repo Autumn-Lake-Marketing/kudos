@@ -14,7 +14,7 @@ import type { SessionUser } from "@/lib/auth/authorize";
 import { MemoryStore } from "@/lib/data/memory-store";
 import type { QrCode } from "@/lib/domain/types";
 import { issueFormToken } from "@/lib/qr/form-token";
-import { QR_LIMITS } from "@/lib/qr/limits";
+import { HONEYPOT_FIELD, QR_LIMITS } from "@/lib/qr/limits";
 import { newQrToken } from "@/lib/qr/token";
 import { buildFakeData } from "@/lib/seed/fake-data";
 import { FakeSlackClient } from "@/lib/slack/fake-client";
@@ -72,14 +72,18 @@ async function addCode(over: Partial<QrCode> = {}): Promise<QrCode> {
 /** A form token issued `secondsAgo` ago (the page issues one per view). */
 const formToken = (code: QrCode, secondsAgo = 10) => issueFormToken({ key: qrHashKey()!, codeId: code.id, now: new Date(Date.now() - secondsAgo * 1000) });
 const visitorForm = (code: QrCode, over: Record<string, string | string[]> = {}) => {
-  const fields: Record<string, string | string[]> = { formToken: formToken(code), recipientIds: [person(MAYA).id], message: "Maya fixed our booking in two minutes. Thank you!", name: "Dana Visitor", org: "Acme Travel", email: "dana@example.com", website: "", ...over };
+  const fields: Record<string, string | string[]> = { formToken: formToken(code), recipientIds: [person(MAYA).id], message: "Maya fixed our booking in two minutes. Thank you!", name: "Dana Visitor", org: "Acme Travel", email: "dana@example.com", [HONEYPOT_FIELD]: "", ...over };
   const fd = new FormData();
   for (const [k, v] of Object.entries(fields)) for (const one of Array.isArray(v) ? v : [v]) fd.append(k, one);
   return fd;
 };
 const submit = (code: QrCode, fd: FormData) => submitQrAction(code.token, null, fd);
-const pick = (token: string, body: unknown, headers = browser()) =>
-  pickerRoute(new Request(`${SITE}/api/qr/${token}/people`, { method: "POST", headers, body: typeof body === "string" ? body : JSON.stringify(body) }), { params: Promise.resolve({ token }) });
+/** A picker search; for a code, the page's form token goes with it unless the body says otherwise. */
+const pick = (code: QrCode | string, body: unknown, headers = browser()) => {
+  const token = typeof code === "string" ? code : code.token;
+  const withToken = typeof code !== "string" && body && typeof body === "object" && !("formToken" in body) ? { ...body, formToken: formToken(code, 0) } : body;
+  return pickerRoute(new Request(`${SITE}/api/qr/${token}/people`, { method: "POST", headers, body: typeof withToken === "string" ? withToken : JSON.stringify(withToken) }), { params: Promise.resolve({ token }) });
+};
 const runDeferred = async () => {
   for (const task of ctx.deferred.splice(0)) await task();
 };
@@ -132,7 +136,7 @@ describe("/q/<token>: token resolution", () => {
     const page = await visit(code.token);
     expect(page).toContain("Acme Hotel");
     expect(page).toContain("Thank our front desk");
-    expect(page).toContain('name="website"');
+    expect(page).toContain(`name="${HONEYPOT_FIELD}"`);
     expect(page).toMatch(/name="formToken" value="[^"]+\.[0-9]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+"/);
     expect(page).toContain('name="name"');
     expect(page).not.toContain("cf-turnstile");
@@ -168,52 +172,70 @@ describe("/q/<token>: token resolution", () => {
 describe("the picker", () => {
   it("≤ 8 people as {id, displayName} only: no emails, titles or Slack ids; at least 2 letters; scoped", async () => {
     const code = await addCode();
-    const res = await pick(code.token, { q: "a" });
+    const res = await pick(code, { q: "a" });
     expect(res.status).toBe(400);
-    const all = await (await pick(code.token, { q: person(MAYA).displayName.slice(0, 2) })).json();
+    const all = await (await pick(code, { q: person(MAYA).displayName.slice(0, 2) })).json();
     expect(all.people.length).toBeGreaterThan(0);
     expect(all.people.length).toBeLessThanOrEqual(8);
     for (const p of all.people) expect(Object.keys(p).sort()).toEqual(["displayName", "id"]);
     const text = JSON.stringify(all);
     expect(text).not.toMatch(/@example\.com|"U[A-Z0-9]{6}"|title|avatar/i);
     const scoped = await addCode({ scope: "people", personIds: [person(NOA).id] });
-    const none = await (await pick(scoped.token, { q: person(MAYA).displayName.slice(0, 3) })).json();
+    const none = await (await pick(scoped, { q: person(MAYA).displayName.slice(0, 3) })).json();
     expect(none.people.map((p: { id: string }) => p.id)).not.toContain(person(MAYA).id);
-    const noa = await (await pick(scoped.token, { q: person(NOA).displayName.slice(0, 3) })).json();
+    const noa = await (await pick(scoped, { q: person(NOA).displayName.slice(0, 3) })).json();
     expect(noa.people).toEqual([{ id: person(NOA).id, displayName: person(NOA).realName ?? person(NOA).displayName }]);
   });
 
   it("refuses: another origin or none (403), an unknown or switched-off token (404), a big body, junk", async () => {
     const code = await addCode();
-    expect((await pick(code.token, { q: "ma" }, browser("203.0.113.5", "https://evil.example"))).status).toBe(403);
-    expect((await pick(code.token, { q: "ma" }, browser("203.0.113.5", null))).status).toBe(403);
+    expect((await pick(code, { q: "ma" }, browser("203.0.113.5", "https://evil.example"))).status).toBe(403);
+    expect((await pick(code, { q: "ma" }, browser("203.0.113.5", null))).status).toBe(403);
     expect((await pick(newQrToken(), { q: "ma" })).status).toBe(404);
     await ctx.store.setQrCodeActive(code.id, false);
-    expect((await pick(code.token, { q: "ma" })).status).toBe(404);
+    expect((await pick(code, { q: "ma" })).status).toBe(404);
     await ctx.store.setQrCodeActive(code.id, true);
-    expect((await pick(code.token, JSON.stringify({ q: "ma", pad: "x".repeat(2000) }))).status).toBe(400);
-    expect((await pick(code.token, "not json")).status).toBe(400);
+    expect((await pick(code, JSON.stringify({ q: "ma", pad: "x".repeat(2000) }))).status).toBe(400);
+    expect((await pick(code, "not json")).status).toBe(403);
+  });
+
+  it("needs the page's form token (not another code's); refused searches count nowhere; a client at its limit doesn't use up the code's day", async () => {
+    const code = await addCode();
+    const other = await addCode();
+    expect((await pick(code, { q: "ma", formToken: "" })).status).toBe(403);
+    expect((await pick(code, { q: "ma", formToken: formToken(other, 0) })).status).toBe(403);
+    expect((await pick(code, { q: "a a" })).status).toBe(400);
+    expect(ctx.store.qrRateEvents).toEqual([]);
+    for (let i = 0; i < QR_LIMITS.lookupsPerClient.limit + 5; i++) await pick(code, { q: "ma" });
+    expect(ctx.store.qrRateEvents.filter((e) => e.bucket === `code:${code.id}`)).toHaveLength(QR_LIMITS.lookupsPerClient.limit);
+  });
+
+  it("an IPv6 client is its /64: other addresses in it share the limit, another /64 doesn't", async () => {
+    const code = await addCode();
+    for (let i = 0; i < QR_LIMITS.lookupsPerClient.limit; i++) expect((await pick(code, { q: "ma" }, browser(`2001:db8:abcd:12::${(i + 1).toString(16)}`))).status).toBe(200);
+    expect((await pick(code, { q: "ma" }, browser("2001:db8:abcd:12:ffff:1:2:3"))).status).toBe(429);
+    expect((await pick(code, { q: "ma" }, browser("2001:db8:abcd:13::1"))).status).toBe(200);
   });
 
   it("internal codes: signed-in teammates only, never themselves, with avatars", async () => {
     const code = await addCode({ mode: "internal", moderated: false });
-    expect((await pick(code.token, { q: "no" })).status).toBe(401);
+    expect((await pick(code, { q: "no" })).status).toBe(401);
     ctx.user = as(NOA);
     const noa = person(NOA);
-    const body = await (await pick(code.token, { q: noa.displayName.slice(0, 3) })).json();
+    const body = await (await pick(code, { q: noa.displayName.slice(0, 3) })).json();
     expect(body.people.map((p: { id: string }) => p.id)).not.toContain(noa.id);
-    const maya = await (await pick(code.token, { q: person(MAYA).displayName.slice(0, 3) })).json();
+    const maya = await (await pick(code, { q: person(MAYA).displayName.slice(0, 3) })).json();
     expect(Object.keys(maya.people[0]).sort()).toEqual(["avatarUrl", "displayName", "id"]);
   });
 
   it("is rate-limited: 30 lookups in 10 minutes per client per code, then 429; another client still works; the code's daily cap", async () => {
     const code = await addCode();
-    for (let i = 0; i < QR_LIMITS.lookupsPerClient.limit; i++) expect((await pick(code.token, { q: "ma" })).status).toBe(200);
-    expect((await pick(code.token, { q: "ma" })).status).toBe(429);
-    expect((await pick(code.token, { q: "ma" }, browser("198.51.100.7"))).status).toBe(200);
+    for (let i = 0; i < QR_LIMITS.lookupsPerClient.limit; i++) expect((await pick(code, { q: "ma" })).status).toBe(200);
+    expect((await pick(code, { q: "ma" })).status).toBe(429);
+    expect((await pick(code, { q: "ma" }, browser("198.51.100.7"))).status).toBe(200);
     const other = await addCode();
     for (let i = 0; i < QR_LIMITS.lookupsPerCode.limit; i++) ctx.store.qrRateEvents.push({ bucket: `code:${other.id}`, kind: "lookup", at: new Date() });
-    expect((await pick(other.token, { q: "ma" }, browser("192.0.2.44"))).status).toBe(429);
+    expect((await pick(other, { q: "ma" }, browser("192.0.2.44"))).status).toBe(429);
   });
 });
 
@@ -243,15 +265,41 @@ describe("the visitor form", () => {
 
   it("the honeypot: a bot is thanked and nothing is saved or sent", async () => {
     const code = await addCode();
-    expect(await submit(code, visitorForm(code, { website: "https://spam.example" }))).toEqual({ ok: true, message: "Thanks! Your note will be shared after a quick review." });
+    expect(await submit(code, visitorForm(code, { [HONEYPOT_FIELD]: "https://spam.example" }))).toEqual({ ok: true, message: "Thanks! Your note will be shared after a quick review." });
     expect(await ctx.store.listQrRecognitions()).toEqual([]);
     expect(ctx.deferred).toEqual([]);
+  });
+
+  it("only checked sends use the code's budget: a bad or too-fast token, the honeypot, a field error, a spam-blocked client and a failed Turnstile count nothing for the code", async () => {
+    const code = await addCode();
+    const codeEvents = () => ctx.store.qrRateEvents.filter((e) => e.bucket === `code:${code.id}`).length;
+    await submit(code, visitorForm(code, { formToken: "" }));
+    await submit(code, visitorForm(code, { formToken: formToken(code, 1) }));
+    await submit(code, visitorForm(code, { [HONEYPOT_FIELD]: "x" }));
+    expect(await submit(code, visitorForm(code, { name: "Dana www.spam.example" }))).toEqual({ ok: false, field: "name", message: "Leave links out of your name." });
+    expect(ctx.store.qrRateEvents).toEqual([]);
+    // Marked spam: refused before anything is counted.
+    expect((await submit(code, visitorForm(code)))?.ok).toBe(true);
+    const [note] = await ctx.store.listQrRecognitions();
+    await ctx.store.moderateQr({ recognitionId: note!.id, adminPersonId: person(OMAR).id, decision: "spam", note: null, actor: OMAR, timeZone: "Asia/Hebron" });
+    const before = ctx.store.qrRateEvents.length;
+    for (let i = 0; i < 10; i++) expect((await submit(code, visitorForm(code)))?.ok).toBe(false);
+    expect(ctx.store.qrRateEvents.length).toBe(before);
+    // A failed Turnstile counts for that client, not for the code.
+    vi.stubEnv("KUDOS_TURNSTILE_SITE_KEY", "site-key");
+    vi.stubEnv("KUDOS_TURNSTILE_SECRET_KEY", "secret-key");
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ success: false })));
+    ctx.headers = browser("198.51.100.7");
+    const codeBefore = codeEvents();
+    expect((await submit(code, visitorForm(code, { "cf-turnstile-response": "bad" })))?.ok).toBe(false);
+    expect(codeEvents()).toBe(codeBefore);
+    expect(ctx.store.qrRateEvents.length).toBe(before + 1);
   });
 
   it("the form token: too fast (under 3 seconds), expired (over 2 hours), another code's, forged", async () => {
     const code = await addCode();
     const other = await addCode();
-    expect(await submit(code, visitorForm(code, { formToken: formToken(code, 1) }))).toEqual({ ok: false, message: "Sorry, we couldn't send that right now. Please try again later." });
+    expect(await submit(code, visitorForm(code, { formToken: formToken(code, 1) }))).toEqual({ ok: false, message: "That was quick! Wait a few seconds, then send it again." });
     expect(await submit(code, visitorForm(code, { formToken: formToken(code, 2 * 60 * 60 + 5) }))).toEqual({ ok: false, message: "This form expired. Reload the page and try again." });
     expect((await submit(code, visitorForm(code, { formToken: formToken(other) })))?.ok).toBe(false);
     expect((await submit(code, visitorForm(code, { formToken: issueFormToken({ key: "someone-elses-key-123", codeId: code.id, now: new Date(Date.now() - 10_000) }) })))?.ok).toBe(false);
@@ -334,7 +382,7 @@ describe("the visitor form", () => {
 describe("the teammate form (internal codes)", () => {
   const teammateForm = (code: QrCode, over: Record<string, string | string[]> = {}) => {
     const fd = new FormData();
-    const fields: Record<string, string | string[]> = { formToken: formToken(code), recipientIds: [person(MAYA).id], message: "Thanks for <!here> covering my shift", website: "", ...over };
+    const fields: Record<string, string | string[]> = { formToken: formToken(code), recipientIds: [person(MAYA).id], message: "Thanks for <!here> covering my shift", [HONEYPOT_FIELD]: "", ...over };
     for (const [k, v] of Object.entries(fields)) for (const one of Array.isArray(v) ? v : [v]) fd.append(k, one);
     return fd;
   };
@@ -361,6 +409,29 @@ describe("the teammate form (internal codes)", () => {
     await runDeferred();
     expect(ctx.slack.posted.map((p) => p.channel)).toEqual(["C0KUDOS", person(MAYA).slackUserId]);
     expect(JSON.stringify(ctx.slack.posted)).not.toContain("<!here>");
+  });
+
+  it("teammates are counted one by one, not by their shared office address; a spam mark blocks only that teammate", async () => {
+    const code = await addCode({ mode: "internal", moderated: true });
+    ctx.user = as(NOA);
+    for (let i = 0; i < QR_LIMITS.submitsPerClient.limit; i++) expect((await submit(code, teammateForm(code)))?.ok).toBe(true);
+    expect((await submit(code, teammateForm(code)))?.ok).toBe(false);
+    ctx.user = as(OMAR);
+    expect((await submit(code, teammateForm(code)))?.ok).toBe(true);
+    const second = await addCode({ mode: "internal", moderated: true });
+    ctx.user = as(NOA);
+    expect((await submit(second, teammateForm(second)))?.ok).toBe(true);
+    const noaNote = (await ctx.store.listQrRecognitions()).find((r) => r.qrCodeId === second.id)!;
+    await ctx.store.moderateQr({ recognitionId: noaNote.id, adminPersonId: person(OMAR).id, decision: "spam", note: null, actor: OMAR, timeZone: "Asia/Hebron" });
+    expect((await submit(second, teammateForm(second)))?.ok).toBe(false);
+    ctx.user = as(OMAR);
+    expect((await submit(second, teammateForm(second)))?.ok).toBe(true);
+  });
+
+  it("a teammate's message that would be over 3,000 characters in Slack is refused with a reason", async () => {
+    const code = await addCode({ mode: "internal", moderated: false });
+    ctx.user = as(NOA);
+    expect(await submit(code, teammateForm(code, { message: "&".repeat(700) }))).toEqual({ ok: false, field: "message", message: "That message is too long once it's formatted for Slack. Please shorten it." });
   });
 
   it("moderated: waits for a moderator; the sender isn't one of the moderators DMed", async () => {

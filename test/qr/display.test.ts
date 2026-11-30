@@ -95,7 +95,7 @@ describe("visitors' notes on Feedback and Home", () => {
 });
 
 describe("Analytics", () => {
-  it("counts QR recognitions by mode: kudos from teammates' codes, visitor notes shared, notes waiting", async () => {
+  it("counts QR recognitions by mode: kudos from teammates' codes, visitor notes shared, QR notes waiting", async () => {
     await note("approve", "One");
     await note("approve", "Two");
     await note(null, "Three");
@@ -104,6 +104,6 @@ describe("Analytics", () => {
     const page = await html(AnalyticsPage({ searchParams: Promise.resolve({}) }));
     expect(page).toContain('<p class="stat-label">QR kudos</p><p class="stat-value">1</p>');
     expect(page).toContain('<p class="stat-label">Visitor notes shared</p><p class="stat-value">2</p>');
-    expect(page).toContain('<p class="stat-label">Visitor notes waiting</p><p class="stat-value">1</p>');
+    expect(page).toContain('<p class="stat-label">QR notes waiting</p><p class="stat-value">1</p>');
   });
 });

@@ -114,7 +114,7 @@ describe("the QR inbox", () => {
     const moderatorDms = ctx.env.slack.posted.length;
     expect(moderatorDms).toBe(2); // Cara (admin) and the owner
     expect(channelPosts()).toEqual([]);
-    expect(await moderateQrAction(null, form({ id: note.id, decision: "approve", note: "Lovely" }))).toEqual({ ok: true, message: "Approved. It's shared in the kudos channel and they'll get a DM." });
+    expect(await moderateQrAction(null, form({ id: note.id, decision: "approve", note: "Lovely" }))).toEqual({ ok: true, message: "Approved. It's being posted in the kudos channel, and they'll get a DM." });
     expect(channelPosts()).toEqual([]); // only after the response
     await runDeferred();
     const [card] = channelPosts();
@@ -154,7 +154,7 @@ describe("the QR inbox", () => {
     if (sent.kind !== "recognition") throw new Error("expected a note");
     expect(await moderateQrAction(null, form({ id: sent.recognition.id, decision: "approve" }))).toEqual({ ok: false, message: "You can't moderate your own note. Another admin will." });
     ctx.user = as(ADMIN_EMAILS[0]!);
-    expect(await moderateQrAction(null, form({ id: sent.recognition.id, decision: "approve" }))).toEqual({ ok: true, message: "Approved. It's sent as a kudos from them, posted in the kudos channel." });
+    expect(await moderateQrAction(null, form({ id: sent.recognition.id, decision: "approve" }))).toEqual({ ok: true, message: "Approved. It's sent as a kudos from them and posted in the kudos channel." });
     await runDeferred();
     const kudos = ctx.env.store.kudos.filter((k) => k.source === "qr");
     expect(kudos).toHaveLength(1);
@@ -162,6 +162,46 @@ describe("the QR inbox", () => {
     expect(channelPosts()).toHaveLength(1);
     expect(JSON.stringify(channelPosts()[0]!.blocks)).not.toContain("<!here>");
     expect(ctx.env.slack.posted.some((p) => p.channel === "U0ALICE")).toBe(true);
+  });
+});
+
+describe("when the channel post fails", () => {
+  it("the moderators' DM doesn't say shared; the daily run posts the card once (no second DMs) and redraws the DM; the inbox says it isn't posted yet", async () => {
+    const code = await addCode();
+    const note = await visitorNote(code);
+    const { notifyQrModerators } = await import("@/lib/qr/moderation");
+    await notifyQrModerators(ctx.env.deps, note);
+    const post = ctx.env.slack.postMessage.bind(ctx.env.slack);
+    const spy = vi.spyOn(ctx.env.slack, "postMessage").mockImplementation(async (m) => {
+      if (m.channel === KUDOS_CHANNEL) throw new Error("channel_not_found");
+      return post(m);
+    });
+    await moderateQrAction(null, form({ id: note.id, decision: "approve" }));
+    await runDeferred();
+    expect(channelPosts()).toEqual([]);
+    expect(ctx.env.slack.posted.filter((p) => p.channel === "U0ALICE")).toHaveLength(1);
+    const last = ctx.env.slack.updatedMessages.at(-1)!;
+    expect(JSON.stringify(last.blocks)).toContain("Approved");
+    expect(JSON.stringify(last.blocks)).not.toContain("Shared in the kudos channel");
+    expect(await html(InboxPage({ searchParams: Promise.resolve({ status: "approved" }) }))).toContain("Not posted in Slack yet");
+    spy.mockRestore();
+    const { runQrRecognition } = await import("@/lib/qr/cron");
+    const later = new Date(Date.now() + 15 * 60_000);
+    const run = await runQrRecognition(ctx.env.deps, { now: later, timeZone: "Asia/Hebron" });
+    expect(run.reposted).toBe(1);
+    expect(channelPosts()).toHaveLength(1);
+    expect(ctx.env.slack.posted.filter((p) => p.channel === "U0ALICE")).toHaveLength(1);
+    expect(JSON.stringify(ctx.env.slack.updatedMessages.at(-1)!.blocks)).toContain("Shared in the kudos channel");
+    expect((await runQrRecognition(ctx.env.deps, { now: later, timeZone: "Asia/Hebron", force: true })).reposted).toBe(0);
+    expect(channelPosts()).toHaveLength(1);
+  });
+
+  it("approval is refused when someone on the note has left the team", async () => {
+    const code = await addCode();
+    const note = await visitorNote(code);
+    ctx.env.store.people.find((p) => p.id === pid("U0ALICE"))!.isActive = false;
+    expect(await moderateQrAction(null, form({ id: note.id, decision: "approve" }))).toEqual({ ok: false, message: "Someone on this note has left the team, so it can't be approved. Reject it instead." });
+    expect((await moderateQrAction(null, form({ id: note.id, decision: "reject" })))?.ok).toBe(true);
   });
 });
 

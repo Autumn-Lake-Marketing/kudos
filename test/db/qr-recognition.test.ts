@@ -355,6 +355,15 @@ describe("QR recognition in Postgres (PGlite)", () => {
       await expect(submit(code, { key: k, mode: "internal", giverId: CARA })).rejects.toThrow(/out of date/);
     });
 
+    it("refuses links in a visitor's name or organization, and a teammate's note too long for Slack once escaped", async () => {
+      const code = await saveCode();
+      await expect(submit(code, { name: "Dana www.spam.example" })).rejects.toThrow(/Leave links out of your name/);
+      await expect(submit(code, { org: "https://spam.example" })).rejects.toThrow(/Leave links out of the organization/);
+      const internal = await saveCode({ mode: "internal", moderated: true });
+      await expect(submit(internal, { mode: "internal", giverId: BOB, message: "&".repeat(601) })).rejects.toThrow(/too long once it's formatted for Slack/);
+      expect((await submit(internal, { mode: "internal", giverId: BOB, message: "&".repeat(600) })).created).toBe(true);
+    });
+
     it("a moderated internal code queues the teammate's note under their name", async () => {
       const code = await saveCode({ mode: "internal", moderated: true });
       const done = await submit(code, { mode: "internal", giverId: ALICE, recipientIds: [BOB], name: "Forged", org: "Forged", email: "forged@example.com" });
@@ -391,6 +400,18 @@ describe("QR recognition in Postgres (PGlite)", () => {
       expect(await su<{ n: number }>("select count(*)::int as n from public.kudos where source = 'qr'")).toEqual([{ n: 1 }]);
       expect(await su("select * from public.points_ledger")).toEqual([]);
       await su("delete from public.people_giving_settings where person_id = $1", [CARA]);
+    });
+
+    it("approval is refused when a recipient or the teammate who sent it has left; reject still works", async () => {
+      const code = await saveCode();
+      const visitor = (await submit(code, { recipientIds: [DAN] })).recognition!.id;
+      const internal = await saveCode({ mode: "internal", moderated: true });
+      const teammate = (await submit(internal, { mode: "internal", giverId: CARA, recipientIds: [ALICE] })).recognition!.id;
+      await su("update public.people set is_active = false where id in ($1, $2)", [DAN, CARA]);
+      await expect(moderate(visitor, HEAD, "approve")).rejects.toThrow(/has left the team/);
+      await expect(moderate(teammate, HEAD, "approve")).rejects.toThrow(/has left the team/);
+      expect((await moderate(visitor, HEAD, "reject")).acted).toBe(true);
+      await su("update public.people set is_active = true where id in ($1, $2)", [DAN, CARA]);
     });
 
     it("spam blocks that client on that code for 24 hours (not other clients, not other codes); reject doesn't", async () => {

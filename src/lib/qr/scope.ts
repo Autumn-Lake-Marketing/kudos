@@ -43,12 +43,18 @@ export function foldName(text: string): string {
     .trim();
 }
 
-/** The typed query, cleaned; null when it's too short (fewer than 2 letters or digits) or too long. */
+export const MAX_QUERY_WORDS = 4;
+
+/**
+ * The typed query, cleaned; null when no word in it has 2 letters or digits ("a a" would match
+ * everyone with a word starting with "a"), it has more than 4 words, or it's too long.
+ */
 export function pickerQuery(raw: unknown): string | null {
   if (typeof raw !== "string" || raw.length > MAX_QUERY_LENGTH * 4) return null;
   const q = foldName(raw);
-  if ([...q.replace(/ /g, "")].length < MIN_QUERY_LENGTH || [...q].length > MAX_QUERY_LENGTH) return null;
-  return q;
+  const words = q.split(" ").filter(Boolean);
+  if (words.length === 0 || words.length > MAX_QUERY_WORDS || [...q].length > MAX_QUERY_LENGTH) return null;
+  return words.some((w) => [...w].length >= MIN_QUERY_LENGTH) ? q : null;
 }
 
 /**

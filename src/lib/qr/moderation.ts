@@ -113,8 +113,11 @@ export async function decideQr(store: KudosStore, input: { id: string; admin: Pe
   return { kind: "done", recognition: done.recognition, kudos: done.kudos };
 }
 
-/** Posts an approved visitor note in the kudos channel (once) and DMs each recipient. */
-export async function shareVisitorNote(deps: QrDeps, r: QrRecognition): Promise<string[]> {
+/**
+ * Posts an approved visitor note in the kudos channel (once) and DMs each recipient. `dms: false`
+ * (the daily run's retry of a failed post): the card only, so nobody is DMed twice.
+ */
+export async function shareVisitorNote(deps: QrDeps, r: QrRecognition, options: { dms?: boolean } = {}): Promise<string[]> {
   const errors: string[] = [];
   const [settings, recipients] = await Promise.all([deps.store.getSettings(), peopleOf(deps.store, r.recipientIds)]);
   let permalink: string | null = null;
@@ -134,7 +137,7 @@ export async function shareVisitorNote(deps: QrDeps, r: QrRecognition): Promise<
   } else {
     errors.push("no kudos channel set");
   }
-  for (const p of recipients) {
+  for (const p of options.dms === false ? [] : recipients) {
     if (!p.slackUserId) continue;
     try {
       await deps.slack.postMessage({ channel: p.slackUserId, ...visitorDm(r, permalink) });

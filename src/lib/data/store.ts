@@ -1039,6 +1039,8 @@ export interface KudosStore {
   takeQrRate(kind: RateKind, rules: readonly RateRule[]): Promise<string | null>;
   /** Deletes rate events older than 2 days. Returns how many. */
   pruneQrRateEvents(): Promise<number>;
+  /** Is this client blocked on this code (a note of theirs marked spam in the last 24 hours)? kudos_qr_submit() checks it again. */
+  qrClientBlocked(codeId: string, clientHash: string): Promise<boolean>;
   /** kudos_qr_submit(): throws PointsRuleError with the reason (shown to the sender, or a generic one). */
   submitQr(input: QrSubmission): Promise<QrSubmitResult>;
   /** Newest first (admins). */

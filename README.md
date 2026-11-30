@@ -273,7 +273,7 @@ emoji, the message (up to 1,000 characters, line breaks kept), the order and on/
 | Gift card catalog | Daily 04:00 | 06:00 / 07:00 | Syncs every US Tremendous gift card into Rewards (nothing while Tremendous is off; posts nothing) |
 | Surveys | Daily 06:00 | 08:00 / 09:00 | Opens due survey rounds and DMs a **Start survey** button, sends the one reminder the day before a round closes, closes rounds (nothing while surveys are off) |
 | Challenges | Daily 05:30 | 07:30 / 08:30 | Ends challenges whose last day has passed and takes the **Submit a claim** button off their post; posts an announcement that didn't go out; DMs the admins about claims nobody was told about (award budgets need nothing: they follow the calendar) |
-| QR codes | Daily 05:45 | 07:45 / 08:45 | Deletes the QR forms' rate limit counters older than 2 days; DMs the admins about QR notes nobody was told about (posts nothing in channels) |
+| QR codes | Daily 05:45 | 07:45 / 08:45 | Deletes the QR forms' rate limit counters older than 2 days; DMs the admins about QR notes nobody was told about; posts approved visitor notes whose kudos channel post failed (for a week, the card only) |
 
 Each job posts at most once per week or day, even if Vercel retries. Birthdays on Feb 29 are
 celebrated on Feb 28 in other years. Admins can turn either job off in Settings.
@@ -1468,19 +1468,26 @@ Approving posts a card in the kudos channel ("Dana from Acme recognized @Maya", 
 visitor) and DMs the people it's for; the note also shows on their **Feedback** page ("Notes from
 visitors") and in the **Home** feed. Reject and spam post nothing; spam also refuses that device on
 that code for 24 hours. A teammate's note from a moderated code becomes their kudos when approved;
-nobody approves their own. **Admin → Analytics** counts QR kudos, visitor notes shared and notes
+nobody approves their own, and a note can't be approved once someone on it has left the team. If
+the kudos channel post fails (Slack down, no channel set yet), the inbox says so and the daily job
+posts it later. **Admin → Analytics** counts QR kudos, visitor notes shared and notes
 waiting.
 
 ### Abuse protection
 
 The QR page is public, so everything it receives is treated as untrusted:
 
-- **Only names leave the server.** The name search answers at most 8 matches, only after 2 letters,
-  only people the code may recognize, as names (plus the Slack picture for signed-in teammates):
-  never emails, titles, Slack ids or the whole list.
-- **Rate limits** per device per code and per code (5 notes an hour and 30 searches in 10 minutes
-  per device; 100 notes and 2,000 searches a day per code), counted in the database. A device is
-  an HMAC of its IP address with `KUDOS_QR_HASH_KEY`; the IP itself is never stored.
+- **Only names leave the server.** The name search answers at most 8 matches, only once a typed word
+  has 2 letters, only people the code may recognize, as names (plus the Slack picture for signed-in
+  teammates): never emails, titles, Slack ids or the whole list. It only answers a page that was
+  loaded (the page's signed form token comes with each search).
+- **Rate limits** per device per code and per code (5 notes an hour, and 30 searches in 10 minutes
+  or 300 a day, per device; 100 notes and 2,000 searches a day per code), counted in the database.
+  A device is an HMAC of its IP address with `KUDOS_QR_HASH_KEY` (IPv6 by its /64, since one
+  connection owns a whole /64); the IP itself is never stored. On teammates' codes each signed-in
+  person is counted on their own, so a busy office network doesn't share one limit. The code's daily
+  budget is only counted for sends that passed the form token, the spam block and Turnstile, so
+  requests that never loaded the page can't use it up for everyone else.
 - **Bot checks:** a hidden field people never see, a signed form token (the form must be sent
   between 3 seconds and 2 hours after the page loaded, for that code; the same form twice makes one
   note) and **Cloudflare Turnstile** when both Turnstile keys are set (checked on the server).

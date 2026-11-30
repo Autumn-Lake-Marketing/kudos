@@ -2514,6 +2514,11 @@ export class MemoryStore implements KudosStore {
     return before - this.qrRateEvents.length;
   }
 
+  async qrClientBlocked(codeId: string, clientHash: string) {
+    const since = this.now().getTime() - SPAM_BLOCK_HOURS * 60 * 60_000;
+    return this.qrRecognitions.some((x) => x.qrCodeId === codeId && x.clientHash === clientHash && x.status === "spam" && x.moderatedAt !== null && x.moderatedAt.getTime() > since);
+  }
+
   async submitQr(input: QrSubmission): Promise<QrSubmitResult> {
     const outOfDate = "This form is out of date. Reload the page and try again";
     if (!/^[A-Za-z0-9_-]{16,100}$/.test(input.requestKey) || !/^[A-Za-z0-9_-]{16,128}$/.test(input.clientHash)) throw new PointsRuleError(outOfDate);
@@ -2556,6 +2561,7 @@ export class MemoryStore implements KudosStore {
       const giver = this.people.find((p) => p.id === giverId);
       if (!isCountedPerson(giver)) throw new PointsRuleError("Only teammates can recognize teammates here");
       if (recipients.includes(giverId)) throw new PointsRuleError("You can't recognize yourself. Pick a teammate instead");
+      if (charLength(slackSafe(message)) > 3000) throw new PointsRuleError("That message is too long once it's formatted for Slack. Please shorten it");
       if (!code.moderated) {
         const kudos = this.insertKudosNow({ giverId, recipientIds: recipients, templateId: null, message: slackSafe(message), source: "qr", contextPermalink: null, slackRequestKey: `qr:${input.requestKey}` });
         return { kind: "kudos", created: true, kudos: { ...kudos, recipientIds: [...kudos.recipientIds] } };
@@ -2567,6 +2573,8 @@ export class MemoryStore implements KudosStore {
       if (giverId) throw new PointsRuleError(outOfDate);
       if (charLength(name) < 1 || charLength(name) > 80) throw new PointsRuleError("Add your name (up to 80 characters)");
       if (org && charLength(org) > 80) throw new PointsRuleError("Keep the organization to 80 characters");
+      if (linkCount(name) > 0) throw new PointsRuleError("Leave links out of your name");
+      if (org && linkCount(org) > 0) throw new PointsRuleError("Leave links out of the organization");
       if (email && (email.length > 254 || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email))) throw new PointsRuleError("That email doesn't look right");
     }
     const row: QrRecognition & { requestKey: string } = {
@@ -2623,6 +2631,10 @@ export class MemoryStore implements KudosStore {
     if (!x) throw new PointsRuleError("That note doesn't exist");
     if (x.status !== "pending") return { acted: false, recognition: publicRecognition(x), kudos: null };
     if (x.giverId === admin.id) throw new PointsRuleError("You can't moderate your own note. Another admin will");
+    const left = (id: string) => !isCountedPerson(this.people.find((p) => p.id === id));
+    if (input.decision === "approve" && (x.recipientIds.some(left) || (x.giverId !== null && left(x.giverId)))) {
+      throw new PointsRuleError("Someone on this note has left the team, so it can't be approved. Reject it instead");
+    }
     let kudos: Kudos | null = null;
     if (input.decision === "approve" && x.mode === "internal") {
       const key = `qr:${x.requestKey}`;

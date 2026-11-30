@@ -7,8 +7,8 @@ import { describe, expect, it } from "vitest";
 import type { KudosGroup, Person, QrCode } from "@/lib/domain/types";
 import { brandOf, contrastRatio, contrastWarnings, DEFAULT_PRIMARY, normalizeHex, parseBrandForm, qrColors, QR_FALLBACK_DARK, textOn } from "@/lib/qr/brand";
 import { parseQrCodeForm } from "@/lib/qr/codes";
-import { checkFormToken, clientHash, clientIp, FORM_MAX_AGE_MS, issueFormToken } from "@/lib/qr/form-token";
-import { QR_LIMITS, rateRules } from "@/lib/qr/limits";
+import { checkFormToken, clientHash, clientIp, clientKey, FORM_MAX_AGE_MS, issueFormToken, personClientHash } from "@/lib/qr/form-token";
+import { clientRules, codeRules, QR_LIMITS } from "@/lib/qr/limits";
 import { checkLogo, isLogoPath, logoPath, MAX_LOGO_BYTES } from "@/lib/qr/logo";
 import { inScope, MAX_MATCHES, nameMatches, pickerQuery, scopeChips, searchPeople } from "@/lib/qr/scope";
 import { cleanLine, cleanMessage, linkCount, messageProblem, slackSafe, slackSafeName, visitorProblem, xmlEscape } from "@/lib/qr/text";
@@ -61,6 +61,10 @@ describe("text", () => {
     expect(messageProblem("")).toBe("Write a message");
     expect(messageProblem("x".repeat(1001))).toBe("Keep the message to 1,000 characters");
     expect(messageProblem("😀".repeat(1000))).toBeNull();
+    // A teammate's note is stored Slack-safe in a kudos (3,000 characters at most): & becomes &amp;.
+    expect(messageProblem("&".repeat(601), { kudos: true })).toBe("That message is too long once it's formatted for Slack. Please shorten it");
+    expect(messageProblem("&".repeat(601))).toBeNull();
+    expect(messageProblem("&".repeat(600), { kudos: true })).toBeNull();
   });
 
   it("escapes for Slack: no <!channel>, @here or <url|label> injection", () => {
@@ -85,6 +89,8 @@ describe("text", () => {
     expect(visitorProblem({ name: "Dana", org: "x".repeat(81), email: "" })?.field).toBe("org");
     expect(visitorProblem({ name: "Dana", org: "", email: "nope" })?.field).toBe("email");
     expect(visitorProblem({ name: "Dana", org: "", email: "dana@example.com" })).toBeNull();
+    expect(visitorProblem({ name: "Dana www.spam.example", org: "", email: "" })).toEqual({ field: "name", error: "Leave links out of your name" });
+    expect(visitorProblem({ name: "Dana", org: "https://spam.example", email: "" })).toEqual({ field: "org", error: "Leave links out of the organization" });
   });
 });
 
@@ -131,6 +137,26 @@ describe("form token and client hash", () => {
     expect(() => clientHash("1.2.3.4", "")).toThrow();
   });
 
+  it("a client is an IPv4 address, an IPv6 /64 (one subscriber's whole range), or a signed-in teammate", () => {
+    expect(clientKey("203.0.113.5")).toBe("203.0.113.5");
+    expect(clientKey("::ffff:203.0.113.5")).toBe("203.0.113.5");
+    expect(clientKey("2001:db8:abcd:12:1:2:3:4")).toBe("2001:db8:abcd:12::/64");
+    expect(clientKey("2001:DB8:ABCD:0012::99")).toBe("2001:db8:abcd:12::/64");
+    expect(clientKey("garbage")).toBe("unknown");
+    expect(clientHash("2001:db8:abcd:12::1", key)).toBe(clientHash("2001:db8:abcd:12:ffff:ffff:ffff:ffff", key));
+    expect(clientHash("2001:db8:abcd:13::1", key)).not.toBe(clientHash("2001:db8:abcd:12::1", key));
+    expect(clientHash("::ffff:203.0.113.5", key)).toBe(clientHash("203.0.113.5", key));
+    expect(personClientHash("p1", key)).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(personClientHash("p1", key)).not.toBe(personClientHash("p2", key));
+  });
+
+  it("the picker's check takes a fresh token (no minimum age), still signed, for this code, not expired", () => {
+    const token = issueFormToken({ key, codeId: "c1", now: t0 });
+    expect(checkFormToken(token, { key, codeId: "c1", now: t0, minAgeMs: 0 }).ok).toBe(true);
+    expect(checkFormToken(token, { key, codeId: "c2", now: t0, minAgeMs: 0 }).ok).toBe(false);
+    expect(checkFormToken(token, { key, codeId: "c1", now: at(FORM_MAX_AGE_MS + 1), minAgeMs: 0 })).toEqual({ ok: false, reason: "expired" });
+  });
+
   it("reads the client IP from the platform's headers", () => {
     expect(clientIp(new Headers({ "x-forwarded-for": "203.0.113.9, 10.0.0.1" }))).toBe("203.0.113.9");
     expect(clientIp(new Headers({ "x-real-ip": "2001:db8::1" }))).toBe("2001:db8::1");
@@ -140,15 +166,14 @@ describe("form token and client hash", () => {
 });
 
 describe("rate limit rules", () => {
-  it("submits: 5 an hour per client per code, 100 a day per code; lookups: 30 in 10 minutes, 2,000 a day", () => {
-    expect(rateRules("submit", "c1", "h1")).toEqual([
-      { bucket: "client:c1:h1", limit: 5, seconds: 3600 },
-      { bucket: "code:c1", limit: 100, seconds: 86400 },
-    ]);
-    expect(rateRules("lookup", "c1", "h1")).toEqual([
+  it("sends: 5 an hour per client per code, 100 a day per code; lookups: 30 in 10 minutes and 300 a day per client, 2,000 a day per code", () => {
+    expect(clientRules("submit", "c1", "h1")).toEqual([{ bucket: "client:c1:h1", limit: 5, seconds: 3600 }]);
+    expect(codeRules("submit", "c1")).toEqual([{ bucket: "code:c1", limit: 100, seconds: 86400 }]);
+    expect(clientRules("lookup", "c1", "h1")).toEqual([
       { bucket: "client:c1:h1", limit: QR_LIMITS.lookupsPerClient.limit, seconds: 600 },
-      { bucket: "code:c1", limit: 2000, seconds: 86400 },
+      { bucket: "client-day:c1:h1", limit: 300, seconds: 86400 },
     ]);
+    expect(codeRules("lookup", "c1")).toEqual([{ bucket: "code:c1", limit: 2000, seconds: 86400 }]);
   });
 });
 
@@ -170,6 +195,11 @@ describe("scope and the picker", () => {
     expect(pickerQuery("  ")).toBeNull();
     expect(pickerQuery(42)).toBeNull();
     expect(pickerQuery("Da")).toBe("da");
+    // One-letter words can't stand in for two letters ("a a" would match everyone with an "a" word).
+    expect(pickerQuery("a a")).toBeNull();
+    expect(pickerQuery("a b c")).toBeNull();
+    expect(pickerQuery("a ab")).toBe("a ab");
+    expect(pickerQuery("ab cd ef gh ij")).toBeNull();
     expect(nameMatches("da le", "Dana Lee")).toBe(true);
     expect(nameMatches("ana", "Dana Lee")).toBe(false);
     expect(nameMatches("dav", "José Dávila")).toBe(true);

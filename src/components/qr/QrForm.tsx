@@ -52,7 +52,7 @@ export function QrForm({
         const res = await fetch(`/api/qr/${encodeURIComponent(token)}/people`, {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ q }),
+          body: JSON.stringify({ q, formToken }),
           credentials: "same-origin",
           signal: controller.signal,
         });
@@ -64,7 +64,7 @@ export function QrForm({
       }
     }, 300);
     return () => controller.abort();
-  }, [query, token, chips]);
+  }, [query, token, chips, formToken]);
 
   // A Turnstile token works once: after a refused send the widget asks again.
   useEffect(() => {

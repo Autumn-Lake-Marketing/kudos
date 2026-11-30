@@ -11,7 +11,7 @@ import { charLength, MAX_QR_NOTE } from "@/lib/qr/text";
 import { isRedemptionAdmin } from "@/lib/redemptions/notify";
 
 const DONE_TEXT: Record<QrDecision, string> = {
-  approve: "Approved. It's shared in the kudos channel and they'll get a DM.",
+  approve: "Approved. It's being posted in the kudos channel, and they'll get a DM.",
   reject: "Rejected. Nothing was posted.",
   spam: "Marked as spam. Nothing was posted, and that device can't send notes on this code for 24 hours.",
 };
@@ -50,6 +50,10 @@ export async function moderateQrAction(_prev: ActionResult, formData: FormData):
     const who = outcome.moderator ? (outcome.moderator.realName ?? outcome.moderator.displayName) : outcome.recognition.moderatedBy;
     return { ok: false, message: alreadyDecidedText(outcome.recognition, who) };
   }
-  if (decision === "approve" && outcome.recognition.mode === "internal") return { ok: true, message: "Approved. It's sent as a kudos from them, posted in the kudos channel." };
+  if (decision === "approve") {
+    const channel = slack ? (await writer.getSettings()).kudosChannelId : null;
+    if (outcome.recognition.mode === "internal") return { ok: true, message: channel ? "Approved. It's sent as a kudos from them and posted in the kudos channel." : "Approved. It's sent as a kudos from them (Slack isn't set up, so nothing is posted there)." };
+    return { ok: true, message: channel ? DONE_TEXT.approve : "Approved. It shows on their Feedback page; nothing is posted in Slack until a kudos channel is set." };
+  }
   return { ok: true, message: DONE_TEXT[decision] };
 }
