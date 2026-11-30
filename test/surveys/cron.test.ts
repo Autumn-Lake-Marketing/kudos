@@ -153,7 +153,7 @@ describe("custom surveys", () => {
     expect(store.surveyRounds[0]!.remindedAt).toBeNull();
   });
 
-  it("an invite DM that finally goes out on reminder day isn't followed by a reminder in the same run; the next run reminds them", async () => {
+  it("an invite DM that finally goes out on reminder day isn't followed by a reminder in that same run (others are reminded)", async () => {
     await live({ closeAfterDays: 3 });
     slack.failPostsTo.add("U0BEN");
     await daily();
@@ -161,7 +161,8 @@ describe("custom surveys", () => {
     now = new Date(now.getTime() + 36 * 3600_000);
     const run = await daily();
     expect(run).toMatchObject({ dms: 1 });
-    // Ann (DMed on day 1) is reminded; Ben's invite just went out, so no reminder for him yet.
+    // Ann (DMed on day 1) is reminded; Ben's invite just went out, so he isn't reminded in this run
+    // (Ann was reached, so the round's one reminder is used; the only-person case is the next test).
     expect(dmsTo("U0BEN").map((m) => m.text)).toEqual(["A short survey for you: Office check"]);
     expect(dmsTo("U0ANN").map((m) => m.text)).toEqual(["A short survey for you: Office check", "Reminder: Office check closes soon"]);
   });
