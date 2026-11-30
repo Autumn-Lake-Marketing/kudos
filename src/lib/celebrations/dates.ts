@@ -5,13 +5,18 @@ const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
 export type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
 
-/** Birthday as MM-DD (or YYYY-MM-DD; the year is ignored, we only keep month and day). */
+/** The refusal for a birthday with a year: we keep a month and a day, never a birth year (so never an age). */
+export const BIRTH_YEAR_REFUSED = "has a year. Birthdays are a month and a day only (MM-DD, e.g. 03-14); Kudos never keeps a birth year.";
+
+/**
+ * Birthday as MM-DD. A full date with a year (YYYY-MM-DD, or anything else with four digits) is
+ * refused: Kudos keeps a month and a day only, never a birth year or an age.
+ */
 export function parseBirthday(text: string): Parsed<{ month: number; day: number }> {
   const t = text.trim();
-  const full = parseIsoDate(t);
-  if (full) return { ok: true, value: { month: full.month, day: full.day } };
+  if (parseIsoDate(t) || /\d{4}/.test(t)) return { ok: false, error: `Birthday "${t}" ${BIRTH_YEAR_REFUSED}` };
   const m = /^(?:--)?(\d{1,2})-(\d{1,2})$/.exec(t);
-  if (!m) return { ok: false, error: `Birthday "${t}" should look like MM-DD (e.g. 03-14) or YYYY-MM-DD.` };
+  if (!m) return { ok: false, error: `Birthday "${t}" should look like MM-DD (e.g. 03-14).` };
   const month = Number(m[1]);
   const day = Number(m[2]);
   if (month < 1 || month > 12 || day < 1 || day > (DAYS_IN_MONTH[month - 1] ?? 0)) {

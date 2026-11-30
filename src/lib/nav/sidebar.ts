@@ -1,6 +1,6 @@
 /**
  * The left sidebar's items (pure; Header renders them and the tests check them). Members get
- * Home, Rewards (while points are on) and Feedback. Admins also get the Admin section, grouped;
+ * Home, Rewards (while points are on), Feedback, Challenges and Celebrations. Admins also get the Admin section, grouped;
  * items marked superOnly are left out for regular admins (and the pages and actions refuse them
  * on the server anyway). Members never get the Admin section.
  */
@@ -31,6 +31,8 @@ export function memberNav(points: Pick<PointsConfig, "pointsEnabled"> | null): N
     // The points leaderboard is linked from Feedback; giving an award from Home and Feedback.
     { href: "/feedback", label: "Feedback", also: ["/leaderboard", "/awards"] },
     { href: "/challenges", label: "Challenges" },
+    // Their own birthday and "post my birthday / work anniversary" switches.
+    { href: "/me/celebrations", label: "Celebrations" },
   ];
 }
 

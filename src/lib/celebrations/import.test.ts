@@ -72,6 +72,14 @@ describe("CSV import of birthdays and anniversaries", () => {
     expect(await store.listCelebrations()).toHaveLength(3);
   });
 
+  it("refuses a YYYY-MM-DD birthday with a clear row error (no birth years)", () => {
+    const plan = planCelebrationImport("email,birthday,work_start_date\nmaya.cohen@example.com,1990-03-14,2017-04-02\nnoa.shapiro@example.com,02-29,", people);
+    expect(plan.rowsOk).toBe(1);
+    expect(plan.errors).toEqual([{ line: 2, message: expect.stringContaining('Birthday "1990-03-14" has a year'), raw: "maya.cohen@example.com,1990-03-14,2017-04-02" }]);
+    expect(plan.errors[0]!.message).toContain("Row not imported.");
+    expect(plan.updates).toEqual([{ personId: "noa", kind: "birthday", month: 2, day: 29, year: null }]);
+  });
+
   it("matches by slack_user_id too", () => {
     const plan = planCelebrationImport("slack_user_id,birthday\nU0DAN,07-02", people);
     expect(plan.errors).toEqual([]);

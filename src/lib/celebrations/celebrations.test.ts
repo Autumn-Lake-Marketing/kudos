@@ -140,7 +140,9 @@ describe("daily celebrations job", () => {
 describe("admin date entry", () => {
   it("parses and validates dates", () => {
     expect(parseBirthday("02-29")).toEqual({ ok: true, value: { month: 2, day: 29 } });
-    expect(parseBirthday("1990-03-14")).toEqual({ ok: true, value: { month: 3, day: 14 } });
+    // A birth year is refused (month and day only, never an age).
+    expect(parseBirthday("1990-03-14")).toEqual({ ok: false, error: expect.stringContaining("Kudos never keeps a birth year") });
+    expect(parseBirthday("03-14-1990").ok).toBe(false);
     expect(parseBirthday("02-30").ok).toBe(false);
     expect(parseBirthday("13-01").ok).toBe(false);
     expect(parseBirthday("March 3").ok).toBe(false);
@@ -155,6 +157,12 @@ describe("admin date entry", () => {
     expect(await store.listCelebrations()).toEqual([bday("ann", 2, 29), anniv("ann", 2020, 1, 15)]);
     await savePersonDates(store, "ann", { birthday: "", workStartDate: "2021-01-15" });
     expect(await store.listCelebrations()).toEqual([anniv("ann", 2021, 1, 15)]);
+  });
+
+  it("refuses a birthday with a year and saves nothing", async () => {
+    const store = new MemoryStore({ people: [person("ann")], celebrations: [bday("ann", 1, 1)] });
+    expect(await savePersonDates(store, "ann", { birthday: "1990-03-14", workStartDate: "2020-01-15" })).toEqual({ ok: false, error: expect.stringContaining("never keeps a birth year") });
+    expect(await store.listCelebrations()).toEqual([bday("ann", 1, 1)]);
   });
 
   it("saves nothing if a field is invalid", async () => {

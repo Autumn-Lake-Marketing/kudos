@@ -1,5 +1,5 @@
-import { giveAllModal, publishHome, submitGiveAll } from "./home";
-import { GIVE_ALL_ACTION_ID, GIVE_ALL_CALLBACK_ID, HOME_HELP_ACTION_ID, HOME_LINK_ACTION_ID } from "./ids";
+import { giveAllModal, publishHome, submitGiveAll, toggleCelebrationPost } from "./home";
+import { CELEBRATION_ANNIVERSARY_ACTION_ID, CELEBRATION_BIRTHDAY_ACTION_ID, GIVE_ALL_ACTION_ID, GIVE_ALL_CALLBACK_ID, HOME_HELP_ACTION_ID, HOME_LINK_ACTION_ID } from "./ids";
 import { isKudosAdminPerson } from "@/lib/kudos/give";
 import { usableTypes } from "@/lib/kudos/types";
 import { GIVE_KUDOS_ACTION_ID } from "./ids";
@@ -534,6 +534,16 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
       return ack();
     }
     if (actionId.startsWith(HOME_LINK_ACTION_ID)) return ack();
+    // The Celebrations switches: acked now, saved for whoever clicked and the home redrawn after.
+    if (actionId === CELEBRATION_BIRTHDAY_ACTION_ID || actionId === CELEBRATION_ANNIVERSARY_ACTION_ID) {
+      const value = payload.actions?.[0]?.value;
+      deps.defer(() =>
+        toggleCelebrationPost(deps, userId, actionId, value).catch((error: unknown) => {
+          console.error("celebration switch failed", error instanceof Error ? error.name : typeof error);
+        }),
+      );
+      return ack();
+    }
     // "Give an award" (shown to givers and admins; who may give is checked again on submit).
     if (actionId === GIVE_AWARD_ACTION_ID) {
       await openAwardModal(deps, { slackUserId: userId, triggerId: payload.trigger_id ?? "" });
