@@ -180,7 +180,7 @@ describe("saving", () => {
   });
 
   it("members, signed-out people and lookalikes can't save, launch, close or archive", async () => {
-    for (const user of [as(NOA), null, as("daniel.levi@example.co")]) {
+    for (const user of [as(NOA), null, as("daniel.levi@admin.example.com")]) {
       ctx.user = user;
       await expect(actions.saveSurveyAction(null, pulseForm())).rejects.toThrow();
       await expect(actions.launchSurveyAction(null, form({ id: "x" }))).rejects.toThrow();
