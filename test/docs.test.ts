@@ -86,6 +86,11 @@ describe("vercel.json crons", () => {
     expect(config.git?.deploymentEnabled?.["feat/kudos-tremendous-catalog"]).toBe(false);
   });
 
+  it("the surveys branch never deploys on its own either (its migration is applied by hand first)", () => {
+    const config = JSON.parse(read("vercel.json")) as { git?: { deploymentEnabled?: Record<string, boolean> } };
+    expect(config.git?.deploymentEnabled?.["feat/kudos-surveys"]).toBe(false);
+  });
+
   it("the gift photos build is documented for staging: no migrations, the import, the licensing note, screenshots", () => {
     const readme = read("README.md");
     expect(readme).toContain("## Gift photos, product pages and Rewards sort");
