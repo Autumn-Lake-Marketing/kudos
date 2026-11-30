@@ -3297,3 +3297,24 @@ th {
   cursor: pointer;
   margin-top: 0.35rem;
 }
+
+/* Spot awards: the list of awards given. */
+.award-history {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.award-history > li {
+  padding: 0.65rem 0;
+  border-top: 1px solid var(--hairline);
+}
+
+.award-history > li:first-child {
+  border-top: 0;
+}
+
+.award-history p {
+  margin: 0.2rem 0 0;
+  white-space: pre-wrap;
+}

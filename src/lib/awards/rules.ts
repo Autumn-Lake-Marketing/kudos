@@ -151,6 +151,45 @@ export function awardMessageProblem(message: string): string | null {
   return null;
 }
 
+export interface PeriodCount {
+  /** The period's first moment (null: a manual budget before any reset). */
+  start: Date | null;
+  /** When the next one starts (null: the current manual period). */
+  end: Date | null;
+  given: number;
+}
+
+/**
+ * Grants per budget period, newest period first (the current one first, even with none given),
+ * for the award's budget view. Periods follow the award's period setting now.
+ */
+export function grantsByPeriod(
+  grants: readonly { createdAt: Date }[],
+  award: Pick<Award, "period" | "budgetResetAt">,
+  timeZone: string,
+  now: Date,
+  limit = 6,
+): PeriodCount[] {
+  if (award.period === "manual") {
+    const reset = award.budgetResetAt;
+    const current = grants.filter((g) => !reset || g.createdAt >= reset).length;
+    const out: PeriodCount[] = [{ start: reset, end: null, given: current }];
+    if (reset) out.push({ start: null, end: reset, given: grants.length - current });
+    return out;
+  }
+  const counts = new Map<number, PeriodCount>();
+  const current = awardWindow(now, timeZone, award.period);
+  counts.set(current.start!.getTime(), { start: current.start, end: current.end, given: 0 });
+  for (const g of grants) {
+    const w = awardWindow(g.createdAt, timeZone, award.period);
+    const k = w.start!.getTime();
+    const row = counts.get(k) ?? { start: w.start, end: w.end, given: 0 };
+    row.given += 1;
+    counts.set(k, row);
+  }
+  return [...counts.values()].sort((a, b) => b.start!.getTime() - a.start!.getTime()).slice(0, limit);
+}
+
 /** Points words for an award, or null with points off or none (no points lines anywhere then). */
 export function awardPointsLine(points: number, pointsEnabled: boolean): string | null {
   if (!pointsEnabled || points <= 0) return null;
