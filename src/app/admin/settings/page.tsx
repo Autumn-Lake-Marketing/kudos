@@ -12,7 +12,8 @@ import { TremendousGiftCardProvider } from "@/lib/fulfillment/tremendous/provide
 import { ALLOWANCE_PERIODS, PERIOD_LABELS } from "@/lib/points/giving";
 import { formatUsd, monthWindow, spendEstimate } from "@/lib/points/math";
 import type { SlackChannel } from "@/lib/slack/client";
-import { saveSettingsAction } from "../actions";
+import { saveSettingsAction, saveSurveySettingsAction } from "../actions";
+import { MAX_MIN_RESPONSES, MIN_RESPONSES_FLOOR } from "@/lib/surveys/rules";
 import { resetAllowancesAction, savePointsSettingsAction } from "../points-actions";
 
 export const dynamic = "force-dynamic";
@@ -100,6 +101,22 @@ export default async function SettingsPage() {
             <input type="checkbox" name="celebrationsEnabled" defaultChecked={settings.celebrationsEnabled} /> Post birthdays and
             work anniversaries (every morning)
           </label>
+        </ActionForm>
+      </section>
+      <section className="card" id="surveys">
+        <h2>Surveys</h2>
+        <ActionForm action={saveSurveySettingsAction} submitLabel="Save survey settings" className="settings-form">
+          <label className="check">
+            <input type="checkbox" name="surveysEnabled" defaultChecked={settings.surveysEnabled} /> Surveys are on
+          </label>
+          <p className="muted small">Off: nothing is sent, nobody can answer, and Slack and the Feedback page don&apos;t mention surveys. Admin → Surveys keeps everything.</p>
+          <label className="field">
+            <span>Anonymous results show once a round closes with at least this many answers</span>
+            <input name="surveyMinResponses" type="number" inputMode="numeric" min={MIN_RESPONSES_FLOOR} max={MAX_MIN_RESPONSES} required defaultValue={settings.surveyMinResponses} />
+          </label>
+          <p className="muted small">Never fewer than {MIN_RESPONSES_FLOOR}, so nobody&apos;s answers can be picked out. Attributed surveys always show.</p>
+          <ChannelField name="surveysChannelId" label="Post survey announcements in" value={settings.surveysChannelId} channels={channels} optionalLabel="The kudos channel" />
+          <p className="muted small">Only for surveys set to also post in a channel. Everyone it&apos;s for gets a DM either way.</p>
         </ActionForm>
       </section>
       {canChangeLimits ? (

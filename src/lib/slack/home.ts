@@ -22,7 +22,9 @@ import { formatCalendarDate } from "@/lib/time/zoned";
 import { clip, plainText, slackJson } from "./blockkit";
 import type { Block } from "./client";
 import type { SlackHandlerDeps } from "./handlers";
-import { GIVE_ALL_ACTION_ID, GIVE_ALL_CALLBACK_ID, GIVE_KUDOS_ACTION_ID, HELP_COMMAND, HOME_HELP_ACTION_ID, HOME_LINK_ACTION_ID } from "./ids";
+import { GIVE_ALL_ACTION_ID, GIVE_ALL_CALLBACK_ID, GIVE_KUDOS_ACTION_ID, HELP_COMMAND, HOME_HELP_ACTION_ID, HOME_LINK_ACTION_ID, SURVEY_START_ACTION_ID } from "./ids";
+import { memberSurveys } from "@/lib/surveys/member";
+import { zonedDate as zonedDay } from "@/lib/time/zoned";
 import { escapeMrkdwn, mention, quote } from "./mrkdwn";
 
 export interface HomeData {
@@ -36,6 +38,8 @@ export interface HomeData {
   isAdmin: boolean;
   /** Admins: requests waiting for approval, and gifts to order (requests + direct gifts). */
   waiting?: { approvals: number; toOrder: number };
+  /** Surveys they were asked to answer and haven't (at most 5); missing or null while surveys are off. */
+  surveys?: { roundId: string; title: string; closesAt: Date }[] | null;
 }
 
 export const HOME_OUTSIDER_TEXT = "Kudos is for teammates in this workspace, so there's nothing here for guests or other organizations.";
@@ -87,6 +91,24 @@ export function homeView(data: HomeData): Block {
     blocks.push(section(lines.join("\n"), linkButton("Redeem Reward", "/rewards", "primary") ?? undefined));
   }
 
+  if (data.surveys) {
+    blocks.push({ type: "divider" });
+    if (data.surveys.length === 0) {
+      blocks.push(section("*Surveys* :memo:  Nothing to answer right now. New ones arrive in your DMs."));
+    } else {
+      blocks.push(section("*Surveys to answer* :memo:"));
+      data.surveys.forEach((s, i) => {
+        const until = formatCalendarDate(zonedDay(new Date(s.closesAt.getTime() - 1), appTimezone()));
+        blocks.push({
+          type: "section",
+          block_id: `home_survey_${i}`,
+          text: { type: "mrkdwn", text: clip(`*${escapeMrkdwn(s.title)}*\nOpen until ${until}`, 3000) },
+          accessory: { type: "button", text: plainText("Start survey"), action_id: SURVEY_START_ACTION_ID, value: s.roundId },
+        });
+      });
+    }
+  }
+
   blocks.push({ type: "divider" });
   const links = [link("/", "Your Kudos page"), ...(data.pointsEnabled ? [link("/rewards/history", "Your rewards and requests")] : []), link("/feedback", "Feedback")];
   blocks.push(section(`*Helpful links*\n${links.join(" · ")}`, { type: "button", text: plainText("Help"), action_id: HOME_HELP_ACTION_ID }));
@@ -125,6 +147,8 @@ export async function homeData(deps: SlackHandlerDeps, slackUserId: string, now:
     allowance: snapshot?.allowance ?? null,
     available: snapshot?.balance.available ?? 0,
     isAdmin,
+    // Surveys off: no survey line at all. A failed read only costs the line.
+    surveys: settings.surveysEnabled ? await memberSurveys(deps.store, me.id, now).then((s) => s.open.slice(0, 5).map(({ roundId, title, closesAt }) => ({ roundId, title, closesAt })), () => null) : null,
   };
   if (isAdmin) {
     const [requested, approved, prizes, gifts] = await Promise.all([

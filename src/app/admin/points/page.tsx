@@ -24,6 +24,7 @@ import {
 } from "@/lib/points/giving";
 import { allowanceSummary, formatUsd, monthWindow, spendEstimate, totalOf, type AllowanceSummary } from "@/lib/points/math";
 import { formatCalendarDate } from "@/lib/time/zoned";
+import { rewardLabels } from "@/lib/surveys/ledger";
 import { adjustPointsAction, bulkAdjustPointsAction, resetAllowancesAction, savePersonGivingAction } from "../points-actions";
 
 export const dynamic = "force-dynamic";
@@ -38,10 +39,12 @@ const TABS = [
   { id: "who", label: "Who can give", help: "Turn giving on or off per person, and set their own allowance." },
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
-const KIND_LABELS: Record<LedgerEntry["kind"], string> = { give: "Kudos points", hold: "Hold", release: "Returned", spend: "Spent", adjust: "Adjustment" };
+const KIND_LABELS: Record<LedgerEntry["kind"], string> = { give: "Kudos points", hold: "Hold", release: "Returned", spend: "Spent", adjust: "Adjustment", reward: "Reward" };
 
-function detail(e: LedgerEntry, people: Map<string, Person>, redemptions: Map<string, Redemption>): string {
+function detail(e: LedgerEntry, people: Map<string, Person>, redemptions: Map<string, Redemption>, rewards: Map<string, string>): string {
   if (e.kind === "give") return `from ${people.get(e.giverId ?? "")?.displayName ?? "someone"}`;
+  // "Survey reward: <title>" (the entry says only which round and how many points).
+  if (e.kind === "reward") return rewards.get(e.id) ?? "Reward";
   if (e.kind === "adjust") return `${e.reason ?? ""}${e.createdBy ? ` (by ${e.createdBy})` : ""}`;
   const r = redemptions.get(e.redemptionId ?? "");
   return r ? `${r.prizeName}${r.optionLabel ? ` · ${r.optionLabel}` : ""}` : "";
@@ -185,10 +188,11 @@ export default async function PointsAdminPage({ searchParams }: { searchParams?:
   const unbounded = windows.filter((w) => !w.start).map((w) => w.id);
   const readAll = unbounded.length > MAX_OWN_GIVE_READS;
   const redemptionIds = [...new Set(recent.flatMap((e) => (e.redemptionId ? [e.redemptionId] : [])))];
-  const [windowed, ownGives, redemptions] = await Promise.all([
+  const [windowed, ownGives, redemptions, rewards] = await Promise.all([
     readAll ? store.listLedger({ kinds: ["give"] }) : since ? store.listLedger({ kinds: ["give"], from: since }) : Promise.resolve([]),
     readAll ? Promise.resolve([]) : Promise.all(unbounded.map((giverId) => store.listLedger({ giverId }))),
     redemptionIds.length > 0 ? store.listRedemptions({ ids: redemptionIds }) : Promise.resolve([]),
+    rewardLabels(store, recent),
   ]);
   // A manual giver's recent gives are in both lists: count each entry once.
   const gives = [...new Map([...windowed, ...ownGives.flat()].map((e) => [e.id, e])).values()];
@@ -305,7 +309,7 @@ export default async function PointsAdminPage({ searchParams }: { searchParams?:
                   <td>{KIND_LABELS[e.kind]}</td>
                   <td>{peopleById.get(e.personId)?.displayName ?? "Unknown"}</td>
                   <td className="num">{e.kind === "hold" ? `−${e.amount}` : e.kind === "spend" ? `${e.amount} final` : e.amount > 0 ? `+${e.amount}` : e.amount}</td>
-                  <td className="muted small">{detail(e, peopleById, redemptionsById)}</td>
+                  <td className="muted small">{detail(e, peopleById, redemptionsById, rewards)}</td>
                 </tr>
               ))}
             </tbody>

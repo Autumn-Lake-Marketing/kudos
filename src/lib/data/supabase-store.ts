@@ -34,7 +34,21 @@ import type {
   PriceReviewStatus,
   PrizeSourcing,
   StockStatus,
+  RewardSource,
+  Survey,
+  SurveyAnswers,
+  SurveyCompletion,
+  SurveyInvite,
+  SurveyQuestion,
+  SurveyQuestionResult,
+  SurveyResults,
+  SurveyRound,
+  SurveyStatus,
+  OnboardingDay,
+  PulseCadence,
+  SurveyAnonymity,
 } from "@/lib/domain/types";
+import type { SurveyInput } from "@/lib/surveys/rules";
 import { openGiftCode, sealGiftCode } from "@/lib/points/gift-codes";
 import { isAllowancePeriod, isGivingMode, isKudosRole } from "@/lib/points/giving";
 import { DEFAULT_PREMIUM_MARKUP, DEFAULT_PRICE_REVIEW_THRESHOLD_PCT } from "@/lib/points/premium";
@@ -76,6 +90,10 @@ import {
   type ShipGiftInput,
   type DirectGiftInput,
   type KudosTypeSave,
+  type SurveyRoundQuery,
+  type SurveySubmission,
+  type SurveySubmitResult,
+  type SurveysConfig,
 } from "./store";
 
 interface PersonRow {
@@ -181,6 +199,11 @@ interface SettingsRow {
   /** numeric (or missing before the premium gifts migration: 1.07 and 10). */
   premium_markup?: number | string | null;
   price_review_threshold_pct?: number | null;
+  /** Missing before the surveys migration: on, 3, the kudos channel, never run. */
+  surveys_enabled?: boolean | null;
+  survey_min_responses?: number | null;
+  surveys_channel_id?: string | null;
+  last_surveys_date?: string | null;
 }
 
 interface PersonGivingRow {
@@ -220,6 +243,177 @@ interface LedgerRow {
   reason: string | null;
   created_by: string | null;
   created_at: string;
+  /** Missing before the surveys migration. */
+  source?: RewardSource | null;
+  source_id?: string | null;
+}
+
+interface SurveyQuestionRow {
+  id: string;
+  survey_id: string;
+  position: number;
+  type: SurveyQuestion["type"];
+  prompt: string;
+  options: unknown;
+  required: boolean;
+  category: string | null;
+}
+
+interface SurveyRow {
+  id: string;
+  kind: Survey["kind"];
+  title: string;
+  intro: string;
+  anonymity: SurveyAnonymity;
+  audience: Survey["audience"];
+  reward_points: number;
+  cadence: PulseCadence | null;
+  cadence_day: number | null;
+  onboarding_day: number | null;
+  opens_at: string | null;
+  close_after_days: number;
+  announce: boolean;
+  status: SurveyStatus;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+  launched_at: string | null;
+  archived_at: string | null;
+  kudos_survey_questions?: SurveyQuestionRow[];
+  kudos_survey_audience?: { person_id: string }[];
+}
+
+interface SurveyRoundRow {
+  id: string;
+  survey_id: string;
+  round_key: string;
+  person_id: string | null;
+  opens_at: string;
+  closes_at: string;
+  reminded_at: string | null;
+  closed_at: string | null;
+  created_at: string;
+}
+
+interface SurveyInviteRow {
+  round_id: string;
+  person_id: string;
+  dm_channel: string | null;
+  dm_ts: string | null;
+  invited_at: string;
+}
+
+interface SurveyCompletionRow {
+  round_id: string;
+  person_id: string;
+  completed_at: string;
+}
+
+const SURVEY_SELECT = "*, kudos_survey_questions(*), kudos_survey_audience(person_id)";
+
+function toSurveyQuestion(r: SurveyQuestionRow): SurveyQuestion {
+  return {
+    id: r.id,
+    surveyId: r.survey_id,
+    position: r.position,
+    type: r.type,
+    prompt: r.prompt,
+    options: Array.isArray(r.options) ? r.options.filter((o): o is string => typeof o === "string") : [],
+    required: r.required,
+    category: r.category,
+  };
+}
+
+function toSurvey(r: SurveyRow): Survey {
+  return {
+    id: r.id,
+    kind: r.kind,
+    title: r.title,
+    intro: r.intro,
+    anonymity: r.anonymity,
+    audience: r.audience,
+    audienceIds: (r.kudos_survey_audience ?? []).map((a) => a.person_id).sort(),
+    rewardPoints: r.reward_points,
+    cadence: r.cadence,
+    cadenceDay: r.cadence_day,
+    onboardingDay: r.onboarding_day as OnboardingDay | null,
+    opensAt: date(r.opens_at),
+    closeAfterDays: r.close_after_days,
+    announce: r.announce,
+    status: r.status,
+    createdBy: r.created_by,
+    createdAt: new Date(r.created_at),
+    updatedAt: new Date(r.updated_at),
+    launchedAt: date(r.launched_at),
+    archivedAt: date(r.archived_at),
+    questions: (r.kudos_survey_questions ?? []).map(toSurveyQuestion).sort((a, b) => a.position - b.position),
+  };
+}
+
+function toSurveyRound(r: SurveyRoundRow): SurveyRound {
+  return {
+    id: r.id,
+    surveyId: r.survey_id,
+    roundKey: r.round_key,
+    personId: r.person_id,
+    opensAt: new Date(r.opens_at),
+    closesAt: new Date(r.closes_at),
+    remindedAt: date(r.reminded_at),
+    closedAt: date(r.closed_at),
+    createdAt: new Date(r.created_at),
+  };
+}
+
+function surveyArgs(input: SurveyInput) {
+  return {
+    kind: input.kind,
+    title: input.title,
+    intro: input.intro,
+    anonymity: input.anonymity,
+    audience: input.audience,
+    ...(input.audienceIds !== undefined ? { audienceIds: input.audienceIds } : {}),
+    ...(input.rewardPoints !== undefined ? { rewardPoints: input.rewardPoints } : {}),
+    cadence: input.cadence,
+    cadenceDay: input.cadenceDay,
+    onboardingDay: input.onboardingDay,
+    opensAt: input.opensAt?.toISOString() ?? null,
+    closeAfterDays: input.closeAfterDays,
+    announce: input.announce,
+    ...(input.questions !== undefined ? { questions: input.questions } : {}),
+    ...(input.actor ? { actor: input.actor } : {}),
+  };
+}
+
+/** kudos_survey_results()'s JSON (dates as strings) as SurveyResults. */
+function toSurveyResults(raw: Record<string, unknown>): SurveyResults {
+  const base = {
+    anonymity: raw.anonymity as SurveyAnonymity,
+    responses: Number(raw.responses ?? 0),
+    minResponses: Number(raw.minResponses ?? 3),
+    closed: raw.closed === true,
+  };
+  if (raw.locked !== false) return { locked: true, reason: raw.reason === "few" ? "few" : "open", ...base };
+  const questions = ((raw.questions as Record<string, unknown>[] | undefined) ?? []).map((q): SurveyQuestionResult => ({
+    id: String(q.id),
+    position: Number(q.position),
+    type: q.type as SurveyQuestionResult["type"],
+    prompt: String(q.prompt),
+    category: typeof q.category === "string" ? q.category : null,
+    options: Array.isArray(q.options) ? (q.options as string[]) : [],
+    answered: Number(q.answered ?? 0),
+    ...(Array.isArray(q.distribution) ? { distribution: (q.distribution as unknown[]).map(Number) } : {}),
+    ...(Array.isArray(q.counts) ? { counts: (q.counts as unknown[]).map(Number) } : {}),
+    ...(Array.isArray(q.texts) ? { texts: (q.texts as unknown[]).map(String) } : {}),
+  }));
+  const result: SurveyResults = { locked: false, ...base, questions };
+  if (Array.isArray(raw.people)) {
+    result.people = (raw.people as Record<string, unknown>[]).map((p) => ({
+      personId: String(p.personId),
+      submittedAt: new Date(String(p.submittedAt)),
+      answers: (p.answers ?? {}) as SurveyAnswers,
+    }));
+  }
+  return result;
 }
 
 interface DenominationRow {
@@ -546,7 +740,7 @@ const NO_POINTS_CONFIG: PointsConfig = {
   givingMode: "everyone",
   dollarsPerPoint: 0,
 };
-const RUN_MARKER_COLUMNS = { lastRecapWeekStart: "last_recap_week_start", lastCelebrationsDate: "last_celebrations_date" } as const;
+const RUN_MARKER_COLUMNS = { lastRecapWeekStart: "last_recap_week_start", lastCelebrationsDate: "last_celebrations_date", lastSurveysDate: "last_surveys_date" } as const;
 const PRIZE_SELECT = "*, prize_denominations(*), prize_variants(*), prize_images(*)";
 /** Signed prize image URLs last an hour (pages are rendered per request). */
 const SIGNED_URL_SECONDS = 3600;
@@ -568,6 +762,7 @@ function toLedger(r: LedgerRow): LedgerEntry {
     reason: r.reason,
     createdBy: r.created_by,
     createdAt: new Date(r.created_at),
+    ...(r.source ? { source: r.source, sourceId: r.source_id ?? null } : {}),
   };
 }
 
@@ -824,6 +1019,10 @@ function toSettings(r: SettingsRow): Settings {
     lowBalanceAlertedAt: date(r.low_balance_alerted_at ?? null),
     premiumMarkup: r.premium_markup === null || r.premium_markup === undefined ? DEFAULT_PREMIUM_MARKUP : Number(r.premium_markup),
     priceReviewThresholdPct: r.price_review_threshold_pct ?? DEFAULT_PRICE_REVIEW_THRESHOLD_PCT,
+    surveysEnabled: r.surveys_enabled ?? true,
+    surveyMinResponses: Math.max(3, r.survey_min_responses ?? 3),
+    surveysChannelId: r.surveys_channel_id ?? null,
+    lastSurveysDate: r.last_surveys_date ?? null,
   };
 }
 
@@ -850,6 +1049,10 @@ function settingsColumns(s: Partial<Settings>): Partial<SettingsRow> {
   if (s.fulfillmentChannelId !== undefined) out.fulfillment_channel_id = s.fulfillmentChannelId;
   if (s.premiumMarkup !== undefined) out.premium_markup = s.premiumMarkup;
   if (s.priceReviewThresholdPct !== undefined) out.price_review_threshold_pct = s.priceReviewThresholdPct;
+  if (s.surveysEnabled !== undefined) out.surveys_enabled = s.surveysEnabled;
+  if (s.surveyMinResponses !== undefined) out.survey_min_responses = s.surveyMinResponses;
+  if (s.surveysChannelId !== undefined) out.surveys_channel_id = s.surveysChannelId;
+  if (s.lastSurveysDate !== undefined) out.last_surveys_date = s.lastSurveysDate;
   return out;
 }
 
@@ -1948,5 +2151,190 @@ export class SupabaseStore implements KudosStore {
     const res = await this.db.from("kudos").select("*, kudos_recipients(person_id)").eq("card_token", token).maybeSingle();
     if (res.error) throw new Error(`find kudos card: ${res.error.message}`);
     return res.data ? toKudos(res.data as KudosRow) : null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Surveys
+  // ---------------------------------------------------------------------------
+
+  async getSurveysConfig(): Promise<SurveysConfig> {
+    const res = await this.db.rpc("kudos_surveys_config").single();
+    // PGRST116: no row (not a member; see below).
+    if (res.error && (res.error as { code?: string }).code !== "PGRST116") throw new Error(`surveys config: ${res.error.message}`);
+    const row = (res.error ? null : res.data) as { surveys_enabled: boolean; survey_min_responses: number } | null;
+    // No row: not a member (the function answers members only), so no surveys.
+    if (!row) return { surveysEnabled: false, minResponses: 3 };
+    return { surveysEnabled: row.surveys_enabled, minResponses: Math.max(3, row.survey_min_responses) };
+  }
+
+  async listSurveys(query: { statuses?: SurveyStatus[]; ids?: string[] } = {}) {
+    if (query.ids && query.ids.length === 0) return [];
+    const rows = await allRows<SurveyRow>("list surveys", () => {
+      let q = this.db.from("kudos_surveys").select(SURVEY_SELECT).order("created_at", { ascending: false }).order("id", { ascending: false });
+      if (query.statuses) q = q.in("status", query.statuses);
+      if (query.ids) q = q.in("id", query.ids);
+      return q;
+    });
+    return rows.map(toSurvey);
+  }
+
+  async getSurvey(id: string) {
+    if (!UUID.test(id)) return null;
+    const res = await this.db.from("kudos_surveys").select(SURVEY_SELECT).eq("id", id).maybeSingle();
+    if (res.error) throw new Error(`get survey: ${res.error.message}`);
+    return res.data ? toSurvey(res.data as SurveyRow) : null;
+  }
+
+  async saveSurvey(id: string | null, input: SurveyInput) {
+    return rpcResult<string>(await this.db.rpc("kudos_save_survey", { p_id: id, p: surveyArgs(input) }), "save survey");
+  }
+
+  async setSurveyStatus(id: string, status: Exclude<SurveyStatus, "draft">) {
+    const res = rpcResult<{ changed: boolean }>(await this.db.rpc("kudos_set_survey_status", { p_id: id, p_status: status }), "survey status");
+    return { changed: res.changed === true };
+  }
+
+  async listSurveyRounds(query: SurveyRoundQuery = {}) {
+    if ((query.ids && query.ids.length === 0) || (query.surveyIds && query.surveyIds.length === 0)) return [];
+    const build = () => {
+      let q = this.db
+        .from("kudos_survey_rounds")
+        .select("*")
+        .order("opens_at", { ascending: false })
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false });
+      if (query.ids) q = q.in("id", query.ids);
+      if (query.surveyIds) q = q.in("survey_id", query.surveyIds);
+      if (query.unclosed) q = q.is("closed_at", null);
+      return q;
+    };
+    const rows =
+      query.limit !== undefined
+        ? (check(await build().range(0, Math.max(0, query.limit - 1)), "list survey rounds") as SurveyRoundRow[])
+        : await allRows<SurveyRoundRow>("list survey rounds", build);
+    return rows.map(toSurveyRound);
+  }
+
+  async getSurveyRound(id: string) {
+    if (!UUID.test(id)) return null;
+    const res = await this.db.from("kudos_survey_rounds").select("*").eq("id", id).maybeSingle();
+    if (res.error) throw new Error(`get survey round: ${res.error.message}`);
+    return res.data ? toSurveyRound(res.data as SurveyRoundRow) : null;
+  }
+
+  async openSurveyRound(input: { surveyId: string; roundKey: string; personId: string | null; opensAt: Date; closesAt: Date }) {
+    // One insert: of two runs at once, one adds it and the other gets nothing back (then reads it).
+    const res = await this.db
+      .from("kudos_survey_rounds")
+      .upsert(
+        { survey_id: input.surveyId, round_key: input.roundKey, person_id: input.personId, opens_at: input.opensAt.toISOString(), closes_at: input.closesAt.toISOString() },
+        { onConflict: "survey_id,round_key", ignoreDuplicates: true },
+      )
+      .select("*");
+    if (res.error) throw new Error(`open survey round: ${res.error.message}`);
+    const made = (res.data ?? []) as SurveyRoundRow[];
+    if (made.length === 1) return { created: true, round: toSurveyRound(made[0]!) };
+    const existing = check(
+      await this.db.from("kudos_survey_rounds").select("*").eq("survey_id", input.surveyId).eq("round_key", input.roundKey).single(),
+      "read survey round",
+    ) as SurveyRoundRow;
+    return { created: false, round: toSurveyRound(existing) };
+  }
+
+  async closeSurveyRound(roundId: string) {
+    const res = await this.db.rpc("kudos_close_survey_round", { p_round_id: roundId });
+    if (res.error) {
+      if (res.error.code === "P0001") throw new PointsRuleError(res.error.message);
+      throw new Error(`close survey round: ${res.error.message}`);
+    }
+    return res.data === true;
+  }
+
+  async claimSurveyReminder(roundId: string, at: Date) {
+    const res = await this.db.from("kudos_survey_rounds").update({ reminded_at: at.toISOString() }).eq("id", roundId).is("reminded_at", null).select("id");
+    if (res.error) throw new Error(`claim survey reminder: ${res.error.message}`);
+    return (res.data ?? []).length === 1;
+  }
+
+  async releaseSurveyReminder(roundId: string, at: Date) {
+    const res = await this.db.from("kudos_survey_rounds").update({ reminded_at: null }).eq("id", roundId).eq("reminded_at", at.toISOString());
+    if (res.error) throw new Error(`release survey reminder: ${res.error.message}`);
+  }
+
+  async listSurveyInvites(query: { roundIds?: string[]; personId?: string }) {
+    if (query.roundIds && query.roundIds.length === 0) return [];
+    const rows = await allRows<SurveyInviteRow>("list survey invites", () => {
+      let q = this.db.from("kudos_survey_invites").select("*").order("round_id").order("person_id");
+      if (query.roundIds) q = q.in("round_id", query.roundIds);
+      if (query.personId) q = q.eq("person_id", query.personId);
+      return q;
+    });
+    return rows.map(
+      (r): SurveyInvite => ({ roundId: r.round_id, personId: r.person_id, dmChannel: r.dm_channel, dmTs: r.dm_ts, invitedAt: new Date(r.invited_at) }),
+    );
+  }
+
+  async inviteToSurveyRound(roundId: string, personId: string) {
+    const res = await this.db
+      .from("kudos_survey_invites")
+      .upsert({ round_id: roundId, person_id: personId }, { onConflict: "round_id,person_id", ignoreDuplicates: true })
+      .select("round_id");
+    if (res.error) throw new Error(`invite to survey: ${res.error.message}`);
+    return (res.data ?? []).length === 1;
+  }
+
+  async setSurveyInviteMessage(input: { roundId: string; personId: string; channel: string; ts: string }) {
+    const res = await this.db
+      .from("kudos_survey_invites")
+      .update({ dm_channel: input.channel, dm_ts: input.ts })
+      .eq("round_id", input.roundId)
+      .eq("person_id", input.personId);
+    if (res.error) throw new Error(`save survey DM: ${res.error.message}`);
+  }
+
+  async reclaimSurveyInvite(input: { roundId: string; personId: string; olderThan: Date; at: Date }) {
+    // One conditional update: of two runs at once, only one moves invited_at.
+    const res = await this.db
+      .from("kudos_survey_invites")
+      .update({ invited_at: input.at.toISOString() })
+      .eq("round_id", input.roundId)
+      .eq("person_id", input.personId)
+      .is("dm_ts", null)
+      .lt("invited_at", input.olderThan.toISOString())
+      .select("round_id");
+    if (res.error) throw new Error(`reclaim survey invite: ${res.error.message}`);
+    return (res.data ?? []).length === 1;
+  }
+
+  async listSurveyCompletions(query: { roundIds?: string[]; personId?: string }) {
+    if (query.roundIds && query.roundIds.length === 0) return [];
+    const rows = await allRows<SurveyCompletionRow>("list survey completions", () => {
+      let q = this.db.from("kudos_survey_completions").select("round_id, person_id, completed_at").order("round_id").order("person_id");
+      if (query.roundIds) q = q.in("round_id", query.roundIds);
+      if (query.personId) q = q.eq("person_id", query.personId);
+      return q;
+    });
+    return rows.map((r): SurveyCompletion => ({ roundId: r.round_id, personId: r.person_id, completedAt: new Date(r.completed_at) }));
+  }
+
+  async submitSurveyResponse(input: SurveySubmission): Promise<SurveySubmitResult> {
+    const res = await this.db.rpc("kudos_submit_survey_response", {
+      p_round: input.roundId,
+      p_person: input.personId,
+      p_answers: input.answers,
+      p_key: input.requestKey,
+    });
+    if (res.error) {
+      // The function's own reasons name a question's number, never an answer. Anything else is
+      // reported by its code only, so an answer can never reach a log through an error message.
+      if (res.error.code === "P0001") throw new PointsRuleError(res.error.message);
+      throw new Error(`submit survey failed (${res.error.code ?? "unknown"})`);
+    }
+    const data = (res.data ?? {}) as { submitted?: boolean; rewardPoints?: number };
+    return { submitted: data.submitted === true, rewardPoints: Number(data.rewardPoints ?? 0) };
+  }
+
+  async surveyResults(roundId: string): Promise<SurveyResults> {
+    return toSurveyResults(rpcResult<Record<string, unknown>>(await this.db.rpc("kudos_survey_results", { p_round: roundId }), "survey results"));
   }
 }

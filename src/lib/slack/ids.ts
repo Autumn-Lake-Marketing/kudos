@@ -31,3 +31,6 @@ export const GIVE_ALL_ACTION_ID = "kudos_give_all_open";
 export const GIVE_ALL_CALLBACK_ID = "kudos_give_all_modal";
 export const HOME_HELP_ACTION_ID = "kudos_home_help";
 export const HOME_LINK_ACTION_ID = "kudos_home_link";
+/** A survey's "Start survey" button (DM, reminder, channel post, App Home; value = the round id) and its modal. */
+export const SURVEY_START_ACTION_ID = "kudos_survey_start";
+export const SURVEY_MODAL_CALLBACK_ID = "kudos_survey_modal";

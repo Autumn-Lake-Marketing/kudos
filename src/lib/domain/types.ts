@@ -133,6 +133,14 @@ export interface Settings {
   premiumMarkup: number;
   /** A regular price that moves more than this (percent) goes to an admin review. Super admins only. */
   priceReviewThresholdPct: number;
+  /** Surveys on or off. Off: the cron sends nothing, no survey lines in Slack, no Surveys on Feedback. */
+  surveysEnabled: boolean;
+  /** Anonymous results stay locked until a round is closed and has at least this many responses (3 or more). */
+  surveyMinResponses: number;
+  /** Where a survey's optional announcement is posted (null = the kudos channel). */
+  surveysChannelId: string | null;
+  /** The surveys cron's run marker (the local day it last ran, YYYY-MM-DD). */
+  lastSurveysDate: string | null;
 }
 
 /** How often a giving allowance resets: calendar periods in KUDOS_TIMEZONE, or only by an admin. */
@@ -184,8 +192,13 @@ export interface PersonGiving {
  * release: a declined request returns its hold
  * spend: the hold becomes final when the order is placed
  * adjust: an admin's manual change (either sign), with a reason
+ * reward: company-funded points for something done (finishing a survey today; awards and
+ *   challenges later), always positive, never from anyone's allowance; `source` / `sourceId` say what for
  */
-export type LedgerKind = "give" | "hold" | "release" | "spend" | "adjust";
+export type LedgerKind = "give" | "hold" | "release" | "spend" | "adjust" | "reward";
+
+/** What a reward entry is for; sourceId is that thing's id (a survey round for "survey", never a response). */
+export type RewardSource = "survey" | "award" | "challenge";
 
 export interface LedgerEntry {
   id: string;
@@ -203,6 +216,9 @@ export interface LedgerEntry {
   /** Admin email for adjustments and redemption decisions. */
   createdBy: string | null;
   createdAt: Date;
+  /** reward only: what it's for, and that thing's id (missing or null for every other kind). */
+  source?: RewardSource | null;
+  sourceId?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -488,3 +504,142 @@ export interface Redemption {
   trackingNumber?: string | null;
   trackingCarrier?: string | null;
 }
+
+// ---------------------------------------------------------------------------
+// Surveys
+// ---------------------------------------------------------------------------
+
+/** custom: sent once; pulse: repeats monthly or quarterly; onboarding: Day 7 / 30 / 60 / 90 after a start date. */
+export type SurveyKind = "custom" | "pulse" | "onboarding";
+/** anonymous: nobody can see who said what; attributed: admins see each person's answers. Onboarding is always attributed. */
+export type SurveyAnonymity = "anonymous" | "attributed";
+/** Who gets it: every teammate, or picked people (groups come later). */
+export type SurveyAudience = "everyone" | "people";
+export type SurveyStatus = "draft" | "live" | "archived";
+export type PulseCadence = "monthly" | "quarterly";
+export type OnboardingDay = 7 | 30 | 60 | 90;
+/** enps: 0–10; scale: 1–5; single: one choice; multi: any of the choices; text: free text. */
+export type SurveyQuestionType = "enps" | "scale" | "single" | "multi" | "text";
+
+export interface SurveyQuestion {
+  id: string;
+  surveyId: string;
+  /** 0-based order. */
+  position: number;
+  type: SurveyQuestionType;
+  prompt: string;
+  /** single / multi: 2–10 choices; empty for the others. */
+  options: string[];
+  required: boolean;
+  /** Pulse question category (ours or an admin's own); null = none. */
+  category: string | null;
+}
+
+export interface Survey {
+  id: string;
+  kind: SurveyKind;
+  title: string;
+  intro: string;
+  anonymity: SurveyAnonymity;
+  audience: SurveyAudience;
+  /** audience "people": who (admins only; empty otherwise). */
+  audienceIds: string[];
+  /** Points for finishing it (0 = none; only while points are on). Super admins set it. */
+  rewardPoints: number;
+  /** Pulse: how often, and on which day of the month (quarterly: the quarter's first month). */
+  cadence: PulseCadence | null;
+  cadenceDay: number | null;
+  /** Onboarding: days after the start date. */
+  onboardingDay: OnboardingDay | null;
+  /** Custom: when it's sent (null = when it's launched). */
+  opensAt: Date | null;
+  /** A round closes this many days after it opens. */
+  closeAfterDays: number;
+  /** Custom and pulse: also post the Start button in the surveys channel. */
+  announce: boolean;
+  status: SurveyStatus;
+  createdBy: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+  launchedAt: Date | null;
+  archivedAt: Date | null;
+  questions: SurveyQuestion[];
+}
+
+/** One send of a survey: the custom survey's only round, a pulse period, or one person's check-in. */
+export interface SurveyRound {
+  id: string;
+  surveyId: string;
+  /** "once", "2026-12", "2026-Q4" or "p:<person id>:d30". */
+  roundKey: string;
+  /** Onboarding: the person the check-in is for. */
+  personId: string | null;
+  opensAt: Date;
+  closesAt: Date;
+  remindedAt: Date | null;
+  closedAt: Date | null;
+  createdAt: Date;
+}
+
+/** Who was asked, and the Slack DM it went in (updated after they answer). */
+export interface SurveyInvite {
+  roundId: string;
+  personId: string;
+  dmChannel: string | null;
+  dmTs: string | null;
+  invitedAt: Date;
+}
+
+/** Who finished a round. Never what they answered. */
+export interface SurveyCompletion {
+  roundId: string;
+  personId: string;
+  completedAt: Date;
+}
+
+/** One answer: a number (enps / scale), a choice (single), choices (multi) or text. */
+export type SurveyAnswerValue = number | string | string[];
+/** Answers by question id. */
+export type SurveyAnswers = Record<string, SurveyAnswerValue>;
+
+/** One question's aggregates (kudos_survey_results()). */
+export interface SurveyQuestionResult {
+  id: string;
+  position: number;
+  type: SurveyQuestionType;
+  prompt: string;
+  category: string | null;
+  options: string[];
+  /** How many responses answered it. */
+  answered: number;
+  /** enps (0–10) / scale (1–5): how many picked each value, lowest first. */
+  distribution?: number[];
+  /** single / multi: how many picked each option, in the options' order. */
+  counts?: number[];
+  /** text: every answer, in a random order, with nothing to say whose. */
+  texts?: string[];
+}
+
+/** An attributed survey's answers per person. */
+export interface SurveyPersonAnswers {
+  personId: string;
+  submittedAt: Date;
+  answers: SurveyAnswers;
+}
+
+/**
+ * A round's results. An anonymous round is locked until it's closed AND has at least the minimum
+ * responses: then only why, the threshold and how many answered.
+ */
+export type SurveyResults =
+  | { locked: true; reason: "open" | "few"; anonymity: SurveyAnonymity; responses: number; minResponses: number; closed: boolean }
+  | {
+      locked: false;
+      anonymity: SurveyAnonymity;
+      responses: number;
+      minResponses: number;
+      closed: boolean;
+      questions: SurveyQuestionResult[];
+      /** Attributed only. */
+      people?: SurveyPersonAnswers[];
+    };

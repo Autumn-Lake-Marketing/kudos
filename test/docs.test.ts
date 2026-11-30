@@ -55,6 +55,7 @@ describe("vercel.json crons", () => {
       { path: "/api/cron/weekly-recap", schedule: "0 6 * * 0" },
       { path: "/api/cron/celebrations", schedule: "0 5 * * *" },
       { path: "/api/cron/tremendous-catalog", schedule: "0 4 * * *" },
+      { path: "/api/cron/surveys", schedule: "0 6 * * *" },
     ]);
   });
 
@@ -84,6 +85,23 @@ describe("vercel.json crons", () => {
   it("the Tremendous catalog sync branch never deploys on its own either", () => {
     const config = JSON.parse(read("vercel.json")) as { git?: { deploymentEnabled?: Record<string, boolean> } };
     expect(config.git?.deploymentEnabled?.["feat/kudos-tremendous-catalog"]).toBe(false);
+  });
+
+  it("surveys are documented for staging: one migration, no new env vars or Slack changes, the anonymity rules, the cron", () => {
+    const file = "20261130000100_kudos_surveys.sql";
+    expect(existsSync(path.join(root, "supabase", "migrations", file))).toBe(true);
+    const readme = read("README.md");
+    for (const heading of ["## Surveys", "### Anonymity rules", "### Points for finishing a survey", "## Turning on surveys for staging (Avi)"]) expect(readme).toContain(heading);
+    const section = readme.slice(readme.indexOf("## Turning on surveys for staging (Avi)"));
+    for (const words of [file, "No new environment variables", "no Slack app change", "Smoke test"]) expect(section).toContain(words);
+    expect(readme).toContain("| Surveys | Daily 06:00 |");
+    expect(read("supabase/README.md")).toContain(file);
+    for (const words of ["kudos_submit_survey_response()", "kudos_survey_results()", "Ledger kind `reward`", "never log, store or echo answers"]) expect(read("CLAUDE.md")).toContain(words);
+  });
+
+  it("the surveys branch never deploys on its own either (its migration is applied by hand first)", () => {
+    const config = JSON.parse(read("vercel.json")) as { git?: { deploymentEnabled?: Record<string, boolean> } };
+    expect(config.git?.deploymentEnabled?.["feat/kudos-surveys"]).toBe(false);
   });
 
   it("the gift photos build is documented for staging: no migrations, the import, the licensing note, screenshots", () => {
@@ -177,9 +195,11 @@ describe("vercel.json crons", () => {
     for (const words of ["app_home_opened", "kudos-type-images", "the seed step", "No new environment variables"]) expect(section).toContain(words);
     for (const heading of ["### Premium gift shelf", "### Kudos types and cards", "### Slack Home tab", "### Admin sidebar"]) expect(readme).toContain(heading);
     // Round 1 files are the last migrations before the gift card catalog column.
+    // (The gift card catalog column comes next, then the surveys build's migration.)
     const all = readdirSync(path.join(root, "supabase", "migrations")).sort();
-    expect(all.slice(-files.length - 1, -1)).toEqual(files);
-    expect(all.at(-1)).toBe("20261126000100_kudos_gift_card_catalog.sql");
+    expect(all.slice(-files.length - 2, -2)).toEqual(files);
+    expect(all.at(-2)).toBe("20261126000100_kudos_gift_card_catalog.sql");
+    expect(all.at(-1)).toBe("20261130000100_kudos_surveys.sql");
     expect(read("CLAUDE.md")).toContain("premiumPoints()");
     expect(read("CLAUDE.md")).toContain("rateRuleText()");
   });

@@ -20,7 +20,14 @@ export const LEDGER_COLUMNS = [
   "redemption_id",
   "reason",
   "created_by",
+  // Rewards (kind "reward"): what for ("survey"), its id (a survey round), and "Survey reward: <title>".
+  "source",
+  "source_id",
+  "source_label",
 ] as const;
+
+/** Labels for reward entries, by entry id (rewardLabels() in src/lib/surveys/ledger.ts). */
+export type LedgerLabels = (entries: LedgerEntry[]) => Promise<ReadonlyMap<string, string>>;
 
 export const REDEMPTION_COLUMNS = [
   "requested_at_utc",
@@ -59,9 +66,9 @@ function names(people: Person[]) {
 const iso = (d: Date | null) => (d ? d.toISOString() : "");
 const rows = (lines: (string | number | null)[][]) => `${lines.map((l) => l.map(csvCell).join(",")).join("\r\n")}\r\n`;
 
-export function ledgerToCsv(ledger: LedgerEntry[], people: Person[], timeZone: string): string {
+export function ledgerToCsv(ledger: LedgerEntry[], people: Person[], timeZone: string, labels: ReadonlyMap<string, string> = new Map()): string {
   const sorted = [...ledger].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id));
-  return rows([[...LEDGER_COLUMNS]]) + ledgerCsvRows(sorted, people, timeZone);
+  return rows([[...LEDGER_COLUMNS]]) + ledgerCsvRows(sorted, people, timeZone, labels);
 }
 
 /** Entries / page size for the streamed ledger export. */
@@ -76,6 +83,7 @@ export function ledgerCsvStream(
   people: Person[],
   timeZone: string,
   pageSize = LEDGER_EXPORT_PAGE,
+  labelsFor?: LedgerLabels,
 ): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   let offset = 0;
@@ -89,13 +97,13 @@ export function ledgerCsvStream(
       }
       const page = await readPage(offset, pageSize);
       offset += page.length;
-      if (page.length > 0) controller.enqueue(encoder.encode(ledgerCsvRows(page, people, timeZone)));
+      if (page.length > 0) controller.enqueue(encoder.encode(ledgerCsvRows(page, people, timeZone, labelsFor ? await labelsFor(page) : new Map())));
       if (page.length < pageSize) controller.close();
     },
   });
 }
 
-function ledgerCsvRows(entries: LedgerEntry[], people: Person[], timeZone: string): string {
+function ledgerCsvRows(entries: LedgerEntry[], people: Person[], timeZone: string, labels: ReadonlyMap<string, string>): string {
   if (entries.length === 0) return "";
   const { name, email } = names(people);
   return rows(
@@ -112,6 +120,9 @@ function ledgerCsvRows(entries: LedgerEntry[], people: Person[], timeZone: strin
       e.redemptionId,
       e.reason,
       e.createdBy,
+      e.source ?? null,
+      e.sourceId ?? null,
+      labels.get(e.id) ?? null,
     ]),
   );
 }

@@ -26,7 +26,19 @@ export const PREMIUM_ADMIN_TABLES = ["direct_gifts", "gift_orders", "prize_price
 /** Round 1: kudos cards (members read them, admins write). */
 export const KUDOS_TYPE_TABLES = ["kudos_types"];
 
-/** Round 1 tables with no anon grant (reading them as anon is a permission error, not zero rows). */
-export const NO_ANON_TABLES = [...PREMIUM_ADMIN_TABLES, ...KUDOS_TYPE_TABLES];
+/** Surveys: config, rounds, invites and completions (admins; members their own), responses and answers (no direct reads of anonymous ones). */
+export const SURVEY_TABLES = [
+  "kudos_survey_answers",
+  "kudos_survey_audience",
+  "kudos_survey_completions",
+  "kudos_survey_invites",
+  "kudos_survey_questions",
+  "kudos_survey_responses",
+  "kudos_survey_rounds",
+  "kudos_surveys",
+];
 
-export const ALL_TABLES = [...PHASE1_TABLES, ...PHASE2_TABLES, ...GIVING_TABLES, ...REVIEW_FIX_TABLES, ...SLACK_APPROVAL_TABLES, ...PREMIUM_ADMIN_TABLES, ...KUDOS_TYPE_TABLES].sort();
+/** Tables with no anon grant (reading them as anon is a permission error, not zero rows). */
+export const NO_ANON_TABLES = [...PREMIUM_ADMIN_TABLES, ...KUDOS_TYPE_TABLES, ...SURVEY_TABLES];
+
+export const ALL_TABLES = [...PHASE1_TABLES, ...PHASE2_TABLES, ...GIVING_TABLES, ...REVIEW_FIX_TABLES, ...SLACK_APPROVAL_TABLES, ...PREMIUM_ADMIN_TABLES, ...KUDOS_TYPE_TABLES, ...SURVEY_TABLES].sort();

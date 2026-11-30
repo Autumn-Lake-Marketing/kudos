@@ -366,7 +366,8 @@ describe("CSV exports", () => {
     await transition(byStatus("ordered").id, "shipped", { giftCardCode: "TEST-CODE-2222" });
     const ledger = await (await exportLedger()).text();
     const redemptions = await (await exportRedemptions()).text();
-    expect(ledger.split("\r\n")[0]).toBe("created_at_utc,local_date,kind,person,person_email,amount,giver,giver_email,kudos_id,redemption_id,reason,created_by");
+    // Rewards brought three columns at the end (source, its id, "Survey reward: <title>").
+    expect(ledger.split("\r\n")[0]).toBe("created_at_utc,local_date,kind,person,person_email,amount,giver,giver_email,kudos_id,redemption_id,reason,created_by,source,source_id,source_label");
     expect(ledger.split("\r\n").filter(Boolean)).toHaveLength(ctx.store.ledger.length + 1);
     expect(ledger).toContain(",adjust,Maya Cohen,maya.cohen@example.com,300,");
     expect(redemptions.split("\r\n")[0]).toMatch(/^requested_at_utc,local_date,status,person,person_email,prize,option,points,estimated_usd,/);

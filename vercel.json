@@ -3,7 +3,8 @@
   "crons": [
     { "path": "/api/cron/weekly-recap", "schedule": "0 6 * * 0" },
     { "path": "/api/cron/celebrations", "schedule": "0 5 * * *" },
-    { "path": "/api/cron/tremendous-catalog", "schedule": "0 4 * * *" }
+    { "path": "/api/cron/tremendous-catalog", "schedule": "0 4 * * *" },
+    { "path": "/api/cron/surveys", "schedule": "0 6 * * *" }
   ],
   "git": {
     "deploymentEnabled": {
@@ -23,7 +24,8 @@
       "feat/kudos-super-give": false,
       "feat/kudos-round1": false,
       "feat/kudos-tremendous-catalog": false,
-      "feat/kudos-gift-pages": false
+      "feat/kudos-gift-pages": false,
+      "feat/kudos-surveys": false
     }
   }
 }

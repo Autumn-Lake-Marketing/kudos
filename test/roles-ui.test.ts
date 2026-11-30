@@ -122,7 +122,7 @@ describe("a regular admin", () => {
   it("still has every admin nav item (none of the pages ends up empty), but not the super-only ones", async () => {
     // Round 1: the left sidebar's items (Prizes is Rewards → Overview, Redemptions is Rewards → Requests).
     const nav = await html(AdminLayout({ children: null }));
-    for (const label of ["Analytics", "Kudos types", "Overview", "Gift shelf", "Order queue", "Direct gifts", "Requests", "Reports", "People", "Approvals", "Templates", "Points", "Settings", "Test mode"]) {
+    for (const label of ["Analytics", "Kudos types", "Surveys", "Overview", "Gift shelf", "Order queue", "Direct gifts", "Requests", "Reports", "People", "Approvals", "Templates", "Points", "Settings", "Test mode"]) {
       expect(nav, label).toContain(`>${label}</a>`);
     }
     expect(nav).not.toContain(">Point giving</a>");

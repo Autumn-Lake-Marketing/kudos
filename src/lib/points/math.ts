@@ -101,7 +101,7 @@ export function unlimitedSummary(period: AllowancePeriod): AllowanceSummary {
 // ---------------------------------------------------------------------------
 
 export interface Balance {
-  /** Points received in kudos plus admin adjustments. Never expires. */
+  /** Points received in kudos, plus admin adjustments and rewards (e.g. for finishing a survey). Never expires. */
   earned: number;
   /** Points reserved by redemption requests that aren't ordered or declined yet. */
   held: number;
@@ -118,7 +118,7 @@ export function balanceOf(ledger: LedgerEntry[], personId: string): Balance {
   let spent = 0;
   for (const e of ledger) {
     if (e.personId !== personId) continue;
-    if (e.kind === "give" || e.kind === "adjust") earned += e.amount;
+    if (e.kind === "give" || e.kind === "adjust" || e.kind === "reward") earned += e.amount;
     else if (e.kind === "hold") holds += e.amount;
     else if (e.kind === "release") releases += e.amount;
     else if (e.kind === "spend") spent += e.amount;
@@ -128,14 +128,15 @@ export function balanceOf(ledger: LedgerEntry[], personId: string): Balance {
 }
 
 /**
- * Points received all time: every point from kudos plus every admin addition. Spending, holds
- * and admin deductions don't lower it (it's what they've collected, not what's left).
+ * Points received all time: every point from kudos plus every admin addition and reward (rewards
+ * are always positive). Spending, holds and admin deductions don't lower it (it's what they've
+ * collected, not what's left).
  */
 export function lifetimeReceived(ledger: LedgerEntry[], personId: string): number {
   let total = 0;
   for (const e of ledger) {
     if (e.personId !== personId) continue;
-    if (e.kind === "give" || (e.kind === "adjust" && e.amount > 0)) total += e.amount;
+    if (e.kind === "give" || e.kind === "reward" || (e.kind === "adjust" && e.amount > 0)) total += e.amount;
   }
   return total;
 }
@@ -294,7 +295,7 @@ export function formatUsd(dollars: number): string {
 
 export interface LeaderboardRow {
   personId: string;
-  /** Points received in kudos (adjustments don't count). */
+  /** Points received in kudos (adjustments and rewards don't count: it's recognition from teammates). */
   earned: number;
   /** Different people who gave them points. */
   givers: number;

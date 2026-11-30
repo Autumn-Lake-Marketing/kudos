@@ -24,7 +24,16 @@ import type {
   PriceReview,
   PriceReviewStatus,
   PrizeSourcing,
+  Survey,
+  SurveyAnswers,
+  SurveyCompletion,
+  SurveyInvite,
+  SurveyQuestion,
+  SurveyResults,
+  SurveyRound,
+  SurveyStatus,
 } from "@/lib/domain/types";
+import { checkSurveyAnswers, defaultCloseDays, isCountedTeammate, numberRange, resultsLock, roundClosed, shuffled, surveyProblem, type SurveyInput } from "@/lib/surveys/rules";
 import { activePointCost, DEFAULT_PREMIUM_MARKUP, DEFAULT_PRICE_REVIEW_THRESHOLD_PCT, hidesFromShop, premiumPoints } from "@/lib/points/premium";
 import { formatDenomination, variantLabel } from "@/lib/points/catalogue";
 import { openGiftCode, sealGiftCode } from "@/lib/points/gift-codes";
@@ -77,6 +86,8 @@ import {
   type ShipGiftInput,
   type DirectGiftInput,
   type KudosTypeSave,
+  type SurveyRoundQuery,
+  type SurveySubmission,
 } from "./store";
 
 const DEFAULT_SETTINGS: Settings = {
@@ -101,6 +112,10 @@ const DEFAULT_SETTINGS: Settings = {
   lowBalanceAlertedAt: null,
   premiumMarkup: DEFAULT_PREMIUM_MARKUP,
   priceReviewThresholdPct: DEFAULT_PRICE_REVIEW_THRESHOLD_PCT,
+  surveysEnabled: true,
+  surveyMinResponses: 3,
+  surveysChannelId: null,
+  lastSurveysDate: null,
 };
 
 let idCounter = 0;
@@ -163,6 +178,17 @@ export class MemoryStore implements KudosStore {
   kudosTypes: KudosType[] = [];
   /** Gifts admins sent with no points (direct_gifts). */
   directGifts: (DirectGift & { requestKey?: string })[] = [];
+  /** Surveys with their questions and audience (kudos_surveys, kudos_survey_questions, kudos_survey_audience). */
+  surveys: Survey[] = [];
+  surveyRounds: SurveyRound[] = [];
+  surveyInvites: SurveyInvite[] = [];
+  /** Who finished, with the form's key (kudos_survey_completions). Never what they answered. */
+  surveyCompletions: (SurveyCompletion & { requestKey: string })[] = [];
+  /** What was said (kudos_survey_responses): no person and no time for an anonymous survey. */
+  surveyResponses: { id: string; roundId: string; personId: string | null; submittedAt: Date | null }[] = [];
+  surveyAnswers: { responseId: string; questionId: string; number: number | null; choices: string[] | null; text: string | null }[] = [];
+  /** Shuffles text answers in results (tests can pin it), like Postgres random(). */
+  random: () => number = Math.random;
   /** Clock for ledger and redemption timestamps (tests can pin it). */
   now: () => Date = () => new Date();
 
@@ -1628,6 +1654,297 @@ export class MemoryStore implements KudosStore {
   async findKudosByCardToken(token: string) {
     const k = this.kudos.find((x) => x.cardToken === token);
     return k ? clone(k) : null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Surveys (mirrors the kudos_* survey functions in 20261130000100_kudos_surveys.sql)
+  // ---------------------------------------------------------------------------
+
+  async getSurveysConfig() {
+    return { surveysEnabled: this.settings.surveysEnabled, minResponses: this.settings.surveyMinResponses };
+  }
+
+  async listSurveys(query: { statuses?: SurveyStatus[]; ids?: string[] } = {}) {
+    return this.surveys
+      .filter((s) => (!query.statuses || query.statuses.includes(s.status)) && (!query.ids || query.ids.includes(s.id)))
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id))
+      .map(clone);
+  }
+
+  async getSurvey(id: string) {
+    const s = this.surveys.find((x) => x.id === id);
+    return s ? clone(s) : null;
+  }
+
+  /** Mirrors kudos_save_survey(): checked first, then applied with no await in between. */
+  async saveSurvey(id: string | null, input: SurveyInput) {
+    const existing = id ? this.surveys.find((s) => s.id === id) : undefined;
+    if (id && !existing) throw new PointsRuleError("That survey doesn't exist anymore");
+    if (existing?.status === "archived") throw new PointsRuleError("That survey is archived, so it can't change");
+    const kind = existing?.kind ?? input.kind;
+    const anonymity = kind === "onboarding" ? "attributed" : input.anonymity;
+    const problem = surveyProblem({ ...input, kind, anonymity });
+    if (problem) throw new PointsRuleError(problem);
+    const answered = existing ? this.surveyAnswered(existing.id) : false;
+    const sent = existing ? this.surveyRounds.some((r) => r.surveyId === existing.id) : false;
+    if (sent && anonymity !== existing!.anonymity) {
+      throw new PointsRuleError("This survey has been sent, so it can't change between anonymous and attributed");
+    }
+    if (input.audienceIds?.some((pid) => !this.people.some((p) => p.id === pid))) throw new PointsRuleError("Unknown person");
+    const now = this.now();
+    const surveyId = existing?.id ?? newId();
+    const audience = kind === "onboarding" ? "everyone" : input.audience;
+    const live = existing?.status === "live";
+    if (live && audience === "people" && (input.audienceIds ?? existing?.audienceIds ?? []).length === 0) {
+      throw new PointsRuleError("Pick at least one person, or send it to everyone");
+    }
+    // The same questions sent again are kept (ids and all); a change needs nobody to have answered.
+    const tidy = (q: { type: string; prompt: string; options: string[]; required: boolean; category: string | null }) =>
+      JSON.stringify([q.type, q.prompt.trim(), q.type === "single" || q.type === "multi" ? q.options.map((o) => o.trim()) : [], q.required, q.category?.trim() || null]);
+    const sameQuestions =
+      !input.questions ||
+      (existing !== undefined && JSON.stringify(input.questions.map(tidy)) === JSON.stringify([...existing.questions].sort((a, b) => a.position - b.position).map(tidy)));
+    if (!sameQuestions) {
+      if (answered) throw new PointsRuleError("Someone has already answered, so the questions can't change");
+      if (live && input.questions!.length === 0) throw new PointsRuleError("A live survey needs at least one question");
+    }
+    const next: Survey = {
+      id: surveyId,
+      kind,
+      title: input.title.trim(),
+      intro: input.intro,
+      anonymity,
+      audience,
+      audienceIds: audience === "people" ? [...new Set(input.audienceIds ?? existing?.audienceIds ?? [])] : [],
+      rewardPoints: input.rewardPoints ?? existing?.rewardPoints ?? 0,
+      cadence: kind === "pulse" ? input.cadence : null,
+      cadenceDay: kind === "pulse" ? input.cadenceDay : null,
+      onboardingDay: kind === "onboarding" ? input.onboardingDay : null,
+      opensAt: kind === "custom" ? input.opensAt : null,
+      closeAfterDays: input.closeAfterDays ?? defaultCloseDays(kind),
+      announce: kind !== "onboarding" && input.announce,
+      status: existing?.status ?? "draft",
+      createdBy: existing?.createdBy ?? input.actor ?? null,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+      launchedAt: existing?.launchedAt ?? null,
+      archivedAt: existing?.archivedAt ?? null,
+      questions: !sameQuestions
+        ? input.questions!.map((q, position): SurveyQuestion => ({
+            id: newId(),
+            surveyId,
+            position,
+            type: q.type,
+            prompt: q.prompt.trim(),
+            options: q.type === "single" || q.type === "multi" ? q.options.map((o) => o.trim()) : [],
+            required: q.required,
+            category: q.category?.trim() || null,
+          }))
+        : (existing?.questions ?? []),
+    };
+    if (existing) Object.assign(existing, next);
+    else this.surveys.push(next);
+    return surveyId;
+  }
+
+  private surveyAnswered(surveyId: string): boolean {
+    const rounds = new Set(this.surveyRounds.filter((r) => r.surveyId === surveyId).map((r) => r.id));
+    return this.surveyCompletions.some((c) => rounds.has(c.roundId));
+  }
+
+  /** Mirrors kudos_set_survey_status(). */
+  async setSurveyStatus(id: string, status: Exclude<SurveyStatus, "draft">) {
+    const s = this.surveys.find((x) => x.id === id);
+    if (!s) throw new PointsRuleError("That survey doesn't exist anymore");
+    if (s.status === status) return { changed: false };
+    const now = this.now();
+    if (status === "live" && s.status === "draft") {
+      if (s.questions.length === 0) throw new PointsRuleError("Add at least one question before launching");
+      if (s.audience === "people" && s.audienceIds.length === 0) throw new PointsRuleError("Pick at least one person before launching");
+      Object.assign(s, { status: "live", launchedAt: now, updatedAt: now });
+    } else if (status === "archived") {
+      for (const r of this.surveyRounds) if (r.surveyId === id && r.closedAt === null) r.closedAt = now;
+      Object.assign(s, { status: "archived", archivedAt: now, updatedAt: now });
+    } else {
+      throw new PointsRuleError(`A ${s.status} survey can't become ${status}`);
+    }
+    return { changed: true };
+  }
+
+  async listSurveyRounds(query: SurveyRoundQuery = {}) {
+    const rows = this.surveyRounds
+      .filter((r) => (!query.ids || query.ids.includes(r.id)) && (!query.surveyIds || query.surveyIds.includes(r.surveyId)) && (!query.unclosed || r.closedAt === null))
+      .sort((a, b) => b.opensAt.getTime() - a.opensAt.getTime() || b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id));
+    return (query.limit === undefined ? rows : rows.slice(0, query.limit)).map(clone);
+  }
+
+  async getSurveyRound(id: string) {
+    const r = this.surveyRounds.find((x) => x.id === id);
+    return r ? clone(r) : null;
+  }
+
+  /** Mirrors the insert (unique survey + key) and the kudos_survey_rounds_guard trigger. */
+  async openSurveyRound(input: { surveyId: string; roundKey: string; personId: string | null; opensAt: Date; closesAt: Date }) {
+    const existing = this.surveyRounds.find((r) => r.surveyId === input.surveyId && r.roundKey === input.roundKey);
+    if (existing) return { created: false, round: clone(existing) };
+    const s = this.surveys.find((x) => x.id === input.surveyId);
+    if (!s || s.status !== "live") throw new Error("Only a live survey can open a round");
+    if ((s.kind === "onboarding") !== (input.personId !== null)) throw new Error("Only an onboarding check-in round is about one person");
+    if (!/^[A-Za-z0-9:_-]{1,80}$/.test(input.roundKey)) throw new Error("Bad round key");
+    if (input.closesAt <= input.opensAt) throw new Error("A round closes after it opens");
+    const round: SurveyRound = { id: newId(), surveyId: input.surveyId, roundKey: input.roundKey, personId: input.personId, opensAt: input.opensAt, closesAt: input.closesAt, remindedAt: null, closedAt: null, createdAt: this.now() };
+    this.surveyRounds.push(round);
+    return { created: true, round: clone(round) };
+  }
+
+  async closeSurveyRound(roundId: string) {
+    const r = this.surveyRounds.find((x) => x.id === roundId);
+    if (!r || r.closedAt !== null) return false;
+    r.closedAt = this.now();
+    return true;
+  }
+
+  async claimSurveyReminder(roundId: string, at: Date) {
+    const r = this.surveyRounds.find((x) => x.id === roundId);
+    if (!r || r.remindedAt !== null) return false;
+    r.remindedAt = at;
+    return true;
+  }
+
+  async releaseSurveyReminder(roundId: string, at: Date) {
+    const r = this.surveyRounds.find((x) => x.id === roundId);
+    if (r?.remindedAt?.getTime() === at.getTime()) r.remindedAt = null;
+  }
+
+  async listSurveyInvites(query: { roundIds?: string[]; personId?: string }) {
+    return this.surveyInvites.filter((i) => (!query.roundIds || query.roundIds.includes(i.roundId)) && (!query.personId || i.personId === query.personId)).map(clone);
+  }
+
+  /** Mirrors the insert (primary key round + person) and the kudos_survey_invites_guard trigger. */
+  async inviteToSurveyRound(roundId: string, personId: string) {
+    if (this.surveyInvites.some((i) => i.roundId === roundId && i.personId === personId)) return false;
+    const person = this.people.find((p) => p.id === personId);
+    if (!person || !isCountedTeammate(person)) throw new Error("Only teammates can be asked to answer a survey");
+    const round = this.surveyRounds.find((r) => r.id === roundId);
+    const survey = round && this.surveys.find((s) => s.id === round.surveyId);
+    if (!round || !survey) throw new Error("Unknown survey round");
+    if (round.personId !== null && round.personId !== personId) throw new Error("An onboarding check-in only goes to its own person");
+    if (survey.audience === "people" && !survey.audienceIds.includes(personId)) throw new Error("That person isn't in this survey's audience");
+    this.surveyInvites.push({ roundId, personId, dmChannel: null, dmTs: null, invitedAt: this.now() });
+    return true;
+  }
+
+  async setSurveyInviteMessage(input: { roundId: string; personId: string; channel: string; ts: string }) {
+    const i = this.surveyInvites.find((x) => x.roundId === input.roundId && x.personId === input.personId);
+    if (i) Object.assign(i, { dmChannel: input.channel, dmTs: input.ts });
+  }
+
+  async reclaimSurveyInvite(input: { roundId: string; personId: string; olderThan: Date; at: Date }) {
+    const i = this.surveyInvites.find((x) => x.roundId === input.roundId && x.personId === input.personId);
+    if (!i || i.dmTs !== null || i.invitedAt >= input.olderThan) return false;
+    i.invitedAt = input.at;
+    return true;
+  }
+
+  async listSurveyCompletions(query: { roundIds?: string[]; personId?: string }) {
+    return this.surveyCompletions
+      .filter((c) => (!query.roundIds || query.roundIds.includes(c.roundId)) && (!query.personId || c.personId === query.personId))
+      .map(({ requestKey: _key, ...c }) => clone(c));
+  }
+
+  /**
+   * Mirrors kudos_submit_survey_response(): every check first, then the completion, the response
+   * (no person or time when anonymous), the answers and the reward, with no await in between.
+   */
+  async submitSurveyResponse(input: SurveySubmission) {
+    if (!input.answers || typeof input.answers !== "object" || Array.isArray(input.answers)) throw new PointsRuleError("Send the answers as an object");
+    if (!/^[A-Za-z0-9._:-]{8,100}$/.test(input.requestKey ?? "")) throw new PointsRuleError("This form is out of date. Open the survey again");
+    if (!this.settings.surveysEnabled) throw new PointsRuleError("Surveys are turned off right now");
+    const who = this.people.find((p) => p.id === input.personId);
+    if (!who || !isCountedTeammate(who)) throw new PointsRuleError("Only teammates can answer surveys");
+    const round = this.surveyRounds.find((r) => r.id === input.roundId);
+    if (!round) throw new PointsRuleError("That survey doesn't exist");
+    const survey = this.surveys.find((s) => s.id === round.surveyId)!;
+    const now = this.now();
+    if (survey.status !== "live" || round.closedAt !== null || now >= round.closesAt || now < round.opensAt) throw new PointsRuleError("This survey has closed");
+    if (round.personId !== null) {
+      if (round.personId !== input.personId) throw new PointsRuleError("This survey isn't for you");
+    } else if (
+      !this.surveyInvites.some((i) => i.roundId === round.id && i.personId === input.personId) &&
+      !(survey.audience === "everyone" || survey.audienceIds.includes(input.personId))
+    ) {
+      throw new PointsRuleError("This survey isn't for you");
+    }
+    if (this.surveyCompletions.some((c) => c.roundId === round.id && c.personId === input.personId)) return { submitted: false, rewardPoints: 0 };
+    const checked = checkSurveyAnswers(survey.questions, input.answers as Record<string, unknown>);
+    if (!checked.ok) throw new PointsRuleError(checked.message);
+
+    this.surveyCompletions.push({ roundId: round.id, personId: input.personId, requestKey: input.requestKey, completedAt: now });
+    const attributed = survey.anonymity === "attributed";
+    const responseId = randomUUID();
+    this.surveyResponses.push({ id: responseId, roundId: round.id, personId: attributed ? input.personId : null, submittedAt: attributed ? now : null });
+    for (const q of survey.questions) {
+      const v = checked.answers[q.id];
+      if (v === undefined) continue;
+      this.surveyAnswers.push({
+        responseId,
+        questionId: q.id,
+        number: typeof v === "number" ? v : null,
+        choices: Array.isArray(v) ? [...v] : q.type === "single" ? [v as string] : null,
+        text: q.type === "text" ? (v as string) : null,
+      });
+    }
+    let rewardPoints = 0;
+    if (survey.rewardPoints > 0 && this.settings.pointsEnabled) {
+      this.addLedger({ kind: "reward", personId: input.personId, amount: survey.rewardPoints, source: "survey", sourceId: round.id });
+      rewardPoints = survey.rewardPoints;
+    }
+    return { submitted: true, rewardPoints };
+  }
+
+  /** Mirrors kudos_survey_results(). */
+  async surveyResults(roundId: string): Promise<SurveyResults> {
+    const round = this.surveyRounds.find((r) => r.id === roundId);
+    if (!round) throw new PointsRuleError("That survey round doesn't exist");
+    const survey = this.surveys.find((s) => s.id === round.surveyId)!;
+    const responses = this.surveyResponses.filter((r) => r.roundId === round.id);
+    const minResponses = this.settings.surveyMinResponses;
+    const closed = roundClosed(round);
+    const lock = resultsLock({ anonymity: survey.anonymity, closed, responses: responses.length, minResponses });
+    if (lock.locked) return { locked: true, reason: lock.reason, anonymity: survey.anonymity, responses: responses.length, minResponses, closed };
+    const ids = new Set(responses.map((r) => r.id));
+    const answers = this.surveyAnswers.filter((a) => ids.has(a.responseId));
+    const questions = [...survey.questions]
+      .sort((a, b) => a.position - b.position)
+      .map((q) => {
+        const mine = answers.filter((a) => a.questionId === q.id);
+        const range = numberRange(q.type);
+        return {
+          id: q.id,
+          position: q.position,
+          type: q.type,
+          prompt: q.prompt,
+          category: q.category,
+          options: [...q.options],
+          answered: mine.length,
+          ...(range ? { distribution: Array.from({ length: range.high - range.low + 1 }, (_, i) => mine.filter((a) => a.number === range.low + i).length) } : {}),
+          ...(q.type === "single" || q.type === "multi" ? { counts: q.options.map((o) => mine.filter((a) => a.choices?.includes(o)).length) } : {}),
+          ...(q.type === "text" ? { texts: shuffled(mine.map((a) => a.text!), this.random) } : {}),
+        };
+      });
+    const result: SurveyResults = { locked: false, anonymity: survey.anonymity, responses: responses.length, minResponses, closed, questions };
+    if (survey.anonymity === "attributed") {
+      result.people = responses
+        .map((r) => ({
+          personId: r.personId!,
+          submittedAt: r.submittedAt!,
+          answers: Object.fromEntries(
+            answers.filter((a) => a.responseId === r.id).map((a) => [a.questionId, a.number ?? a.choices ?? a.text!]),
+          ) as SurveyAnswers,
+        }))
+        .sort((a, b) => a.submittedAt.getTime() - b.submittedAt.getTime() || a.personId.localeCompare(b.personId));
+    }
+    return result;
   }
 }
 

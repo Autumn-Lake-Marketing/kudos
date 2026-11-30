@@ -36,6 +36,7 @@ export function memberNav(points: Pick<PointsConfig, "pointsEnabled"> | null): N
 const ADMIN_NAV: NavGroup[] = [
   { label: null, items: [{ href: "/admin", label: "Analytics", exact: true }] },
   { label: "Recognition", items: [{ href: "/admin/recognition/kudos-types", label: "Kudos types" }] },
+  { label: "Feedback", items: [{ href: "/admin/surveys", label: "Surveys" }] },
   {
     label: "Rewards",
     items: [

@@ -3067,3 +3067,184 @@ th {
 .import-table td {
   vertical-align: top;
 }
+
+/* Surveys: the answer form (site and builder preview) and the builder */
+.survey-fields {
+  display: grid;
+  gap: 1rem;
+}
+.survey-question {
+  border: 1px solid var(--border, #e3e1ec);
+  border-radius: 10px;
+  padding: 0.75rem 1rem 1rem;
+  margin: 0;
+  min-width: 0;
+}
+.survey-question legend {
+  font-weight: 600;
+  padding: 0 0.25rem;
+}
+.survey-scale {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.5rem;
+}
+.survey-scale-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  border: 1px solid var(--border, #e3e1ec);
+  border-radius: 8px;
+  padding: 0.3rem 0.55rem;
+  cursor: pointer;
+}
+.survey-scale.enps .survey-scale-option {
+  min-width: 2.6rem;
+  justify-content: center;
+}
+.survey-scale-ends {
+  display: flex;
+  justify-content: space-between;
+  flex-basis: 100%;
+}
+.survey-choices {
+  display: grid;
+  gap: 0.35rem;
+  margin-top: 0.5rem;
+}
+.survey-section {
+  border: 1px solid var(--border, #e3e1ec);
+  border-radius: 10px;
+  padding: 0.75rem 1rem;
+  margin: 0;
+  min-width: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+.survey-section legend {
+  font-weight: 600;
+  padding: 0 0.25rem;
+}
+.survey-people {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  gap: 0.25rem 1rem;
+  max-height: 14rem;
+  overflow: auto;
+  padding: 0.25rem;
+}
+.survey-question-list,
+.survey-locked-questions {
+  display: grid;
+  gap: 0.75rem;
+  padding-left: 1.25rem;
+}
+.survey-question-edit {
+  display: grid;
+  gap: 0.4rem;
+}
+.survey-starters h4 {
+  margin: 0.75rem 0 0.25rem;
+}
+.survey-starters ul {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 0.25rem;
+}
+.survey-list {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+.survey-list li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem;
+  align-items: center;
+}
+.survey-text-answers {
+  display: grid;
+  gap: 0.5rem;
+  padding-left: 1.25rem;
+}
+.enps-gauge {
+  display: grid;
+  gap: 0.35rem;
+}
+.enps-score {
+  font-size: 2rem;
+  font-weight: 700;
+}
+/* eNPS split: a diverging pair (red detractors, blue promoters) with a gray middle; 2px surface
+   gaps between segments and a text legend with the counts, so color is never the only cue. */
+:root {
+  --enps-detractors: #e34948;
+  --enps-passives: #b8b7b0;
+  --enps-promoters: #2a78d6;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --enps-detractors: #e66767;
+    --enps-passives: #6f6e68;
+    --enps-promoters: #3987e5;
+  }
+}
+.enps-split {
+  display: flex;
+  gap: 2px;
+  height: 14px;
+}
+.enps-split span {
+  display: block;
+  height: 100%;
+  min-width: 2px;
+}
+.enps-split span:first-child {
+  border-radius: 4px 0 0 4px;
+}
+.enps-split span:last-child {
+  border-radius: 0 4px 4px 0;
+}
+.enps-split .detractors {
+  background: var(--enps-detractors);
+}
+.enps-split .passives {
+  background: var(--enps-passives);
+}
+.enps-split .promoters {
+  background: var(--enps-promoters);
+}
+.enps-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.enps-legend li::before {
+  content: "";
+  display: inline-block;
+  width: 0.65rem;
+  height: 0.65rem;
+  border-radius: 2px;
+  margin-right: 0.35rem;
+  vertical-align: baseline;
+}
+.enps-legend .detractors::before {
+  background: var(--enps-detractors);
+}
+.enps-legend .passives::before {
+  background: var(--enps-passives);
+}
+.enps-legend .promoters::before {
+  background: var(--enps-promoters);
+}
+.survey-question textarea {
+  width: 100%;
+  margin-top: 0.5rem;
+}

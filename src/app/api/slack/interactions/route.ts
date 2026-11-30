@@ -2,7 +2,8 @@ import { slackJson } from "@/lib/slack/blockkit";
 import { getSlackDeps } from "@/lib/slack/deps";
 import { handleInteraction } from "@/lib/slack/handlers";
 import { readVerifiedSlackRequest } from "@/lib/slack/verify";
-import { REDEEM_CONFIRM_CALLBACK_ID, REDEEM_MODAL_CALLBACK_ID } from "@/lib/slack/ids";
+import { REDEEM_CONFIRM_CALLBACK_ID, REDEEM_MODAL_CALLBACK_ID, SURVEY_MODAL_CALLBACK_ID } from "@/lib/slack/ids";
+import { SURVEY_FAILED_TEXT, surveyNotice } from "@/lib/slack/surveys";
 import { noticeModal } from "@/lib/slack/redeem";
 import { readKudosModal } from "@/lib/slack/views";
 
@@ -26,8 +27,13 @@ export async function POST(request: Request) {
   try {
     return await handleInteraction(getSlackDeps(), payload);
   } catch (error) {
-    console.error("interaction failed", error);
     const callback = payload.view?.callback_id;
+    // A survey's answers never reach a log: the error's name only, and a survey notice.
+    if (payload.type === "view_submission" && callback === SURVEY_MODAL_CALLBACK_ID) {
+      console.error("survey submit failed", error instanceof Error ? error.name : typeof error);
+      return slackJson({ response_action: "update", view: surveyNotice(SURVEY_FAILED_TEXT) });
+    }
+    console.error("interaction failed", error);
     if (payload.type === "view_submission" && (callback === REDEEM_MODAL_CALLBACK_ID || callback === REDEEM_CONFIRM_CALLBACK_ID)) {
       return slackJson({ response_action: "update", view: noticeModal("Redeem a reward", "Sorry, something went wrong. Please try again.") });
     }

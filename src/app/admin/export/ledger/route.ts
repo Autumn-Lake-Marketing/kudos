@@ -2,6 +2,7 @@ import { ledgerCsvStream } from "@/lib/analytics/points-export";
 import { assertAdmin, NotAdminError } from "@/lib/auth/guards";
 import { appTimezone } from "@/lib/config";
 import { getUserStore } from "@/lib/data";
+import { rewardLabels } from "@/lib/surveys/ledger";
 import { toIsoDate, zonedDate } from "@/lib/time/zoned";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +18,7 @@ export async function GET() {
   const timeZone = appTimezone();
   const store = await getUserStore();
   const people = await store.listPeople();
-  const csv = ledgerCsvStream((offset, limit) => store.listLedger({ offset, limit }), people, timeZone);
+  const csv = ledgerCsvStream((offset, limit) => store.listLedger({ offset, limit }), people, timeZone, undefined, (entries) => rewardLabels(store, entries));
   return new Response(csv, {
     headers: {
       "content-type": "text/csv; charset=utf-8",

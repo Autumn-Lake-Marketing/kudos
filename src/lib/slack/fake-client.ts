@@ -8,7 +8,7 @@ import { SlackApiError, type Block, type RespondMessage, type SlackChannel, type
  */
 export class FakeSlackClient implements SlackClient {
   readonly posted: (SlackMessage & { ts: string })[] = [];
-  readonly openedViews: { triggerId: string; view: Block }[] = [];
+  readonly openedViews: { triggerId: string; view: Block; viewId: string }[] = [];
   readonly updatedViews: { viewId: string; hash?: string; view: Block }[] = [];
   /** views.publish calls (App Home), in order. */
   readonly publishedHomes: { userId: string; view: Block }[] = [];
@@ -26,6 +26,7 @@ export class FakeSlackClient implements SlackClient {
   /** What auth.test says this app's workspace is. */
   teamId: string | null = "T0KUDOS";
   private counter = 0;
+  private viewCounter = 0;
 
   constructor(
     public users: SlackUser[] = [],
@@ -50,7 +51,10 @@ export class FakeSlackClient implements SlackClient {
   }
 
   async openView(triggerId: string, view: Block) {
-    this.openedViews.push({ triggerId, view: guardView(view, "views.open") });
+    this.viewCounter += 1;
+    const viewId = `V0FAKE${this.viewCounter.toString().padStart(6, "0")}`;
+    this.openedViews.push({ triggerId, view: guardView(view, "views.open"), viewId });
+    return viewId;
   }
 
   async updateView(update: { viewId: string; hash?: string; view: Block }) {

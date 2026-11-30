@@ -51,8 +51,10 @@ describe("gift photos (PGlite)", () => {
     await db?.close();
   });
 
-  it("adds no migration (the newest is still the gift card catalog one)", () => {
-    expect(readMigrations().at(-1)!.file).toBe("20261126000100_kudos_gift_card_catalog.sql");
+  it("adds no migration (the gift card catalog one is followed only by the surveys build's)", () => {
+    const files = readMigrations().map((m) => m.file);
+    expect(files.filter((f) => f > "20261126000100_kudos_gift_card_catalog.sql")).toEqual(["20261130000100_kudos_surveys.sql"]);
+    expect(files).toContain("20261126000100_kudos_gift_card_catalog.sql");
   });
 
   it("the bucket is still private with the 2 MB limit and image types only", async () => {
