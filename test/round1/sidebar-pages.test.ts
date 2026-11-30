@@ -69,10 +69,11 @@ describe("member pages", () => {
     expect(await html(RedemptionsPage())).toContain("My redemptions");
   });
 
-  it("Feedback shows what they received and gave, and that surveys are coming", async () => {
+  it("Feedback shows what they received and gave, and (since the surveys build) a Surveys section instead of \"coming soon\"", async () => {
     const page = await html(FeedbackPage());
     expect(page).toContain("<h1>Feedback</h1>");
-    expect(page).toContain("Surveys are coming soon");
+    expect(page).not.toContain("Surveys are coming soon");
+    expect(page).toContain("<h2>Surveys</h2>");
     expect(page).toContain("<h2>Received</h2>");
     expect(page).toContain("<h2>Given</h2>");
   });

@@ -143,16 +143,23 @@ function thanksView(survey: Pick<Survey, "title">, rewardPoints: number): Block 
   return surveyNotice(`:white_check_mark: Thanks! Your answers to *${escapeMrkdwn(survey.title)}* are in.${points}`, "Thanks");
 }
 
-/** Replaces the invite DM with "Done, thanks" (and refreshes their App Home). Best effort. */
-async function afterAnswer(deps: SlackHandlerDeps, loaded: Loaded, slackUserId: string, rewardPoints: number) {
-  const [invite] = await deps.store.listSurveyInvites({ roundIds: [loaded.round.id], personId: loaded.person.id });
-  if (invite?.dmChannel && invite.dmTs) {
-    try {
-      await deps.slack.updateMessage({ ...surveyDoneMessage(invite.dmChannel, loaded.survey, rewardPoints), ts: invite.dmTs });
-    } catch (error) {
-      console.error("survey DM update failed", loaded.round.id, error instanceof Error ? error.name : typeof error);
-    }
+/**
+ * Replaces someone's invite DM with "Done, thanks" (+ points). Best effort (the site's answer form
+ * uses it too). Logs ids and the error's name only.
+ */
+export async function markSurveyDmDone(deps: { store: SlackHandlerDeps["store"]; slack: SlackHandlerDeps["slack"] }, input: { roundId: string; personId: string; title: string; rewardPoints: number }) {
+  const [invite] = await deps.store.listSurveyInvites({ roundIds: [input.roundId], personId: input.personId });
+  if (!invite?.dmChannel || !invite.dmTs) return;
+  try {
+    await deps.slack.updateMessage({ ...surveyDoneMessage(invite.dmChannel, { title: input.title }, input.rewardPoints), ts: invite.dmTs });
+  } catch (error) {
+    console.error("survey DM update failed", input.roundId, error instanceof Error ? error.name : typeof error);
   }
+}
+
+/** After a Slack answer: the DM says Done, and their App Home is refreshed. Best effort. */
+async function afterAnswer(deps: SlackHandlerDeps, loaded: Loaded, slackUserId: string, rewardPoints: number) {
+  await markSurveyDmDone(deps, { roundId: loaded.round.id, personId: loaded.person.id, title: loaded.survey.title, rewardPoints });
   await publishHome(deps, slackUserId).catch((error: unknown) => console.error("survey home refresh failed", loaded.round.id, error instanceof Error ? error.name : typeof error));
 }
 
