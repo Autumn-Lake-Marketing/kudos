@@ -1,13 +1,19 @@
 /**
  * How reward ledger entries are described to admins (Admin → Points and the ledger CSV): a survey
  * reward is "Survey reward: <survey title>", an award "Award: <award name>" and a challenge
- * "Challenge reward: <challenge title>". The entry itself only says what it's for (a survey round,
+ * "Challenge reward: <challenge title>" and a celebration "Celebration reward: Birthday 2026" (or
+ * "Work anniversary 2026"). The entry itself only says what it's for (a survey round,
  * a grant or a claim) and how many points (anonymity rule 3); the title is looked up from that.
  */
 import type { KudosStore } from "@/lib/data/store";
 import type { LedgerEntry, RewardSource } from "@/lib/domain/types";
 
-export const REWARD_SOURCE_LABELS: Record<RewardSource, string> = { survey: "Survey reward", award: "Award", challenge: "Challenge reward" };
+export const REWARD_SOURCE_LABELS: Record<RewardSource, string> = {
+  survey: "Survey reward",
+  award: "Award",
+  challenge: "Challenge reward",
+  celebration: "Celebration reward",
+};
 
 /**
  * "Survey reward: Team pulse", "Award: Culture Champion", "Challenge reward: Step challenge" (or
@@ -58,6 +64,14 @@ export async function rewardLabels(store: KudosStore, entries: readonly LedgerEn
     }
   } catch {
     // Before the awards and challenges migration (or a read that failed): the plain label.
+  }
+  const celebrationIds = [...new Set(rewards.filter((e) => e.source === "celebration" && e.sourceId).map((e) => e.sourceId!))];
+  try {
+    if (celebrationIds.length > 0) {
+      for (const r of await store.listCelebrationRewards({ ids: celebrationIds })) titles.set(r.id, `${r.kind === "birthday" ? "Birthday" : "Work anniversary"} ${r.year}`);
+    }
+  } catch {
+    // Before the celebrations migration (or a read that failed): the plain label.
   }
   for (const e of rewards) out.set(e.id, rewardLabel(e, titles));
   return out;

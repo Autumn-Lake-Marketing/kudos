@@ -58,6 +58,12 @@ import type {
   QrRecognition,
   QrRecognitionStatus,
   VisitorRecognition,
+  AnalyticsSegment,
+  CelebrationPrefs,
+  CelebrationReward,
+  ExportDataset,
+  ExportLogEntry,
+  MyCelebrations,
 } from "@/lib/domain/types";
 import type { QrCodeInput } from "@/lib/qr/codes";
 import { SPAM_BLOCK_HOURS, type RateKind, type RateRule } from "@/lib/qr/limits";
@@ -125,6 +131,11 @@ import {
   type QrRecognitionQuery,
   type QrSubmission,
   type QrSubmitResult,
+  type CelebrationPrefsPatch,
+  type CelebrationRewardInput,
+  type CelebrationRewardResult,
+  type ExportLogInput,
+  type SegmentInput,
 } from "./store";
 
 interface PersonRow {
@@ -242,6 +253,54 @@ interface SettingsRow {
   brand_primary?: string | null;
   brand_accent?: string | null;
   last_qr_date?: string | null;
+  /** Missing before the celebrations and export migration: the defaults below. */
+  celebration_dm_enabled?: boolean | null;
+  celebration_upcoming_days?: number | null;
+  birthday_points?: number | null;
+  anniversary_points?: number | null;
+  kudos_reminder_enabled?: boolean | null;
+  kudos_reminder_weekday?: number | null;
+  kudos_reminder_channel_id?: string | null;
+  kudos_reminder_dm_enabled?: boolean | null;
+  kudos_reminder_include_upcoming?: boolean | null;
+  last_kudos_reminder_week_start?: string | null;
+}
+
+interface CelebrationPrefsRow {
+  person_id: string;
+  birthday_post: boolean;
+  anniversary_post: boolean;
+}
+
+interface CelebrationRewardRow {
+  id: string;
+  person_id: string;
+  kind: CelebrationKind;
+  year: number;
+  points: number;
+  ledger_id: string;
+  created_at: string;
+}
+
+interface SegmentRow {
+  id: string;
+  name: string;
+  group_ids: string[];
+  include_inactive: boolean;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface ExportLogRow {
+  id: string;
+  admin_id: string | null;
+  admin_email: string;
+  datasets: string[];
+  format: "csv" | "xlsx";
+  filters: Record<string, unknown> | null;
+  row_count: number;
+  created_at: string;
 }
 
 interface PersonGivingRow {
@@ -778,7 +837,7 @@ const NO_POINTS_CONFIG: PointsConfig = {
   givingMode: "everyone",
   dollarsPerPoint: 0,
 };
-const RUN_MARKER_COLUMNS = { lastRecapWeekStart: "last_recap_week_start", lastCelebrationsDate: "last_celebrations_date", lastSurveysDate: "last_surveys_date", lastChallengesDate: "last_challenges_date", lastQrDate: "last_qr_date" } as const;
+const RUN_MARKER_COLUMNS = { lastRecapWeekStart: "last_recap_week_start", lastCelebrationsDate: "last_celebrations_date", lastSurveysDate: "last_surveys_date", lastChallengesDate: "last_challenges_date", lastQrDate: "last_qr_date", lastKudosReminderWeekStart: "last_kudos_reminder_week_start" } as const;
 const PRIZE_SELECT = "*, prize_denominations(*), prize_variants(*), prize_images(*)";
 /** Signed prize image URLs last an hour (pages are rendered per request). */
 const SIGNED_URL_SECONDS = 3600;
@@ -1359,6 +1418,10 @@ function toKudos(r: KudosRow): Kudos {
   };
 }
 
+function toPrefs(r: CelebrationPrefsRow): CelebrationPrefs {
+  return { personId: r.person_id, birthdayPost: r.birthday_post !== false, anniversaryPost: r.anniversary_post !== false };
+}
+
 function toSettings(r: SettingsRow): Settings {
   return {
     kudosChannelId: r.kudos_channel_id,
@@ -1394,6 +1457,16 @@ function toSettings(r: SettingsRow): Settings {
     brandPrimary: r.brand_primary ?? null,
     brandAccent: r.brand_accent ?? null,
     lastQrDate: r.last_qr_date ?? null,
+    celebrationDmEnabled: r.celebration_dm_enabled ?? false,
+    celebrationUpcomingDays: r.celebration_upcoming_days ?? 7,
+    birthdayPoints: r.birthday_points ?? 0,
+    anniversaryPoints: r.anniversary_points ?? 0,
+    kudosReminderEnabled: r.kudos_reminder_enabled ?? true,
+    kudosReminderWeekday: r.kudos_reminder_weekday ?? 4,
+    kudosReminderChannelId: r.kudos_reminder_channel_id ?? null,
+    kudosReminderDmEnabled: r.kudos_reminder_dm_enabled ?? false,
+    kudosReminderIncludeUpcoming: r.kudos_reminder_include_upcoming ?? true,
+    lastKudosReminderWeekStart: r.last_kudos_reminder_week_start ?? null,
   };
 }
 
@@ -1430,6 +1503,16 @@ function settingsColumns(s: Partial<Settings>): Partial<SettingsRow> {
   if (s.brandPrimary !== undefined) out.brand_primary = s.brandPrimary;
   if (s.brandAccent !== undefined) out.brand_accent = s.brandAccent;
   if (s.lastQrDate !== undefined) out.last_qr_date = s.lastQrDate;
+  if (s.celebrationDmEnabled !== undefined) out.celebration_dm_enabled = s.celebrationDmEnabled;
+  if (s.celebrationUpcomingDays !== undefined) out.celebration_upcoming_days = s.celebrationUpcomingDays;
+  if (s.birthdayPoints !== undefined) out.birthday_points = s.birthdayPoints;
+  if (s.anniversaryPoints !== undefined) out.anniversary_points = s.anniversaryPoints;
+  if (s.kudosReminderEnabled !== undefined) out.kudos_reminder_enabled = s.kudosReminderEnabled;
+  if (s.kudosReminderWeekday !== undefined) out.kudos_reminder_weekday = s.kudosReminderWeekday;
+  if (s.kudosReminderChannelId !== undefined) out.kudos_reminder_channel_id = s.kudosReminderChannelId;
+  if (s.kudosReminderDmEnabled !== undefined) out.kudos_reminder_dm_enabled = s.kudosReminderDmEnabled;
+  if (s.kudosReminderIncludeUpcoming !== undefined) out.kudos_reminder_include_upcoming = s.kudosReminderIncludeUpcoming;
+  if (s.lastKudosReminderWeekStart !== undefined) out.last_kudos_reminder_week_start = s.lastKudosReminderWeekStart;
   return out;
 }
 
@@ -1617,10 +1700,12 @@ export class SupabaseStore implements KudosStore {
     return { received: row.received, given: row.given, givers: row.givers };
   }
 
-  async listCelebrations() {
-    const rows = await allRows<CelebrationRow>("list celebrations", () =>
-      this.db.from("celebrations").select("person_id, kind, month, day, year").order("person_id").order("kind"),
-    );
+  async listCelebrations(query: { personId?: string } = {}) {
+    const rows = await allRows<CelebrationRow>("list celebrations", () => {
+      let q = this.db.from("celebrations").select("person_id, kind, month, day, year").order("person_id").order("kind");
+      if (query.personId) q = q.eq("person_id", query.personId);
+      return q;
+    });
     return rows.map((r) => ({ personId: r.person_id, kind: r.kind, month: r.month, day: r.day, year: r.year }));
   }
 
@@ -1647,6 +1732,91 @@ export class SupabaseStore implements KudosStore {
   async clearCelebration(personId: string, kind: CelebrationKind) {
     const res = await this.db.from("celebrations").delete().eq("person_id", personId).eq("kind", kind);
     if (res.error) throw new Error(`clear celebration: ${res.error.message}`);
+  }
+
+  async listCelebrationPrefs() {
+    const rows = await allRows<CelebrationPrefsRow>("list celebration settings", () =>
+      this.db.from("kudos_celebration_prefs").select("person_id, birthday_post, anniversary_post").order("person_id"),
+    );
+    return rows.map(toPrefs);
+  }
+
+  async getCelebrationPrefs(personId: string) {
+    const res = await this.db.from("kudos_celebration_prefs").select("person_id, birthday_post, anniversary_post").eq("person_id", personId).maybeSingle();
+    if (res.error) throw new Error(`celebration settings: ${res.error.message}`);
+    return res.data ? toPrefs(res.data as CelebrationPrefsRow) : { personId, birthdayPost: true, anniversaryPost: true };
+  }
+
+  async getMyCelebrations(): Promise<MyCelebrations | null> {
+    const res = await this.db.rpc("kudos_my_celebrations");
+    if (res.error) throw new Error(`my celebrations: ${res.error.message}`);
+    const row = (Array.isArray(res.data) ? res.data[0] : res.data) as
+      | { birthday_month: number | null; birthday_day: number | null; has_start_date: boolean; birthday_post: boolean; anniversary_post: boolean }
+      | undefined
+      | null;
+    if (!row) return null;
+    return {
+      birthday: row.birthday_month && row.birthday_day ? { month: row.birthday_month, day: row.birthday_day } : null,
+      hasStartDate: row.has_start_date === true,
+      birthdayPost: row.birthday_post !== false,
+      anniversaryPost: row.anniversary_post !== false,
+    };
+  }
+
+  async setMyBirthday(month: number, day: number) {
+    rpcResult(await this.db.rpc("kudos_set_my_birthday", { p_month: month, p_day: day }), "set birthday");
+  }
+
+  async clearMyBirthday() {
+    const res = await this.db.rpc("kudos_clear_my_birthday");
+    if (res.error) {
+      if (res.error.code === "P0001") throw new PointsRuleError(res.error.message);
+      throw new Error(`clear birthday: ${res.error.message}`);
+    }
+  }
+
+  async setMyCelebrationPrefs(patch: CelebrationPrefsPatch) {
+    const r = rpcResult<{ birthdayPost: boolean; anniversaryPost: boolean }>(
+      await this.db.rpc("kudos_set_my_celebration_prefs", { p_birthday_post: patch.birthdayPost ?? null, p_anniversary_post: patch.anniversaryPost ?? null }),
+      "save celebration settings",
+    );
+    // The caller's own row; their person id isn't needed by any caller of this.
+    return { personId: "", birthdayPost: r.birthdayPost, anniversaryPost: r.anniversaryPost };
+  }
+
+  async setCelebrationPrefsFor(personId: string, patch: CelebrationPrefsPatch) {
+    const r = rpcResult<{ birthdayPost: boolean; anniversaryPost: boolean }>(
+      await this.db.rpc("kudos_set_celebration_prefs_for", { p_person: personId, p_birthday_post: patch.birthdayPost ?? null, p_anniversary_post: patch.anniversaryPost ?? null }),
+      "save celebration settings",
+    );
+    return { personId, birthdayPost: r.birthdayPost, anniversaryPost: r.anniversaryPost };
+  }
+
+  async grantCelebrationReward(input: CelebrationRewardInput): Promise<CelebrationRewardResult> {
+    const r = rpcResult<CelebrationRewardResult>(
+      await this.db.rpc("kudos_grant_celebration_reward", { p_person: input.personId, p_kind: input.kind, p_year: input.year, p_points: input.points }),
+      "celebration reward",
+    );
+    return {
+      granted: r.granted === true,
+      ...(r.reason ? { reason: r.reason } : {}),
+      ...(r.rewardId ? { rewardId: r.rewardId } : {}),
+      ...(r.ledgerId ? { ledgerId: r.ledgerId } : {}),
+      ...(r.points !== undefined ? { points: Number(r.points) } : {}),
+    };
+  }
+
+  async listCelebrationRewards(query: { ids?: string[]; personId?: string } = {}) {
+    if (query.ids && query.ids.length === 0) return [];
+    const rows = await allRows<CelebrationRewardRow>("list celebration rewards", () => {
+      let q = this.db.from("kudos_celebration_rewards").select("*").order("created_at", { ascending: false }).order("id");
+      if (query.ids) q = q.in("id", query.ids);
+      if (query.personId) q = q.eq("person_id", query.personId);
+      return q;
+    });
+    return rows.map(
+      (r): CelebrationReward => ({ id: r.id, personId: r.person_id, kind: r.kind, year: r.year, points: r.points, ledgerId: r.ledger_id, createdAt: new Date(r.created_at) }),
+    );
   }
 
   async getSettings() {
@@ -3164,5 +3334,71 @@ export class SupabaseStore implements KudosStore {
     const res = await this.db.storage.from(BRANDING_BUCKET).download(path);
     if (res.error || !res.data) return null;
     return { data: new Uint8Array(await res.data.arrayBuffer()), contentType: res.data.type || "application/octet-stream" };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Analytics segments and the export log
+  // ---------------------------------------------------------------------------
+
+  async listSegments() {
+    const rows = await allRows<SegmentRow>("list segments", () => this.db.from("kudos_analytics_segments").select("*").order("name").order("id"));
+    return rows.map(
+      (r): AnalyticsSegment => ({
+        id: r.id,
+        name: r.name,
+        groupIds: [...(r.group_ids ?? [])],
+        includeInactive: r.include_inactive,
+        createdBy: r.created_by,
+        createdAt: new Date(r.created_at),
+        updatedAt: new Date(r.updated_at),
+      }),
+    );
+  }
+
+  async saveSegment(id: string | null, input: SegmentInput) {
+    const p = { name: input.name, groupIds: input.groupIds, includeInactive: input.includeInactive, ...(input.actor ? { actor: input.actor } : {}) };
+    return rpcResult<string>(await this.db.rpc("kudos_save_segment", { p_id: id, p }), "save segment");
+  }
+
+  async deleteSegment(id: string) {
+    const res = await this.db.rpc("kudos_delete_segment", { p_id: id });
+    if (res.error) {
+      if (res.error.code === "P0001") throw new PointsRuleError(res.error.message);
+      throw new Error(`delete segment: ${res.error.message}`);
+    }
+  }
+
+  async logExport(input: ExportLogInput) {
+    return rpcResult<string>(
+      await this.db.rpc("kudos_log_export", {
+        p_admin: input.adminId,
+        p_admin_email: input.adminEmail,
+        p_datasets: input.datasets,
+        p_format: input.format,
+        p_range: input.range,
+        p_from: input.from,
+        p_to: input.to,
+        p_segment: input.segmentId,
+        p_group_ids: input.groupIds,
+        p_row_count: input.rowCount,
+      }),
+      "log export",
+    );
+  }
+
+  async listExportLog(query: { limit?: number } = {}) {
+    const limit = Math.max(1, Math.min(query.limit ?? 20, PAGE_SIZE));
+    const res = await this.db.from("kudos_export_log").select("*").order("created_at", { ascending: false }).order("id").limit(limit);
+    const rows = check(res, "list export log") as ExportLogRow[];
+    return rows.map((r): ExportLogEntry => {
+      const f = r.filters ?? {};
+      const filters: ExportLogEntry["filters"] = {};
+      if (typeof f.range === "string") filters.range = f.range;
+      if (typeof f.from === "string") filters.from = f.from;
+      if (typeof f.to === "string") filters.to = f.to;
+      if (typeof f.segment === "string") filters.segment = f.segment;
+      if (Array.isArray(f.groups)) filters.groups = f.groups.filter((g): g is string => typeof g === "string");
+      return { id: r.id, adminId: r.admin_id, adminEmail: r.admin_email, datasets: r.datasets as ExportDataset[], format: r.format, filters, rowCount: r.row_count, createdAt: new Date(r.created_at) };
+    });
   }
 }

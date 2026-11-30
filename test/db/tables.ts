@@ -62,8 +62,11 @@ export const QR_TABLES = [
   "kudos_qr_rate_events",
 ];
 
+/** Celebrations and export: opt-outs and celebration rewards (admins; members their own), segments and the export log (admins). */
+export const CELEBRATION_EXPORT_TABLES = ["kudos_analytics_segments", "kudos_celebration_prefs", "kudos_celebration_rewards", "kudos_export_log"];
+
 /** Tables with no anon grant (reading them as anon is a permission error, not zero rows). */
-export const NO_ANON_TABLES = [...PREMIUM_ADMIN_TABLES, ...KUDOS_TYPE_TABLES, ...SURVEY_TABLES, ...AWARD_CHALLENGE_TABLES, ...QR_TABLES];
+export const NO_ANON_TABLES = [...PREMIUM_ADMIN_TABLES, ...KUDOS_TYPE_TABLES, ...SURVEY_TABLES, ...AWARD_CHALLENGE_TABLES, ...QR_TABLES, ...CELEBRATION_EXPORT_TABLES];
 
 export const ALL_TABLES = [
   ...PHASE1_TABLES,
@@ -76,4 +79,5 @@ export const ALL_TABLES = [
   ...SURVEY_TABLES,
   ...AWARD_CHALLENGE_TABLES,
   ...QR_TABLES,
+  ...CELEBRATION_EXPORT_TABLES,
 ].sort();

@@ -51,7 +51,12 @@ export const AGGREGATE_COLUMNS = ["question_number", "question", "type", "catego
 
 /** Aggregates only: counts per value or choice, the mean, the eNPS. Written answers are counted, never included. */
 export function aggregatesCsv(results: Extract<SurveyResults, { locked: false }>): string {
-  const lines: (string | number | null)[][] = [[...AGGREGATE_COLUMNS]];
+  return rows([[...AGGREGATE_COLUMNS], ...aggregateRows(results)]);
+}
+
+/** The AGGREGATE_COLUMNS rows (no header), shared by the survey CSV and the report. Never a written answer. */
+export function aggregateRows(results: Extract<SurveyResults, { locked: false }>): (string | number | null)[][] {
+  const lines: (string | number | null)[][] = [];
   for (const q of results.questions) {
     const base = [q.position + 1, q.prompt, q.type, q.category];
     const range = numberRange(q.type);
@@ -68,10 +73,11 @@ export function aggregatesCsv(results: Extract<SurveyResults, { locked: false }>
       lines.push([...base, "written answers", q.answered, q.answered]);
     }
   }
-  return rows(lines);
+  return lines;
 }
 
-const valueText = (v: SurveyAnswerValue | undefined) => (v === undefined ? null : Array.isArray(v) ? v.join("; ") : v);
+/** One answer as text (choices joined with "; "), or null when it was left blank. */
+export const valueText = (v: SurveyAnswerValue | undefined) => (v === undefined ? null : Array.isArray(v) ? v.join("; ") : v);
 
 /** Attributed surveys only: one row per person (who, when, then each question's answer). */
 export function peopleCsv(survey: Pick<Survey, "anonymity">, results: Extract<SurveyResults, { locked: false }>, people: readonly Person[]): string {
