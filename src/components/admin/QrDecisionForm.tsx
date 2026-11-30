@@ -40,7 +40,7 @@ export function QrDecisionForm({ action, id, external }: { action: (prev: Action
         <input name="note" maxLength={MAX_QR_NOTE} placeholder="e.g. Checked with the front desk" />
       </label>
       <div className="qr-decision-buttons">
-        <button type="submit" name="decision" value="approve" className="button" disabled={pending}>
+        <button type="submit" name="decision" value="approve" className="button primary" disabled={pending}>
           {external ? "Approve and share" : "Approve"}
         </button>
         <button type="submit" name="decision" value="reject" className="button secondary" disabled={pending}>

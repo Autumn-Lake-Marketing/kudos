@@ -52,7 +52,7 @@ export default async function QrCodePage({ params, searchParams }: { params: Pro
           {/* eslint-disable-next-line @next/next/no-img-element -- our own admin-only SVG route */}
           <img src={`${base}/qr.svg?v=${encodeURIComponent(code.token.slice(0, 8))}`} alt={`QR code for ${code.label}`} width={240} height={276} />
           <p className="qr-admin-downloads">
-            <a className="button" href={`${base}/qr.png`} download>
+            <a className="button primary" href={`${base}/qr.png`} download>
               Download PNG
             </a>
             <a className="button secondary" href={`${base}/qr.svg?download=1`} download>

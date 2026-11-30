@@ -54,9 +54,9 @@ export default async function QrInboxPage({ searchParams }: { searchParams?: Pro
       </p>
       <nav className="category-tabs" aria-label="Filter notes">
         {FILTERS.map((f) => (
-          <Link key={f} href={`/admin/recognition/qr-inbox?status=${f}`} className={f === filter ? "active" : undefined} aria-current={f === filter ? "page" : undefined}>
+          <Link key={f} href={`/admin/recognition/qr-inbox?status=${f}`} className={f === filter ? "chip selected" : "chip"} aria-current={f === filter ? "page" : undefined}>
             {FILTER_LABELS[f]}
-            {f === "pending" ? <span> {waitingCount}</span> : null}
+            {f === "pending" ? <span>{waitingCount}</span> : null}
           </Link>
         ))}
       </nav>

@@ -54,14 +54,14 @@ export function BrandingEditor({
             <span>Primary colour</span>
             <span className="color-pair">
               <input type="color" value={p} onChange={(e) => setPrimary(e.target.value)} aria-label="Pick the primary colour" />
-              <input name="brandPrimary" value={primary} onChange={(e) => setPrimary(e.target.value)} pattern="#?[0-9a-fA-F]{3}([0-9a-fA-F]{3})?" placeholder={DEFAULT_PRIMARY} />
+              <input name="brandPrimary" size={9} value={primary} onChange={(e) => setPrimary(e.target.value)} pattern="#?[0-9a-fA-F]{3}([0-9a-fA-F]{3})?" placeholder={DEFAULT_PRIMARY} />
             </span>
           </label>
           <label className="field">
             <span>Accent colour</span>
             <span className="color-pair">
               <input type="color" value={a} onChange={(e) => setAccent(e.target.value)} aria-label="Pick the accent colour" />
-              <input name="brandAccent" value={accent} onChange={(e) => setAccent(e.target.value)} pattern="#?[0-9a-fA-F]{3}([0-9a-fA-F]{3})?" placeholder={DEFAULT_ACCENT} />
+              <input name="brandAccent" size={9} value={accent} onChange={(e) => setAccent(e.target.value)} pattern="#?[0-9a-fA-F]{3}([0-9a-fA-F]{3})?" placeholder={DEFAULT_ACCENT} />
             </span>
           </label>
         </div>
@@ -106,7 +106,7 @@ export function BrandingEditor({
             </span>
           </div>
           <div className="brand-preview-qr" aria-hidden="true" style={{ background: p }}>
-            <svg viewBox="0 0 7 7" width="72" height="72" shape-rendering="crispEdges">
+            <svg viewBox="0 0 7 7" width="72" height="72" shapeRendering="crispEdges">
               <rect width="7" height="7" fill="#ffffff" />
               <path fill={dark} d="M0 0h3v3h-3zM4 0h3v3h-3zM0 4h3v3h-3zM1 1h1v1h-1zM5 1h1v1h-1zM1 5h1v1h-1zM4 4h1v1h-1zM6 6h1v1h-1zM5 5h1v1h-1z" />
               <path fill="#ffffff" d="M1 1h1v1h-1zM5 1h1v1h-1zM1 5h1v1h-1z" />
