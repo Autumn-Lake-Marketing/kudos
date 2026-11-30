@@ -3060,6 +3060,9 @@ export class SupabaseStore implements KudosStore {
   }
 
   async moderateQr(input: QrModerationInput) {
+    // Read before deciding (who a note is for never changes): once the decision is made nothing more
+    // is read, so a failed read can't hide a decision that went through (its post and DMs depend on it).
+    const recipients = (await this.getQrRecognition(input.recognitionId))?.recipientIds ?? [];
     const res = rpcResult<{ acted: boolean; recognition: QrRecognitionRow; kudos: KudosRow | null }>(
       await this.db.rpc("kudos_qr_moderate", {
         p_id: input.recognitionId,
@@ -3071,8 +3074,8 @@ export class SupabaseStore implements KudosStore {
       }),
       "moderate QR note",
     );
-    const recognition = (await this.getQrRecognition(res.recognition.id)) ?? toQrRecognition(res.recognition, []);
-    const kudos = res.kudos ? toKudos({ ...res.kudos, kudos_recipients: recognition.recipientIds.map((person_id) => ({ person_id })) }) : null;
+    const recognition = toQrRecognition(res.recognition, recipients);
+    const kudos = res.kudos ? toKudos({ ...res.kudos, kudos_recipients: recipients.map((person_id) => ({ person_id })) }) : null;
     return { acted: res.acted === true, recognition, kudos };
   }
 
