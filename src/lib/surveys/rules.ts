@@ -43,7 +43,7 @@ export const STATUS_LABELS: Record<SurveyStatus, string> = { draft: "Draft", liv
 export const CADENCE_LABELS: Record<PulseCadence, string> = { monthly: "Every month", quarterly: "Every quarter" };
 export const AUDIENCE_LABELS: Record<SurveyAudience, string> = { everyone: "Everyone", people: "Picked people" };
 export const QUESTION_TYPE_LABELS: Record<SurveyQuestionType, string> = {
-  enps: "Recommend score (eNPS, 0–10)",
+  enps: "eNPS (0–10)",
   scale: "Agree scale (1–5)",
   single: "One choice",
   multi: "Several choices",

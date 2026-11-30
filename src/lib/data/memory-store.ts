@@ -1760,7 +1760,7 @@ export class MemoryStore implements KudosStore {
   async listSurveyRounds(query: SurveyRoundQuery = {}) {
     const rows = this.surveyRounds
       .filter((r) => (!query.ids || query.ids.includes(r.id)) && (!query.surveyIds || query.surveyIds.includes(r.surveyId)) && (!query.unclosed || r.closedAt === null))
-      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id));
+      .sort((a, b) => b.opensAt.getTime() - a.opensAt.getTime() || b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id));
     return (query.limit === undefined ? rows : rows.slice(0, query.limit)).map(clone);
   }
 

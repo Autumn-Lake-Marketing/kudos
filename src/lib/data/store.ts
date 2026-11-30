@@ -765,7 +765,7 @@ export interface KudosStore {
   saveSurvey(id: string | null, input: SurveyInput): Promise<string>;
   /** Launch (live) or archive (open rounds close); changed = false when it already was. */
   setSurveyStatus(id: string, status: Exclude<SurveyStatus, "draft">): Promise<{ changed: boolean }>;
-  /** Newest first. */
+  /** Latest opened first. */
   listSurveyRounds(query?: SurveyRoundQuery): Promise<SurveyRound[]>;
   getSurveyRound(id: string): Promise<SurveyRound | null>;
   /** Opens a round once (unique per survey and key); created = false returns the existing one. Service role. */

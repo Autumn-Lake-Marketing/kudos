@@ -137,7 +137,7 @@ export default async function SurveyResultsPage({ params, searchParams }: { para
         <Link href="/admin/surveys">Surveys</Link> / <Link href={`/admin/surveys/${survey.id}`}>{survey.title}</Link> /
       </p>
       <div className="toolbar">
-        <h1>Results: {roundLabel(survey, round, peopleById)}</h1>
+        <h1>Results: {roundLabel(survey, round, peopleById, timeZone)}</h1>
         {rounds.length > 1 ? (
           <form className="toolbar-end" method="get">
             <label className="field">
@@ -145,7 +145,7 @@ export default async function SurveyResultsPage({ params, searchParams }: { para
               <select name="round" defaultValue={round.id}>
                 {rounds.map((r) => (
                   <option key={r.id} value={r.id}>
-                    {roundLabel(survey, r, peopleById)}
+                    {roundLabel(survey, r, peopleById, timeZone)}
                   </option>
                 ))}
               </select>

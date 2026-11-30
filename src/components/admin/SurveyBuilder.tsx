@@ -182,11 +182,15 @@ export function SurveyBuilder({
             {questionsLocked ? <input type="hidden" name="anonymity" value={anonymity} /> : null}
             <label className="check">
               <input type="radio" name={questionsLocked ? "anonymityShown" : "anonymity"} value="anonymous" checked={anonymity === "anonymous"} disabled={questionsLocked} onChange={() => setAnonymity("anonymous")} />{" "}
-              <strong>Anonymous</strong>: admins see totals only, after a round closes with at least {minResponses} answers.
+              <span>
+                <strong>Anonymous</strong>: admins see totals only, after a round closes with at least {minResponses} answers.
+              </span>
             </label>
             <label className="check">
               <input type="radio" name={questionsLocked ? "anonymityShown" : "anonymity"} value="attributed" checked={anonymity === "attributed"} disabled={questionsLocked} onChange={() => setAnonymity("attributed")} />{" "}
-              <strong>Attributed</strong>: admins see each person&apos;s answers.
+              <span>
+                <strong>Attributed</strong>: admins see each person&apos;s answers.
+              </span>
             </label>
             {questionsLocked ? <p className="muted small">Someone has answered, so this can&apos;t change.</p> : null}
             <label className="check">

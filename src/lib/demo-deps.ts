@@ -6,6 +6,10 @@ import { buildFakeData } from "@/lib/seed/fake-data";
 import { premiumShelfRows } from "@/lib/seed/premium-shelf";
 import type { SlackUser } from "@/lib/slack/client";
 import { FakeSlackClient } from "@/lib/slack/fake-client";
+import { appTimezone } from "@/lib/config";
+import { isCountedTeammate } from "@/lib/surveys/rules";
+import { pulsePeriod } from "@/lib/surveys/schedule";
+import { defaultQuestions } from "@/lib/surveys/starter";
 
 /**
  * Demo-mode singletons (see src/lib/demo.ts): the fake seed in memory and a fake Slack
@@ -61,6 +65,80 @@ function showRound1(store: MemoryStore) {
     .catch(ignore);
 }
 
+/**
+ * Demo surveys (fake people only): an anonymous monthly pulse with two closed rounds that have
+ * enough answers to show results, and an open custom survey everyone was asked to answer, so the
+ * survey pages have something in them. Answers are made up from the person's place in the list.
+ */
+async function showSurveys(store: MemoryStore) {
+  const people = store.people.filter(isCountedTeammate);
+  if (people.length < 4) return;
+  const day = 86_400_000;
+  const now = Date.now();
+  const pulse = await store.saveSurvey(null, {
+    kind: "pulse",
+    title: "Monthly team pulse",
+    intro: "Five minutes on how things are going.",
+    anonymity: "anonymous",
+    audience: "everyone",
+    cadence: "monthly",
+    cadenceDay: 1,
+    onboardingDay: null,
+    opensAt: null,
+    closeAfterDays: 7,
+    announce: false,
+    rewardPoints: 20,
+    questions: defaultQuestions("pulse", null),
+    actor: "demo-admin@example.com",
+  });
+  await store.setSurveyStatus(pulse, "live");
+  const survey = (await store.getSurvey(pulse))!;
+  survey.launchedAt = new Date(now - 70 * day);
+  Object.assign(store.surveys.find((s) => s.id === pulse)!, { launchedAt: survey.launchedAt });
+  // The two months before this one, from their 2nd (so each round has its own month).
+  const today = new Date(now);
+  for (const [r, back] of [[0, 2], [1, 1]] as const) {
+    const opensAt = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - back, 2, 6));
+    const { round } = await store.openSurveyRound({ surveyId: pulse, roundKey: pulsePeriod(opensAt, appTimezone(), "monthly", 1).key, personId: null, opensAt, closesAt: new Date(now + day) });
+    for (const [i, p] of people.entries()) {
+      await store.inviteToSurveyRound(round.id, p.id);
+      if ((i + r) % 4 === 3) continue;
+      const answers: Record<string, number | string | string[]> = {};
+      for (const q of survey.questions) {
+        if (q.type === "enps") answers[q.id] = [10, 9, 8, 6, 9, 7, 10, 5][(i + r) % 8]!;
+        else if (q.type === "scale") answers[q.id] = 2 + ((i + q.position + r) % 4);
+        else if (q.type === "text" && i % 3 === 0) answers[q.id] = ["More time for deep work, please.", "The new onboarding docs helped a lot.", "Fewer meetings on Fridays would be great.", "Thanks for the team lunch!"][(i / 3 + r) % 4]!;
+      }
+      await store.submitSurveyResponse({ roundId: round.id, personId: p.id, answers, requestKey: `demo-pulse-${r}-${i}` });
+    }
+    Object.assign(store.surveyRounds.find((x) => x.id === round.id)!, { closesAt: new Date(opensAt.getTime() + 7 * day), closedAt: new Date(opensAt.getTime() + 7 * day), remindedAt: new Date(opensAt.getTime() + 6 * day) });
+  }
+  const custom = await store.saveSurvey(null, {
+    kind: "custom",
+    title: "Office move check-in",
+    intro: "We're planning the new office. Tell us what matters to you.",
+    anonymity: "anonymous",
+    audience: "everyone",
+    cadence: null,
+    cadenceDay: null,
+    onboardingDay: null,
+    opensAt: null,
+    closeAfterDays: 7,
+    announce: false,
+    rewardPoints: 15,
+    questions: [
+      { type: "single", prompt: "How many days a week would you like to be in the office?", options: ["One", "Two or three", "Four or five"], required: true, category: null },
+      { type: "multi", prompt: "What would make the office better for you?", options: ["Quiet rooms", "Better coffee", "More meeting rooms", "Standing desks"], required: false, category: null },
+      { type: "scale", prompt: "I can focus well in our current office.", options: [], required: true, category: null },
+      { type: "text", prompt: "Anything else we should know?", options: [], required: false, category: null },
+    ],
+    actor: "demo-admin@example.com",
+  });
+  await store.setSurveyStatus(custom, "live");
+  const { round } = await store.openSurveyRound({ surveyId: custom, roundKey: "once", personId: null, opensAt: new Date(now - day), closesAt: new Date(now + 6 * day) });
+  for (const p of people) await store.inviteToSurveyRound(round.id, p.id);
+}
+
 export function demoDeps(): { store: MemoryStore; slack: FakeSlackClient } {
   if (!holder.__kudosDemo) {
     const data = buildFakeData();
@@ -76,6 +154,7 @@ export function demoDeps(): { store: MemoryStore; slack: FakeSlackClient } {
     for (const s of shelf.sourcing) store.sourcing.set(s.prizeId, s);
     store.priceChecks.push(...shelf.checks);
     showRound1(store);
+    void showSurveys(store).catch((error: unknown) => console.error("demo surveys seed failed", error instanceof Error ? error.message : typeof error));
     holder.__kudosDemo = {
       store,
       slack: new FakeSlackClient(users, [

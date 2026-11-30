@@ -1306,6 +1306,11 @@ giving allowance. Rewards count in balances, "received" totals, `/kudos-balance`
 Admin → Points ("Survey reward: <title>"), and in the ledger CSV (`source`, `source_id`,
 `source_label`). The points leaderboard still counts kudos points from teammates only.
 
+Screenshots (demo mode, fake people; the fake super admin Tamar and the member Maya) are in
+[`docs/screenshots/surveys/`](docs/screenshots/surveys/): the survey list, the builder with its
+preview, a pulse survey and its results (eNPS, categories, trend), a locked anonymous round, and
+the answer form and Feedback on the site (desktop and phone).
+
 ## Turning on surveys for staging (Avi)
 
 **No new environment variables** (the cron uses `CRON_SECRET`), **no Slack app change** (no new

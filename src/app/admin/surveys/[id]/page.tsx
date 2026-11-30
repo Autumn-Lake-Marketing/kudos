@@ -109,7 +109,7 @@ export default async function SurveyPage({ params, searchParams }: { params: Pro
                   const closed = roundClosed(r, now);
                   return (
                     <tr key={r.id}>
-                      <td>{roundLabel(survey, r, peopleById)}</td>
+                      <td>{roundLabel(survey, r, peopleById, timeZone)}</td>
                       <td>{formatDateTime(r.opensAt, timeZone)}</td>
                       <td>{r.closedAt ? `Closed ${formatDateTime(r.closedAt, timeZone)}` : formatDateTime(r.closesAt, timeZone)}</td>
                       <td className="num">

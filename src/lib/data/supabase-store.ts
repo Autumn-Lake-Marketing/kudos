@@ -2197,7 +2197,12 @@ export class SupabaseStore implements KudosStore {
   async listSurveyRounds(query: SurveyRoundQuery = {}) {
     if ((query.ids && query.ids.length === 0) || (query.surveyIds && query.surveyIds.length === 0)) return [];
     const build = () => {
-      let q = this.db.from("kudos_survey_rounds").select("*").order("created_at", { ascending: false }).order("id", { ascending: false });
+      let q = this.db
+        .from("kudos_survey_rounds")
+        .select("*")
+        .order("opens_at", { ascending: false })
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false });
       if (query.ids) q = q.in("id", query.ids);
       if (query.surveyIds) q = q.in("survey_id", query.surveyIds);
       if (query.unclosed) q = q.is("closed_at", null);

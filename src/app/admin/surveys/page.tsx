@@ -72,7 +72,7 @@ export default async function SurveysPage() {
                     <td>
                       <span className={s.status === "live" ? "pill ok" : "pill"}>{STATUS_LABELS[s.status]}</span>
                     </td>
-                    <td>{round ? roundLabel(s, round) : <span className="muted">None yet</span>}</td>
+                    <td>{round ? roundLabel(s, round, undefined, timeZone) : <span className="muted">None yet</span>}</td>
                     <td className="num">{p ? `${p.answered} of ${p.asked}` : "—"}</td>
                     {points.pointsEnabled ? <td className="num">{s.rewardPoints > 0 ? `${s.rewardPoints} pts` : "—"}</td> : null}
                   </tr>

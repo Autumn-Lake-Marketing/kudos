@@ -36,8 +36,13 @@ export async function participation(store: KudosStore, roundIds: string[]): Prom
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
-/** "December 2026", "Q4 2026", "Day 30 · Dana", or "Survey". */
-export function roundLabel(survey: Pick<Survey, "kind" | "onboardingDay">, round: Pick<SurveyRound, "roundKey" | "personId">, people?: ReadonlyMap<string, Person>): string {
+/** "December 2026", "Q4 2026", "Day 30 · Dana", or (custom) "Sent Dec 3". */
+export function roundLabel(
+  survey: Pick<Survey, "kind" | "onboardingDay">,
+  round: Pick<SurveyRound, "roundKey" | "personId"> & { opensAt?: Date },
+  people?: ReadonlyMap<string, Person>,
+  timeZone?: string,
+): string {
   if (survey.kind === "pulse") {
     const m = /^(\d{4})-(\d{2})$/.exec(round.roundKey);
     if (m) return `${MONTHS[Number(m[2]) - 1]} ${m[1]}`;
@@ -48,7 +53,7 @@ export function roundLabel(survey: Pick<Survey, "kind" | "onboardingDay">, round
     const who = round.personId ? (people?.get(round.personId)?.displayName ?? "a new teammate") : "a new teammate";
     return `Day ${survey.onboardingDay} · ${who}`;
   }
-  return "Survey";
+  return round.opensAt && timeZone ? `Sent ${formatCalendarDate(zonedDate(round.opensAt, timeZone))}` : "The survey";
 }
 
 /** "Every month on day 1", "Every quarter on day 5", "Day 30 after each start date", "When it's launched" / "From Dec 3". */
