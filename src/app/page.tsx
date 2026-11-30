@@ -1,13 +1,14 @@
 import Link from "next/link";
 import { Header } from "@/components/Header";
-import { buildKudosContext, KudosList } from "@/components/KudosItem";
+import { buildKudosContext, FeedList, KudosList } from "@/components/KudosItem";
+import { giverAwards } from "@/lib/awards/give";
 import { PointsCards } from "@/components/shop/PointsCards";
 import { StatTile } from "@/components/StatTile";
 import { StickySide } from "@/components/StickySide";
 import { isAdminUser, requireUserPage } from "@/lib/auth/guards";
 import { appTimezone } from "@/lib/config";
 import { getUserStore } from "@/lib/data";
-import { FEED_WINDOW, listWindow, MINE_WINDOW, shownCount, showMoreHref } from "@/lib/home/feed";
+import { FEED_WINDOW, listWindow, mergeFeed, MINE_WINDOW, shownCount, showMoreHref } from "@/lib/home/feed";
 import { pointsSnapshot } from "@/lib/points/service";
 
 export const dynamic = "force-dynamic";
@@ -23,11 +24,14 @@ export default async function HomePage({ searchParams }: { searchParams?: Promis
     received: shownCount(params.received, MINE_WINDOW),
     given: shownCount(params.given, MINE_WINDOW),
   };
-  const [me, people, latest, config, isAdmin, cardTypes] = await Promise.all([
+  const [me, people, latest, latestAwards, awards, config, isAdmin, cardTypes] = await Promise.all([
     user.email ? store.getPersonByEmail(user.email) : Promise.resolve(null),
     store.listPeople(),
     // One extra tells us whether there's more to show.
     store.listKudos({ limit: shown.feed + 1 }),
+    // Spot awards share the team feed (before the awards migration: none).
+    store.listAwardGrants({ limit: shown.feed + 1 }).catch(() => []),
+    store.listAwards({ includeArchived: true }).catch(() => []),
     store.getPointsConfig(),
     // Allowlisted, or a super admin (the Admin link).
     isAdminUser(user),
@@ -35,14 +39,17 @@ export default async function HomePage({ searchParams }: { searchParams?: Promis
     store.listKudosTypes({ includeInactive: true }).catch(() => []),
   ]);
   // Only what's shown (plus one, to know there's more) and the totals: never the whole history.
-  const [received, given, counts, points] = await Promise.all([
+  const [received, given, counts, points, canGiveAwards] = await Promise.all([
     me ? store.listKudos({ receivedBy: me.id, limit: shown.received + 1 }) : Promise.resolve([]),
     me ? store.listKudos({ givenBy: me.id, limit: shown.given + 1 }) : Promise.resolve([]),
     me ? store.kudosCounts(me.id) : Promise.resolve({ received: 0, given: 0, givers: 0 }),
     // Points off: no balance or allowance anywhere (Phase 1 home page).
     me && config.pointsEnabled ? pointsSnapshot(store, me.id, new Date(), appTimezone()) : Promise.resolve(null),
+    // "Give an award" only for someone who can give one now (a failed read only costs the button).
+    me ? giverAwards(store, me, new Date(), appTimezone()).then((g) => g.awards.length > 0, () => false) : Promise.resolve(false),
   ]);
-  const feed = listWindow(latest, shown.feed, FEED_WINDOW);
+  const feed = listWindow(mergeFeed(latest, latestAwards), shown.feed, FEED_WINDOW);
+  const awardById = new Map(awards.map((a) => [a.id, a]));
   const receivedList = listWindow(received, shown.received, MINE_WINDOW);
   const givenList = listWindow(given, shown.given, MINE_WINDOW);
   const ctx = buildKudosContext(people, appTimezone(), new Date(), { types: cardTypes, imageUrl: (t) => store.kudosTypeImageUrl(t) });
@@ -66,6 +73,13 @@ export default async function HomePage({ searchParams }: { searchParams?: Promis
             Give kudos in Slack with <code>/kudos @teammate your message</code>, or type <code>/kudos</code> on its own to open
             the form. You can also pick <em>Give kudos</em> from any message&apos;s ⋯ menu.
           </p>
+          {canGiveAwards ? (
+            <p>
+              <Link className="button" href="/awards/give">
+                Give an award
+              </Link>
+            </p>
+          ) : null}
         </section>
 
         {points ? <PointsCards balance={points.balance} allowance={points.allowance} received={points.received} /> : null}
@@ -103,7 +117,7 @@ export default async function HomePage({ searchParams }: { searchParams?: Promis
           ) : null}
           <section className="card home-feed" aria-labelledby="team-feed-title">
             <h2 id="team-feed-title">Team feed</h2>
-            <KudosList kudos={feed.items} ctx={ctx} idPrefix="feed" empty="No kudos yet. Be the first with /kudos in Slack." />
+            <FeedList entries={feed.items} awards={awardById} ctx={ctx} idPrefix="feed" empty="No kudos yet. Be the first with /kudos in Slack." />
             {more("feed", feed.next, "from the team feed")}
           </section>
         </div>

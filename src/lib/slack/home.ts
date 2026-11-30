@@ -22,7 +22,9 @@ import { formatCalendarDate } from "@/lib/time/zoned";
 import { clip, plainText, slackJson } from "./blockkit";
 import type { Block } from "./client";
 import type { SlackHandlerDeps } from "./handlers";
-import { GIVE_ALL_ACTION_ID, GIVE_ALL_CALLBACK_ID, GIVE_KUDOS_ACTION_ID, HELP_COMMAND, HOME_HELP_ACTION_ID, HOME_LINK_ACTION_ID, SURVEY_START_ACTION_ID } from "./ids";
+import { CHALLENGE_CLAIM_ACTION_ID, GIVE_ALL_ACTION_ID, GIVE_ALL_CALLBACK_ID, GIVE_AWARD_ACTION_ID, GIVE_KUDOS_ACTION_ID, HELP_COMMAND, HOME_HELP_ACTION_ID, HOME_LINK_ACTION_ID, SURVEY_START_ACTION_ID } from "./ids";
+import { homeChallenges } from "./challenges";
+import { giverAwards } from "@/lib/awards/give";
 import { memberSurveys } from "@/lib/surveys/member";
 import { zonedDate as zonedDay } from "@/lib/time/zoned";
 import { escapeMrkdwn, mention, quote } from "./mrkdwn";
@@ -40,6 +42,10 @@ export interface HomeData {
   waiting?: { approvals: number; toOrder: number };
   /** Surveys they were asked to answer and haven't (at most 5); missing or null while surveys are off. */
   surveys?: { roundId: string; title: string; closesAt: Date }[] | null;
+  /** They can give at least one spot award (a delegated giver, or an admin): "Give an award". */
+  canGiveAwards?: boolean;
+  /** Live challenges they can claim now (at most 5); missing, null or empty: no Challenges section. */
+  challenges?: { id: string; title: string; line: string }[] | null;
 }
 
 export const HOME_OUTSIDER_TEXT = "Kudos is for teammates in this workspace, so there's nothing here for guests or other organizations.";
@@ -76,6 +82,7 @@ export function homeView(data: HomeData): Block {
     { type: "button", text: plainText("Give Kudos"), action_id: GIVE_KUDOS_ACTION_ID, style: "primary" },
     { type: "button", text: plainText("Give Kudos to All"), action_id: GIVE_ALL_ACTION_ID },
   ];
+  if (data.canGiveAwards) actions.push({ type: "button", text: plainText("Give an award"), action_id: GIVE_AWARD_ACTION_ID });
   if (data.isAdmin) {
     const add = linkButton("Add Custom Kudos", "/admin/recognition/kudos-types/new");
     if (add) actions.push(add);
@@ -109,6 +116,19 @@ export function homeView(data: HomeData): Block {
     }
   }
 
+  if (data.challenges && data.challenges.length > 0) {
+    blocks.push({ type: "divider" });
+    blocks.push(section(`*Challenges* :dart:  ${link("/challenges", "See them all")}`));
+    data.challenges.forEach((c, i) => {
+      blocks.push({
+        type: "section",
+        block_id: `home_challenge_${i}`,
+        text: { type: "mrkdwn", text: clip(`*${escapeMrkdwn(c.title)}*\n${c.line}`, 3000) },
+        accessory: { type: "button", text: plainText("Submit a claim"), action_id: CHALLENGE_CLAIM_ACTION_ID, value: c.id },
+      });
+    });
+  }
+
   blocks.push({ type: "divider" });
   const links = [link("/", "Your Kudos page"), ...(data.pointsEnabled ? [link("/rewards/history", "Your rewards and requests")] : []), link("/feedback", "Feedback")];
   blocks.push(section(`*Helpful links*\n${links.join(" · ")}`, { type: "button", text: plainText("Help"), action_id: HOME_HELP_ACTION_ID }));
@@ -124,7 +144,7 @@ export function homeView(data: HomeData): Block {
 }
 
 /** The teammate behind a Slack user, or null for guests, other organizations, bots and people who left. */
-async function teammate(deps: SlackHandlerDeps, slackUserId: string): Promise<Person | null> {
+export async function teammate(deps: SlackHandlerDeps, slackUserId: string): Promise<Person | null> {
   const me = (await ensurePeople(deps, [slackUserId])).get(slackUserId);
   if (!me?.id || me.isGuest || !me.isActive || me.isBot) return null;
   const teamId = me.slackTeamId ? await workspaceOrUnknown(deps.slack) : null;
@@ -149,6 +169,10 @@ export async function homeData(deps: SlackHandlerDeps, slackUserId: string, now:
     isAdmin,
     // Surveys off: no survey line at all. A failed read only costs the line.
     surveys: settings.surveysEnabled ? await memberSurveys(deps.store, me.id, now).then((s) => s.open.slice(0, 5).map(({ roundId, title, closesAt }) => ({ roundId, title, closesAt })), () => null) : null,
+    // Only for someone who can give an award now (a failed read only costs the button).
+    canGiveAwards: await giverAwards(deps.store, me, now, appTimezone()).then((g) => g.awards.length > 0, () => false),
+    // Live challenges open to them now (a failed read only costs the section).
+    challenges: await homeChallenges(deps, me.id, now).catch(() => null),
   };
   if (isAdmin) {
     const [requested, approved, prizes, gifts] = await Promise.all([

@@ -38,7 +38,30 @@ export const SURVEY_TABLES = [
   "kudos_surveys",
 ];
 
-/** Tables with no anon grant (reading them as anon is a permission error, not zero rows). */
-export const NO_ANON_TABLES = [...PREMIUM_ADMIN_TABLES, ...KUDOS_TYPE_TABLES, ...SURVEY_TABLES];
+/** Groups, spot awards and challenges: awards and grants (members read), groups, challenges and claims (admins; members theirs), claim DMs (service role only). */
+export const AWARD_CHALLENGE_TABLES = [
+  "kudos_award_givers",
+  "kudos_award_grants",
+  "kudos_awards",
+  "kudos_challenge_admin_messages",
+  "kudos_challenge_claims",
+  "kudos_challenge_groups",
+  "kudos_challenges",
+  "kudos_group_members",
+  "kudos_groups",
+];
 
-export const ALL_TABLES = [...PHASE1_TABLES, ...PHASE2_TABLES, ...GIVING_TABLES, ...REVIEW_FIX_TABLES, ...SLACK_APPROVAL_TABLES, ...PREMIUM_ADMIN_TABLES, ...KUDOS_TYPE_TABLES, ...SURVEY_TABLES].sort();
+/** Tables with no anon grant (reading them as anon is a permission error, not zero rows). */
+export const NO_ANON_TABLES = [...PREMIUM_ADMIN_TABLES, ...KUDOS_TYPE_TABLES, ...SURVEY_TABLES, ...AWARD_CHALLENGE_TABLES];
+
+export const ALL_TABLES = [
+  ...PHASE1_TABLES,
+  ...PHASE2_TABLES,
+  ...GIVING_TABLES,
+  ...REVIEW_FIX_TABLES,
+  ...SLACK_APPROVAL_TABLES,
+  ...PREMIUM_ADMIN_TABLES,
+  ...KUDOS_TYPE_TABLES,
+  ...SURVEY_TABLES,
+  ...AWARD_CHALLENGE_TABLES,
+].sort();

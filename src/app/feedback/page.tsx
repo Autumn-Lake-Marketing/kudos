@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Header } from "@/components/Header";
-import { buildKudosContext, KudosList } from "@/components/KudosItem";
+import { AwardItem, buildKudosContext, KudosList } from "@/components/KudosItem";
+import { giverAwards } from "@/lib/awards/give";
 import { StatTile } from "@/components/StatTile";
 import { isAdminUser, requireUserPage } from "@/lib/auth/guards";
 import { appTimezone } from "@/lib/config";
@@ -29,12 +30,17 @@ export default async function FeedbackPage({ searchParams }: { searchParams?: Pr
     store.getSurveysConfig().catch(() => ({ surveysEnabled: false, minResponses: 3 })),
   ]);
   const showSurveys = surveysConfig.surveysEnabled && me !== null;
-  const [received, given, counts, surveys] = await Promise.all([
+  const [received, given, counts, surveys, awardsReceived, awards, canGiveAwards] = await Promise.all([
     me ? store.listKudos({ receivedBy: me.id, limit: LIMIT }) : Promise.resolve([]),
     me ? store.listKudos({ givenBy: me.id, limit: LIMIT }) : Promise.resolve([]),
     me ? store.kudosCounts(me.id) : Promise.resolve({ received: 0, given: 0, givers: 0 }),
     showSurveys ? memberSurveys(store, me.id).catch(() => null) : Promise.resolve(null),
+    // Before the awards migration: none.
+    me ? store.listAwardGrants({ recipientId: me.id, limit: LIMIT }).catch(() => []) : Promise.resolve([]),
+    store.listAwards({ includeArchived: true }).catch(() => []),
+    me ? giverAwards(store, me, new Date(), appTimezone()).then((g) => g.awards.length > 0, () => false) : Promise.resolve(false),
   ]);
+  const awardById = new Map(awards.map((a) => [a.id, a]));
   const flash = (await searchParams) ?? {};
   const earned = Number(flash.points);
   const ctx = buildKudosContext(people, appTimezone(), new Date(), { types: cardTypes, imageUrl: (t) => store.kudosTypeImageUrl(t) });
@@ -94,6 +100,29 @@ export default async function FeedbackPage({ searchParams }: { searchParams?: Pr
                 </ul>
               </details>
             ) : null}
+          </section>
+        ) : null}
+        {awardsReceived.length > 0 || canGiveAwards ? (
+          <section className="card" id="awards">
+            <div className="toolbar">
+              <h2>Awards you received</h2>
+              {canGiveAwards ? (
+                <div className="toolbar-end">
+                  <Link className="button" href="/awards/give">
+                    Give an award
+                  </Link>
+                </div>
+              ) : null}
+            </div>
+            {awardsReceived.length === 0 ? (
+              <p className="muted empty">No awards yet.</p>
+            ) : (
+              <ul className="kudos-list">
+                {awardsReceived.map((g) => (
+                  <AwardItem key={g.id} grant={g} award={awardById.get(g.awardId)} ctx={ctx} />
+                ))}
+              </ul>
+            )}
           </section>
         ) : null}
         <div className="stat-row">

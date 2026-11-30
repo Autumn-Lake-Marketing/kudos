@@ -95,3 +95,19 @@ export function participation(kudos: Kudos[], people: Person[]): Participation {
     receivingRate: rate(receivers.size),
   };
 }
+
+/**
+ * Spot awards given and challenges completed in a range (Admin > Analytics): grants made in it,
+ * and claims approved in it (by when they were approved). Pure: the page reads only the range.
+ */
+export function recognitionCounts(
+  grants: readonly { createdAt: Date }[],
+  approvedClaims: readonly { reviewedAt: Date | null; status: string }[],
+  range: { start: Date; end: Date },
+): { awardsGiven: number; challengesCompleted: number } {
+  const inRange = (d: Date | null) => d !== null && d >= range.start && d < range.end;
+  return {
+    awardsGiven: grants.filter((g) => inRange(g.createdAt)).length,
+    challengesCompleted: approvedClaims.filter((c) => c.status === "approved" && inRange(c.reviewedAt)).length,
+  };
+}

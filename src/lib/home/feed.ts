@@ -51,3 +51,18 @@ export function showMoreHref(
   params.set(key, String(next));
   return `/?${params.toString()}${anchor ? `#${anchor}` : ""}`;
 }
+
+/** One item of a mixed feed: a kudos or a spot award, newest first by when it happened. */
+export type FeedEntry<K, A> = { kind: "kudos"; at: Date; item: K } | { kind: "award"; at: Date; item: A };
+
+/**
+ * Kudos and awards in one list, newest first (ties by id, so pages are stable). Fetch `limit:
+ * shown + 1` of each: the first `shown + 1` of the merged list only ever needs that many of either.
+ */
+export function mergeFeed<K extends { id: string; createdAt: Date }, A extends { id: string; createdAt: Date }>(kudos: readonly K[], awards: readonly A[]): FeedEntry<K, A>[] {
+  const entries: FeedEntry<K, A>[] = [
+    ...kudos.map((k) => ({ kind: "kudos" as const, at: k.createdAt, item: k })),
+    ...awards.map((a) => ({ kind: "award" as const, at: a.createdAt, item: a })),
+  ];
+  return entries.sort((a, b) => b.at.getTime() - a.at.getTime() || b.item.id.localeCompare(a.item.id));
+}

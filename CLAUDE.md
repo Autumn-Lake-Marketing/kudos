@@ -305,3 +305,28 @@ lists, nothing from its "Out of scope".
   adjust in `balanceOf()` / `lifetimeReceived()` / `points_available()` / `points_balances()`, not
   in the leaderboard; labelled "Survey reward: <title>" (`rewardLabels()`); the reward field is for
   super admins and owners only and nothing is paid while points are off.
+- Spot awards and challenges (migration `20261130000200_kudos_awards_challenges.sql`; pure rules in
+  `src/lib/awards/rules.ts` and `src/lib/challenges/rules.ts`, `MemoryStore` mirrors the SQL). Awards
+  create points, so `kudos_save_award()` / `kudos_set_award_state()` are super admins and owners only
+  (`assertSuperAdmin()`, `is_super_admin_user()`); admins and super admins always give, members only
+  when delegated (`kudos_award_givers`). Giving is only `kudos_give_award()` (service role, the award
+  row `for update`; the budget is a count per period from `kudos_award_period_start()` =
+  `awardWindow()`, never stored; the view id / form key makes it once; recipient counted and not the
+  giver; reward ledger row `source` award = the grant, only with points on). Grants are append-only
+  (only the Slack card is added once). Cards and DMs: `announceAward()` (no points on the public
+  card). Challenges: admins (`kudos_save_challenge()`; a change of points needs a super admin);
+  claims only through `kudos_submit_challenge_claim()` (person `for no key update` → challenge
+  `for share`; window on the database clock, audience = everyone or `kudos_challenge_groups`,
+  per-person limit counts waiting + approved, evidence rules, a file path only under
+  `claims/<their id>/`) and reviews only through `kudos_review_challenge_claim()` (claim
+  `for update`; `acted: false` + who on a second click; no self-review; reject needs a reason; one
+  reward per claim); reviewer DMs in `kudos_challenge_admin_messages`, redrawn by
+  `refreshClaimMessages()`; reviewers = `listRedemptionAdmins()` minus the claimant. Evidence files:
+  the private `kudos-challenge-evidence` bucket, `checkEvidenceFile()` sniffs the bytes (PNG, JPEG,
+  WebP, PDF; 3.75 MB on the site), the server uploads with the service role after the sign-in
+  check, Slack never links a file. Groups: `kudos_groups` (Admin > People > Groups, counted people
+  only). Points off = no points words and no ledger rows. The daily `/api/cron/challenges` (run
+  marker `lastChallengesDate`) ends challenges past their end date, redraws posts of challenges
+  ended or archived in the last week, posts missing announcements and DMs reviewers about waiting
+  claims with no saved reviewer DM (10+ minutes old).
+

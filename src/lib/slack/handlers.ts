@@ -7,6 +7,9 @@ import type { ModalCard } from "./views";
 import { openDirectGiftAddress, submitDirectGiftAddress, type AddressView } from "./direct-gift";
 import { DIRECT_GIFT_ADDRESS_ACTION_ID, DIRECT_GIFT_ADDRESS_CALLBACK_ID, SURVEY_MODAL_CALLBACK_ID, SURVEY_START_ACTION_ID } from "./ids";
 import { openSurveyModal, submitSurveyModal, type SurveyModalView } from "./surveys";
+import { openAwardModal, submitAwardModal, type AwardModalView } from "./awards";
+import { AWARD_MODAL_CALLBACK_ID, CHALLENGE_CLAIM_ACTION_ID, CHALLENGE_CLAIM_CALLBACK_ID, CLAIM_REJECT_CALLBACK_ID, GIVE_AWARD_ACTION_ID } from "./ids";
+import { handleClaimButton, openClaimModal, submitClaimModal, submitRejectModal, type ClaimModalView, type RejectModalView } from "./challenges";
 import { isAdminEmail } from "@/lib/auth/allowlist";
 import { appLink, appTimezone } from "@/lib/config";
 import { PointsRuleError, type SavedKudos } from "@/lib/data/store";
@@ -237,7 +240,7 @@ async function prepareAndSave(deps: SlackHandlerDeps, draft: KudosDraft): Promis
  * Waits for `work` up to the reply budget. In time: its result. Late: Slack is answered now and
  * `late` runs with the result once it's ready (after the response, like defer()).
  */
-async function answerInTime<T>(
+export async function answerInTime<T>(
   deps: SlackHandlerDeps,
   startedAt: number,
   work: Promise<T>,
@@ -487,6 +490,24 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
     return submitSurveyModal(deps, userId, payload.view as SurveyModalView);
   }
 
+  // "Submit a claim" (a challenge's announcement or the App Home): the modal opens now; who may
+  // claim is checked for whoever clicked.
+  if (payload.type === "block_actions" && payload.actions?.[0]?.action_id === CHALLENGE_CLAIM_ACTION_ID && userId) {
+    await openClaimModal(deps, { slackUserId: userId, triggerId: payload.trigger_id ?? "", challengeId: payload.actions[0].value ?? "" });
+    return ack();
+  }
+  if (payload.type === "view_submission" && payload.view?.callback_id === CHALLENGE_CLAIM_CALLBACK_ID && userId) {
+    return submitClaimModal(deps, userId, payload.view as ClaimModalView);
+  }
+  if (payload.type === "view_submission" && payload.view?.callback_id === CLAIM_REJECT_CALLBACK_ID && userId) {
+    return submitRejectModal(deps, userId, payload.view as RejectModalView);
+  }
+  // Approve / Reject on a reviewer's claim DM.
+  if (payload.type === "block_actions" && !payload.view) {
+    const handled = await handleClaimButton(deps, payload);
+    if (handled) return handled;
+  }
+
   if (payload.type === "block_actions" && payload.view?.callback_id === KUDOS_MODAL_CALLBACK_ID) {
     const view = payload.view;
     const action = payload.actions?.[0] ?? {};
@@ -512,6 +533,14 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
       return ack();
     }
     if (actionId.startsWith(HOME_LINK_ACTION_ID)) return ack();
+    // "Give an award" (shown to givers and admins; who may give is checked again on submit).
+    if (actionId === GIVE_AWARD_ACTION_ID) {
+      await openAwardModal(deps, { slackUserId: userId, triggerId: payload.trigger_id ?? "" });
+      return ack();
+    }
+  }
+  if (payload.type === "view_submission" && payload.view?.callback_id === AWARD_MODAL_CALLBACK_ID && userId) {
+    return submitAwardModal(deps, userId, payload.view as AwardModalView);
   }
   if (payload.type === "view_submission" && payload.view?.callback_id === GIVE_ALL_CALLBACK_ID && userId) {
     return submitGiveAll(deps, userId, payload.view as Parameters<typeof submitGiveAll>[2]);

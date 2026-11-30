@@ -39,7 +39,16 @@ import type {
   SurveyResults,
   SurveyRound,
   SurveyStatus,
+  Award,
+  AwardGrant,
+  Challenge,
+  ChallengeClaim,
+  ChallengeStatus,
+  ClaimStatus,
+  KudosGroup,
 } from "@/lib/domain/types";
+import type { AwardInput } from "@/lib/awards/rules";
+import type { ChallengeInput } from "@/lib/challenges/rules";
 import type { LeaderboardRow } from "@/lib/points/math";
 import type { SurveyInput } from "@/lib/surveys/rules";
 
@@ -99,7 +108,7 @@ export interface KudosCounts {
 }
 
 /** The settings columns that say a cron already posted (week start / day, as YYYY-MM-DD). */
-export type RunMarker = "lastRecapWeekStart" | "lastCelebrationsDate" | "lastSurveysDate";
+export type RunMarker = "lastRecapWeekStart" | "lastCelebrationsDate" | "lastSurveysDate" | "lastChallengesDate";
 
 /** What the admin "Message templates" page saves (the legacy description is left as it is). */
 export type TemplateInput = Pick<MessageTemplate, "name" | "emoji" | "templateText" | "sortOrder" | "isActive">;
@@ -501,6 +510,102 @@ export interface SurveySubmitResult {
   rewardPoints: number;
 }
 
+// ---------------------------------------------------------------------------
+// Groups, spot awards and challenges
+// ---------------------------------------------------------------------------
+
+/** What the group editor saves (kudos_save_group()). memberIds left out = keep the members. */
+export interface GroupInput {
+  name: string;
+  memberIds?: string[];
+  /** Admin email (new groups). */
+  actor?: string;
+}
+
+export interface AwardGrantQuery {
+  ids?: string[];
+  awardIds?: string[];
+  recipientId?: string;
+  giverId?: string;
+  /** Given at or after. */
+  from?: Date;
+  /** Given before. */
+  to?: Date;
+  /** Newest first, at most this many. */
+  limit?: number;
+}
+
+/** Give an award (kudos_give_award(), service role, after the giver was matched on the server). */
+export interface GiveAwardInput {
+  awardId: string;
+  /** Matched on the server (Slack's signature, the signed-in email), never from the browser. */
+  giverId: string;
+  recipientId: string;
+  /** Plain text (escaped when posted to Slack). */
+  message: string;
+  /** The form's one-time key (a Slack view id, or the site form's key). */
+  requestKey: string;
+  /** KUDOS_TIMEZONE: the budget's periods. */
+  timeZone: string;
+}
+
+/** given = false: the same form was sent before (nothing written); `grant` is the first one. */
+export interface GiveAwardResult {
+  given: boolean;
+  grant: AwardGrant;
+  /** How many more can be given this period after this one (null = no limit). */
+  budgetLeft: number | null;
+}
+
+export interface ChallengeQuery {
+  ids?: string[];
+  statuses?: ChallengeStatus[];
+}
+
+export interface ClaimQuery {
+  ids?: string[];
+  challengeIds?: string[];
+  personId?: string;
+  statuses?: ClaimStatus[];
+  /** Reviewed at or after / before (approved and rejected claims). */
+  reviewedFrom?: Date;
+  reviewedTo?: Date;
+  /** Newest first, at most this many. */
+  limit?: number;
+}
+
+/** A claim (kudos_submit_challenge_claim(), service role, after the person was matched on the server). */
+export interface ClaimSubmission {
+  challengeId: string;
+  personId: string;
+  note: string;
+  evidenceUrl: string | null;
+  /** A file the server uploaded for this person (claims/<their id>/...). */
+  evidencePath: string | null;
+  evidenceName: string | null;
+  /** The form's one-time key (a Slack view id, or the site form's key). */
+  requestKey: string;
+}
+
+/** Approve or reject a submitted claim (kudos_review_challenge_claim()). */
+export interface ClaimReviewInput {
+  claimId: string;
+  /** The reviewing admin's person row (checked again in the database; never the claimant). */
+  adminPersonId: string;
+  decision: "approve" | "reject";
+  /** Why it was rejected (required), or a note on an approval. */
+  note: string | null;
+  /** The admin's email (or name). */
+  actor: string;
+}
+
+/** A Slack DM Kudos sent an admin about a claim (so it can be redrawn after a review). */
+export interface ClaimAdminMessage {
+  claimId: string;
+  channel: string;
+  ts: string;
+}
+
 /**
  * Everything the app reads and writes. Implemented by SupabaseStore (production) and
  * MemoryStore (tests and local demo mode).
@@ -793,4 +898,61 @@ export interface KudosStore {
   submitSurveyResponse(input: SurveySubmission): Promise<SurveySubmitResult>;
   /** kudos_survey_results() (admins): aggregates, locked for an anonymous round until it's closed with enough responses. */
   surveyResults(roundId: string): Promise<SurveyResults>;
+
+  // Groups (admins, through their own session: kudos_save_group() / kudos_delete_group()).
+  /** By name. With a member's session, RLS shows only their own groups, with only them as a member. */
+  listGroups(): Promise<KudosGroup[]>;
+  /** Creates (id null) or updates a group; throws PointsRuleError with the reason. Returns its id. */
+  saveGroup(id: string | null, input: GroupInput): Promise<string>;
+  /** Deletes a group no challenge uses (PointsRuleError names the challenge otherwise). */
+  deleteGroup(id: string): Promise<void>;
+
+  // Spot awards. Saved by super admins and owners (kudos_save_award() / kudos_set_award_state(),
+  // their own session); given through kudos_give_award() (service role only, after the giver was
+  // matched on the server). Everyone signed in reads awards and grants (public, like kudos).
+  /** In admin order; archived ones only with includeArchived. */
+  listAwards(options?: { includeArchived?: boolean }): Promise<Award[]>;
+  getAward(id: string): Promise<Award | null>;
+  /** Creates (id null) or updates an award; throws PointsRuleError with the reason. Returns its id. */
+  saveAward(id: string | null, input: AwardInput): Promise<string>;
+  /** Archive it (never given again), or "Reset budget" (manual period). */
+  setAwardState(id: string, action: "archive" | "reset_budget"): Promise<{ changed: boolean }>;
+  /** kudos_give_award(): throws PointsRuleError with the reason (budget, giver, recipient, message). */
+  giveAward(input: GiveAwardInput): Promise<GiveAwardResult>;
+  /** Newest first. */
+  listAwardGrants(query?: AwardGrantQuery): Promise<AwardGrant[]>;
+  /** Remembers the award's card in the kudos channel (once). Service role. */
+  setAwardGrantMessage(grantId: string, channel: string, ts: string): Promise<void>;
+
+  // Challenges. Saved by admins (kudos_save_challenge(); points need a super admin or owner) and
+  // moved by kudos_set_challenge_status(); claims through kudos_submit_challenge_claim(),
+  // kudos_review_challenge_claim() and kudos_withdraw_challenge_claim() (service role only).
+  /** Newest first. With a member's session, RLS shows only live / ended ones they're in the audience of (or claimed). */
+  listChallenges(query?: ChallengeQuery): Promise<Challenge[]>;
+  getChallenge(id: string): Promise<Challenge | null>;
+  /** Creates (id null) or updates a challenge; throws PointsRuleError with the reason. Returns its id. */
+  saveChallenge(id: string | null, input: ChallengeInput): Promise<string>;
+  /** Go live, end or archive; changed = false when it already was. */
+  setChallengeStatus(id: string, status: Exclude<ChallengeStatus, "draft">): Promise<{ changed: boolean }>;
+  /** The daily run: ends every live challenge past its end date (database clock). Returns their ids. Service role. */
+  endDueChallenges(): Promise<string[]>;
+  /** Remembers the announcement in the kudos channel, only while none is saved; true when this one was. Service role. */
+  setChallengeMessage(id: string, channel: string, ts: string): Promise<boolean>;
+  /** Newest first. With a member's session, RLS shows only their own. */
+  listChallengeClaims(query?: ClaimQuery): Promise<ChallengeClaim[]>;
+  getChallengeClaim(id: string): Promise<ChallengeClaim | null>;
+  /** kudos_submit_challenge_claim(): submitted = false for a repeat of the same form (the first claim). */
+  submitChallengeClaim(input: ClaimSubmission): Promise<{ submitted: boolean; claim: ChallengeClaim }>;
+  /** kudos_review_challenge_claim(): acted = false when it was no longer waiting (nothing changed). */
+  reviewChallengeClaim(input: ClaimReviewInput): Promise<{ acted: boolean; claim: ChallengeClaim }>;
+  /** The claimant takes back a waiting claim; withdrawn = false once it was decided. */
+  withdrawChallengeClaim(input: { claimId: string; personId: string }): Promise<{ withdrawn: boolean; claim: ChallengeClaim }>;
+  saveClaimAdminMessage(message: ClaimAdminMessage): Promise<void>;
+  listClaimAdminMessages(claimId: string): Promise<ClaimAdminMessage[]>;
+  /** Uploads an evidence file to the private bucket. Service role, after the person was matched. */
+  uploadEvidence(path: string, data: Blob, contentType: string): Promise<void>;
+  /** Removes an evidence file nothing points to (a claim that wasn't saved). Service role. */
+  removeEvidence(path: string): Promise<void>;
+  /** A short-lived link to an evidence file, or null when the reader may not see it (Storage RLS). */
+  evidenceUrl(path: string): Promise<string | null>;
 }

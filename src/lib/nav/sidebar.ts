@@ -28,14 +28,23 @@ export function memberNav(points: Pick<PointsConfig, "pointsEnabled"> | null): N
   return [
     { href: "/", label: "Home", exact: true },
     ...(points?.pointsEnabled ? [{ href: "/rewards", label: "Rewards", also: ["/prizes", "/redemptions"] }] : []),
-    // The points leaderboard is linked from Feedback.
-    { href: "/feedback", label: "Feedback", also: ["/leaderboard"] },
+    // The points leaderboard is linked from Feedback; giving an award from Home and Feedback.
+    { href: "/feedback", label: "Feedback", also: ["/leaderboard", "/awards"] },
+    { href: "/challenges", label: "Challenges" },
   ];
 }
 
 const ADMIN_NAV: NavGroup[] = [
   { label: null, items: [{ href: "/admin", label: "Analytics", exact: true }] },
-  { label: "Recognition", items: [{ href: "/admin/recognition/kudos-types", label: "Kudos types" }] },
+  {
+    label: "Recognition",
+    items: [
+      { href: "/admin/recognition/kudos-types", label: "Kudos types" },
+      { href: "/admin/recognition/awards", label: "Spot awards" },
+      { href: "/admin/recognition/challenges", label: "Challenges" },
+      { href: "/admin/recognition/claims", label: "Challenge claims" },
+    ],
+  },
   { label: "Feedback", items: [{ href: "/admin/surveys", label: "Surveys" }] },
   {
     label: "Rewards",

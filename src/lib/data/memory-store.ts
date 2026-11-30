@@ -32,7 +32,16 @@ import type {
   SurveyResults,
   SurveyRound,
   SurveyStatus,
+  Award,
+  AwardGrant,
+  Challenge,
+  ChallengeClaim,
+  ChallengeStatus,
+  KudosGroup,
 } from "@/lib/domain/types";
+import { awardMessageProblem, awardPeriodPhrase, awardProblem, awardWindow, isCountedPerson, type AwardInput } from "@/lib/awards/rules";
+import { challengeProblem, claimProblem, claimRefusal, claimRefusalText, MAX_REVIEW_NOTE, type ChallengeInput } from "@/lib/challenges/rules";
+import { isOwnEvidencePath } from "@/lib/challenges/evidence";
 import { checkSurveyAnswers, defaultCloseDays, isCountedTeammate, numberRange, resultsLock, roundClosed, shuffled, surveyProblem, type SurveyInput } from "@/lib/surveys/rules";
 import { activePointCost, DEFAULT_PREMIUM_MARKUP, DEFAULT_PRICE_REVIEW_THRESHOLD_PCT, hidesFromShop, premiumPoints } from "@/lib/points/premium";
 import { formatDenomination, variantLabel } from "@/lib/points/catalogue";
@@ -88,6 +97,14 @@ import {
   type KudosTypeSave,
   type SurveyRoundQuery,
   type SurveySubmission,
+  type AwardGrantQuery,
+  type ChallengeQuery,
+  type ClaimAdminMessage,
+  type ClaimQuery,
+  type ClaimReviewInput,
+  type ClaimSubmission,
+  type GiveAwardInput,
+  type GroupInput,
 } from "./store";
 
 const DEFAULT_SETTINGS: Settings = {
@@ -116,6 +133,7 @@ const DEFAULT_SETTINGS: Settings = {
   surveyMinResponses: 3,
   surveysChannelId: null,
   lastSurveysDate: null,
+  lastChallengesDate: null,
 };
 
 let idCounter = 0;
@@ -187,6 +205,20 @@ export class MemoryStore implements KudosStore {
   /** What was said (kudos_survey_responses): no person and no time for an anonymous survey. */
   surveyResponses: { id: string; roundId: string; personId: string | null; submittedAt: Date | null }[] = [];
   surveyAnswers: { responseId: string; questionId: string; number: number | null; choices: string[] | null; text: string | null }[] = [];
+  /** Groups (kudos_groups, kudos_group_members). */
+  groups: KudosGroup[] = [];
+  /** Spot awards with their givers (kudos_awards, kudos_award_givers). */
+  awards: Award[] = [];
+  /** Awards given, with the form's key (kudos_award_grants, append-only). */
+  awardGrants: (AwardGrant & { requestKey: string })[] = [];
+  /** Challenges with their groups (kudos_challenges, kudos_challenge_groups). */
+  challenges: Challenge[] = [];
+  /** Claims, with the form's key (kudos_challenge_claims). */
+  claims: (ChallengeClaim & { requestKey: string })[] = [];
+  /** Slack DMs admins got about each claim (kudos_challenge_admin_messages). */
+  claimAdminMessages: ClaimAdminMessage[] = [];
+  /** Evidence files (the private kudos-challenge-evidence bucket), by path. */
+  evidence = new Map<string, { data: Buffer; contentType: string }>();
   /** Shuffles text answers in results (tests can pin it), like Postgres random(). */
   random: () => number = Math.random;
   /** Clock for ledger and redemption timestamps (tests can pin it). */
@@ -1945,6 +1977,425 @@ export class MemoryStore implements KudosStore {
         .sort((a, b) => a.submittedAt.getTime() - b.submittedAt.getTime() || a.personId.localeCompare(b.personId));
     }
     return result;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Groups, spot awards and challenges (mirrors 20261130000200_kudos_awards_challenges.sql)
+  // ---------------------------------------------------------------------------
+
+  async listGroups() {
+    return [...this.groups].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)).map(clone);
+  }
+
+  /** Mirrors kudos_save_group() and the counted-person guard. */
+  async saveGroup(id: string | null, input: GroupInput) {
+    const name = input.name.trim();
+    if (charLength(name) < 1 || charLength(name) > 60) throw new PointsRuleError("Give the group a name (up to 60 characters)");
+    if (this.groups.some((g) => g.name.trim().toLowerCase() === name.toLowerCase() && g.id !== id)) throw new PointsRuleError(`There's already a group called ${name}`);
+    const existing = id ? this.groups.find((g) => g.id === id) : undefined;
+    if (id && !existing) throw new PointsRuleError("That group doesn't exist anymore");
+    if (input.memberIds && input.memberIds.length > 5000) throw new PointsRuleError("Pick at most 5,000 people");
+    const memberIds = input.memberIds ? [...new Set(input.memberIds)] : undefined;
+    if (memberIds?.some((pid) => !isCountedPerson(this.people.find((p) => p.id === pid)))) throw new PointsRuleError("Only active teammates (not guests or bots) can be added");
+    const now = this.now();
+    if (existing) {
+      Object.assign(existing, { name, updatedAt: now, ...(memberIds ? { memberIds } : {}) });
+      return existing.id;
+    }
+    const group: KudosGroup = { id: newId(), name, memberIds: memberIds ?? [], createdBy: input.actor ?? null, createdAt: now, updatedAt: now };
+    this.groups.push(group);
+    return group.id;
+  }
+
+  /** Mirrors kudos_delete_group(): refused while a challenge is aimed at it. */
+  async deleteGroup(id: string) {
+    const used = this.challenges.filter((c) => c.groupIds.includes(id) && c.status !== "archived").sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
+    if (used) throw new PointsRuleError(`The challenge "${used.title}" is aimed at this group, so it can't be deleted`);
+    for (const c of this.challenges) if (c.status === "archived") c.groupIds = c.groupIds.filter((g) => g !== id);
+    this.groups = this.groups.filter((g) => g.id !== id);
+  }
+
+  async listAwards(options: { includeArchived?: boolean } = {}) {
+    return this.awards
+      .filter((a) => options.includeArchived || a.archivedAt === null)
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name))
+      .map(clone);
+  }
+
+  async getAward(id: string) {
+    const a = this.awards.find((x) => x.id === id);
+    return a ? clone(a) : null;
+  }
+
+  /** Mirrors kudos_save_award() (the caller checked super admin; the database checks it too). */
+  async saveAward(id: string | null, input: AwardInput) {
+    const existing = id ? this.awards.find((a) => a.id === id) : undefined;
+    if (id && !existing) throw new PointsRuleError("That award doesn't exist anymore");
+    if (existing?.archivedAt) throw new PointsRuleError("That award is archived, so it can't change");
+    const problem = awardProblem(input);
+    if (problem) throw new PointsRuleError(problem);
+    const name = input.name.trim();
+    if (this.awards.some((a) => a.name.trim().toLowerCase() === name.toLowerCase() && a.archivedAt === null && a.id !== id)) throw new PointsRuleError(`There's already an award called ${name}`);
+    const giverIds = input.giverIds ? [...new Set(input.giverIds)] : undefined;
+    if (giverIds?.some((pid) => !isCountedPerson(this.people.find((p) => p.id === pid)))) throw new PointsRuleError("Only active teammates (not guests or bots) can be added");
+    const now = this.now();
+    const fields = {
+      name,
+      emoji: input.emoji.trim(),
+      description: input.description,
+      points: input.points,
+      budgetCount: input.budgetCount,
+      period: input.period,
+      active: input.active,
+      updatedAt: now,
+      ...(giverIds ? { giverIds } : {}),
+    };
+    if (existing) {
+      // Switching to a manual budget starts it now (earlier grants don't count against it).
+      Object.assign(existing, fields, input.period === "manual" && existing.period !== "manual" ? { budgetResetAt: now } : {});
+      return existing.id;
+    }
+    const award: Award = {
+      id: newId(),
+      budgetResetAt: null,
+      archivedAt: null,
+      sortOrder: this.awards.reduce((n, a) => Math.max(n, a.sortOrder + 1), 0),
+      giverIds: [],
+      createdBy: input.actor ?? null,
+      createdAt: now,
+      ...fields,
+    };
+    this.awards.push(award);
+    return award.id;
+  }
+
+  /** Mirrors kudos_set_award_state(). */
+  async setAwardState(id: string, action: "archive" | "reset_budget") {
+    const a = this.awards.find((x) => x.id === id);
+    if (!a) throw new PointsRuleError("That award doesn't exist anymore");
+    const now = this.now();
+    if (action === "archive") {
+      if (a.archivedAt) return { changed: false };
+      Object.assign(a, { active: false, archivedAt: now, updatedAt: now });
+      return { changed: true };
+    }
+    if (a.archivedAt) throw new PointsRuleError("That award is archived, so it can't change");
+    if (a.period !== "manual") throw new PointsRuleError("Only a manual budget is reset by hand; this one resets on its own");
+    Object.assign(a, { budgetResetAt: now, updatedAt: now });
+    return { changed: true };
+  }
+
+  private isAdminPersonId(personId: string): boolean {
+    const p = this.people.find((x) => x.id === personId);
+    if (!isCountedPerson(p)) return false;
+    if (p!.email && isAdminEmail(p!.email)) return true;
+    return countedRole(p, this.giving.get(personId)) !== "member";
+  }
+
+  /** Mirrors kudos_give_award(): every check first, then the grant and the reward, with no await in between. */
+  async giveAward(input: GiveAwardInput) {
+    if (!/^[A-Za-z0-9._:-]{8,100}$/.test(input.requestKey ?? "")) throw new PointsRuleError("This form is out of date. Open it again");
+    const a = this.awards.find((x) => x.id === input.awardId);
+    if (!a) throw new PointsRuleError("That award doesn't exist anymore");
+    const now = this.now();
+    const window = awardWindow(now, input.timeZone, a.period, a.budgetResetAt);
+    const used = this.awardGrants.filter((g) => g.awardId === a.id && (!window.start || g.createdAt >= window.start)).length;
+    const repeat = this.awardGrants.find((g) => g.requestKey === input.requestKey);
+    if (repeat) {
+      if (repeat.giverId !== input.giverId || repeat.awardId !== a.id) throw new PointsRuleError("This form is out of date. Open it again");
+      const { requestKey: _key, ...grant } = clone(repeat);
+      return { given: false, grant, budgetLeft: a.budgetCount === null ? null : Math.max(a.budgetCount - used, 0) };
+    }
+    if (!a.active || a.archivedAt) throw new PointsRuleError(`The ${a.name} award isn't being given right now`);
+    if (!isCountedPerson(this.people.find((p) => p.id === input.giverId))) throw new PointsRuleError("Only teammates can give awards");
+    if (!this.isAdminPersonId(input.giverId) && !a.giverIds.includes(input.giverId)) {
+      throw new PointsRuleError(`You can't give the ${a.name} award. Ask a Kudos admin to add you as a giver`);
+    }
+    if (input.recipientId === input.giverId) throw new PointsRuleError("You can't give an award to yourself. Pick a teammate instead");
+    if (!isCountedPerson(this.people.find((p) => p.id === input.recipientId))) throw new PointsRuleError("Awards go to active teammates only (not guests or bots)");
+    const messageProblem = awardMessageProblem(input.message);
+    if (messageProblem) throw new PointsRuleError(messageProblem);
+    if (a.budgetCount !== null && used >= a.budgetCount) {
+      const phrase = a.period === "manual" ? "until it's reset" : awardPeriodPhrase(a.period);
+      const reset = a.period === "manual" ? "when a super admin resets it" : "at the start of the next period";
+      throw new PointsRuleError(`No ${a.name} awards left ${phrase}. The budget resets ${reset}`);
+    }
+    const points = this.settings.pointsEnabled ? a.points : 0;
+    const grant: AwardGrant & { requestKey: string } = {
+      id: newId(),
+      awardId: a.id,
+      recipientId: input.recipientId,
+      giverId: input.giverId,
+      message: input.message.trim(),
+      points,
+      periodStart: window.start,
+      slackChannelId: null,
+      slackMessageTs: null,
+      createdAt: now,
+      requestKey: input.requestKey,
+    };
+    this.awardGrants.push(grant);
+    if (points > 0) this.addLedger({ kind: "reward", personId: input.recipientId, amount: points, source: "award", sourceId: grant.id });
+    const { requestKey: _key, ...saved } = clone(grant);
+    return { given: true, grant: saved, budgetLeft: a.budgetCount === null ? null : a.budgetCount - used - 1 };
+  }
+
+  async listAwardGrants(query: AwardGrantQuery = {}) {
+    const rows = this.awardGrants
+      .filter(
+        (g) =>
+          (!query.ids || query.ids.includes(g.id)) &&
+          (!query.awardIds || query.awardIds.includes(g.awardId)) &&
+          (!query.recipientId || g.recipientId === query.recipientId) &&
+          (!query.giverId || g.giverId === query.giverId) &&
+          (!query.from || g.createdAt >= query.from) &&
+          (!query.to || g.createdAt < query.to),
+      )
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id));
+    return (query.limit === undefined ? rows : rows.slice(0, query.limit)).map(({ requestKey: _key, ...g }) => clone(g));
+  }
+
+  /** Mirrors the grants guard: the card is added once. */
+  async setAwardGrantMessage(grantId: string, channel: string, ts: string) {
+    const g = this.awardGrants.find((x) => x.id === grantId);
+    if (!g) return;
+    if (g.slackMessageTs && (g.slackMessageTs !== ts || g.slackChannelId !== channel)) throw new Error("A given award is never changed (only its Slack card is added, once)");
+    Object.assign(g, { slackChannelId: channel, slackMessageTs: ts });
+  }
+
+  async listChallenges(query: ChallengeQuery = {}) {
+    return this.challenges
+      .filter((c) => (!query.ids || query.ids.includes(c.id)) && (!query.statuses || query.statuses.includes(c.status)))
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id))
+      .map(clone);
+  }
+
+  async getChallenge(id: string) {
+    const c = this.challenges.find((x) => x.id === id);
+    return c ? clone(c) : null;
+  }
+
+  /** Mirrors kudos_save_challenge() (points: the caller checked super admin; the database checks it too). */
+  async saveChallenge(id: string | null, input: ChallengeInput) {
+    const existing = id ? this.challenges.find((c) => c.id === id) : undefined;
+    if (id && !existing) throw new PointsRuleError("That challenge doesn't exist anymore");
+    if (existing?.status === "archived") throw new PointsRuleError("That challenge is archived, so it can't change");
+    const problem = challengeProblem(input);
+    if (problem) throw new PointsRuleError(problem);
+    if (input.groupIds?.some((g) => !this.groups.some((x) => x.id === g))) throw new PointsRuleError("Unknown group");
+    const groupIds = input.audience === "everyone" ? [] : input.groupIds ? [...new Set(input.groupIds)] : (existing?.groupIds ?? []);
+    if (input.audience === "groups" && (existing?.status === "live" || existing?.status === "ended") && groupIds.length === 0) {
+      throw new PointsRuleError("Pick at least one group, or make it for everyone");
+    }
+    const now = this.now();
+    const fields = {
+      title: input.title.trim(),
+      description: input.description,
+      points: input.points ?? existing?.points ?? 0,
+      evidence: input.evidence,
+      evidencePrompt: input.evidencePrompt.trim() || null,
+      audience: input.audience,
+      groupIds,
+      startsAt: input.startsAt,
+      endsAt: input.endsAt,
+      maxClaimsPerPerson: input.maxClaimsPerPerson,
+      announce: input.announce,
+      postCompletions: input.postCompletions,
+      updatedAt: now,
+    };
+    if (existing) {
+      Object.assign(existing, fields);
+      return existing.id;
+    }
+    const challenge: Challenge = {
+      id: newId(),
+      status: "draft",
+      slackChannelId: null,
+      slackMessageTs: null,
+      createdBy: input.actor ?? null,
+      createdAt: now,
+      liveAt: null,
+      endedAt: null,
+      archivedAt: null,
+      ...fields,
+    };
+    this.challenges.push(challenge);
+    return challenge.id;
+  }
+
+  /** Mirrors kudos_set_challenge_status(). */
+  async setChallengeStatus(id: string, status: Exclude<ChallengeStatus, "draft">) {
+    const c = this.challenges.find((x) => x.id === id);
+    if (!c) throw new PointsRuleError("That challenge doesn't exist anymore");
+    if (c.status === status) return { changed: false };
+    const now = this.now();
+    if (status === "live" && c.status === "draft") {
+      if (c.audience === "groups" && c.groupIds.length === 0) throw new PointsRuleError("Pick at least one group before it goes live");
+      if (c.endsAt && c.endsAt <= now) throw new PointsRuleError("Its end date has passed. Move it before it goes live");
+      Object.assign(c, { status: "live", liveAt: now, updatedAt: now });
+    } else if (status === "ended" && c.status === "live") {
+      Object.assign(c, { status: "ended", endedAt: now, updatedAt: now });
+    } else if (status === "archived") {
+      Object.assign(c, { status: "archived", archivedAt: now, updatedAt: now });
+    } else {
+      throw new PointsRuleError(`A challenge that's ${c.status} can't become ${status}`);
+    }
+    return { changed: true };
+  }
+
+  async endDueChallenges() {
+    const now = this.now();
+    const ended: string[] = [];
+    for (const c of this.challenges) {
+      if (c.status === "live" && c.endsAt && c.endsAt <= now) {
+        Object.assign(c, { status: "ended", endedAt: now, updatedAt: now });
+        ended.push(c.id);
+      }
+    }
+    return ended.sort();
+  }
+
+  async setChallengeMessage(id: string, channel: string, ts: string) {
+    const c = this.challenges.find((x) => x.id === id);
+    if (!c || c.slackMessageTs) return false;
+    Object.assign(c, { slackChannelId: channel, slackMessageTs: ts });
+    return true;
+  }
+
+  async listChallengeClaims(query: ClaimQuery = {}) {
+    const rows = this.claims
+      .filter(
+        (x) =>
+          (!query.ids || query.ids.includes(x.id)) &&
+          (!query.challengeIds || query.challengeIds.includes(x.challengeId)) &&
+          (!query.personId || x.personId === query.personId) &&
+          (!query.statuses || query.statuses.includes(x.status)) &&
+          (!query.reviewedFrom || (x.reviewedAt !== null && x.reviewedAt >= query.reviewedFrom)) &&
+          (!query.reviewedTo || (x.reviewedAt !== null && x.reviewedAt < query.reviewedTo)),
+      )
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id));
+    return (query.limit === undefined ? rows : rows.slice(0, query.limit)).map(({ requestKey: _key, ...x }) => clone(x));
+  }
+
+  async getChallengeClaim(id: string) {
+    const x = this.claims.find((c) => c.id === id);
+    if (!x) return null;
+    const { requestKey: _key, ...claim } = clone(x);
+    return claim;
+  }
+
+  /** Mirrors kudos_submit_challenge_claim(): every check first, then the claim, with no await in between. */
+  async submitChallengeClaim(input: ClaimSubmission) {
+    if (!/^[A-Za-z0-9._:-]{8,100}$/.test(input.requestKey ?? "")) throw new PointsRuleError("This form is out of date. Open it again");
+    if (!isCountedPerson(this.people.find((p) => p.id === input.personId))) throw new PointsRuleError("Only teammates can claim challenges");
+    const repeat = this.claims.find((x) => x.requestKey === input.requestKey);
+    if (repeat) {
+      if (repeat.personId !== input.personId) throw new PointsRuleError("This form is out of date. Open it again");
+      const { requestKey: _key, ...claim } = clone(repeat);
+      return { submitted: false, claim };
+    }
+    const c = this.challenges.find((x) => x.id === input.challengeId);
+    if (!c) throw new PointsRuleError("That challenge doesn't exist");
+    const now = this.now();
+    const personGroupIds = this.groups.filter((g) => g.memberIds.includes(input.personId)).map((g) => g.id);
+    const mine = this.claims.filter((x) => x.challengeId === c.id && x.personId === input.personId);
+    const refusal = claimRefusal(c, { now, personGroupIds, claims: mine });
+    if (refusal) throw new PointsRuleError(claimRefusalText(refusal, c.maxClaimsPerPerson));
+    const url = input.evidenceUrl?.trim() || null;
+    const path = input.evidencePath?.trim() || null;
+    const problem = claimProblem(c, { note: input.note, url, file: path !== null });
+    if (problem) throw new PointsRuleError(problem);
+    if (path && !isOwnEvidencePath(path, input.personId)) throw new PointsRuleError("That file isn't yours. Upload it again");
+    const claim: ChallengeClaim & { requestKey: string } = {
+      id: newId(),
+      challengeId: c.id,
+      personId: input.personId,
+      note: input.note.trim(),
+      evidenceUrl: url,
+      evidencePath: path,
+      evidenceName: path ? (input.evidenceName?.trim() || "evidence").slice(0, 200) : null,
+      status: "submitted",
+      points: 0,
+      reviewedBy: null,
+      reviewedByPersonId: null,
+      reviewNote: null,
+      reviewedAt: null,
+      createdAt: now,
+      updatedAt: now,
+      requestKey: input.requestKey,
+    };
+    this.claims.push(claim);
+    const { requestKey: _key, ...saved } = clone(claim);
+    return { submitted: true, claim: saved };
+  }
+
+  /** Mirrors kudos_review_challenge_claim(): one review per claim, one reward on approve (points on). */
+  async reviewChallengeClaim(input: ClaimReviewInput) {
+    if (input.decision !== "approve" && input.decision !== "reject") throw new PointsRuleError("Unknown decision: approve or reject");
+    if (!this.isAdminPersonId(input.adminPersonId)) throw new PointsRuleError("Only Kudos admins can review claims");
+    const note = input.note?.trim() || null;
+    if (note && charLength(note) > MAX_REVIEW_NOTE) throw new PointsRuleError("Keep the note to 500 characters");
+    const x = this.claims.find((c) => c.id === input.claimId);
+    if (!x) throw new PointsRuleError("That claim doesn't exist");
+    const out = () => {
+      const { requestKey: _key, ...claim } = clone(x);
+      return claim;
+    };
+    if (x.status !== "submitted") return { acted: false, claim: out() };
+    if (x.personId === input.adminPersonId) throw new PointsRuleError("You can't review your own claim. Another admin will");
+    if (input.decision === "reject" && !note) throw new PointsRuleError("Say why it wasn't approved");
+    const challenge = this.challenges.find((c) => c.id === x.challengeId)!;
+    const points = input.decision === "approve" && this.settings.pointsEnabled ? challenge.points : 0;
+    const admin = this.people.find((p) => p.id === input.adminPersonId)!;
+    const now = this.now();
+    Object.assign(x, {
+      status: input.decision === "approve" ? "approved" : "rejected",
+      points,
+      reviewedBy: (input.actor.trim() || admin.email || admin.displayName).slice(0, 320),
+      reviewedByPersonId: input.adminPersonId,
+      reviewNote: note,
+      reviewedAt: now,
+      updatedAt: now,
+    });
+    if (points > 0) this.addLedger({ kind: "reward", personId: x.personId, amount: points, source: "challenge", sourceId: x.id });
+    return { acted: true, claim: out() };
+  }
+
+  /** Mirrors kudos_withdraw_challenge_claim(). */
+  async withdrawChallengeClaim(input: { claimId: string; personId: string }) {
+    const x = this.claims.find((c) => c.id === input.claimId);
+    if (!x || x.personId !== input.personId) throw new PointsRuleError("Only the person who claimed it can withdraw this claim");
+    const out = () => {
+      const { requestKey: _key, ...claim } = clone(x);
+      return claim;
+    };
+    if (x.status !== "submitted") return { withdrawn: false, claim: out() };
+    Object.assign(x, { status: "withdrawn", updatedAt: this.now() });
+    return { withdrawn: true, claim: out() };
+  }
+
+  /** One per channel: a repeat (a retried post) keeps the first, like the table's unique key. */
+  async saveClaimAdminMessage(message: ClaimAdminMessage) {
+    if (this.claimAdminMessages.some((m) => m.claimId === message.claimId && m.channel === message.channel)) return;
+    this.claimAdminMessages.push({ ...message });
+  }
+
+  async listClaimAdminMessages(claimId: string) {
+    return this.claimAdminMessages.filter((m) => m.claimId === claimId).map((m) => ({ ...m }));
+  }
+
+  async uploadEvidence(path: string, data: Blob, contentType: string) {
+    if (this.evidence.has(path)) throw new Error("upload evidence: The resource already exists");
+    this.evidence.set(path, { data: Buffer.from(await data.arrayBuffer()), contentType });
+  }
+
+  async removeEvidence(path: string) {
+    this.evidence.delete(path);
+  }
+
+  async evidenceUrl(path: string) {
+    const file = this.evidence.get(path);
+    return file ? `data:${file.contentType};base64,${file.data.toString("base64")}` : null;
   }
 }
 

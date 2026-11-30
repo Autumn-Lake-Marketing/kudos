@@ -2,7 +2,9 @@ import { slackJson } from "@/lib/slack/blockkit";
 import { getSlackDeps } from "@/lib/slack/deps";
 import { handleInteraction } from "@/lib/slack/handlers";
 import { readVerifiedSlackRequest } from "@/lib/slack/verify";
-import { REDEEM_CONFIRM_CALLBACK_ID, REDEEM_MODAL_CALLBACK_ID, SURVEY_MODAL_CALLBACK_ID } from "@/lib/slack/ids";
+import { AWARD_MODAL_CALLBACK_ID, CHALLENGE_CLAIM_CALLBACK_ID, CLAIM_REJECT_CALLBACK_ID, REDEEM_CONFIRM_CALLBACK_ID, REDEEM_MODAL_CALLBACK_ID, SURVEY_MODAL_CALLBACK_ID } from "@/lib/slack/ids";
+import { CLAIM_FAILED_TEXT, claimNotice } from "@/lib/slack/challenges";
+import { AWARD_FAILED_TEXT, awardNotice } from "@/lib/slack/awards";
 import { SURVEY_FAILED_TEXT, surveyNotice } from "@/lib/slack/surveys";
 import { noticeModal } from "@/lib/slack/redeem";
 import { readKudosModal } from "@/lib/slack/views";
@@ -34,6 +36,15 @@ export async function POST(request: Request) {
       return slackJson({ response_action: "update", view: surveyNotice(SURVEY_FAILED_TEXT) });
     }
     console.error("interaction failed", error);
+    if (payload.type === "view_submission" && callback === AWARD_MODAL_CALLBACK_ID) {
+      return slackJson({ response_action: "update", view: awardNotice(AWARD_FAILED_TEXT) });
+    }
+    if (payload.type === "view_submission" && callback === CHALLENGE_CLAIM_CALLBACK_ID) {
+      return slackJson({ response_action: "update", view: claimNotice(CLAIM_FAILED_TEXT) });
+    }
+    if (payload.type === "view_submission" && callback === CLAIM_REJECT_CALLBACK_ID) {
+      return slackJson({ response_action: "update", view: claimNotice("Sorry, something went wrong. Please try again, or use the claim's page on the Kudos site.", "Reject claim") });
+    }
     if (payload.type === "view_submission" && (callback === REDEEM_MODAL_CALLBACK_ID || callback === REDEEM_CONFIRM_CALLBACK_ID)) {
       return slackJson({ response_action: "update", view: noticeModal("Redeem a reward", "Sorry, something went wrong. Please try again.") });
     }
