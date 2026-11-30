@@ -3593,3 +3593,234 @@ th {
     print-color-adjust: exact;
   }
 }
+/* The public /q/<token> page: its own frame, always light (brand colours on white). */
+.qr-page {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: #f6f6f3;
+  color: #161616;
+  color-scheme: light;
+}
+.qr-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.9rem 1rem;
+  background: var(--qr-primary);
+  color: var(--qr-on-primary);
+}
+.qr-logo {
+  width: 2.5rem;
+  height: 2.5rem;
+  object-fit: contain;
+  background: #ffffff;
+  border-radius: 8px;
+  padding: 3px;
+}
+.qr-brand {
+  font-weight: 700;
+  font-size: 1.15rem;
+}
+.qr-main {
+  flex: 1;
+  width: 100%;
+  max-width: 34rem;
+  margin: 0 auto;
+  padding: 1.5rem 1rem 2rem;
+}
+.qr-headline {
+  margin: 0 0 0.4rem;
+  font-size: 1.6rem;
+  line-height: 1.2;
+  color: var(--qr-ink);
+}
+.qr-prompt {
+  margin: 0 0 1.25rem;
+  color: #444444;
+}
+.qr-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  background: #ffffff;
+  border-radius: 14px;
+  padding: 1.25rem 1rem;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 6px 20px rgba(0, 0, 0, 0.06);
+}
+.qr-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  font-weight: 600;
+}
+.qr-field legend {
+  padding: 0;
+  margin-bottom: 0.35rem;
+}
+.qr-field input,
+.qr-field textarea,
+.qr-search input {
+  font: inherit;
+  font-weight: 400;
+  width: 100%;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid #cfcfc8;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #161616;
+}
+.qr-field input:focus,
+.qr-field textarea:focus,
+.qr-search input:focus {
+  outline: 3px solid var(--qr-accent);
+  outline-offset: 1px;
+}
+.qr-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.qr-chip {
+  font: inherit;
+  font-weight: 500;
+  border: 2px solid #cfcfc8;
+  background: #ffffff;
+  color: #161616;
+  border-radius: 999px;
+  padding: 0.45rem 0.9rem;
+  cursor: pointer;
+}
+.qr-chip.on {
+  border-color: var(--qr-primary);
+  background: var(--qr-primary);
+  color: var(--qr-on-primary);
+}
+.qr-chip:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.qr-picked {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.qr-picked li {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  background: var(--qr-primary);
+  color: var(--qr-on-primary);
+  border-radius: 999px;
+  padding: 0.3rem 0.4rem 0.3rem 0.85rem;
+  font-weight: 500;
+}
+.qr-remove {
+  font: inherit;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 1.15rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 0.35rem;
+}
+.qr-results {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid #e2e2dc;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.qr-results li + li {
+  border-top: 1px solid #eeeeea;
+}
+.qr-result {
+  font: inherit;
+  font-weight: 500;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  text-align: left;
+  padding: 0.7rem 0.75rem;
+  border: 0;
+  background: #ffffff;
+  color: #161616;
+  cursor: pointer;
+}
+.qr-result:hover,
+.qr-result:focus {
+  background: #f3f3ef;
+}
+.qr-avatar {
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 50%;
+}
+.qr-hint {
+  margin: 0;
+  font-weight: 400;
+  font-size: 0.85rem;
+  color: #5f5f5a;
+}
+.qr-error {
+  margin: 0;
+  color: #b42318;
+  font-weight: 600;
+}
+.qr-button {
+  font: inherit;
+  font-weight: 700;
+  border: 0;
+  border-radius: 10px;
+  padding: 0.8rem 1rem;
+  background: var(--qr-primary);
+  color: var(--qr-on-primary);
+  cursor: pointer;
+  text-align: center;
+  text-decoration: none;
+  display: inline-block;
+}
+.qr-button.secondary {
+  background: #ffffff;
+  color: #161616;
+  border: 2px solid var(--qr-primary);
+}
+.qr-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.qr-done {
+  background: #ffffff;
+  border-radius: 14px;
+  padding: 1.5rem 1rem;
+  text-align: center;
+  border-top: 6px solid var(--qr-accent);
+}
+.qr-done-title {
+  font-size: 1.2rem;
+  font-weight: 700;
+  margin: 0 0 1rem;
+}
+.qr-hp {
+  position: absolute;
+  left: -10000px;
+  top: auto;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+.qr-footer {
+  text-align: center;
+  font-size: 0.8rem;
+  color: #77776f;
+  padding: 1rem;
+}

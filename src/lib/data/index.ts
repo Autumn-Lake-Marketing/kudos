@@ -43,6 +43,18 @@ export function getCardReader(): KudosStore {
   return new SupabaseStore(createServiceSupabase());
 }
 
+/**
+ * For the public QR routes only (/q/<token>, its picker and its form): the service role, because
+ * visitors have no session and no anon grant exists on any QR table. resolveQrCode() reads the
+ * code for the token first; nothing else is read or written unless that code is active. Never
+ * hand this store to anything that takes ids from the browser without checking them against the
+ * resolved code.
+ */
+export function getQrStore(): KudosStore {
+  if (isDemoMode()) return demoDeps().store;
+  return new SupabaseStore(createServiceSupabase());
+}
+
 /** Slack client for redemption notifications, or null when the bot token isn't set (nothing is sent). */
 export function getNotificationSlack(): SlackClient | null {
   if (isDemoMode()) return demoDeps().slack;

@@ -75,10 +75,10 @@ beforeEach(async () => {
 });
 
 describe("the sidebar", () => {
-  it("every admin gets Recognition → Spot awards, Challenges and Challenge claims; members never", () => {
+  it("every admin gets Recognition → Spot awards, Challenges and Challenge claims (then the QR build's QR codes); members never", () => {
     for (const access of ["admin", "super_admin", "owner"] as const) {
       const items = adminNav(access).find((g) => g.label === "Recognition")!.items.map((i) => i.label);
-      expect(items).toEqual(["Kudos types", "Spot awards", "Challenges", "Challenge claims"]);
+      expect(items).toEqual(["Kudos types", "Spot awards", "Challenges", "Challenge claims", "QR codes"]);
     }
     expect(adminNav(null)).toEqual([]);
     expect(memberNav({ pointsEnabled: true }).map((i) => i.label)).not.toContain("Spot awards");
