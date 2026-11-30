@@ -219,6 +219,18 @@ describe("launch, close now, archive and the lock", () => {
     expect(list).toContain("1 of 1");
   });
 
+  it("a launch sends right away after the response (after()): the round opens and everyone on Slack gets the DM", async () => {
+    const id = await create(form({ kind: "custom", title: "Office move", anonymity: "anonymous", audience: "everyone", closeAfterDays: "7", questions: QUESTIONS }));
+    expect(ctx.deferred).toHaveLength(0);
+    expect(await actions.launchSurveyAction(null, form({ id }))).toEqual({ ok: true, message: "Launched. It's being sent now (reload in a moment to see the round)." });
+    expect(ctx.store.surveyRounds).toHaveLength(0);
+    for (const task of ctx.deferred) await task();
+    expect(ctx.store.surveyRounds.map((r) => [r.surveyId, r.roundKey])).toEqual([[id, "once"]]);
+    const onSlack = ctx.store.people.filter((p) => p.isActive && !p.isBot && !p.isGuest && p.slackUserId);
+    expect(ctx.slack.posted.filter((m) => m.text === "A short survey for you: Office move")).toHaveLength(onSlack.length);
+    expect(ctx.store.settings.lastSurveysDate).toBeNull();
+  });
+
   it("launching needs a question", async () => {
     const id = await create(pulseForm({ questions: "[]" }));
     expect(await actions.launchSurveyAction(null, form({ id }))).toEqual({ ok: false, message: "Add at least one question before launching." });
