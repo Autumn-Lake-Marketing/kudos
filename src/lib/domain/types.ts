@@ -141,6 +141,8 @@ export interface Settings {
   surveysChannelId: string | null;
   /** The surveys cron's run marker (the local day it last ran, YYYY-MM-DD). */
   lastSurveysDate: string | null;
+  /** The challenges cron's run marker (the local day it last ran, YYYY-MM-DD). */
+  lastChallengesDate: string | null;
 }
 
 /** How often a giving allowance resets: calendar periods in KUDOS_TIMEZONE, or only by an admin. */
@@ -643,3 +645,132 @@ export type SurveyResults =
       /** Attributed only. */
       people?: SurveyPersonAnswers[];
     };
+
+// ---------------------------------------------------------------------------
+// Groups, spot awards and challenges
+// ---------------------------------------------------------------------------
+
+/** A named set of teammates (Admin > People > Groups); challenges are aimed at groups. */
+export interface KudosGroup {
+  id: string;
+  /** 1–60 characters, unique (ignoring case). */
+  name: string;
+  /** Counted teammates only (what the reader may see: admins every member, a member only themselves). */
+  memberIds: string[];
+  createdBy: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+/** How often an award's budget resets (in KUDOS_TIMEZONE), or only when a super admin resets it. */
+export type AwardPeriod = "monthly" | "quarterly" | "yearly" | "manual";
+
+/** A spot award (Admin > Recognition > Spot awards; super admins and owners create and change them). */
+export interface Award {
+  id: string;
+  /** 1–60 characters, unique (ignoring case). */
+  name: string;
+  /** A Slack emoji code (":trophy:") or an emoji; empty = the default trophy. */
+  emoji: string;
+  /** Up to 500 characters. */
+  description: string;
+  /** Points each time it's given (0 = recognition only). Paid only while points are on. */
+  points: number;
+  /** At most this many given per period (null = no limit). */
+  budgetCount: number | null;
+  period: AwardPeriod;
+  /** The last "Reset budget" (manual period). */
+  budgetResetAt: Date | null;
+  /** Can be given now (archived awards never are). */
+  active: boolean;
+  archivedAt: Date | null;
+  sortOrder: number;
+  /** Delegated givers (admins and super admins can always give). Members see only themselves. */
+  giverIds: string[];
+  createdBy: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+/** One award given (append-only, like kudos: everyone signed in reads them). */
+export interface AwardGrant {
+  id: string;
+  awardId: string;
+  recipientId: string;
+  giverId: string;
+  /** Plain text, 1–1000 characters (escaped when posted to Slack). */
+  message: string;
+  /** Points it paid (0: recognition only, or points were off). */
+  points: number;
+  /** The budget period it counted against (null: a manual budget never reset). */
+  periodStart: Date | null;
+  slackChannelId: string | null;
+  slackMessageTs: string | null;
+  createdAt: Date;
+}
+
+export type ChallengeEvidence = "none" | "optional" | "required";
+export type ChallengeAudience = "everyone" | "groups";
+export type ChallengeStatus = "draft" | "live" | "ended" | "archived";
+
+/** A challenge (Admin > Recognition > Challenges): admins create it; points only by super admins and owners. */
+export interface Challenge {
+  id: string;
+  /** 1–80 characters. */
+  title: string;
+  /** Up to 2000 characters, plain text. */
+  description: string;
+  /** Points for an approved claim (0 = none). Paid only while points are on. */
+  points: number;
+  evidence: ChallengeEvidence;
+  /** What to send as evidence (up to 300 characters), or null. */
+  evidencePrompt: string | null;
+  audience: ChallengeAudience;
+  /** audience "groups": which (what the reader may see). */
+  groupIds: string[];
+  /** Claims from here (null = as soon as it's live) until endsAt (null = open-ended). */
+  startsAt: Date | null;
+  endsAt: Date | null;
+  maxClaimsPerPerson: number;
+  status: ChallengeStatus;
+  /** Post the announcement with "Submit a claim" in the kudos channel when it goes live. */
+  announce: boolean;
+  /** Post "X completed <challenge>" in the kudos channel when a claim is approved. */
+  postCompletions: boolean;
+  slackChannelId: string | null;
+  slackMessageTs: string | null;
+  createdBy: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+  liveAt: Date | null;
+  endedAt: Date | null;
+  archivedAt: Date | null;
+}
+
+export type ClaimStatus = "submitted" | "approved" | "rejected" | "withdrawn";
+
+/** A claim that someone completed a challenge (admins review it once). */
+export interface ChallengeClaim {
+  id: string;
+  challengeId: string;
+  personId: string;
+  /** Up to 1000 characters, plain text (may be empty). */
+  note: string;
+  /** An https link (up to 500 characters), or null. */
+  evidenceUrl: string | null;
+  /** A file in the private kudos-challenge-evidence bucket (claims/<person id>/<uuid>.<ext>), or null. */
+  evidencePath: string | null;
+  /** The file's name as uploaded, for display. */
+  evidenceName: string | null;
+  status: ClaimStatus;
+  /** Points the approval paid (0: none, or points were off). */
+  points: number;
+  /** The reviewer's email (or name). */
+  reviewedBy: string | null;
+  reviewedByPersonId: string | null;
+  /** Why it was rejected (required), or an approval note. */
+  reviewNote: string | null;
+  reviewedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}

@@ -47,8 +47,18 @@ import type {
   OnboardingDay,
   PulseCadence,
   SurveyAnonymity,
+  Award,
+  AwardGrant,
+  AwardPeriod,
+  Challenge,
+  ChallengeClaim,
+  ChallengeStatus,
+  KudosGroup,
 } from "@/lib/domain/types";
 import type { SurveyInput } from "@/lib/surveys/rules";
+import type { AwardInput } from "@/lib/awards/rules";
+import type { ChallengeInput } from "@/lib/challenges/rules";
+import { EVIDENCE_BUCKET } from "@/lib/challenges/evidence";
 import { openGiftCode, sealGiftCode } from "@/lib/points/gift-codes";
 import { isAllowancePeriod, isGivingMode, isKudosRole } from "@/lib/points/giving";
 import { DEFAULT_PREMIUM_MARKUP, DEFAULT_PRICE_REVIEW_THRESHOLD_PCT } from "@/lib/points/premium";
@@ -94,6 +104,14 @@ import {
   type SurveySubmission,
   type SurveySubmitResult,
   type SurveysConfig,
+  type AwardGrantQuery,
+  type ChallengeQuery,
+  type ClaimAdminMessage,
+  type ClaimQuery,
+  type ClaimReviewInput,
+  type ClaimSubmission,
+  type GiveAwardInput,
+  type GroupInput,
 } from "./store";
 
 interface PersonRow {
@@ -204,6 +222,7 @@ interface SettingsRow {
   survey_min_responses?: number | null;
   surveys_channel_id?: string | null;
   last_surveys_date?: string | null;
+  last_challenges_date?: string | null;
 }
 
 interface PersonGivingRow {
@@ -740,7 +759,7 @@ const NO_POINTS_CONFIG: PointsConfig = {
   givingMode: "everyone",
   dollarsPerPoint: 0,
 };
-const RUN_MARKER_COLUMNS = { lastRecapWeekStart: "last_recap_week_start", lastCelebrationsDate: "last_celebrations_date", lastSurveysDate: "last_surveys_date" } as const;
+const RUN_MARKER_COLUMNS = { lastRecapWeekStart: "last_recap_week_start", lastCelebrationsDate: "last_celebrations_date", lastSurveysDate: "last_surveys_date", lastChallengesDate: "last_challenges_date" } as const;
 const PRIZE_SELECT = "*, prize_denominations(*), prize_variants(*), prize_images(*)";
 /** Signed prize image URLs last an hour (pages are rendered per request). */
 const SIGNED_URL_SECONDS = 3600;
@@ -902,6 +921,226 @@ function prizeColumns(p: PrizeInput) {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Groups, spot awards and challenges
+// ---------------------------------------------------------------------------
+
+interface GroupRow {
+  id: string;
+  name: string;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+  kudos_group_members?: { person_id: string }[] | null;
+}
+
+function toGroup(r: GroupRow): KudosGroup {
+  return {
+    id: r.id,
+    name: r.name,
+    memberIds: (r.kudos_group_members ?? []).map((m) => m.person_id).sort(),
+    createdBy: r.created_by,
+    createdAt: new Date(r.created_at),
+    updatedAt: new Date(r.updated_at),
+  };
+}
+
+interface AwardRow {
+  id: string;
+  name: string;
+  emoji: string;
+  description: string;
+  points: number;
+  budget_count: number | null;
+  period: AwardPeriod;
+  budget_reset_at: string | null;
+  active: boolean;
+  archived_at: string | null;
+  sort_order: number;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+  kudos_award_givers?: { person_id: string }[] | null;
+}
+
+function toAward(r: AwardRow): Award {
+  return {
+    id: r.id,
+    name: r.name,
+    emoji: r.emoji ?? "",
+    description: r.description ?? "",
+    points: r.points,
+    budgetCount: r.budget_count,
+    period: r.period,
+    budgetResetAt: date(r.budget_reset_at),
+    active: r.active,
+    archivedAt: date(r.archived_at),
+    sortOrder: r.sort_order,
+    giverIds: (r.kudos_award_givers ?? []).map((g) => g.person_id).sort(),
+    createdBy: r.created_by,
+    createdAt: new Date(r.created_at),
+    updatedAt: new Date(r.updated_at),
+  };
+}
+
+interface AwardGrantRow {
+  id: string;
+  award_id: string;
+  recipient_id: string;
+  giver_id: string;
+  message: string;
+  points: number;
+  period_start: string | null;
+  slack_channel_id: string | null;
+  slack_message_ts: string | null;
+  created_at: string;
+}
+
+/** A timestamp column that may hold Postgres's '-infinity' (read as "since the beginning"). */
+const finiteDate = (v: string | null | undefined) => (v && !/infinity/i.test(v) ? new Date(v) : null);
+
+function toAwardGrant(r: AwardGrantRow): AwardGrant {
+  return {
+    id: r.id,
+    awardId: r.award_id,
+    recipientId: r.recipient_id,
+    giverId: r.giver_id,
+    message: r.message,
+    points: r.points,
+    periodStart: finiteDate(r.period_start),
+    slackChannelId: r.slack_channel_id,
+    slackMessageTs: r.slack_message_ts,
+    createdAt: new Date(r.created_at),
+  };
+}
+
+interface ChallengeRow {
+  id: string;
+  title: string;
+  description: string;
+  points: number;
+  evidence: Challenge["evidence"];
+  evidence_prompt: string | null;
+  audience: Challenge["audience"];
+  starts_at: string | null;
+  ends_at: string | null;
+  max_claims_per_person: number;
+  status: ChallengeStatus;
+  announce: boolean;
+  post_completions: boolean;
+  slack_channel_id: string | null;
+  slack_message_ts: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+  live_at: string | null;
+  ended_at: string | null;
+  archived_at: string | null;
+  kudos_challenge_groups?: { group_id: string }[] | null;
+}
+
+function toChallenge(r: ChallengeRow): Challenge {
+  return {
+    id: r.id,
+    title: r.title,
+    description: r.description ?? "",
+    points: r.points,
+    evidence: r.evidence,
+    evidencePrompt: r.evidence_prompt,
+    audience: r.audience,
+    groupIds: (r.kudos_challenge_groups ?? []).map((g) => g.group_id).sort(),
+    startsAt: date(r.starts_at),
+    endsAt: date(r.ends_at),
+    maxClaimsPerPerson: r.max_claims_per_person,
+    status: r.status,
+    announce: r.announce,
+    postCompletions: r.post_completions,
+    slackChannelId: r.slack_channel_id,
+    slackMessageTs: r.slack_message_ts,
+    createdBy: r.created_by,
+    createdAt: new Date(r.created_at),
+    updatedAt: new Date(r.updated_at),
+    liveAt: date(r.live_at),
+    endedAt: date(r.ended_at),
+    archivedAt: date(r.archived_at),
+  };
+}
+
+interface ClaimRow {
+  id: string;
+  challenge_id: string;
+  person_id: string;
+  note: string;
+  evidence_url: string | null;
+  evidence_path: string | null;
+  evidence_name: string | null;
+  status: ChallengeClaim["status"];
+  points: number;
+  reviewed_by: string | null;
+  reviewed_by_person_id: string | null;
+  review_note: string | null;
+  reviewed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** The claim columns anyone reads (never the form's key). */
+const CLAIM_SELECT =
+  "id, challenge_id, person_id, note, evidence_url, evidence_path, evidence_name, status, points, reviewed_by, reviewed_by_person_id, review_note, reviewed_at, created_at, updated_at";
+const GRANT_SELECT = "id, award_id, recipient_id, giver_id, message, points, period_start, slack_channel_id, slack_message_ts, created_at";
+
+function toClaim(r: ClaimRow): ChallengeClaim {
+  return {
+    id: r.id,
+    challengeId: r.challenge_id,
+    personId: r.person_id,
+    note: r.note ?? "",
+    evidenceUrl: r.evidence_url,
+    evidencePath: r.evidence_path,
+    evidenceName: r.evidence_name,
+    status: r.status,
+    points: r.points ?? 0,
+    reviewedBy: r.reviewed_by,
+    reviewedByPersonId: r.reviewed_by_person_id,
+    reviewNote: r.review_note,
+    reviewedAt: date(r.reviewed_at),
+    createdAt: new Date(r.created_at),
+    updatedAt: new Date(r.updated_at),
+  };
+}
+
+function awardArgs(input: AwardInput) {
+  return {
+    name: input.name,
+    emoji: input.emoji,
+    description: input.description,
+    points: input.points,
+    budgetCount: input.budgetCount,
+    period: input.period,
+    active: input.active,
+    ...(input.giverIds !== undefined ? { giverIds: input.giverIds } : {}),
+    ...(input.actor ? { actor: input.actor } : {}),
+  };
+}
+
+function challengeArgs(input: ChallengeInput) {
+  return {
+    title: input.title,
+    description: input.description,
+    ...(input.points !== undefined ? { points: input.points } : {}),
+    evidence: input.evidence,
+    evidencePrompt: input.evidencePrompt,
+    audience: input.audience,
+    ...(input.groupIds !== undefined ? { groupIds: input.groupIds } : {}),
+    startsAt: input.startsAt?.toISOString() ?? null,
+    endsAt: input.endsAt?.toISOString() ?? null,
+    maxClaimsPerPerson: input.maxClaimsPerPerson,
+    announce: input.announce,
+    postCompletions: input.postCompletions,
+    ...(input.actor ? { actor: input.actor } : {}),
+  };
+}
+
 /** Points rules raise plain exceptions (SQLSTATE P0001) with a message meant for people. */
 function rpcResult<T>(result: { data: unknown; error: { message: string; code?: string } | null }, what: string): T {
   if (result.error) {
@@ -1023,6 +1262,7 @@ function toSettings(r: SettingsRow): Settings {
     surveyMinResponses: Math.max(3, r.survey_min_responses ?? 3),
     surveysChannelId: r.surveys_channel_id ?? null,
     lastSurveysDate: r.last_surveys_date ?? null,
+    lastChallengesDate: r.last_challenges_date ?? null,
   };
 }
 
@@ -1053,6 +1293,7 @@ function settingsColumns(s: Partial<Settings>): Partial<SettingsRow> {
   if (s.surveyMinResponses !== undefined) out.survey_min_responses = s.surveyMinResponses;
   if (s.surveysChannelId !== undefined) out.surveys_channel_id = s.surveysChannelId;
   if (s.lastSurveysDate !== undefined) out.last_surveys_date = s.lastSurveysDate;
+  if (s.lastChallengesDate !== undefined) out.last_challenges_date = s.lastChallengesDate;
   return out;
 }
 
@@ -2336,5 +2577,226 @@ export class SupabaseStore implements KudosStore {
 
   async surveyResults(roundId: string): Promise<SurveyResults> {
     return toSurveyResults(rpcResult<Record<string, unknown>>(await this.db.rpc("kudos_survey_results", { p_round: roundId }), "survey results"));
+  }
+
+  // ---------------------------------------------------------------------------
+  // Groups, spot awards and challenges
+  // ---------------------------------------------------------------------------
+
+  async listGroups() {
+    const rows = await allRows<GroupRow>("list groups", () => this.db.from("kudos_groups").select("*, kudos_group_members(person_id)").order("name").order("id"));
+    return rows.map(toGroup);
+  }
+
+  async saveGroup(id: string | null, input: GroupInput) {
+    const p = { name: input.name, ...(input.memberIds !== undefined ? { memberIds: input.memberIds } : {}), ...(input.actor ? { actor: input.actor } : {}) };
+    return rpcResult<string>(await this.db.rpc("kudos_save_group", { p_id: id, p }), "save group");
+  }
+
+  async deleteGroup(id: string) {
+    const res = await this.db.rpc("kudos_delete_group", { p_id: id });
+    if (res.error) {
+      if (res.error.code === "P0001") throw new PointsRuleError(res.error.message);
+      throw new Error(`delete group: ${res.error.message}`);
+    }
+  }
+
+  async listAwards(options: { includeArchived?: boolean } = {}) {
+    const rows = await allRows<AwardRow>("list awards", () => {
+      let q = this.db.from("kudos_awards").select("*, kudos_award_givers(person_id)").order("sort_order").order("id");
+      if (!options.includeArchived) q = q.is("archived_at", null);
+      return q;
+    });
+    return rows.map(toAward);
+  }
+
+  async getAward(id: string) {
+    if (!UUID.test(id)) return null;
+    const res = await this.db.from("kudos_awards").select("*, kudos_award_givers(person_id)").eq("id", id).maybeSingle();
+    if (res.error) throw new Error(`get award: ${res.error.message}`);
+    return res.data ? toAward(res.data as AwardRow) : null;
+  }
+
+  async saveAward(id: string | null, input: AwardInput) {
+    return rpcResult<string>(await this.db.rpc("kudos_save_award", { p_id: id, p: awardArgs(input) }), "save award");
+  }
+
+  async setAwardState(id: string, action: "archive" | "reset_budget") {
+    const res = rpcResult<{ changed: boolean }>(await this.db.rpc("kudos_set_award_state", { p_id: id, p_action: action }), "award state");
+    return { changed: res.changed === true };
+  }
+
+  async giveAward(input: GiveAwardInput) {
+    const res = rpcResult<{ given: boolean; grant: AwardGrantRow; budgetLeft: number | null }>(
+      await this.db.rpc("kudos_give_award", {
+        p_award: input.awardId,
+        p_giver: input.giverId,
+        p_recipient: input.recipientId,
+        p_message: input.message,
+        p_key: input.requestKey,
+        p_timezone: input.timeZone,
+      }),
+      "give award",
+    );
+    return { given: res.given === true, grant: toAwardGrant(res.grant), budgetLeft: res.budgetLeft === null || res.budgetLeft === undefined ? null : Number(res.budgetLeft) };
+  }
+
+  async listAwardGrants(query: AwardGrantQuery = {}) {
+    if ((query.ids && query.ids.length === 0) || (query.awardIds && query.awardIds.length === 0)) return [];
+    const build = () => {
+      let q = this.db.from("kudos_award_grants").select(GRANT_SELECT).order("created_at", { ascending: false }).order("id", { ascending: false });
+      if (query.ids) q = q.in("id", query.ids);
+      if (query.awardIds) q = q.in("award_id", query.awardIds);
+      if (query.recipientId) q = q.eq("recipient_id", query.recipientId);
+      if (query.giverId) q = q.eq("giver_id", query.giverId);
+      if (query.from) q = q.gte("created_at", query.from.toISOString());
+      if (query.to) q = q.lt("created_at", query.to.toISOString());
+      return q;
+    };
+    const rows =
+      query.limit !== undefined
+        ? (check(await build().range(0, Math.max(0, query.limit - 1)), "list award grants") as AwardGrantRow[])
+        : await allRows<AwardGrantRow>("list award grants", build);
+    return rows.map(toAwardGrant);
+  }
+
+  async setAwardGrantMessage(grantId: string, channel: string, ts: string) {
+    // Once: only while no card is saved (the guard refuses a change of a saved one).
+    const res = await this.db.from("kudos_award_grants").update({ slack_channel_id: channel, slack_message_ts: ts }).eq("id", grantId).is("slack_message_ts", null);
+    if (res.error) throw new Error(`save award card: ${res.error.message}`);
+  }
+
+  async listChallenges(query: ChallengeQuery = {}) {
+    if (query.ids && query.ids.length === 0) return [];
+    const rows = await allRows<ChallengeRow>("list challenges", () => {
+      let q = this.db.from("kudos_challenges").select("*, kudos_challenge_groups(group_id)").order("created_at", { ascending: false }).order("id", { ascending: false });
+      if (query.ids) q = q.in("id", query.ids);
+      if (query.statuses) q = q.in("status", query.statuses);
+      return q;
+    });
+    return rows.map(toChallenge);
+  }
+
+  async getChallenge(id: string) {
+    if (!UUID.test(id)) return null;
+    const res = await this.db.from("kudos_challenges").select("*, kudos_challenge_groups(group_id)").eq("id", id).maybeSingle();
+    if (res.error) throw new Error(`get challenge: ${res.error.message}`);
+    return res.data ? toChallenge(res.data as ChallengeRow) : null;
+  }
+
+  async saveChallenge(id: string | null, input: ChallengeInput) {
+    return rpcResult<string>(await this.db.rpc("kudos_save_challenge", { p_id: id, p: challengeArgs(input) }), "save challenge");
+  }
+
+  async setChallengeStatus(id: string, status: Exclude<ChallengeStatus, "draft">) {
+    const res = rpcResult<{ changed: boolean }>(await this.db.rpc("kudos_set_challenge_status", { p_id: id, p_status: status }), "challenge status");
+    return { changed: res.changed === true };
+  }
+
+  async endDueChallenges() {
+    const res = await this.db.rpc("kudos_end_due_challenges");
+    if (res.error) throw new Error(`end challenges: ${res.error.message}`);
+    return Array.isArray(res.data) ? (res.data as string[]) : [];
+  }
+
+  async setChallengeMessage(id: string, channel: string, ts: string) {
+    const res = await this.db.from("kudos_challenges").update({ slack_channel_id: channel, slack_message_ts: ts }).eq("id", id);
+    if (res.error) throw new Error(`save challenge post: ${res.error.message}`);
+  }
+
+  async listChallengeClaims(query: ClaimQuery = {}) {
+    if ((query.ids && query.ids.length === 0) || (query.challengeIds && query.challengeIds.length === 0)) return [];
+    const build = () => {
+      let q = this.db.from("kudos_challenge_claims").select(CLAIM_SELECT).order("created_at", { ascending: false }).order("id", { ascending: false });
+      if (query.ids) q = q.in("id", query.ids);
+      if (query.challengeIds) q = q.in("challenge_id", query.challengeIds);
+      if (query.personId) q = q.eq("person_id", query.personId);
+      if (query.statuses) q = q.in("status", query.statuses);
+      if (query.reviewedFrom) q = q.gte("reviewed_at", query.reviewedFrom.toISOString());
+      if (query.reviewedTo) q = q.lt("reviewed_at", query.reviewedTo.toISOString());
+      return q;
+    };
+    const rows =
+      query.limit !== undefined
+        ? (check(await build().range(0, Math.max(0, query.limit - 1)), "list claims") as ClaimRow[])
+        : await allRows<ClaimRow>("list claims", build);
+    return rows.map(toClaim);
+  }
+
+  async getChallengeClaim(id: string) {
+    if (!UUID.test(id)) return null;
+    const res = await this.db.from("kudos_challenge_claims").select(CLAIM_SELECT).eq("id", id).maybeSingle();
+    if (res.error) throw new Error(`get claim: ${res.error.message}`);
+    return res.data ? toClaim(res.data as ClaimRow) : null;
+  }
+
+  async submitChallengeClaim(input: ClaimSubmission) {
+    const res = rpcResult<{ submitted: boolean; claim: ClaimRow }>(
+      await this.db.rpc("kudos_submit_challenge_claim", {
+        p_challenge: input.challengeId,
+        p_person: input.personId,
+        p_note: input.note,
+        p_evidence_url: input.evidenceUrl,
+        p_evidence_path: input.evidencePath,
+        p_evidence_name: input.evidenceName,
+        p_key: input.requestKey,
+      }),
+      "submit claim",
+    );
+    return { submitted: res.submitted === true, claim: toClaim(res.claim) };
+  }
+
+  async reviewChallengeClaim(input: ClaimReviewInput) {
+    const res = rpcResult<{ acted: boolean; claim: ClaimRow }>(
+      await this.db.rpc("kudos_review_challenge_claim", {
+        p_claim: input.claimId,
+        p_admin: input.adminPersonId,
+        p_decision: input.decision,
+        p_note: input.note,
+        p_actor: input.actor,
+      }),
+      "review claim",
+    );
+    return { acted: res.acted === true, claim: toClaim(res.claim) };
+  }
+
+  async withdrawChallengeClaim(input: { claimId: string; personId: string }) {
+    const res = rpcResult<{ withdrawn: boolean; claim: ClaimRow }>(
+      await this.db.rpc("kudos_withdraw_challenge_claim", { p_claim: input.claimId, p_person: input.personId }),
+      "withdraw claim",
+    );
+    return { withdrawn: res.withdrawn === true, claim: toClaim(res.claim) };
+  }
+
+  async saveClaimAdminMessage(message: ClaimAdminMessage) {
+    // One per channel: a repeat (a retried post) keeps the first.
+    const res = await this.db
+      .from("kudos_challenge_admin_messages")
+      .upsert({ claim_id: message.claimId, channel: message.channel, ts: message.ts }, { onConflict: "claim_id,channel", ignoreDuplicates: true });
+    if (res.error) throw new Error(`save claim message: ${res.error.message}`);
+  }
+
+  async listClaimAdminMessages(claimId: string) {
+    const rows = check(
+      await this.db.from("kudos_challenge_admin_messages").select("claim_id, channel, ts").eq("claim_id", claimId).order("created_at").limit(500),
+      "list claim messages",
+    ) as { claim_id: string; channel: string; ts: string }[];
+    return rows.map((r) => ({ claimId: r.claim_id, channel: r.channel, ts: r.ts }));
+  }
+
+  async uploadEvidence(path: string, data: Blob, contentType: string) {
+    const res = await this.db.storage.from(EVIDENCE_BUCKET).upload(path, data, { contentType, upsert: false });
+    if (res.error) throw new Error(`upload evidence: ${res.error.message}`);
+  }
+
+  async removeEvidence(path: string) {
+    const res = await this.db.storage.from(EVIDENCE_BUCKET).remove([path]);
+    if (res.error) throw new Error(`remove evidence: ${res.error.message}`);
+  }
+
+  async evidenceUrl(path: string) {
+    // Signed with the reader's own session, so Storage RLS decides (the claimant and admins only).
+    const res = await this.db.storage.from(EVIDENCE_BUCKET).createSignedUrl(path, 300);
+    return res.error || !res.data?.signedUrl ? null : res.data.signedUrl;
   }
 }

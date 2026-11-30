@@ -1,17 +1,21 @@
 /**
  * How reward ledger entries are described to admins (Admin → Points and the ledger CSV): a survey
- * reward is "Survey reward: <survey title>". The entry itself only says which round and how many
- * points (anonymity rule 3); the title is looked up from the round.
+ * reward is "Survey reward: <survey title>", an award "Award: <award name>" and a challenge
+ * "Challenge reward: <challenge title>". The entry itself only says what it's for (a survey round,
+ * a grant or a claim) and how many points (anonymity rule 3); the title is looked up from that.
  */
 import type { KudosStore } from "@/lib/data/store";
 import type { LedgerEntry, RewardSource } from "@/lib/domain/types";
 
 export const REWARD_SOURCE_LABELS: Record<RewardSource, string> = { survey: "Survey reward", award: "Award", challenge: "Challenge reward" };
 
-/** "Survey reward: Team pulse" (or "Survey reward" when the title can't be read). */
-export function rewardLabel(e: Pick<LedgerEntry, "source" | "sourceId">, surveyTitleByRound: ReadonlyMap<string, string>): string {
+/**
+ * "Survey reward: Team pulse", "Award: Culture Champion", "Challenge reward: Step challenge" (or
+ * the plain label when the title can't be read). `titles`: by source id (a round, grant or claim).
+ */
+export function rewardLabel(e: Pick<LedgerEntry, "source" | "sourceId">, titles: ReadonlyMap<string, string>): string {
   const label = REWARD_SOURCE_LABELS[e.source ?? "survey"] ?? "Reward";
-  const title = e.source === "survey" && e.sourceId ? surveyTitleByRound.get(e.sourceId) : undefined;
+  const title = e.sourceId ? titles.get(e.sourceId) : undefined;
   return title ? `${label}: ${title}` : label;
 }
 
@@ -32,6 +36,28 @@ export async function rewardLabels(store: KudosStore, entries: readonly LedgerEn
     }
   } catch {
     // Before the surveys migration (or a read that failed): the plain label.
+  }
+  const grantIds = [...new Set(rewards.filter((e) => e.source === "award" && e.sourceId).map((e) => e.sourceId!))];
+  const claimIds = [...new Set(rewards.filter((e) => e.source === "challenge" && e.sourceId).map((e) => e.sourceId!))];
+  try {
+    if (grantIds.length > 0) {
+      const grants = await store.listAwardGrants({ ids: grantIds });
+      const awards = new Map((await store.listAwards({ includeArchived: true })).map((a) => [a.id, a.name]));
+      for (const g of grants) {
+        const name = awards.get(g.awardId);
+        if (name) titles.set(g.id, name);
+      }
+    }
+    if (claimIds.length > 0) {
+      const claims = await store.listChallengeClaims({ ids: claimIds });
+      const challenges = claims.length ? new Map((await store.listChallenges({ ids: [...new Set(claims.map((c) => c.challengeId))] })).map((c) => [c.id, c.title])) : new Map<string, string>();
+      for (const c of claims) {
+        const title = challenges.get(c.challengeId);
+        if (title) titles.set(c.id, title);
+      }
+    }
+  } catch {
+    // Before the awards and challenges migration (or a read that failed): the plain label.
   }
   for (const e of rewards) out.set(e.id, rewardLabel(e, titles));
   return out;
