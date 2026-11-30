@@ -139,6 +139,59 @@ async function showSurveys(store: MemoryStore) {
   for (const p of people) await store.inviteToSurveyRound(round.id, p.id);
 }
 
+/**
+ * Demo spot awards and challenges (fake people only): two awards (one with a quarterly limit and a
+ * delegated giver), a few awards given, a group, a live challenge with claims waiting and approved,
+ * and a draft, so the new pages have something in them.
+ */
+async function showAwardsAndChallenges(store: MemoryStore) {
+  const byEmail = (email: string) => store.people.find((p) => p.email === email);
+  const [tamar, maya, noa, omar, priya, liam] = ["tamar.bendavid@example.com", "maya.cohen@example.com", "noa.shapiro@example.com", "omar.haddad@example.com", "priya.raman@example.com", "liam.obrien@example.com"].map(byEmail);
+  if (!tamar || !maya || !noa || !omar || !priya || !liam) return;
+  const timeZone = appTimezone();
+  const champion = await store.saveAward(null, { name: "Culture Champion", emoji: ":star:", description: "For someone who makes this a great place to work.", points: 100, budgetCount: 4, period: "quarterly", active: true, giverIds: [maya.id], actor: "demo-admin@example.com" });
+  const rocket = await store.saveAward(null, { name: "Above and Beyond", emoji: ":rocket:", description: "Went far past the brief.", points: 50, budgetCount: null, period: "monthly", active: true, actor: "demo-admin@example.com" });
+  await store.giveAward({ awardId: champion, giverId: maya.id, recipientId: noa.id, message: "Ran the onboarding buddy program all quarter and made every new person feel at home.", requestKey: "demo-award-0001", timeZone });
+  await store.giveAward({ awardId: rocket, giverId: tamar.id, recipientId: omar.id, message: "Rebuilt the reporting dashboard over a weekend so the client demo could go ahead.", requestKey: "demo-award-0002", timeZone });
+  const walkers = await store.saveGroup(null, { name: "Walking club", memberIds: [maya.id, noa.id, priya.id, liam.id], actor: "demo-admin@example.com" });
+  const steps = await store.saveChallenge(null, {
+    title: "10,000 steps a day",
+    description: "Walk at least 10,000 steps a day for a week. Share a screenshot from your phone or watch.",
+    points: 40,
+    evidence: "required",
+    evidencePrompt: "A screenshot of your weekly step count",
+    audience: "groups",
+    groupIds: [walkers],
+    startsAt: null,
+    endsAt: new Date(Date.now() + 21 * 86_400_000),
+    maxClaimsPerPerson: 1,
+    announce: true,
+    postCompletions: true,
+    actor: "demo-admin@example.com",
+  });
+  await store.setChallengeStatus(steps, "live");
+  const cert = await store.saveChallenge(null, {
+    title: "Finish the analytics course",
+    description: "Complete the internal analytics course and link your certificate.",
+    points: 25,
+    evidence: "optional",
+    evidencePrompt: "Your certificate link",
+    audience: "everyone",
+    startsAt: null,
+    endsAt: null,
+    maxClaimsPerPerson: 1,
+    announce: true,
+    postCompletions: false,
+    actor: "demo-admin@example.com",
+  });
+  await store.setChallengeStatus(cert, "live");
+  await store.saveChallenge(null, { title: "Volunteer day", description: "Spend a day volunteering with a local charity.", points: 0, evidence: "none", evidencePrompt: "", audience: "everyone", startsAt: null, endsAt: null, maxClaimsPerPerson: 1, announce: true, postCompletions: false, actor: "demo-admin@example.com" });
+  await store.submitChallengeClaim({ challengeId: steps, personId: noa.id, note: "Did it every day this week!", evidenceUrl: "https://example.com/steps-week.png", evidencePath: null, evidenceName: null, requestKey: "demo-claim-0001" });
+  const done = await store.submitChallengeClaim({ challengeId: cert, personId: priya.id, note: "Finished all six modules.", evidenceUrl: "https://example.com/certificate", evidencePath: null, evidenceName: null, requestKey: "demo-claim-0002" });
+  await store.reviewChallengeClaim({ claimId: done.claim.id, adminPersonId: tamar.id, decision: "approve", note: "Nice work!", actor: "tamar.bendavid@example.com" });
+  await store.submitChallengeClaim({ challengeId: cert, personId: liam.id, note: "Done.", evidenceUrl: null, evidencePath: null, evidenceName: null, requestKey: "demo-claim-0003" });
+}
+
 export function demoDeps(): { store: MemoryStore; slack: FakeSlackClient } {
   if (!holder.__kudosDemo) {
     const data = buildFakeData();
@@ -155,6 +208,7 @@ export function demoDeps(): { store: MemoryStore; slack: FakeSlackClient } {
     store.priceChecks.push(...shelf.checks);
     showRound1(store);
     void showSurveys(store).catch((error: unknown) => console.error("demo surveys seed failed", error instanceof Error ? error.message : typeof error));
+    void showAwardsAndChallenges(store).catch((error: unknown) => console.error("demo awards seed failed", error instanceof Error ? error.message : typeof error));
     holder.__kudosDemo = {
       store,
       slack: new FakeSlackClient(users, [

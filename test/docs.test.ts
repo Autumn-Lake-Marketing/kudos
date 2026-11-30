@@ -105,6 +105,18 @@ describe("vercel.json crons", () => {
     expect(config.git?.deploymentEnabled?.["feat/kudos-surveys"]).toBe(false);
   });
 
+  it("spot awards and challenges are documented for staging: one migration, no new env vars or Slack changes, the cron", () => {
+    const file = "20261130000200_kudos_awards_challenges.sql";
+    expect(existsSync(path.join(root, "supabase", "migrations", file))).toBe(true);
+    const readme = read("README.md");
+    for (const heading of ["## Spot awards and challenges", "### Spot awards", "### Challenges", "### Groups", "## Turning on spot awards and challenges for staging (Avi)"]) expect(readme).toContain(heading);
+    const section = readme.slice(readme.indexOf("## Turning on spot awards and challenges for staging (Avi)"));
+    for (const words of [file, "No new environment variables", "no Slack app change", "Smoke test"]) expect(section).toContain(words);
+    expect(readme).toContain("| Challenges | Daily 05:30 |");
+    expect(read("supabase/README.md")).toContain(file);
+    for (const words of ["kudos_give_award()", "kudos_review_challenge_claim()", "kudos-challenge-evidence", "Points off = no points words"]) expect(read("CLAUDE.md")).toContain(words);
+  });
+
   it("the awards and challenges branch never deploys on its own either (its migration is applied by hand first)", () => {
     const config = JSON.parse(read("vercel.json")) as { git?: { deploymentEnabled?: Record<string, boolean> } };
     expect(config.git?.deploymentEnabled?.["feat/kudos-awards-challenges"]).toBe(false);

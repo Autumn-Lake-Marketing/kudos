@@ -219,6 +219,8 @@ redeploy.
 | **⋯ → Give kudos** on a message | Opens the form with the message's author filled in and links that message |
 | The **Home** tab of the Kudos app | Give Kudos, Give Kudos to All, your points and links (round 1), and surveys to answer |
 | **Start survey** on a survey DM (or the Home tab) | Opens the survey in Slack; you can also answer on the Kudos site under **Feedback** |
+| **Give an award** on the Home tab (givers and admins only) | Opens the spot award form: the award, the person and why; it's posted in the kudos channel |
+| **Submit a claim** on a challenge's post (or the Home tab's Challenges) | Opens the claim form: a note and an evidence link; files go on the Kudos site |
 
 Typing `/ku` in Slack lists all four commands (`/kudos`, `/kudos-balance`, `/kudos-prizes`,
 `/kudos-help`), each with a short description. Slack shows that list the same way to everyone,
@@ -270,6 +272,7 @@ emoji, the message (up to 1,000 characters, line breaks kept), the order and on/
 | Celebrations | Daily 05:00 | 07:00 / 08:00 | Today's birthdays and work anniversaries; posts nothing on a quiet day |
 | Gift card catalog | Daily 04:00 | 06:00 / 07:00 | Syncs every US Tremendous gift card into Rewards (nothing while Tremendous is off; posts nothing) |
 | Surveys | Daily 06:00 | 08:00 / 09:00 | Opens due survey rounds and DMs a **Start survey** button, sends the one reminder the day before a round closes, closes rounds (nothing while surveys are off) |
+| Challenges | Daily 05:30 | 07:30 / 08:30 | Ends challenges whose last day has passed and takes the **Submit a claim** button off their post; posts an announcement that didn't go out (award budgets need nothing: they follow the calendar) |
 
 Each job posts at most once per week or day, even if Vercel retries. Birthdays on Feb 29 are
 celebrated on Feb 28 in other years. Admins can turn either job off in Settings.
@@ -1085,9 +1088,10 @@ order, with **Open admin**. It's drawn each time you open it.
 
 ### Admin sidebar
 
-Every page has a left sidebar: **Home**, **Rewards** (the shop with search, and My redemptions)
-and **Feedback** (surveys to answer, and what you've received and given). Admins also get the
-**Admin** section: Analytics; Recognition (Kudos types); Feedback (Surveys); Rewards (Overview, Gift shelf, Order
+Every page has a left sidebar: **Home**, **Rewards** (the shop with search, and My redemptions),
+**Feedback** (surveys to answer, awards and what you've received and given) and **Challenges**.
+Admins also get the **Admin** section: Analytics; Recognition (Kudos types, Spot awards, Challenges,
+Challenge claims); Feedback (Surveys); Rewards (Overview, Gift shelf, Order
 queue, Direct gifts, Requests, Reports); People; Approvals; Templates; Points; Settings (Settings,
 Point giving, Test mode). Point giving is only there for super admins and owners. On a phone, the
 **Menu** button opens it. Old addresses (`/prizes`, `/redemptions`, every `/admin/...` page) still
@@ -1336,6 +1340,89 @@ turns off automatic Vercel builds for `feat/kudos-surveys`.
    Read-only SQL: `select person_id, submitted_at from kudos_survey_responses;` shows only nulls for
    anonymous surveys.
 
+## Spot awards and challenges
+
+### Spot awards
+
+Named awards like "Employee of the Month" or "Culture Champion", set up by **super admins and
+owners** in **Admin → Recognition → Spot awards** (they create points, so nobody else can add or
+change one).
+
+- Each award has a name, an emoji, what it's for, a set number of **points** each time it's given
+  (0 = recognition only; company-funded, never from the giver's allowance) and an optional
+  **limit per period**: monthly, quarterly, yearly (calendar periods in the company timezone) or
+  manual (only **Reset budget** starts a new one). The page shows "3 of 4 left this quarter" and how
+  many were given in each period.
+- **Who can give it:** admins, super admins and owners can always give every award; a super admin
+  ticks anyone else who may give a particular one (delegated givers).
+- **Giving:** on the site (**Give an award** on Home and Feedback, for people who can give one) or
+  from the Kudos **Home** tab in Slack (the button shows only for givers and admins). Pick the award
+  (only ones with something left this period), the person and why. Nobody can give one to
+  themselves; guests, bots and people who left can't get one. The database counts the period's
+  limit under a lock, so two people giving the last one at the same moment get one award, not two.
+- Every award is posted in the **kudos channel** (our own card; no points on it, like kudos) and the
+  person gets a **DM** (with the points, while points are on). Awards show on their **Feedback**
+  page and in the **Home** feed with kudos.
+
+### Challenges
+
+Things to do, like a step challenge or a training certificate, created by **any admin** in
+**Admin → Recognition → Challenges** (only super admins and owners put **points** on one).
+
+- A challenge has a title, a description, start and end days (both optional; the end day counts),
+  who it's for (**everyone**, or one or more **groups**), how many claims each person may make
+  (default 1), and evidence: **none**, **optional** or **required** (with what to send).
+- It starts as a draft. **Go live** opens it for claims and (if it announces) posts it in the kudos
+  channel with a **Submit a claim** button. **End now** or the daily job (after its last day)
+  stops claims and takes the button off the post; **Archive** hides it.
+- **Claiming:** in Slack (the post's button, or the Home tab's Challenges list: a note and an
+  evidence link) or on the site under **Challenges** (a note, a link, or a **file**: PNG, JPG, WebP or
+  PDF up to 3.75 MB, kept in a private bucket that only the person and admins can open). The
+  database checks the dates, who it's for, the per-person limit and the evidence. Someone can
+  withdraw a claim while it waits.
+- **Reviewing:** every admin with Slack gets a DM with **Approve** / **Reject** (Reject asks why),
+  and **Admin → Recognition → Challenge claims** has the queue. Each claim is reviewed once: if two
+  admins click at the same moment, one acts and the other is told who did. Nobody reviews their own
+  claim. Approving pays the challenge's points once (while points are on); the person gets a DM with
+  the result, and the challenge can post "X completed <challenge>" in the kudos channel.
+
+### Groups
+
+**Admin → People → Groups**: named sets of teammates (active people only, not guests or bots) that
+challenges are aimed at. Any admin adds, edits and deletes them; a group a challenge uses can't be
+deleted.
+
+### Points from awards and challenges
+
+Both pay through the ledger's **reward** kind (`source` = `award` with the grant, or `challenge`
+with the claim; at most one reward per grant and per claim). Rewards count in balances,
+`/kudos-balance`, the Home tab and Admin → Points ("Award: <name>", "Challenge reward: <title>").
+**With points off**, awards and challenges still work, with no points words anywhere and no ledger
+rows. **Admin → Analytics** shows awards given, challenges completed and claims waiting.
+
+## Turning on spot awards and challenges for staging (Avi)
+
+**No new environment variables** (the cron uses `CRON_SECRET`), **no Slack app change** (no new
+scopes or commands: the buttons, modals and DMs use what the app already has; files are uploaded
+on the site, never in Slack), and `vercel.json` turns off automatic Vercel builds for
+`feat/kudos-awards-challenges`.
+
+1. **Database first.** In the staging Supabase **SQL Editor**, run
+   `20261130000200_kudos_awards_challenges.sql` (after the surveys file). It only adds things: the
+   `kudos_groups`, `kudos_awards`, `kudos_award_grants`, `kudos_challenges`,
+   `kudos_challenge_claims` (and their member / giver / group / message) tables with row level
+   security, the award and challenge functions, the private `kudos-challenge-evidence` Storage
+   bucket, one `settings` column (the daily job's day) and two unique indexes on the ledger (one
+   reward per grant and per claim). The ledger itself is unchanged.
+2. **Then the code:** merge this branch into the Phase 1 branch so staging redeploys (the daily
+   `/api/cron/challenges` job is in `vercel.json`).
+3. **Smoke test:** as a super admin, add an award in **Admin → Recognition → Spot awards** (a limit
+   of 2 per quarter) with one member as a giver; give it from the Slack Home tab and check the post
+   in the kudos channel, the DM and "1 of 2 left this quarter". In **Challenges**, add one with
+   optional evidence, **Go live**, use **Submit a claim** on the post, then approve it from the DM
+   and check the person's DM. On the site, claim another challenge with a small PNG and open the
+   claim from **Challenge claims**.
+
 ## Update the Slack app (Avi)
 
 Typing `/ku` in Slack should list every Kudos command, so the manifest now registers four:
@@ -1446,8 +1533,9 @@ npm run build && npm run lint && npm run typecheck && npm test
 | Piece | Where |
 | --- | --- |
 | Slack endpoints (signature-checked) | `src/app/api/slack/{commands,interactions,events}` |
-| Scheduled jobs (cron-secret-checked) | `src/app/api/cron/{weekly-recap,celebrations,tremendous-catalog,surveys}` |
+| Scheduled jobs (cron-secret-checked) | `src/app/api/cron/{weekly-recap,celebrations,tremendous-catalog,surveys,challenges}` |
 | Surveys | `src/lib/surveys` (rules, schedule, delivery, results), `src/lib/slack/surveys.ts` (the modal), `src/app/admin/surveys`, `src/app/feedback/surveys` |
+| Spot awards and challenges | `src/lib/awards` (budgets, giving), `src/lib/challenges` (rules, claims, evidence files, the daily run), `src/lib/groups`, `src/lib/slack/{awards,challenges}.ts` (the modals and buttons), `src/app/admin/recognition/{awards,challenges,claims}`, `src/app/admin/people/groups`, `src/app/awards/give`, `src/app/challenges` |
 | Web pages | `src/app/page.tsx` (home; list lengths in `src/lib/home/feed.ts`), `src/app/admin/*` |
 | Business logic (pure, tested) | `src/lib/{kudos,recap,celebrations,analytics,points}` (analytics ranges in `analytics/ranges.ts`, chart labels in `analytics/axis.ts`) |
 | Prize shop and redemptions | `src/app/{prizes,redemptions,leaderboard}`, `src/app/admin/{prizes,redemptions,points}` |
