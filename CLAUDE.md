@@ -329,4 +329,32 @@ lists, nothing from its "Out of scope".
   marker `lastChallengesDate`) ends challenges past their end date, redraws posts of challenges
   ended or archived in the last week, posts missing announcements and DMs reviewers about waiting
   claims with no saved reviewer DM (10+ minutes old).
-
+- QR code recognition (migration `20261130000300_kudos_qr_recognition.sql`; pure rules in
+  `src/lib/qr`, `MemoryStore` mirrors the SQL). Branding: `settings.brand_*` (Admin > Settings >
+  Branding, every admin; `parseBrandForm()`, colours `#rrggbb`; the logo is sniffed by `checkLogo()`
+  (PNG / JPEG / WebP ≤ 1 MB, never SVG) into the private `kudos-branding` bucket with the admin's
+  own session; QR images are dark on white: `qrColors()`). Codes (`kudos_qr_codes`, admins,
+  `kudos_save_qr_code()` / `kudos_rotate_qr_code()` / `kudos_set_qr_code_active()`; tokens are
+  `newQrToken()` (32 random bytes), shown only in the URL; external codes are always moderated).
+  The public routes (`/q/[token]`, `POST /api/qr/[token]/people`, `submitQrAction`) are untrusted:
+  `resolveQrCode()` is the only read before the code is known to be active (`getQrStore()`, the
+  service role; anything else = the one generic "This code isn't active" page); same origin
+  (`isSameOrigin()` / `allowedOrigins()`); rate limits through `kudos_qr_take()` (`QR_LIMITS`,
+  per client hash per code and per code; the client is `clientHash()`, an HMAC of the IP with
+  `KUDOS_QR_HASH_KEY`, never the IP); the honeypot `website`; the signed form token
+  (`checkFormToken()`, 3 s – 2 h, its nonce is the one-time key); Turnstile on visitor forms when
+  both `KUDOS_TURNSTILE_*` keys are set (`verifyTurnstile()`, fails closed, tests mock fetch); the
+  picker returns ≤ 8 `{id, displayName}` (+ avatar on internal codes) after 2 letters, never emails,
+  titles, Slack ids or the list. Saving only through `kudos_qr_submit()` (code `for share`, scope,
+  ≤ 5 people, ≤ 1000 characters, ≤ 2 links, control characters, the 24 h spam block); internal
+  codes need the signed-in counted teammate (`qrTeammate()`), never yourself, and save a kudos with
+  source `qr` and no points (or queue it when moderated). Moderation only through
+  `kudos_qr_moderate()` (row lock, `acted: false` + who, no self-moderation; approving a teammate's
+  note makes the kudos), from the QR inbox (`moderateQrAction`) or Slack (`handleQrButton()`,
+  `defer()`); moderator DMs in `kudos_qr_admin_messages`, redrawn by `refreshQrMessages()`;
+  moderators = `listRedemptionAdmins()` minus the sender. Every visitor or QR text sent to Slack goes
+  through `slackSafe()` / `slackSafeName()` (mirrors `kudos_qr_slack_safe()`); a visitor's email is
+  never shown to members or in Slack. Approved visitor notes: `visitorCard()` once
+  (`kudos_qr_set_post()`; a losing duplicate is deleted), `visitorDm()`, Feedback and the Home feed
+  (`listVisitorRecognitions()`). The daily `/api/cron/qr-recognition` (run marker `lastQrDate`)
+  prunes rate events older than 2 days and DMs moderators about untold notes.

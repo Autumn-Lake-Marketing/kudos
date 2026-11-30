@@ -7,15 +7,12 @@ import { getNotificationSlack } from "@/lib/data";
 import { PointsRuleError } from "@/lib/data/store";
 import { turnstileKeys } from "@/lib/qr/config";
 import { checkFormToken, clientHash, clientIp } from "@/lib/qr/form-token";
-import { rateRules } from "@/lib/qr/limits";
+import { HONEYPOT_FIELD, rateRules } from "@/lib/qr/limits";
 import { announceQrKudos, notifyQrModerators } from "@/lib/qr/moderation";
 import { allowedOrigins, isSameOrigin } from "@/lib/qr/origin";
 import { QR_TEXT, qrTeammate, resolveQrCode } from "@/lib/qr/public";
 import { cleanLine, cleanMessage, MAX_QR_RECIPIENTS, messageProblem, visitorProblem } from "@/lib/qr/text";
 import { TURNSTILE_FIELD, verifyTurnstile } from "@/lib/qr/turnstile";
-
-/** The honeypot: a field people never see. Anything in it means a bot filled the form. */
-export const HONEYPOT_FIELD = "website";
 
 export type QrFormResult = { ok: boolean; message: string; field?: "recipients" | "message" | "name" | "org" | "email" } | null;
 

@@ -192,6 +192,23 @@ async function showAwardsAndChallenges(store: MemoryStore) {
   await store.submitChallengeClaim({ challengeId: cert, personId: liam.id, note: "Done.", evidenceUrl: null, evidencePath: null, evidenceName: null, requestKey: "demo-claim-0003" });
 }
 
+/** Demo QR codes' tokens (memory only, demo mode only): /q/<token> works in `next dev`. */
+export const DEMO_QR_TOKENS = { visitors: "demoVisitorsFrontDesk".padEnd(43, "0"), teammates: "demoTeammatesLobby".padEnd(43, "0") } as const;
+
+/** QR recognition: a brand, a visitors' code and a teammates' code, one shared visitor note and one waiting. */
+async function showQrRecognition(store: MemoryStore) {
+  const byEmail = (email: string) => store.people.find((p) => p.email === email);
+  const [tamar, maya, noa, omar] = ["tamar.bendavid@example.com", "maya.cohen@example.com", "noa.shapiro@example.com", "omar.haddad@example.com"].map(byEmail);
+  if (!tamar || !maya || !noa || !omar) return;
+  await store.updateSettings({ brandName: "Harbor Lane Hotel", brandPrimary: "#1f4e79", brandAccent: "#f2a541" });
+  const desk = await store.saveQrCode(null, { label: "Front desk", mode: "external", moderated: true, scope: "everyone", groupIds: [], personIds: [], headline: "Did someone make your stay better?", prompt: null, active: true, token: DEMO_QR_TOKENS.visitors, actor: "demo-admin@example.com" });
+  await store.saveQrCode(null, { label: "Staff lobby", mode: "internal", moderated: false, scope: "everyone", groupIds: [], personIds: [], headline: null, prompt: null, active: true, token: DEMO_QR_TOKENS.teammates, actor: "demo-admin@example.com" });
+  const timeZone = appTimezone();
+  const shared = await store.submitQr({ codeId: desk, mode: "external", requestKey: "demo-qr-note-000001", clientHash: "demo-client-hash-0001", recipientIds: [maya.id], message: "Maya found us a quiet room at midnight after our flight was delayed. Above and beyond!", name: "Jordan Visitor", org: "Example Travel Co", email: "jordan@example.com", timeZone });
+  if (shared.kind === "recognition") await store.moderateQr({ recognitionId: shared.recognition.id, adminPersonId: tamar.id, decision: "approve", note: null, actor: "tamar.bendavid@example.com", timeZone });
+  await store.submitQr({ codeId: desk, mode: "external", requestKey: "demo-qr-note-000002", clientHash: "demo-client-hash-0002", recipientIds: [noa.id, omar.id], message: "Noa and Omar fixed our booking in two minutes. Thank you both!", name: "Sam Guest", org: null, email: null, timeZone });
+}
+
 export function demoDeps(): { store: MemoryStore; slack: FakeSlackClient } {
   if (!holder.__kudosDemo) {
     const data = buildFakeData();
@@ -209,6 +226,7 @@ export function demoDeps(): { store: MemoryStore; slack: FakeSlackClient } {
     showRound1(store);
     void showSurveys(store).catch((error: unknown) => console.error("demo surveys seed failed", error instanceof Error ? error.message : typeof error));
     void showAwardsAndChallenges(store).catch((error: unknown) => console.error("demo awards seed failed", error instanceof Error ? error.message : typeof error));
+    void showQrRecognition(store).catch((error: unknown) => console.error("demo QR seed failed", error instanceof Error ? error.message : typeof error));
     holder.__kudosDemo = {
       store,
       slack: new FakeSlackClient(users, [

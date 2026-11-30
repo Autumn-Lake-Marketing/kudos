@@ -273,6 +273,7 @@ emoji, the message (up to 1,000 characters, line breaks kept), the order and on/
 | Gift card catalog | Daily 04:00 | 06:00 / 07:00 | Syncs every US Tremendous gift card into Rewards (nothing while Tremendous is off; posts nothing) |
 | Surveys | Daily 06:00 | 08:00 / 09:00 | Opens due survey rounds and DMs a **Start survey** button, sends the one reminder the day before a round closes, closes rounds (nothing while surveys are off) |
 | Challenges | Daily 05:30 | 07:30 / 08:30 | Ends challenges whose last day has passed and takes the **Submit a claim** button off their post; posts an announcement that didn't go out; DMs the admins about claims nobody was told about (award budgets need nothing: they follow the calendar) |
+| QR codes | Daily 05:45 | 07:45 / 08:45 | Deletes the QR forms' rate limit counters older than 2 days; DMs the admins about QR notes nobody was told about (posts nothing in channels) |
 
 Each job posts at most once per week or day, even if Vercel retries. Birthdays on Feb 29 are
 celebrated on Feb 28 in other years. Admins can turn either job off in Settings.
@@ -1423,6 +1424,99 @@ on the site, never in Slack), and `vercel.json` turns off automatic Vercel build
    and check the person's DM. On the site, claim another challenge with a small PNG and open the
    claim from **Challenge claims**.
 
+## QR code recognition
+
+Admins print **branded QR codes** (a desk, a poster, a receipt). Scanning one opens a page in the
+company's colours and logo where you pick who to recognize and say what they did. Teammates use it
+like `/kudos`; customers and visitors use it to thank someone on the team, and **an admin approves
+every visitor's note before anything is posted in Slack**.
+
+### Branding
+
+**Admin → Settings → Branding** (every admin): a name (shown on QR pages and posters; "Kudos" when
+empty), a **logo** (PNG, JPG or WebP up to 1 MB, checked by the file's bytes; no SVG; kept in the
+private `kudos-branding` bucket, and the QR page gets a link that expires) and a **primary** and an
+**accent** colour, with a live preview. A light primary colour gets a warning: QR codes always
+print dark on white so phones can scan them, so with a light colour they print near-black (and
+buttons get dark text).
+
+### QR codes
+
+**Admin → Recognition → QR codes** (every admin): **New QR code** with a name only admins see, who
+scans it, who can be recognized (**everyone**, members of some **groups**, or some **people**; up to
+20 people show as buttons on the page, more than that and people type a name), and an optional
+headline and prompt. Each code's page has **Download PNG**, **Download SVG** (the code in the brand
+colours with the logo in the middle, readable with up to 30% of it covered), **Print a poster**,
+**Turn off / on** and **Make a new code** (a new address: printed copies of the old one stop
+working at once). A WebP logo shows everywhere except the PNG download, which shows the name's first
+letter in its place.
+
+- **Teammates** (internal codes): they sign in with their work Google account and it's sent as a
+  kudos from them (no points; the usual rules: active teammates only, never yourself). It's posted
+  in the kudos channel at once, or, if the code says so, after an admin approves it.
+- **Visitors** (external codes): no sign-in. Their name, an optional organization, an optional email
+  (only admins see it: never members, never Slack), who and the message. **Always** approved by an
+  admin first; the page says "Thanks! Your note will be shared after a quick review."
+- An unknown, switched-off or replaced code shows the same "This code isn't active" page.
+
+### Approving notes (QR inbox)
+
+Every admin with Slack gets a DM with **Approve and share** / **Reject** / **Mark spam**, and
+**Admin → Recognition → QR inbox** has the queue (oldest first) with an optional note. Each note is
+decided once: if two admins click at the same moment, one acts and the other is told who did.
+Approving posts a card in the kudos channel ("Dana from Acme recognized @Maya", marked as from a
+visitor) and DMs the people it's for; the note also shows on their **Feedback** page ("Notes from
+visitors") and in the **Home** feed. Reject and spam post nothing; spam also refuses that device on
+that code for 24 hours. A teammate's note from a moderated code becomes their kudos when approved;
+nobody approves their own. **Admin → Analytics** counts QR kudos, visitor notes shared and notes
+waiting.
+
+### Abuse protection
+
+The QR page is public, so everything it receives is treated as untrusted:
+
+- **Only names leave the server.** The name search answers at most 8 matches, only after 2 letters,
+  only people the code may recognize, as names (plus the Slack picture for signed-in teammates):
+  never emails, titles, Slack ids or the whole list.
+- **Rate limits** per device per code and per code (5 notes an hour and 30 searches in 10 minutes
+  per device; 100 notes and 2,000 searches a day per code), counted in the database. A device is
+  an HMAC of its IP address with `KUDOS_QR_HASH_KEY`; the IP itself is never stored.
+- **Bot checks:** a hidden field people never see, a signed form token (the form must be sent
+  between 3 seconds and 2 hours after the page loaded, for that code; the same form twice makes one
+  note) and **Cloudflare Turnstile** when both Turnstile keys are set (checked on the server).
+- **Same-origin** POSTs only, at most 2 links per message, control characters stripped, generic
+  errors (never which check failed).
+- **Nothing a visitor types can ping or link in Slack:** `<!channel>`, `@here`, `<@U…>` and
+  `<url|label>` are escaped everywhere; the site shows it as plain text.
+- No database grant to anonymous visitors on any QR table: the server reads with the service role
+  only after the code in the URL turned out to be an active one.
+
+## Turning on QR code recognition for staging (Avi)
+
+**No Slack app change** (no new scopes or commands: the buttons and DMs use what the app already
+has), and `vercel.json` turns off automatic Vercel builds for `feat/kudos-qr-recognition`.
+
+1. **Database first.** In the staging Supabase **SQL Editor**, run
+   `20261130000300_kudos_qr_recognition.sql` (after the awards and challenges file). It only adds
+   things: the `kudos_qr_codes`, `kudos_external_recognitions`, `kudos_qr_rate_events` and
+   `kudos_qr_admin_messages` tables (and the code groups / people and recipients tables) with row
+   level security and no anonymous access, the QR functions, the private `kudos-branding` Storage
+   bucket, five `settings` columns (the brand and the daily job's day), and `qr` as a kudos source.
+2. **New environment variables** (Vercel → Settings → Environment Variables):
+   - `KUDOS_QR_HASH_KEY` (required: QR pages say "isn't active" without it): a long random secret,
+     e.g. from `openssl rand -base64 32`. Keep it secret; changing it only resets the rate limits
+     and makes open forms reload.
+   - `KUDOS_TURNSTILE_SITE_KEY` and `KUDOS_TURNSTILE_SECRET_KEY` (optional, recommended): from
+     Cloudflare → Turnstile → Add site (the staging domain, "Managed" mode). Without them visitor
+     forms rely on the hidden field, the form timer and the rate limits.
+3. **Then the code:** merge this branch into the Phase 1 branch so staging redeploys (the daily
+   `/api/cron/qr-recognition` job is in `vercel.json`).
+4. **Smoke test:** in **Admin → Settings → Branding**, set a name, colours and a PNG logo. In
+   **Admin → Recognition → QR codes**, add a visitors' code and download the PNG; scan it with a
+   phone (signed out), pick someone and send a note; approve it from the Slack DM and check the
+   kudos channel card, the person's DM and their Feedback page. Add a teammates' code, scan it,
+   sign in and send a kudos. Send a note with `<!here>` in it and check it shows as text.
+
 ## Update the Slack app (Avi)
 
 Typing `/ku` in Slack should list every Kudos command, so the manifest now registers four:
@@ -1533,9 +1627,10 @@ npm run build && npm run lint && npm run typecheck && npm test
 | Piece | Where |
 | --- | --- |
 | Slack endpoints (signature-checked) | `src/app/api/slack/{commands,interactions,events}` |
-| Scheduled jobs (cron-secret-checked) | `src/app/api/cron/{weekly-recap,celebrations,tremendous-catalog,surveys,challenges}` |
+| Scheduled jobs (cron-secret-checked) | `src/app/api/cron/{weekly-recap,celebrations,tremendous-catalog,surveys,challenges,qr-recognition}` |
 | Surveys | `src/lib/surveys` (rules, schedule, delivery, results), `src/lib/slack/surveys.ts` (the modal), `src/app/admin/surveys`, `src/app/feedback/surveys` |
 | Spot awards and challenges | `src/lib/awards` (budgets, giving), `src/lib/challenges` (rules, claims, evidence files, the daily run), `src/lib/groups`, `src/lib/slack/{awards,challenges}.ts` (the modals and buttons), `src/app/admin/recognition/{awards,challenges,claims}`, `src/app/admin/people/groups`, `src/app/awards/give`, `src/app/challenges` |
+| QR code recognition | `src/lib/qr` (text safety, form token, limits, scope, brand, the QR image, moderation, the daily run), `src/lib/slack/{qr,qr-messages}.ts` (moderator buttons, cards), `src/app/q/[token]` (the public page and form), `src/app/api/qr/[token]/people` (the picker), `src/app/admin/recognition/{qr-codes,qr-inbox}`, `src/app/admin/settings/branding` |
 | Web pages | `src/app/page.tsx` (home; list lengths in `src/lib/home/feed.ts`), `src/app/admin/*` |
 | Business logic (pure, tested) | `src/lib/{kudos,recap,celebrations,analytics,points}` (analytics ranges in `analytics/ranges.ts`, chart labels in `analytics/axis.ts`) |
 | Prize shop and redemptions | `src/app/{prizes,redemptions,leaderboard}`, `src/app/admin/{prizes,redemptions,points}` |

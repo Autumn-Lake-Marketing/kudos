@@ -15,6 +15,9 @@ export const QR_LIMITS = {
   lookupsPerCode: { limit: 2000, seconds: 24 * 60 * 60 },
 } as const;
 
+/** The honeypot: a form field people never see or reach. Anything in it means a bot filled the form. */
+export const HONEYPOT_FIELD = "website";
+
 /** A spam mark blocks that client on that code for this long (kudos_qr_submit() checks it). */
 export const SPAM_BLOCK_HOURS = 24;
 

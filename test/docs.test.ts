@@ -118,6 +118,24 @@ describe("vercel.json crons", () => {
     for (const words of ["kudos_give_award()", "kudos_review_challenge_claim()", "kudos-challenge-evidence", "Points off = no points words"]) expect(read("CLAUDE.md")).toContain(words);
   });
 
+  it("QR code recognition is documented for staging: one migration, the new env vars, no Slack app change, the cron", () => {
+    const file = "20261130000300_kudos_qr_recognition.sql";
+    expect(existsSync(path.join(root, "supabase", "migrations", file))).toBe(true);
+    const readme = read("README.md");
+    for (const heading of ["## QR code recognition", "### Branding", "### QR codes", "### Approving notes (QR inbox)", "### Abuse protection", "## Turning on QR code recognition for staging (Avi)"]) expect(readme).toContain(heading);
+    const section = readme.slice(readme.indexOf("## Turning on QR code recognition for staging (Avi)"));
+    for (const words of [file, "KUDOS_QR_HASH_KEY", "KUDOS_TURNSTILE_SITE_KEY", "KUDOS_TURNSTILE_SECRET_KEY", "No Slack app change", "Smoke test"]) expect(section).toContain(words);
+    expect(readme).toContain("| QR codes | Daily 05:45 |");
+    expect(read("supabase/README.md")).toContain(file);
+    for (const name of ["KUDOS_QR_HASH_KEY", "KUDOS_TURNSTILE_SITE_KEY", "KUDOS_TURNSTILE_SECRET_KEY"]) expect(envExample.has(name), name).toBe(true);
+    for (const words of ["resolveQrCode()", "kudos_qr_moderate()", "slackSafe()", "kudos-branding", "never the IP"]) expect(read("CLAUDE.md")).toContain(words);
+  });
+
+  it("the QR recognition branch never deploys on its own either (its migration is applied by hand first)", () => {
+    const config = JSON.parse(read("vercel.json")) as { git?: { deploymentEnabled?: Record<string, boolean> } };
+    expect(config.git?.deploymentEnabled?.["feat/kudos-qr-recognition"]).toBe(false);
+  });
+
   it("the awards and challenges branch never deploys on its own either (its migration is applied by hand first)", () => {
     const config = JSON.parse(read("vercel.json")) as { git?: { deploymentEnabled?: Record<string, boolean> } };
     expect(config.git?.deploymentEnabled?.["feat/kudos-awards-challenges"]).toBe(false);

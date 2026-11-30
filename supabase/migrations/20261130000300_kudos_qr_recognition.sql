@@ -565,6 +565,8 @@ begin
   if v_key !~ '^[A-Za-z0-9_-]{16,100}$' or v_hash !~ '^[A-Za-z0-9_-]{16,128}$' then
     raise exception 'This form is out of date. Reload the page and try again';
   end if;
+  -- One form at a time: the same form sent twice at once waits here, then finds the first one's note.
+  perform pg_advisory_xact_lock(hashtextextended('kudos-qr-form:' || v_key, 0));
   -- The same form again: what the first one made, before any other check.
   select * into x from public.kudos_external_recognitions where request_key = v_key;
   if found then

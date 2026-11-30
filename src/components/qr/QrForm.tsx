@@ -4,6 +4,7 @@ import Script from "next/script";
 import { useActionState, useEffect, useRef, useState } from "react";
 import type { QrFormResult } from "@/app/q/[token]/actions";
 import type { QrMode } from "@/lib/domain/types";
+import { HONEYPOT_FIELD } from "@/lib/qr/limits";
 import { MAX_QR_EMAIL, MAX_QR_MESSAGE, MAX_QR_NAME, MAX_QR_ORG, MAX_QR_RECIPIENTS } from "@/lib/qr/text";
 import { TURNSTILE_SCRIPT_URL } from "@/lib/qr/turnstile";
 
@@ -91,7 +92,7 @@ export function QrForm({
       <div className="qr-hp" aria-hidden="true">
         <label>
           Leave this empty
-          <input type="text" name="website" tabIndex={-1} autoComplete="off" defaultValue="" />
+          <input type="text" name={HONEYPOT_FIELD} tabIndex={-1} autoComplete="off" defaultValue="" />
         </label>
       </div>
 
