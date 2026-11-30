@@ -83,6 +83,11 @@ describe("Admin > People > Groups", () => {
     expect(await deleteGroupAction(null, form({ id: g }))).toEqual({ ok: false, message: "The challenge \"Steps\" is aimed at this group, so it can't be deleted." });
     const other = await ctx.store.saveGroup(null, { name: "Unused" });
     expect(await deleteGroupAction(null, form({ id: other }))).toEqual({ ok: true, message: "Deleted." });
+    // Once its only challenge is archived, the group can go.
+    const [steps] = await ctx.store.listChallenges();
+    await ctx.store.setChallengeStatus(steps!.id, "archived");
+    expect(renderToStaticMarkup(await GroupsPage())).toContain("Delete group");
+    expect(await deleteGroupAction(null, form({ id: g }))).toEqual({ ok: true, message: "Deleted." });
   });
 
   it("members can't see the page or change groups", async () => {

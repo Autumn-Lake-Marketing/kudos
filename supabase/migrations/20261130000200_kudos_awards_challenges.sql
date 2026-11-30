@@ -261,7 +261,8 @@ create table if not exists public.kudos_challenges (
   ended_at timestamptz,
   archived_at timestamptz,
   check (ends_at is null or starts_at is null or ends_at > starts_at),
-  check (status = 'draft' or live_at is not null)
+  -- Live or ended means it went live; a draft can also be archived without ever going live.
+  check (status in ('draft', 'archived') or live_at is not null)
 );
 create index if not exists kudos_challenges_status_idx on public.kudos_challenges (status, ends_at);
 
@@ -372,7 +373,8 @@ as $$
 $$;
 
 -- What a member may see of a challenge: a live or ended one they're in the audience of, or one
--- they claimed.
+-- they claimed. Members only (an active teammate signed in with their own email): a guest, someone
+-- who left or a Google account with no person row sees none.
 create or replace function public.kudos_challenge_visible(p_challenge uuid)
 returns boolean
 language sql
@@ -380,14 +382,14 @@ stable
 security definer
 set search_path = ''
 as $$
-  select exists (
+  select public.is_member() and public.my_person_id() is not null and (exists (
     select 1 from public.kudos_challenges c
     where c.id = p_challenge and c.status in ('live', 'ended')
       and public.kudos_in_challenge_audience(c.id, public.my_person_id())
   ) or exists (
     select 1 from public.kudos_challenge_claims x
     where x.challenge_id = p_challenge and x.person_id = public.my_person_id()
-  )
+  ))
 $$;
 
 revoke execute on function public.kudos_in_challenge_audience(uuid, uuid) from public, anon, authenticated;
@@ -515,7 +517,8 @@ $$;
 revoke execute on function public.kudos_save_group(uuid, jsonb) from public, anon;
 grant execute on function public.kudos_save_group(uuid, jsonb) to authenticated, service_role;
 
--- Deletes a group nothing uses; a group a challenge is aimed at is refused (naming the challenge).
+-- Deletes a group no draft, live or ended challenge is aimed at (naming the challenge otherwise);
+-- archived challenges let go of it.
 create or replace function public.kudos_delete_group(p_id uuid)
 returns boolean
 language plpgsql
@@ -531,12 +534,15 @@ begin
   end if;
   select c.title into used
   from public.kudos_challenge_groups cg join public.kudos_challenges c on c.id = cg.challenge_id
-  where cg.group_id = p_id
+  where cg.group_id = p_id and c.status <> 'archived'
   order by c.created_at desc
   limit 1;
   if used is not null then
     raise exception 'The challenge "%" is aimed at this group, so it can''t be deleted', used;
   end if;
+  delete from public.kudos_challenge_groups cg
+  using public.kudos_challenges c
+  where cg.group_id = p_id and c.id = cg.challenge_id and c.status = 'archived';
   delete from public.kudos_groups where id = p_id;
   return found;
 end;
@@ -624,6 +630,8 @@ begin
            points = v_points,
            budget_count = v_budget,
            period = v_period,
+           -- Switching to a manual budget starts it now (earlier grants don't count against it).
+           budget_reset_at = case when v_period = 'manual' and a.period <> 'manual' then now() else a.budget_reset_at end,
            active = coalesce((p ->> 'active')::boolean, a.active),
            updated_at = now()
      where id = p_id;

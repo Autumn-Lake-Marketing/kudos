@@ -10,7 +10,8 @@ import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { ChallengeInput } from "@/lib/challenges/rules";
 import type { Person } from "@/lib/domain/types";
 import { ensurePeople } from "@/lib/people/sync";
-import { LINK_BLOCK, NOTE_BLOCK } from "@/lib/slack/challenges";
+import { refreshClaimMessages } from "@/lib/challenges/claims";
+import { LINK_BLOCK, NOTE_BLOCK, REJECTED_TEXT } from "@/lib/slack/challenges";
 import { REJECT_REASON_BLOCK } from "@/lib/slack/claim-messages";
 import { handleEvent, handleInteraction } from "@/lib/slack/handlers";
 import { CHALLENGE_CLAIM_ACTION_ID, CHALLENGE_CLAIM_CALLBACK_ID, CLAIM_APPROVE_ACTION_ID, CLAIM_REJECT_ACTION_ID, CLAIM_REJECT_CALLBACK_ID } from "@/lib/slack/ids";
@@ -168,6 +169,35 @@ describe("reviewing from Slack", () => {
     expect(JSON.stringify(dmsTo("U0ALICE").at(-1)!.blocks)).toContain("*Why:* The screenshot has no date");
     expect(ctx.store.ledger).toEqual([]);
     expect(JSON.stringify(await (await reject("U0OWNER", x, "Also no")).json())).toContain("Already rejected by <@U0CARA>");
+  });
+
+  it("points turned off after an approval: the reviewers' DMs are redrawn without points words", async () => {
+    const x = await claimed();
+    await click("U0CARA", CLAIM_APPROVE_ACTION_ID, x);
+    await ctx.flush();
+    expect(JSON.stringify(ctx.slack.updatedMessages.at(-1)!.blocks)).toContain("30 points added");
+    ctx.store.settings.pointsEnabled = false;
+    await refreshClaimMessages(ctx.deps, x);
+    const last = ctx.slack.updatedMessages.at(-1)!;
+    expect(`${last.text} ${JSON.stringify(last.blocks)}`).not.toMatch(/points/i);
+  });
+
+  it("Reject past the reply budget: the modal closes, the reviewer gets the result as a DM, the claimant theirs", async () => {
+    const x = await claimed();
+    ctx.deps.replyBudgetMs = 20;
+    const review = ctx.store.reviewChallengeClaim.bind(ctx.store);
+    vi.spyOn(ctx.store, "reviewChallengeClaim").mockImplementation(async (input) => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      return review(input);
+    });
+    const res = await reject("U0CARA", x, "No date on it");
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe("");
+    await ctx.flush();
+    await ctx.flush();
+    expect(dmsTo("U0CARA").at(-1)!.text).toBe(REJECTED_TEXT);
+    expect(JSON.stringify(dmsTo("U0ALICE").at(-1)!.blocks)).toContain("*Why:* No date on it");
+    expect((await ctx.store.getChallengeClaim(x))!.status).toBe("rejected");
   });
 
   it("points off: no points words in the modal, the reviewers' DM or the claimant's DM; nothing in the ledger", async () => {

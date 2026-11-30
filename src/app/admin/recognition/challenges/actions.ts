@@ -56,6 +56,15 @@ export async function saveChallengeAction(_prev: ActionResult, formData: FormDat
   revalidatePath("/admin/recognition/challenges");
   if (!id) redirect(`/admin/recognition/challenges/${savedId}?saved=1`);
   revalidatePath(`/admin/recognition/challenges/${savedId}`);
+  // Already announced: the post shows the new details (dates, evidence, points) after the response.
+  const slack = getNotificationSlack();
+  if (slack) {
+    const writer = await getPointsWriter();
+    after(async () => {
+      const result = await refreshChallengeAnnouncement({ store: writer, slack }, savedId);
+      if (result.error) console.error("challenge announcement redraw failed", savedId, result.error);
+    });
+  }
   return { ok: true, message: "Saved." };
 }
 

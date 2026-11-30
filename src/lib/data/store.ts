@@ -936,8 +936,8 @@ export interface KudosStore {
   setChallengeStatus(id: string, status: Exclude<ChallengeStatus, "draft">): Promise<{ changed: boolean }>;
   /** The daily run: ends every live challenge past its end date (database clock). Returns their ids. Service role. */
   endDueChallenges(): Promise<string[]>;
-  /** Remembers the announcement in the kudos channel. Service role. */
-  setChallengeMessage(id: string, channel: string, ts: string): Promise<void>;
+  /** Remembers the announcement in the kudos channel, only while none is saved; true when this one was. Service role. */
+  setChallengeMessage(id: string, channel: string, ts: string): Promise<boolean>;
   /** Newest first. With a member's session, RLS shows only their own. */
   listChallengeClaims(query?: ClaimQuery): Promise<ChallengeClaim[]>;
   getChallengeClaim(id: string): Promise<ChallengeClaim | null>;

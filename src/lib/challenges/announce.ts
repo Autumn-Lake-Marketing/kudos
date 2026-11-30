@@ -21,7 +21,11 @@ async function announcementFor(store: KudosStore, challengeId: string) {
   return { challenge, settings, message: challengeAnnouncement({ challenge, groupNames: names, pointsEnabled: settings.pointsEnabled, timeZone: appTimezone() }) };
 }
 
-/** Posts the announcement for a live challenge that announces and hasn't been posted yet. */
+/**
+ * Posts the announcement for a live challenge that announces and hasn't been posted yet. Its ts is
+ * saved only while none is (another post that got there first keeps its own); once saved, the
+ * challenge is read again and the post redrawn if it ended or was archived meanwhile.
+ */
 export async function announceChallenge(deps: AnnounceDeps, challengeId: string): Promise<{ posted: boolean; error: string | null }> {
   const found = await announcementFor(deps.store, challengeId);
   if (!found) return { posted: false, error: "challenge not found" };
@@ -30,7 +34,12 @@ export async function announceChallenge(deps: AnnounceDeps, challengeId: string)
   if (!settings.kudosChannelId) return { posted: false, error: "no kudos channel set" };
   try {
     const posted = await deps.slack.postMessage({ channel: settings.kudosChannelId, ...message });
-    await deps.store.setChallengeMessage(challenge.id, posted.channel, posted.ts);
+    if (!(await deps.store.setChallengeMessage(challenge.id, posted.channel, posted.ts))) return { posted: false, error: "another post was saved first" };
+    const now = await deps.store.getChallenge(challenge.id);
+    if (now && now.status !== "live") {
+      const redrawn = await refreshChallengeAnnouncement(deps, challenge.id);
+      if (redrawn.error) return { posted: true, error: redrawn.error };
+    }
     return { posted: true, error: null };
   } catch (error) {
     return { posted: false, error: error instanceof Error ? error.message : String(error) };

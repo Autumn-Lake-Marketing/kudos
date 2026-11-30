@@ -17,7 +17,7 @@
 import { appLink, appTimezone } from "@/lib/config";
 import { PointsRuleError } from "@/lib/data/store";
 import type { Challenge } from "@/lib/domain/types";
-import { afterClaimReview, decideClaim, memberChallenges, notifyReviewers, reviewClaim } from "@/lib/challenges/claims";
+import { afterClaimReview, decideClaim, memberChallenges, notifyReviewers, reviewClaim, type ReviewOutcome } from "@/lib/challenges/claims";
 import { alreadyReviewedText, challengePointsLine, claimProblem, claimRefusalText, MAX_CLAIM_NOTE, MAX_EVIDENCE_URL, reviewProblem } from "@/lib/challenges/rules";
 import { redemptionAdminBySlackId } from "@/lib/redemptions/notify";
 import { clip, plainText, slackJson } from "./blockkit";
@@ -234,26 +234,48 @@ export interface RejectModalView {
   state?: { values?: Record<string, Record<string, StateValue>> };
 }
 
-/** The reason modal's submit: checked as a reviewer, then reviewed (one review per claim). */
+/**
+ * The reason modal's submit: checked as a reviewer, then reviewed (one review per claim), inside
+ * the reply budget. Past it the modal closes and the reviewer gets the result as a DM; the
+ * claimant's DM and the redraw always go out after Slack is answered.
+ */
 export async function submitRejectModal(deps: SlackHandlerDeps, slackUserId: string, view: RejectModalView): Promise<Response> {
+  const startedAt = Date.now();
   const claimId = view.private_metadata ?? "";
   const reason = (view.state?.values?.[REJECT_REASON_BLOCK]?.value?.value ?? "").trim();
   const problem = reviewProblem("reject", reason);
   if (problem) return errors(REJECT_REASON_BLOCK, `${problem}.`);
-  const notice = (text: string) => slackJson({ response_action: "update", view: claimNotice(text, "Reject claim") });
-  const admin = await redemptionAdminBySlackId(deps.store, slackUserId);
-  if (!admin) return notice(ONLY_REVIEWERS_TEXT);
-  try {
-    // Slack waits for this answer: the claimant's DM and the redraw go out after it.
-    const outcome = await decideClaim(deps.store, { claimId, admin, decision: "reject", note: reason });
-    deps.defer(() => afterClaimReview(deps, outcome));
-    if (outcome.kind === "already") return notice(alreadySlackText(outcome.claim, outcome.reviewer));
-    return notice(":leftwards_arrow_with_hook: Rejected. They'll get a DM with your reason.");
-  } catch (error) {
-    if (error instanceof PointsRuleError) return errors(REJECT_REASON_BLOCK, `${error.message.replace(/\.$/, "")}.`);
-    throw error;
-  }
+  type Outcome = { kind: "notice"; text: string } | { kind: "error"; text: string } | { kind: "done"; outcome: ReviewOutcome };
+  const work = (async (): Promise<Outcome> => {
+    const admin = await redemptionAdminBySlackId(deps.store, slackUserId);
+    if (!admin) return { kind: "notice", text: ONLY_REVIEWERS_TEXT };
+    try {
+      return { kind: "done", outcome: await decideClaim(deps.store, { claimId, admin, decision: "reject", note: reason }) };
+    } catch (error) {
+      if (error instanceof PointsRuleError) return { kind: "error", text: `${error.message.replace(/\.$/, "")}.` };
+      throw error;
+    }
+  })();
+  const textOf = (o: Outcome) =>
+    o.kind !== "done" ? o.text : o.outcome.kind === "already" ? alreadySlackText(o.outcome.claim, o.outcome.reviewer) : REJECTED_TEXT;
+  const answer = await answerInTime(
+    deps,
+    startedAt,
+    work,
+    async (o) => {
+      if (o.kind === "done") await afterClaimReview(deps, o.outcome);
+      await deps.slack.postMessage({ channel: slackUserId, text: textOf(o) });
+    },
+    () => deps.slack.postMessage({ channel: slackUserId, text: "Sorry, the claim couldn't be rejected. Please try again, or use the claim's page on the Kudos site." }).then(() => undefined),
+  );
+  if (!answer.inTime) return new Response(null, { status: 200 });
+  const o = answer.result;
+  if (o.kind === "done") deps.defer(() => afterClaimReview(deps, o.outcome));
+  if (o.kind === "error") return errors(REJECT_REASON_BLOCK, o.text);
+  return slackJson({ response_action: "update", view: claimNotice(textOf(o), "Reject claim") });
 }
+
+export const REJECTED_TEXT = ":leftwards_arrow_with_hook: Rejected. They'll get a DM with your reason.";
 
 /** The App Home's Challenges lines: what's open to them now (at most 5). */
 export async function homeChallenges(deps: SlackHandlerDeps, personId: string, now: Date): Promise<{ id: string; title: string; line: string }[]> {

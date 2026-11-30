@@ -5,6 +5,7 @@
  * secret.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { announceChallenge } from "@/lib/challenges/announce";
 import { runChallenges } from "@/lib/challenges/cron";
 import type { ChallengeInput } from "@/lib/challenges/rules";
 import { MemoryStore } from "@/lib/data/memory-store";
@@ -50,6 +51,42 @@ describe("runChallenges()", () => {
     expect(redrawn.ts).toBe((await store.getChallenge(ending))!.slackMessageTs);
     expect(JSON.stringify(redrawn.blocks)).not.toContain(CHALLENGE_CLAIM_ACTION_ID);
     expect(store.settings.lastChallengesDate).toBe("2027-01-01");
+  });
+
+  it("a redraw that failed (or an admin's End / Archive whose redraw failed) is done by a later run, for a week", async () => {
+    const ending = await live({ endsAt: new Date("2026-12-31T22:00:00Z") });
+    const archived = await live({ title: "Archived" });
+    await runChallenges({ store, slack }, { now, timeZone: TZ });
+    now = new Date("2026-12-31T22:00:00Z");
+    slack.failUpdatesTo.add("C0KUDOS");
+    expect((await runChallenges({ store, slack }, { now, timeZone: TZ })).errors).toHaveLength(1);
+    await store.setChallengeStatus(archived, "archived");
+    slack.failUpdatesTo.clear();
+    now = new Date("2027-01-01T22:30:00Z");
+    expect((await runChallenges({ store, slack }, { now, timeZone: TZ })).errors).toEqual([]);
+    const redrawn = new Set(slack.updatedMessages.map((m) => m.ts));
+    expect(redrawn.has((await store.getChallenge(ending))!.slackMessageTs!)).toBe(true);
+    expect(redrawn.has((await store.getChallenge(archived))!.slackMessageTs!)).toBe(true);
+    // A week later they're left alone.
+    const count = slack.updatedMessages.length;
+    now = new Date("2027-01-10T22:30:00Z");
+    await runChallenges({ store, slack }, { now, timeZone: TZ });
+    expect(slack.updatedMessages.length).toBe(count);
+  });
+
+  it("an announcement posted while the challenge was being archived is redrawn at once; a second post never replaces the first's ts", async () => {
+    const id = await live();
+    const post = slack.postMessage.bind(slack);
+    vi.spyOn(slack, "postMessage").mockImplementationOnce(async (message) => {
+      const posted = await post(message);
+      await store.setChallengeStatus(id, "archived");
+      return posted;
+    });
+    expect(await announceChallenge({ store, slack }, id)).toEqual({ posted: true, error: null });
+    expect(JSON.stringify(slack.updatedMessages.at(-1)!.blocks)).not.toContain(CHALLENGE_CLAIM_ACTION_ID);
+    const first = (await store.getChallenge(id))!.slackMessageTs;
+    expect(await store.setChallengeMessage(id, "C0KUDOS", "1700000000.999999")).toBe(false);
+    expect((await store.getChallenge(id))!.slackMessageTs).toBe(first);
   });
 
   it("once per local day; a failed run gives the day back; force runs anyway", async () => {

@@ -2700,8 +2700,10 @@ export class SupabaseStore implements KudosStore {
   }
 
   async setChallengeMessage(id: string, channel: string, ts: string) {
-    const res = await this.db.from("kudos_challenges").update({ slack_channel_id: channel, slack_message_ts: ts }).eq("id", id);
+    // Only while none is saved: a second post never replaces the first one's ts.
+    const res = await this.db.from("kudos_challenges").update({ slack_channel_id: channel, slack_message_ts: ts }).eq("id", id).is("slack_message_ts", null).select("id");
     if (res.error) throw new Error(`save challenge post: ${res.error.message}`);
+    return (res.data ?? []).length === 1;
   }
 
   async listChallengeClaims(query: ClaimQuery = {}) {

@@ -31,19 +31,20 @@ export interface MemberChallenge {
 }
 
 /**
- * The live and ended challenges this person is in the audience of (and any they claimed), with
- * their claims and whether they can claim now. Works with a member's session (RLS shows just
- * these) and with the service role (Slack), where the audience is checked here.
+ * The live and ended challenges this person is in the audience of, and any they claimed (archived
+ * ones too, so their claims and the result DM's link stay), with their claims and whether they can
+ * claim now. Works with a member's session (RLS shows just these) and with the service role
+ * (Slack), where the audience is checked here.
  */
 export async function memberChallenges(store: KudosStore, personId: string, now: Date): Promise<MemberChallenge[]> {
-  const [challenges, groups, claims] = await Promise.all([store.listChallenges({ statuses: ["live", "ended"] }), store.listGroups(), store.listChallengeClaims({ personId })]);
+  const [challenges, groups, claims] = await Promise.all([store.listChallenges({ statuses: ["live", "ended", "archived"] }), store.listGroups(), store.listChallengeClaims({ personId })]);
   const mine = groupIdsOf(groups, personId);
   return challenges
     .map((challenge) => {
       const own = claims.filter((x) => x.challengeId === challenge.id);
       return { challenge, claims: own, refusal: claimRefusal(challenge, { now, personGroupIds: mine, claims: own }) };
     })
-    .filter((m) => inAudience(m.challenge, mine) || m.claims.length > 0);
+    .filter((m) => m.claims.length > 0 || (m.challenge.status !== "archived" && inAudience(m.challenge, mine)));
 }
 
 /** The ones to show as "open to you" (live, started, not ended, in the audience, under the limit). */

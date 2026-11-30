@@ -24,10 +24,10 @@ function reviewerText(claim: Pick<ChallengeClaim, "reviewedBy">, reviewer: Pick<
   return claim.reviewedBy ? `by ${escapeMrkdwn(claim.reviewedBy)}` : "";
 }
 
-/** Where a claim stands once it's no longer waiting, for the reviewers' message. */
-export function claimStatusLine(claim: ChallengeClaim, reviewer: Pick<Person, "slackUserId" | "displayName"> | null | undefined): string | null {
+/** Where a claim stands once it's no longer waiting, for the reviewers' message (points words only with points on). */
+export function claimStatusLine(claim: ChallengeClaim, reviewer: Pick<Person, "slackUserId" | "displayName"> | null | undefined, pointsEnabled = false): string | null {
   const when = claim.reviewedAt ? ` · ${slackDate(claim.reviewedAt)}` : "";
-  if (claim.status === "approved") return `:white_check_mark: *Approved* ${reviewerText(claim, reviewer)}${when}${claim.points > 0 ? `. ${pointsPhrase(claim.points)} added.` : ""}`;
+  if (claim.status === "approved") return `:white_check_mark: *Approved* ${reviewerText(claim, reviewer)}${when}${pointsEnabled && claim.points > 0 ? `. ${pointsPhrase(claim.points)} added.` : ""}`;
   if (claim.status === "rejected") return `:leftwards_arrow_with_hook: *Not approved* ${reviewerText(claim, reviewer)}${when}${claim.reviewNote ? `: ${escapeMrkdwn(claim.reviewNote)}` : ""}`;
   if (claim.status === "withdrawn") return ":leftwards_arrow_with_hook: *Withdrawn* by the person who claimed it.";
   return null;
@@ -59,7 +59,7 @@ export function adminClaimMessage(claim: ChallengeClaim, ctx: ClaimMessageContex
   const points = challengePointsLine(ctx.challenge.points, ctx.pointsEnabled);
   if (points && claim.status === "submitted") details.push(`:gem: ${points}`);
   if (details.length > 0) blocks.push(section(details.join("\n")));
-  const status = claimStatusLine(claim, ctx.reviewer);
+  const status = claimStatusLine(claim, ctx.reviewer, ctx.pointsEnabled);
   if (status) blocks.push(section(status, "status"));
   if (claim.status === "submitted") {
     blocks.push({

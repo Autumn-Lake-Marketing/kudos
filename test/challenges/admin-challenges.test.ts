@@ -144,6 +144,19 @@ describe("going live, ending and archiving", () => {
     expect(await setChallengeStatusAction(null, form({ id, status: "live" }))).toEqual({ ok: false, message: "A challenge that's ended can't become live." });
   });
 
+  it("editing an announced challenge redraws its post with the new details", async () => {
+    const id = await create(challengeForm({ endDate: "2027-01-31" }));
+    await setChallengeStatusAction(null, form({ id, status: "live" }));
+    await runAfter();
+    const post = ctx.slack.posted.find((p) => p.channel === "C0KUDOS")!;
+    expect(await saveChallengeAction(null, challengeForm({ id, endDate: "2027-02-28", evidence: "required" }))).toEqual({ ok: true, message: "Saved." });
+    await runAfter();
+    const redrawn = ctx.slack.updatedMessages.at(-1)!;
+    expect(redrawn.ts).toBe(post.ts);
+    expect(JSON.stringify(redrawn.blocks)).toContain("Feb 28");
+    expect(JSON.stringify(redrawn.blocks)).toContain("Evidence required");
+  });
+
   it("points off: the announcement has no points words; a challenge that doesn't announce posts nothing", async () => {
     ctx.user = as(MAYA);
     const id = await create(challengeForm({ points: "30" }));

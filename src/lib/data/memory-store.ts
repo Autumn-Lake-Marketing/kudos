@@ -2009,8 +2009,9 @@ export class MemoryStore implements KudosStore {
 
   /** Mirrors kudos_delete_group(): refused while a challenge is aimed at it. */
   async deleteGroup(id: string) {
-    const used = this.challenges.filter((c) => c.groupIds.includes(id)).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
+    const used = this.challenges.filter((c) => c.groupIds.includes(id) && c.status !== "archived").sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
     if (used) throw new PointsRuleError(`The challenge "${used.title}" is aimed at this group, so it can't be deleted`);
+    for (const c of this.challenges) if (c.status === "archived") c.groupIds = c.groupIds.filter((g) => g !== id);
     this.groups = this.groups.filter((g) => g.id !== id);
   }
 
@@ -2050,7 +2051,8 @@ export class MemoryStore implements KudosStore {
       ...(giverIds ? { giverIds } : {}),
     };
     if (existing) {
-      Object.assign(existing, fields);
+      // Switching to a manual budget starts it now (earlier grants don't count against it).
+      Object.assign(existing, fields, input.period === "manual" && existing.period !== "manual" ? { budgetResetAt: now } : {});
       return existing.id;
     }
     const award: Award = {
@@ -2255,7 +2257,9 @@ export class MemoryStore implements KudosStore {
 
   async setChallengeMessage(id: string, channel: string, ts: string) {
     const c = this.challenges.find((x) => x.id === id);
-    if (c) Object.assign(c, { slackChannelId: channel, slackMessageTs: ts });
+    if (!c || c.slackMessageTs) return false;
+    Object.assign(c, { slackChannelId: channel, slackMessageTs: ts });
+    return true;
   }
 
   async listChallengeClaims(query: ClaimQuery = {}) {

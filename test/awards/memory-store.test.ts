@@ -71,6 +71,17 @@ describe("awards (MemoryStore)", () => {
     expect((await give(id, "head", "ann")).budgetLeft).toBe(1);
   });
 
+  it("switching a budget to manual starts it then", async () => {
+    const id = await store.saveAward(null, award({ budgetCount: 1 }));
+    await give(id, "head", "ben");
+    await expect(give(id, "head", "cy")).rejects.toThrow(/left this quarter/);
+    now = new Date(now.getTime() + 1000);
+    await store.saveAward(id, award({ budgetCount: 1, period: "manual" }));
+    expect((await store.getAward(id))!.budgetResetAt).toEqual(now);
+    now = new Date(now.getTime() + 1000);
+    expect((await give(id, "head", "cy")).budgetLeft).toBe(0);
+  });
+
   it("manual budgets reset by hand; archived awards are never given or edited", async () => {
     const id = await store.saveAward(null, award({ budgetCount: 1, period: "manual" }));
     await give(id, "head", "ben");
@@ -116,6 +127,10 @@ describe("challenges (MemoryStore)", () => {
     expect((await claim(forGroup, "ann")).submitted).toBe(true);
     await expect(claim(forGroup, "ann")).rejects.toThrow(/already claimed/);
     await expect(store.deleteGroup(g)).rejects.toThrow(/"Group" is aimed at this group/);
+    await store.setChallengeStatus(forGroup, "archived");
+    await store.deleteGroup(g);
+    expect((await store.getChallenge(forGroup))!.groupIds).toEqual([]);
+    expect(await store.listGroups()).toEqual([]);
 
     const proof = await live({ title: "Proof", evidence: "required", maxClaimsPerPerson: 3 });
     await expect(claim(proof, "ben")).rejects.toThrow(/needs evidence/);

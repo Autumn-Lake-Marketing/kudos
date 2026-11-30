@@ -183,6 +183,19 @@ describe("awards and challenges in Postgres (PGlite)", () => {
       expect((await one<{ d: boolean }>("select public.kudos_delete_group($1) as d", [g])).d).toBe(true);
     });
 
+    it("a group whose only challenges are archived can be deleted (archived challenges let go of it)", async () => {
+      await asService();
+      const g = (await one<{ id: string }>("select public.kudos_save_group(null, $1::jsonb) as id", [JSON.stringify({ name: "Old team", memberIds: [ALICE] })])).id;
+      const c = await saveChallenge({ audience: "groups", groupIds: [g] });
+      await status(c, "live");
+      await asService();
+      await expect(db.query("select public.kudos_delete_group($1)", [g])).rejects.toThrow(/is aimed at this group/);
+      await status(c, "archived");
+      await asService();
+      expect((await one<{ d: boolean }>("select public.kudos_delete_group($1) as d", [g])).d).toBe(true);
+      expect(await su("select 1 from public.kudos_challenge_groups where challenge_id = $1", [c])).toEqual([]);
+    });
+
     it("are changed by admins only (their own session)", async () => {
       await actAs(db, EMAIL[ALICE]!);
       await expect(db.query("select public.kudos_save_group(null, $1::jsonb)", [JSON.stringify({ name: "Mine" })])).rejects.toThrow(/Only Kudos admins/);
@@ -307,6 +320,17 @@ describe("awards and challenges in Postgres (PGlite)", () => {
       expect((await one<{ s: string }>("select public.kudos_award_period_start(now(), $1, 'manual', null)::text as s", [TZ])).s).toBe("-infinity");
     });
 
+    it("switching a budget to manual starts it then (earlier grants don't count)", async () => {
+      const id = await saveAward({ budgetCount: 1, period: "quarterly" });
+      await give(id, HEAD, BOB);
+      await expect(give(id, HEAD, CARA)).rejects.toThrow(/left this quarter/);
+      await saveAward({ budgetCount: 1, period: "manual" }, id);
+      expect((await give(id, HEAD, CARA)).budgetLeft).toBe(0);
+      // Saving it again as manual doesn't start it over.
+      await saveAward({ budgetCount: 1, period: "manual", description: "Again" }, id);
+      await expect(give(id, HEAD, DAN)).rejects.toThrow(/until it's reset/);
+    });
+
     it("a manual budget counts from the last reset (super admins reset it)", async () => {
       const id = await saveAward({ budgetCount: 1, period: "manual" });
       expect((await give(id, HEAD, BOB)).budgetLeft).toBe(0);
@@ -365,6 +389,13 @@ describe("awards and challenges in Postgres (PGlite)", () => {
       await actAs(db, EMAIL[ALICE]!);
       await expect(db.query("select public.kudos_save_challenge(null, $1::jsonb)", [JSON.stringify(base)])).rejects.toThrow(/Only Kudos admins/);
       await expect(db.query("select public.kudos_set_challenge_status($1, 'live')", [id])).rejects.toThrow(/Only Kudos admins/);
+    });
+
+    it("a draft can be archived without going live; live and ended need a go-live time", async () => {
+      const draft = await saveChallenge({ title: "Never mind" });
+      expect(await status(draft, "archived")).toEqual({ changed: true, status: "archived" });
+      expect(await su("select status, live_at from public.kudos_challenges where id = $1", [draft])).toEqual([{ status: "archived", live_at: null }]);
+      await expect(su("update public.kudos_challenges set status = 'ended' where id = $1", [draft])).rejects.toThrow(/check/);
     });
 
     it("claims are taken only while it's live and inside its dates (database clock)", async () => {
@@ -533,6 +564,19 @@ describe("awards and challenges in Postgres (PGlite)", () => {
       expect(await rows("select 1 from public.kudos_challenge_claims")).toHaveLength(2);
       // The admins' Slack messages are the service role's only.
       await expect(db.query("select * from public.kudos_challenge_admin_messages")).rejects.toThrow(/permission denied/);
+    });
+
+    it("outsiders read no challenges: a Google account with no person row, a guest, someone who left", async () => {
+      const everyone = await saveChallenge({ title: "Open to all" });
+      await status(everyone, "live");
+      await su("update public.people set email = 'guest.award@example.com' where id = $1", [GUEST]);
+      for (const email of ["stranger@example.com", "guest.award@example.com", "gone.award@example.com"]) {
+        await actAs(db, email);
+        expect(await rows("select id from public.kudos_challenges"), email).toEqual([]);
+        expect(await rows("select challenge_id from public.kudos_challenge_groups"), email).toEqual([]);
+      }
+      await actAs(db, EMAIL[ALICE]!);
+      expect((await rows<{ title: string }>("select title from public.kudos_challenges")).map((r) => r.title)).toEqual(["Open to all"]);
     });
 
     it("evidence files: private bucket (5 MB, png / jpeg / webp / pdf); the claimant and admins read a file, other members don't; members never upload directly", async () => {

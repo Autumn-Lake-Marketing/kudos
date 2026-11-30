@@ -11,6 +11,9 @@ import type { SlackClient } from "@/lib/slack/client";
 import { toIsoDate, zonedDate } from "@/lib/time/zoned";
 import { announceChallenge, refreshChallengeAnnouncement } from "./announce";
 
+/** How long after a challenge ends (or is archived) the daily run keeps redrawing its post. */
+export const REDRAW_DAYS = 7;
+
 export interface ChallengesRunResult {
   status: "ran" | "skipped";
   detail: string;
@@ -35,9 +38,16 @@ export async function runChallenges(
     result.ended = await deps.store.endDueChallenges();
     const slack = deps.slack;
     if (slack) {
-      for (const id of result.ended) {
-        const done = await refreshChallengeAnnouncement({ store: deps.store, slack }, id);
-        if (done.error) result.errors.push(`announcement ${id}: ${done.error}`);
+      // Every post of a challenge that ended or was archived in the last week is redrawn without its
+      // button: today's, and any earlier redraw that failed (Slack down, or an admin's End / Archive
+      // whose redraw didn't go through). Redrawing one that's already right changes nothing.
+      const since = new Date(options.now.getTime() - REDRAW_DAYS * 86_400_000);
+      const closed = (await deps.store.listChallenges({ statuses: ["ended", "archived"] })).filter(
+        (c) => c.slackMessageTs && (result.ended.includes(c.id) || (c.endedAt ?? c.archivedAt ?? new Date(0)) >= since || (c.archivedAt ?? new Date(0)) >= since),
+      );
+      for (const c of closed) {
+        const done = await refreshChallengeAnnouncement({ store: deps.store, slack }, c.id);
+        if (done.error) result.errors.push(`announcement ${c.id}: ${done.error}`);
       }
       // Live, announcing, never posted (the post at go-live failed): try once a day.
       const missing = (await deps.store.listChallenges({ statuses: ["live"] })).filter((c) => c.announce && !c.slackMessageTs);

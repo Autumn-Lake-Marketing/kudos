@@ -113,6 +113,26 @@ describe("members", () => {
     expect(await html(ChallengePage({ params: Promise.resolve({ id }) }))).toContain("data:image/png;base64,");
   });
 
+  it("an unconfirmed save (the reply was lost) keeps the file; an archived challenge stays in their history", async () => {
+    const id = await live();
+    const submit = ctx.store.submitChallengeClaim.bind(ctx.store);
+    vi.spyOn(ctx.store, "submitChallengeClaim").mockImplementationOnce(async (input) => {
+      await submit(input);
+      throw new Error("fetch failed");
+    });
+    expect(await submitClaimAction(null, form({ requestKey: randomUUID(), challengeId: id, evidenceFile: new File([PNG], "cert.png") }))).toEqual({
+      ok: false,
+      message: "Sorry, we couldn't confirm your claim. Check Your claims before sending it again.",
+    });
+    const [claim] = await ctx.store.listChallengeClaims();
+    expect(ctx.store.evidence.has(claim!.evidencePath!)).toBe(true);
+    await ctx.store.setChallengeStatus(id, "archived");
+    expect(await html(ChallengesPage())).toContain("Your claims (1)");
+    const page = await html(ChallengePage({ params: Promise.resolve({ id }) }));
+    expect(page).toContain("This challenge isn&#x27;t open for claims.");
+    expect(page).toContain("data:image/png;base64,");
+  });
+
   it("a refused claim keeps no file; withdraw frees the place", async () => {
     const id = await live();
     await submitClaimAction(null, form({ requestKey: randomUUID(), challengeId: id, evidenceUrl: "https://example.com/cert" }));

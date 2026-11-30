@@ -62,11 +62,14 @@ export async function submitClaimAction(_prev: ActionResult, formData: FormData)
   try {
     done = await writer.submitChallengeClaim({ challengeId, personId: me.id, note, evidenceUrl: url, evidencePath: path, evidenceName: file ? cleanFileName(file.name) : null, requestKey });
   } catch (error) {
-    // Not saved: the uploaded file isn't kept.
-    if (path) await writer.removeEvidence(path).catch(() => undefined);
-    if (error instanceof PointsRuleError) return { ok: false, message: `${error.message.replace(/\.$/, "")}.` };
+    if (error instanceof PointsRuleError) {
+      // Refused by the database (nothing saved): the uploaded file isn't kept.
+      if (path) await writer.removeEvidence(path).catch(() => undefined);
+      return { ok: false, message: `${error.message.replace(/\.$/, "")}.` };
+    }
+    // Anything else (e.g. the reply was lost): the claim may have been saved, so its file stays.
     console.error("claim failed", challengeId, error instanceof Error ? error.name : typeof error);
-    return { ok: false, message: "Sorry, your claim couldn't be sent. Please try again." };
+    return { ok: false, message: "Sorry, we couldn't confirm your claim. Check Your claims before sending it again." };
   }
   if (!done.submitted) {
     if (path) await writer.removeEvidence(path).catch(() => undefined);
