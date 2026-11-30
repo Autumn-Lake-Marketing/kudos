@@ -2158,9 +2158,10 @@ export class SupabaseStore implements KudosStore {
   // ---------------------------------------------------------------------------
 
   async getSurveysConfig(): Promise<SurveysConfig> {
-    const res = await this.db.rpc("kudos_surveys_config").maybeSingle();
-    if (res.error) throw new Error(`surveys config: ${res.error.message}`);
-    const row = res.data as { surveys_enabled: boolean; survey_min_responses: number } | null;
+    const res = await this.db.rpc("kudos_surveys_config").single();
+    // PGRST116: no row (not a member; see below).
+    if (res.error && (res.error as { code?: string }).code !== "PGRST116") throw new Error(`surveys config: ${res.error.message}`);
+    const row = (res.error ? null : res.data) as { surveys_enabled: boolean; survey_min_responses: number } | null;
     // No row: not a member (the function answers members only), so no surveys.
     if (!row) return { surveysEnabled: false, minResponses: 3 };
     return { surveysEnabled: row.surveys_enabled, minResponses: Math.max(3, row.survey_min_responses) };

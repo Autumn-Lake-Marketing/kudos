@@ -16,6 +16,7 @@ import type { JobResult } from "@/lib/recap/run";
 import { runWeeklyRecap } from "@/lib/recap/run";
 import { blocksToPlainText } from "@/lib/slack/mrkdwn";
 import { parseIsoDate, startOfZonedDay } from "@/lib/time/zoned";
+import { MAX_MIN_RESPONSES, MIN_RESPONSES_FLOOR } from "@/lib/surveys/rules";
 
 // Every action starts with assertAdmin() (or assertSuperAdmin() for roles): the check runs
 // server-side on each call, independent of what the page rendered. Writes also go through the
@@ -207,6 +208,30 @@ export async function saveSettingsAction(_prev: ActionResult, formData: FormData
   }
   revalidatePath("/admin/settings");
   return { ok: true, message: "Settings saved." };
+}
+
+/**
+ * Admin → Settings → Surveys (any admin): on / off, the anonymity threshold (3 or more; the
+ * database refuses less) and the channel for survey posts (empty = the kudos channel).
+ */
+export async function saveSurveySettingsAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  await assertAdmin();
+  const channel = text(formData, "surveysChannelId");
+  if (channel && !CHANNEL_ID.test(channel)) return { ok: false, message: `“${channel}” doesn't look like a Slack channel ID (e.g. C0123456789).` };
+  const raw = text(formData, "surveyMinResponses");
+  const min = /^\d+$/.test(raw) ? Number(raw) : NaN;
+  if (!Number.isInteger(min) || min < MIN_RESPONSES_FLOOR || min > MAX_MIN_RESPONSES) {
+    return { ok: false, message: `Anonymous results need at least ${MIN_RESPONSES_FLOOR} answers (up to ${MAX_MIN_RESPONSES.toLocaleString("en-US")}).` };
+  }
+  try {
+    const { store } = await getAdminDeps();
+    await store.updateSettings({ surveysEnabled: formData.get("surveysEnabled") === "on", surveyMinResponses: min, surveysChannelId: channel || null });
+  } catch (error) {
+    return { ok: false, message: `Couldn't save: ${errorMessage(error)}` };
+  }
+  revalidatePath("/admin/settings");
+  revalidatePath("/admin/surveys");
+  return { ok: true, message: "Survey settings saved." };
 }
 
 /** "Pretend today is" (test mode time machine): midday on that local date, or now. */
