@@ -940,7 +940,7 @@ begin
   elsif p_status = 'archived' then
     update public.kudos_challenges set status = 'archived', archived_at = now(), updated_at = now() where id = p_id;
   else
-    raise exception 'A % challenge can''t become %', c.status, p_status;
+    raise exception 'A challenge that''s % can''t become %', c.status, p_status;
   end if;
   return jsonb_build_object('changed', true, 'status', p_status);
 end;

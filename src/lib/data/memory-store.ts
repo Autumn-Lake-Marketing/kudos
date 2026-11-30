@@ -2236,7 +2236,7 @@ export class MemoryStore implements KudosStore {
     } else if (status === "archived") {
       Object.assign(c, { status: "archived", archivedAt: now, updatedAt: now });
     } else {
-      throw new PointsRuleError(`A ${c.status} challenge can't become ${status}`);
+      throw new PointsRuleError(`A challenge that's ${c.status} can't become ${status}`);
     }
     return { changed: true };
   }
