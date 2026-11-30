@@ -54,7 +54,15 @@ import type {
   ChallengeClaim,
   ChallengeStatus,
   KudosGroup,
+  QrCode,
+  QrRecognition,
+  QrRecognitionStatus,
+  VisitorRecognition,
 } from "@/lib/domain/types";
+import type { QrCodeInput } from "@/lib/qr/codes";
+import type { RateKind, RateRule } from "@/lib/qr/limits";
+import { BRANDING_BUCKET } from "@/lib/qr/logo";
+import { QR_TOKEN } from "@/lib/qr/token";
 import type { SurveyInput } from "@/lib/surveys/rules";
 import type { AwardInput } from "@/lib/awards/rules";
 import type { ChallengeInput } from "@/lib/challenges/rules";
@@ -112,6 +120,11 @@ import {
   type ClaimSubmission,
   type GiveAwardInput,
   type GroupInput,
+  type QrAdminMessage,
+  type QrModerationInput,
+  type QrRecognitionQuery,
+  type QrSubmission,
+  type QrSubmitResult,
 } from "./store";
 
 interface PersonRow {
@@ -223,6 +236,12 @@ interface SettingsRow {
   surveys_channel_id?: string | null;
   last_surveys_date?: string | null;
   last_challenges_date?: string | null;
+  /** Missing before the QR recognition migration: the default brand, never run. */
+  brand_name?: string | null;
+  brand_logo_path?: string | null;
+  brand_primary?: string | null;
+  brand_accent?: string | null;
+  last_qr_date?: string | null;
 }
 
 interface PersonGivingRow {
@@ -759,7 +778,7 @@ const NO_POINTS_CONFIG: PointsConfig = {
   givingMode: "everyone",
   dollarsPerPoint: 0,
 };
-const RUN_MARKER_COLUMNS = { lastRecapWeekStart: "last_recap_week_start", lastCelebrationsDate: "last_celebrations_date", lastSurveysDate: "last_surveys_date", lastChallengesDate: "last_challenges_date" } as const;
+const RUN_MARKER_COLUMNS = { lastRecapWeekStart: "last_recap_week_start", lastCelebrationsDate: "last_celebrations_date", lastSurveysDate: "last_surveys_date", lastChallengesDate: "last_challenges_date", lastQrDate: "last_qr_date" } as const;
 const PRIZE_SELECT = "*, prize_denominations(*), prize_variants(*), prize_images(*)";
 /** Signed prize image URLs last an hour (pages are rendered per request). */
 const SIGNED_URL_SECONDS = 3600;
@@ -1141,6 +1160,113 @@ function challengeArgs(input: ChallengeInput) {
   };
 }
 
+interface QrCodeRow {
+  id: string;
+  label: string;
+  token: string;
+  mode: "internal" | "external";
+  moderated: boolean;
+  scope: "everyone" | "groups" | "people";
+  headline: string | null;
+  prompt: string | null;
+  active: boolean;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+  rotated_at: string | null;
+  kudos_qr_code_groups?: { group_id: string }[] | null;
+  kudos_qr_code_people?: { person_id: string }[] | null;
+}
+
+const QR_CODE_SELECT = "*, kudos_qr_code_groups(group_id), kudos_qr_code_people(person_id)";
+
+function toQrCode(r: QrCodeRow): QrCode {
+  return {
+    id: r.id,
+    label: r.label,
+    token: r.token,
+    mode: r.mode,
+    moderated: r.moderated,
+    scope: r.scope,
+    groupIds: (r.kudos_qr_code_groups ?? []).map((g) => g.group_id).sort(),
+    personIds: (r.kudos_qr_code_people ?? []).map((p) => p.person_id).sort(),
+    headline: r.headline,
+    prompt: r.prompt,
+    active: r.active,
+    createdBy: r.created_by,
+    createdAt: new Date(r.created_at),
+    updatedAt: new Date(r.updated_at),
+    rotatedAt: date(r.rotated_at),
+  };
+}
+
+interface QrRecognitionRow {
+  id: string;
+  qr_code_id: string;
+  mode: "internal" | "external";
+  giver_id: string | null;
+  submitter_name: string;
+  submitter_org: string | null;
+  submitter_email: string | null;
+  message: string;
+  status: QrRecognitionStatus;
+  moderated_by: string | null;
+  moderated_by_person_id: string | null;
+  moderated_at: string | null;
+  note: string | null;
+  kudos_id: string | null;
+  slack_channel_id: string | null;
+  slack_message_ts: string | null;
+  client_hash: string;
+  created_at: string;
+  kudos_external_recipients?: { person_id: string }[] | null;
+}
+
+/** Every column but the form key (request_key stays in the database). */
+const QR_RECOGNITION_COLUMNS =
+  "id, qr_code_id, mode, giver_id, submitter_name, submitter_org, submitter_email, message, status, moderated_by, moderated_by_person_id, moderated_at, note, kudos_id, slack_channel_id, slack_message_ts, client_hash, created_at";
+const QR_RECOGNITION_SELECT = `${QR_RECOGNITION_COLUMNS}, kudos_external_recipients(person_id)`;
+
+function toQrRecognition(r: QrRecognitionRow, recipientIds?: string[]): QrRecognition {
+  return {
+    id: r.id,
+    qrCodeId: r.qr_code_id,
+    mode: r.mode,
+    giverId: r.giver_id,
+    submitterName: r.submitter_name,
+    submitterOrg: r.submitter_org,
+    submitterEmail: r.submitter_email,
+    message: r.message,
+    recipientIds: (recipientIds ?? (r.kudos_external_recipients ?? []).map((x) => x.person_id)).slice().sort(),
+    status: r.status,
+    moderatedBy: r.moderated_by,
+    moderatedByPersonId: r.moderated_by_person_id,
+    moderatedAt: date(r.moderated_at),
+    note: r.note,
+    kudosId: r.kudos_id,
+    slackChannelId: r.slack_channel_id,
+    slackMessageTs: r.slack_message_ts,
+    clientHash: r.client_hash,
+    createdAt: new Date(r.created_at),
+  };
+}
+
+function qrCodeArgs(input: QrCodeInput) {
+  return {
+    label: input.label,
+    mode: input.mode,
+    moderated: input.moderated,
+    scope: input.scope,
+    headline: input.headline,
+    prompt: input.prompt,
+    active: input.active,
+    groupIds: input.groupIds,
+    personIds: input.personIds,
+    ...(input.token ? { token: input.token } : {}),
+    ...(input.actor ? { actor: input.actor } : {}),
+  };
+}
+
 /** Points rules raise plain exceptions (SQLSTATE P0001) with a message meant for people. */
 function rpcResult<T>(result: { data: unknown; error: { message: string; code?: string } | null }, what: string): T {
   if (result.error) {
@@ -1263,6 +1389,11 @@ function toSettings(r: SettingsRow): Settings {
     surveysChannelId: r.surveys_channel_id ?? null,
     lastSurveysDate: r.last_surveys_date ?? null,
     lastChallengesDate: r.last_challenges_date ?? null,
+    brandName: r.brand_name ?? null,
+    brandLogoPath: r.brand_logo_path ?? null,
+    brandPrimary: r.brand_primary ?? null,
+    brandAccent: r.brand_accent ?? null,
+    lastQrDate: r.last_qr_date ?? null,
   };
 }
 
@@ -1294,6 +1425,11 @@ function settingsColumns(s: Partial<Settings>): Partial<SettingsRow> {
   if (s.surveysChannelId !== undefined) out.surveys_channel_id = s.surveysChannelId;
   if (s.lastSurveysDate !== undefined) out.last_surveys_date = s.lastSurveysDate;
   if (s.lastChallengesDate !== undefined) out.last_challenges_date = s.lastChallengesDate;
+  if (s.brandName !== undefined) out.brand_name = s.brandName;
+  if (s.brandLogoPath !== undefined) out.brand_logo_path = s.brandLogoPath;
+  if (s.brandPrimary !== undefined) out.brand_primary = s.brandPrimary;
+  if (s.brandAccent !== undefined) out.brand_accent = s.brandAccent;
+  if (s.lastQrDate !== undefined) out.last_qr_date = s.lastQrDate;
   return out;
 }
 
@@ -2800,5 +2936,212 @@ export class SupabaseStore implements KudosStore {
     // Signed with the reader's own session, so Storage RLS decides (the claimant and admins only).
     const res = await this.db.storage.from(EVIDENCE_BUCKET).createSignedUrl(path, 300);
     return res.error || !res.data?.signedUrl ? null : res.data.signedUrl;
+  }
+
+  // ---------------------------------------------------------------------------
+  // QR code recognition
+  // ---------------------------------------------------------------------------
+
+  async listQrCodes() {
+    const rows = await allRows<QrCodeRow>("list QR codes", () => this.db.from("kudos_qr_codes").select(QR_CODE_SELECT).order("created_at", { ascending: false }).order("id", { ascending: false }));
+    return rows.map(toQrCode);
+  }
+
+  async getQrCode(id: string) {
+    if (!UUID.test(id)) return null;
+    const res = await this.db.from("kudos_qr_codes").select(QR_CODE_SELECT).eq("id", id).maybeSingle();
+    if (res.error) throw new Error(`get QR code: ${res.error.message}`);
+    return res.data ? toQrCode(res.data as QrCodeRow) : null;
+  }
+
+  async getQrCodeByToken(token: string) {
+    // Checked before it goes anywhere near a query.
+    if (!QR_TOKEN.test(token)) return null;
+    const res = await this.db.from("kudos_qr_codes").select(QR_CODE_SELECT).eq("token", token).maybeSingle();
+    if (res.error) throw new Error(`get QR code: ${res.error.message}`);
+    return res.data ? toQrCode(res.data as QrCodeRow) : null;
+  }
+
+  async saveQrCode(id: string | null, input: QrCodeInput) {
+    return rpcResult<string>(await this.db.rpc("kudos_save_qr_code", { p_id: id, p: qrCodeArgs(input) }), "save QR code");
+  }
+
+  async rotateQrCode(id: string, token: string) {
+    rpcResult<boolean>(await this.db.rpc("kudos_rotate_qr_code", { p_id: id, p_token: token }), "rotate QR code");
+  }
+
+  async setQrCodeActive(id: string, active: boolean) {
+    const changed = rpcResult<boolean>(await this.db.rpc("kudos_set_qr_code_active", { p_id: id, p_active: active }), "switch QR code");
+    return { changed: changed === true };
+  }
+
+  async takeQrRate(kind: RateKind, rules: readonly RateRule[]) {
+    const res = await this.db.rpc("kudos_qr_take", { p_kind: kind, p_rules: rules });
+    if (res.error) throw new Error(`QR rate limit: ${res.error.message}`);
+    return typeof res.data === "string" && res.data ? res.data : null;
+  }
+
+  async pruneQrRateEvents() {
+    return rpcResult<number>(await this.db.rpc("kudos_qr_prune_rate_events", {}), "prune QR rate events");
+  }
+
+  async submitQr(input: QrSubmission): Promise<QrSubmitResult> {
+    const res = rpcResult<{ kind: "kudos" | "recognition"; created: boolean; kudos?: KudosRow; recognition?: QrRecognitionRow }>(
+      await this.db.rpc("kudos_qr_submit", {
+        p_code: input.codeId,
+        p: {
+          key: input.requestKey,
+          mode: input.mode,
+          clientHash: input.clientHash,
+          recipientIds: input.recipientIds,
+          message: input.message,
+          giverId: input.giverId ?? null,
+          name: input.name ?? "",
+          org: input.org ?? "",
+          email: input.email ?? "",
+          timezone: input.timeZone,
+        },
+      }),
+      "QR submit",
+    );
+    if (res.kind === "kudos") {
+      const kudos = res.kudos!;
+      return { kind: "kudos", created: res.created === true, kudos: toKudos({ ...kudos, kudos_recipients: input.recipientIds.map((person_id) => ({ person_id })) }) };
+    }
+    const row = res.recognition!;
+    const recipients = res.created === true ? [...new Set(input.recipientIds)] : undefined;
+    const recognition = recipients ? toQrRecognition(row, recipients) : await this.getQrRecognition(row.id);
+    return { kind: "recognition", created: res.created === true, recognition: recognition ?? toQrRecognition(row, []) };
+  }
+
+  async listQrRecognitions(query: QrRecognitionQuery = {}) {
+    if (query.ids && query.ids.length === 0) return [];
+    const build = () => {
+      let q = this.db
+        .from("kudos_external_recognitions")
+        .select(QR_RECOGNITION_SELECT)
+        .order("created_at", { ascending: query.oldestFirst === true })
+        .order("id", { ascending: query.oldestFirst === true });
+      if (query.ids) q = q.in("id", query.ids);
+      if (query.statuses) q = q.in("status", query.statuses);
+      if (query.createdBefore) q = q.lt("created_at", query.createdBefore.toISOString());
+      if (query.createdAfter) q = q.gte("created_at", query.createdAfter.toISOString());
+      return q;
+    };
+    const rows =
+      query.limit !== undefined
+        ? (check(await build().range(0, Math.max(0, query.limit - 1)), "list QR notes") as QrRecognitionRow[])
+        : await allRows<QrRecognitionRow>("list QR notes", build);
+    return rows.map((r) => toQrRecognition(r));
+  }
+
+  async getQrRecognition(id: string) {
+    if (!UUID.test(id)) return null;
+    const res = await this.db.from("kudos_external_recognitions").select(QR_RECOGNITION_SELECT).eq("id", id).maybeSingle();
+    if (res.error) throw new Error(`get QR note: ${res.error.message}`);
+    return res.data ? toQrRecognition(res.data as QrRecognitionRow) : null;
+  }
+
+  async moderateQr(input: QrModerationInput) {
+    const res = rpcResult<{ acted: boolean; recognition: QrRecognitionRow; kudos: KudosRow | null }>(
+      await this.db.rpc("kudos_qr_moderate", {
+        p_id: input.recognitionId,
+        p_admin: input.adminPersonId,
+        p_decision: input.decision,
+        p_note: input.note,
+        p_actor: input.actor,
+        p_timezone: input.timeZone,
+      }),
+      "moderate QR note",
+    );
+    const recognition = (await this.getQrRecognition(res.recognition.id)) ?? toQrRecognition(res.recognition, []);
+    const kudos = res.kudos ? toKudos({ ...res.kudos, kudos_recipients: recognition.recipientIds.map((person_id) => ({ person_id })) }) : null;
+    return { acted: res.acted === true, recognition, kudos };
+  }
+
+  async setQrPost(id: string, channel: string, ts: string) {
+    return rpcResult<boolean>(await this.db.rpc("kudos_qr_set_post", { p_id: id, p_channel: channel, p_ts: ts }), "save QR post") === true;
+  }
+
+  async saveQrAdminMessage(message: QrAdminMessage) {
+    // One per channel: a repeat (a retried post) keeps the first.
+    const res = await this.db
+      .from("kudos_qr_admin_messages")
+      .upsert({ recognition_id: message.recognitionId, channel: message.channel, ts: message.ts }, { onConflict: "recognition_id,channel", ignoreDuplicates: true });
+    if (res.error) throw new Error(`save QR moderator message: ${res.error.message}`);
+  }
+
+  async listQrAdminMessages(recognitionId: string) {
+    const rows = check(
+      await this.db.from("kudos_qr_admin_messages").select("recognition_id, channel, ts").eq("recognition_id", recognitionId).order("created_at").limit(500),
+      "list QR moderator messages",
+    ) as { recognition_id: string; channel: string; ts: string }[];
+    return rows.map((r) => ({ recognitionId: r.recognition_id, channel: r.channel, ts: r.ts }));
+  }
+
+  async qrRecognitionsWithMessages(ids: readonly string[]) {
+    if (ids.length === 0) return new Set<string>();
+    const out = new Set<string>();
+    for (let i = 0; i < ids.length; i += 100) {
+      const rows = check(
+        await this.db.from("kudos_qr_admin_messages").select("recognition_id").in("recognition_id", ids.slice(i, i + 100)).limit(1000),
+        "list QR moderator messages",
+      ) as { recognition_id: string }[];
+      for (const r of rows) out.add(r.recognition_id);
+    }
+    return out;
+  }
+
+  async listVisitorRecognitions(query: { recipientId?: string; limit?: number } = {}): Promise<VisitorRecognition[]> {
+    const rows = check(
+      await this.db.rpc("kudos_visitor_recognitions", { p_recipient: query.recipientId ?? null, p_limit: query.limit ?? 20 }),
+      "list visitor notes",
+    ) as { id: string; submitter_name: string; submitter_org: string | null; message: string; recipient_ids: string[] | null; shared_at: string; created_at: string }[];
+    return rows.map((r) => ({
+      id: r.id,
+      submitterName: r.submitter_name,
+      submitterOrg: r.submitter_org,
+      message: r.message,
+      recipientIds: [...(r.recipient_ids ?? [])].sort(),
+      sharedAt: new Date(r.shared_at),
+      createdAt: new Date(r.created_at),
+    }));
+  }
+
+  async qrCounts(query: { from: Date; to: Date }) {
+    const count = async (what: string, build: () => PromiseLike<{ count: number | null; error: { message: string } | null }>) => {
+      const res = await build();
+      if (res.error) throw new Error(`${what}: ${res.error.message}`);
+      return res.count ?? 0;
+    };
+    const [internal, external, waiting] = await Promise.all([
+      count("count QR kudos", () => this.db.from("kudos").select("id", { count: "exact", head: true }).eq("source", "qr").gte("created_at", query.from.toISOString()).lt("created_at", query.to.toISOString())),
+      count("count visitor notes", () =>
+        this.db.from("kudos_external_recognitions").select("id", { count: "exact", head: true }).eq("mode", "external").eq("status", "approved").gte("moderated_at", query.from.toISOString()).lt("moderated_at", query.to.toISOString()),
+      ),
+      count("count waiting QR notes", () => this.db.from("kudos_external_recognitions").select("id", { count: "exact", head: true }).eq("status", "pending")),
+    ]);
+    return { internal, external, waiting };
+  }
+
+  async uploadBrandLogo(path: string, data: Blob, contentType: string) {
+    const res = await this.db.storage.from(BRANDING_BUCKET).upload(path, data, { contentType, upsert: false });
+    if (res.error) throw new Error(`upload logo: ${res.error.message}`);
+  }
+
+  async removeBrandLogo(path: string) {
+    const res = await this.db.storage.from(BRANDING_BUCKET).remove([path]);
+    if (res.error) throw new Error(`remove logo: ${res.error.message}`);
+  }
+
+  async brandLogoUrl(path: string) {
+    const res = await this.db.storage.from(BRANDING_BUCKET).createSignedUrl(path, 3600);
+    return res.error || !res.data?.signedUrl ? null : res.data.signedUrl;
+  }
+
+  async readBrandLogo(path: string) {
+    const res = await this.db.storage.from(BRANDING_BUCKET).download(path);
+    if (res.error || !res.data) return null;
+    return { data: new Uint8Array(await res.data.arrayBuffer()), contentType: res.data.type || "application/octet-stream" };
   }
 }

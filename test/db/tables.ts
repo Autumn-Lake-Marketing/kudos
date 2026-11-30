@@ -51,8 +51,19 @@ export const AWARD_CHALLENGE_TABLES = [
   "kudos_groups",
 ];
 
+/** QR recognition: codes and the moderation queue (admins), rate counters and moderator DMs (service role only). */
+export const QR_TABLES = [
+  "kudos_external_recipients",
+  "kudos_external_recognitions",
+  "kudos_qr_admin_messages",
+  "kudos_qr_code_groups",
+  "kudos_qr_code_people",
+  "kudos_qr_codes",
+  "kudos_qr_rate_events",
+];
+
 /** Tables with no anon grant (reading them as anon is a permission error, not zero rows). */
-export const NO_ANON_TABLES = [...PREMIUM_ADMIN_TABLES, ...KUDOS_TYPE_TABLES, ...SURVEY_TABLES, ...AWARD_CHALLENGE_TABLES];
+export const NO_ANON_TABLES = [...PREMIUM_ADMIN_TABLES, ...KUDOS_TYPE_TABLES, ...SURVEY_TABLES, ...AWARD_CHALLENGE_TABLES, ...QR_TABLES];
 
 export const ALL_TABLES = [
   ...PHASE1_TABLES,
@@ -64,4 +75,5 @@ export const ALL_TABLES = [
   ...KUDOS_TYPE_TABLES,
   ...SURVEY_TABLES,
   ...AWARD_CHALLENGE_TABLES,
+  ...QR_TABLES,
 ].sort();

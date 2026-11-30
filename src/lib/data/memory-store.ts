@@ -38,7 +38,16 @@ import type {
   ChallengeClaim,
   ChallengeStatus,
   KudosGroup,
+  QrCode,
+  QrRecognition,
+  VisitorRecognition,
 } from "@/lib/domain/types";
+import { qrCodeProblem, type QrCodeInput } from "@/lib/qr/codes";
+import type { RateKind, RateRule } from "@/lib/qr/limits";
+import { SPAM_BLOCK_HOURS, RATE_EVENT_KEEP_DAYS } from "@/lib/qr/limits";
+import { inScope } from "@/lib/qr/scope";
+import { linkCount, MAX_QR_RECIPIENTS, slackSafe } from "@/lib/qr/text";
+import { QR_TOKEN } from "@/lib/qr/token";
 import { awardMessageProblem, awardPeriodPhrase, awardProblem, awardWindow, isCountedPerson, type AwardInput } from "@/lib/awards/rules";
 import { challengeProblem, claimProblem, claimRefusal, claimRefusalText, MAX_REVIEW_NOTE, type ChallengeInput } from "@/lib/challenges/rules";
 import { isOwnEvidencePath } from "@/lib/challenges/evidence";
@@ -105,6 +114,11 @@ import {
   type ClaimSubmission,
   type GiveAwardInput,
   type GroupInput,
+  type QrAdminMessage,
+  type QrModerationInput,
+  type QrRecognitionQuery,
+  type QrSubmission,
+  type QrSubmitResult,
 } from "./store";
 
 const DEFAULT_SETTINGS: Settings = {
@@ -134,6 +148,11 @@ const DEFAULT_SETTINGS: Settings = {
   surveysChannelId: null,
   lastSurveysDate: null,
   lastChallengesDate: null,
+  brandName: null,
+  brandLogoPath: null,
+  brandPrimary: null,
+  brandAccent: null,
+  lastQrDate: null,
 };
 
 let idCounter = 0;
@@ -219,6 +238,16 @@ export class MemoryStore implements KudosStore {
   claimAdminMessages: ClaimAdminMessage[] = [];
   /** Evidence files (the private kudos-challenge-evidence bucket), by path. */
   evidence = new Map<string, { data: Buffer; contentType: string }>();
+  /** QR codes with their groups and people (kudos_qr_codes, kudos_qr_code_groups, kudos_qr_code_people). */
+  qrCodes: QrCode[] = [];
+  /** What went to moderation, with the form's key (kudos_external_recognitions + recipients). */
+  qrRecognitions: (QrRecognition & { requestKey: string })[] = [];
+  /** Rate limit counters (kudos_qr_rate_events). */
+  qrRateEvents: { bucket: string; kind: RateKind; at: Date }[] = [];
+  /** Moderators' Slack DMs (kudos_qr_admin_messages). */
+  qrAdminMessages: QrAdminMessage[] = [];
+  /** The brand logo (the private kudos-branding bucket), by path. */
+  brandLogos = new Map<string, { data: Buffer; contentType: string }>();
   /** Shuffles text answers in results (tests can pin it), like Postgres random(). */
   random: () => number = Math.random;
   /** Clock for ledger and redemption timestamps (tests can pin it). */
@@ -2397,6 +2426,291 @@ export class MemoryStore implements KudosStore {
     const file = this.evidence.get(path);
     return file ? `data:${file.contentType};base64,${file.data.toString("base64")}` : null;
   }
+
+  // ---------------------------------------------------------------------------
+  // QR code recognition (mirrors the kudos_qr_* functions)
+  // ---------------------------------------------------------------------------
+
+  async listQrCodes() {
+    return [...this.qrCodes].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id)).map((c) => clone(c));
+  }
+
+  async getQrCode(id: string) {
+    const c = this.qrCodes.find((x) => x.id === id);
+    return c ? clone(c) : null;
+  }
+
+  async getQrCodeByToken(token: string) {
+    if (!QR_TOKEN.test(token)) return null;
+    const c = this.qrCodes.find((x) => x.token === token);
+    return c ? clone(c) : null;
+  }
+
+  async saveQrCode(id: string | null, input: QrCodeInput) {
+    const label = input.label.replace(/[\u0000-\u001F\u007F]/g, " ").replace(/\s+/g, " ").trim();
+    const value = { ...input, label, moderated: input.mode === "external" ? true : input.moderated, groupIds: [...new Set(input.groupIds)], personIds: [...new Set(input.personIds)] };
+    const problem = qrCodeProblem(value);
+    if (problem) throw new PointsRuleError(problem);
+    if (value.groupIds.some((g) => !this.groups.some((x) => x.id === g))) throw new PointsRuleError("One of those groups doesn't exist anymore");
+    if (value.personIds.some((p) => !isCountedPerson(this.people.find((x) => x.id === p)))) throw new PointsRuleError("Only current teammates can be picked");
+    const fields = {
+      label: value.label,
+      mode: value.mode,
+      moderated: value.moderated,
+      scope: value.scope,
+      groupIds: value.scope === "groups" ? value.groupIds : [],
+      personIds: value.scope === "people" ? value.personIds : [],
+      headline: value.headline?.trim() || null,
+      prompt: value.prompt?.trim() || null,
+      active: value.active,
+    };
+    const now = this.now();
+    if (id === null) {
+      if (!value.token || !QR_TOKEN.test(value.token)) throw new PointsRuleError("This form is out of date. Reload the page and try again");
+      if (this.qrCodes.some((c) => c.token === value.token)) throw new Error('duplicate key value violates unique constraint "kudos_qr_codes_token_key"');
+      const code: QrCode = { id: randomUUID(), token: value.token, ...fields, createdBy: value.actor?.slice(0, 320) || null, createdAt: now, updatedAt: now, rotatedAt: null };
+      this.qrCodes.push(code);
+      return code.id;
+    }
+    const code = this.qrCodes.find((c) => c.id === id);
+    if (!code) throw new PointsRuleError("That QR code doesn't exist anymore");
+    Object.assign(code, fields, { updatedAt: now });
+    return code.id;
+  }
+
+  async rotateQrCode(id: string, token: string) {
+    if (!QR_TOKEN.test(token)) throw new PointsRuleError("This form is out of date. Reload the page and try again");
+    const code = this.qrCodes.find((c) => c.id === id);
+    if (!code) throw new PointsRuleError("That QR code doesn't exist anymore");
+    code.token = token;
+    code.rotatedAt = this.now();
+    code.updatedAt = this.now();
+  }
+
+  async setQrCodeActive(id: string, active: boolean) {
+    const code = this.qrCodes.find((c) => c.id === id);
+    if (!code) throw new PointsRuleError("That QR code doesn't exist anymore");
+    if (code.active === active) return { changed: false };
+    code.active = active;
+    code.updatedAt = this.now();
+    return { changed: true };
+  }
+
+  async takeQrRate(kind: RateKind, rules: readonly RateRule[]) {
+    if (rules.length < 1 || rules.length > 10) throw new Error("Rate limit rules: 1 to 10");
+    const now = this.now().getTime();
+    for (const r of rules) {
+      const used = this.qrRateEvents.filter((e) => e.bucket === r.bucket && e.kind === kind && e.at.getTime() > now - r.seconds * 1000).length;
+      if (used >= r.limit) return r.bucket;
+    }
+    for (const r of rules) this.qrRateEvents.push({ bucket: r.bucket, kind, at: new Date(now) });
+    return null;
+  }
+
+  async pruneQrRateEvents() {
+    const cutoff = this.now().getTime() - RATE_EVENT_KEEP_DAYS * 24 * 60 * 60_000;
+    const before = this.qrRateEvents.length;
+    this.qrRateEvents = this.qrRateEvents.filter((e) => e.at.getTime() >= cutoff);
+    return before - this.qrRateEvents.length;
+  }
+
+  async submitQr(input: QrSubmission): Promise<QrSubmitResult> {
+    const outOfDate = "This form is out of date. Reload the page and try again";
+    if (!/^[A-Za-z0-9_-]{16,100}$/.test(input.requestKey) || !/^[A-Za-z0-9_-]{16,128}$/.test(input.clientHash)) throw new PointsRuleError(outOfDate);
+    const giverId = input.giverId || null;
+    const repeat = this.qrRecognitions.find((x) => x.requestKey === input.requestKey);
+    if (repeat) {
+      if (repeat.qrCodeId !== input.codeId || repeat.giverId !== giverId) throw new PointsRuleError(outOfDate);
+      return { kind: "recognition", created: false, recognition: publicRecognition(repeat) };
+    }
+    if (giverId) {
+      const kudosId = this.slackRequestKeys.get(`qr:${input.requestKey}`);
+      const kudos = kudosId ? this.kudos.find((k) => k.id === kudosId) : undefined;
+      if (kudos) {
+        if (kudos.giverId !== giverId) throw new PointsRuleError(outOfDate);
+        return { kind: "kudos", created: false, kudos: { ...kudos, recipientIds: [...kudos.recipientIds] } };
+      }
+    }
+    const code = this.qrCodes.find((c) => c.id === input.codeId);
+    if (!code || !code.active) throw new PointsRuleError("This code isn't active");
+    if (code.mode !== input.mode) throw new PointsRuleError(outOfDate);
+    const blockedSince = this.now().getTime() - SPAM_BLOCK_HOURS * 60 * 60_000;
+    if (this.qrRecognitions.some((x) => x.qrCodeId === code.id && x.clientHash === input.clientHash && x.status === "spam" && x.moderatedAt && x.moderatedAt.getTime() > blockedSince)) {
+      throw new PointsRuleError("We couldn't send that right now. Please try again later");
+    }
+    const recipients = [...new Set(input.recipientIds)];
+    if (recipients.length === 0) throw new PointsRuleError("Pick who you're recognizing");
+    if (recipients.length > MAX_QR_RECIPIENTS) throw new PointsRuleError("You can recognize up to 5 people at once");
+    if (recipients.some((id) => { const p = this.people.find((x) => x.id === id); return !p || !inScope(code, p, this.groups); })) throw new PointsRuleError("Pick people from the list");
+    const message = input.message.trim();
+    if (charLength(message) < 1 || charLength(message) > 1000) throw new PointsRuleError("Write a message (up to 1,000 characters)");
+    let name = (input.name ?? "").trim();
+    let org = input.org?.trim() || null;
+    let email = input.email?.trim().toLowerCase() || null;
+    if (/[\u0001-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(message) || /[\u0001-\u001F\u007F]/.test(name) || /[\u0001-\u001F\u007F]/.test(org ?? "")) {
+      throw new PointsRuleError("Remove the special characters and try again");
+    }
+    if (linkCount(message) > 2) throw new PointsRuleError("Keep it to 2 links or fewer");
+    if (code.mode === "internal") {
+      if (!giverId) throw new PointsRuleError("Please sign in to recognize a teammate");
+      const giver = this.people.find((p) => p.id === giverId);
+      if (!isCountedPerson(giver)) throw new PointsRuleError("Only teammates can recognize teammates here");
+      if (recipients.includes(giverId)) throw new PointsRuleError("You can't recognize yourself. Pick a teammate instead");
+      if (!code.moderated) {
+        const kudos = this.insertKudosNow({ giverId, recipientIds: recipients, templateId: null, message: slackSafe(message), source: "qr", contextPermalink: null, slackRequestKey: `qr:${input.requestKey}` });
+        return { kind: "kudos", created: true, kudos: { ...kudos, recipientIds: [...kudos.recipientIds] } };
+      }
+      name = (giver!.realName?.trim() || giver!.displayName).slice(0, 80);
+      org = null;
+      email = null;
+    } else {
+      if (giverId) throw new PointsRuleError(outOfDate);
+      if (charLength(name) < 1 || charLength(name) > 80) throw new PointsRuleError("Add your name (up to 80 characters)");
+      if (org && charLength(org) > 80) throw new PointsRuleError("Keep the organization to 80 characters");
+      if (email && (email.length > 254 || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email))) throw new PointsRuleError("That email doesn't look right");
+    }
+    const row: QrRecognition & { requestKey: string } = {
+      id: randomUUID(),
+      qrCodeId: code.id,
+      mode: code.mode,
+      giverId: code.mode === "internal" ? giverId : null,
+      submitterName: name,
+      submitterOrg: org,
+      submitterEmail: email,
+      message,
+      recipientIds: recipients,
+      status: "pending",
+      moderatedBy: null,
+      moderatedByPersonId: null,
+      moderatedAt: null,
+      note: null,
+      kudosId: null,
+      slackChannelId: null,
+      slackMessageTs: null,
+      clientHash: input.clientHash,
+      createdAt: this.now(),
+      requestKey: input.requestKey,
+    };
+    this.qrRecognitions.push(row);
+    return { kind: "recognition", created: true, recognition: publicRecognition(row) };
+  }
+
+  async listQrRecognitions(query: QrRecognitionQuery = {}) {
+    let rows = this.qrRecognitions.filter(
+      (x) =>
+        (!query.ids || query.ids.includes(x.id)) &&
+        (!query.statuses || query.statuses.includes(x.status)) &&
+        (!query.createdBefore || x.createdAt < query.createdBefore) &&
+        (!query.createdAfter || x.createdAt >= query.createdAfter),
+    );
+    rows = rows.sort((a, b) => (query.oldestFirst ? a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id) : b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id)));
+    if (query.limit !== undefined) rows = rows.slice(0, query.limit);
+    return rows.map(publicRecognition);
+  }
+
+  async getQrRecognition(id: string) {
+    const x = this.qrRecognitions.find((r) => r.id === id);
+    return x ? publicRecognition(x) : null;
+  }
+
+  async moderateQr(input: QrModerationInput) {
+    if (!["approve", "reject", "spam"].includes(input.decision)) throw new PointsRuleError("Unknown decision: approve, reject or spam");
+    const admin = this.people.find((p) => p.id === input.adminPersonId);
+    if (!admin || !isCountedPerson(admin) || !(await this.isAdminPersonNow(admin))) throw new PointsRuleError("Only Kudos admins can moderate QR notes");
+    const note = input.note?.trim() || null;
+    if (note && charLength(note) > 500) throw new PointsRuleError("Keep the note to 500 characters");
+    const x = this.qrRecognitions.find((r) => r.id === input.recognitionId);
+    if (!x) throw new PointsRuleError("That note doesn't exist");
+    if (x.status !== "pending") return { acted: false, recognition: publicRecognition(x), kudos: null };
+    if (x.giverId === admin.id) throw new PointsRuleError("You can't moderate your own note. Another admin will");
+    let kudos: Kudos | null = null;
+    if (input.decision === "approve" && x.mode === "internal") {
+      const key = `qr:${x.requestKey}`;
+      const existing = this.slackRequestKeys.get(key);
+      kudos = existing
+        ? (this.kudos.find((k) => k.id === existing) ?? null)
+        : this.insertKudosNow({ giverId: x.giverId!, recipientIds: [...x.recipientIds].sort(), templateId: null, message: slackSafe(x.message), source: "qr", contextPermalink: null, slackRequestKey: key });
+    }
+    Object.assign(x, {
+      status: input.decision === "approve" ? "approved" : input.decision === "reject" ? "rejected" : "spam",
+      moderatedBy: (input.actor?.trim() || admin.email || admin.displayName).slice(0, 320),
+      moderatedByPersonId: admin.id,
+      moderatedAt: this.now(),
+      note,
+      kudosId: kudos?.id ?? null,
+    });
+    return { acted: true, recognition: publicRecognition(x), kudos: kudos ? { ...kudos, recipientIds: [...kudos.recipientIds] } : null };
+  }
+
+  /** kudos_is_admin_person(): an owner (allowlisted email) or a counted admin / super admin role. */
+  private async isAdminPersonNow(p: Person): Promise<boolean> {
+    if (p.email && isAdminEmail(p.email)) return true;
+    const role = this.giving.get(p.id)?.role;
+    return role === "admin" || role === "super_admin";
+  }
+
+  async setQrPost(id: string, channel: string, ts: string) {
+    const x = this.qrRecognitions.find((r) => r.id === id);
+    if (!x || x.status !== "approved" || x.mode !== "external" || x.slackMessageTs) return false;
+    x.slackChannelId = channel;
+    x.slackMessageTs = ts;
+    return true;
+  }
+
+  async saveQrAdminMessage(message: QrAdminMessage) {
+    if (this.qrAdminMessages.some((m) => m.recognitionId === message.recognitionId && m.channel === message.channel)) return;
+    this.qrAdminMessages.push({ ...message });
+  }
+
+  async listQrAdminMessages(recognitionId: string) {
+    return this.qrAdminMessages.filter((m) => m.recognitionId === recognitionId).map((m) => ({ ...m }));
+  }
+
+  async qrRecognitionsWithMessages(ids: readonly string[]) {
+    return new Set(this.qrAdminMessages.filter((m) => ids.includes(m.recognitionId)).map((m) => m.recognitionId));
+  }
+
+  async listVisitorRecognitions(query: { recipientId?: string; limit?: number } = {}): Promise<VisitorRecognition[]> {
+    const limit = Math.max(1, Math.min(query.limit ?? 20, 200));
+    return this.qrRecognitions
+      .filter((x) => x.status === "approved" && x.mode === "external" && (!query.recipientId || x.recipientIds.includes(query.recipientId)))
+      .sort((a, b) => b.moderatedAt!.getTime() - a.moderatedAt!.getTime() || b.id.localeCompare(a.id))
+      .slice(0, limit)
+      .map((x) => ({ id: x.id, submitterName: x.submitterName, submitterOrg: x.submitterOrg, message: x.message, recipientIds: [...x.recipientIds].sort(), sharedAt: x.moderatedAt!, createdAt: x.createdAt }));
+  }
+
+  async qrCounts(query: { from: Date; to: Date }) {
+    const inRange = (d: Date | null) => d !== null && d >= query.from && d < query.to;
+    return {
+      internal: this.kudos.filter((k) => k.source === "qr" && inRange(k.createdAt)).length,
+      external: this.qrRecognitions.filter((x) => x.mode === "external" && x.status === "approved" && inRange(x.moderatedAt)).length,
+      waiting: this.qrRecognitions.filter((x) => x.status === "pending").length,
+    };
+  }
+
+  async uploadBrandLogo(path: string, data: Blob, contentType: string) {
+    this.brandLogos.set(path, { data: Buffer.from(await data.arrayBuffer()), contentType });
+  }
+
+  async removeBrandLogo(path: string) {
+    this.brandLogos.delete(path);
+  }
+
+  async brandLogoUrl(path: string) {
+    const file = this.brandLogos.get(path);
+    return file ? `data:${file.contentType};base64,${file.data.toString("base64")}` : null;
+  }
+
+  async readBrandLogo(path: string) {
+    const file = this.brandLogos.get(path);
+    return file ? { data: new Uint8Array(file.data), contentType: file.contentType } : null;
+  }
+}
+
+/** A QR recognition without its private form key. */
+function publicRecognition(x: QrRecognition & { requestKey?: string }): QrRecognition {
+  const { requestKey: _key, ...rest } = clone(x);
+  return { ...rest, recipientIds: [...rest.recipientIds].sort() };
 }
 
 /** A direct gift without its private request key. */
