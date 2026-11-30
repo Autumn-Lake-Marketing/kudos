@@ -2,7 +2,7 @@ import Link from "next/link";
 import { QrDecisionForm } from "@/components/admin/QrDecisionForm";
 import { requireAdminPage } from "@/lib/auth/guards";
 import { appTimezone } from "@/lib/config";
-import { getUserStore } from "@/lib/data";
+import { getNotificationSlack, getUserStore } from "@/lib/data";
 import type { QrRecognitionStatus } from "@/lib/domain/types";
 import { formatDateTime } from "@/lib/format";
 import { REPOST_DAYS } from "@/lib/qr/cron";
@@ -38,6 +38,8 @@ export default async function QrInboxPage({ searchParams }: { searchParams?: Pro
     store.getSettings().then((s) => s.kudosChannelId),
   ]);
   const waitingCount = waiting ? waiting.length : notes.length;
+  // The daily run reposts only with Slack set up (the bot token), like the approve action's message.
+  const slackReady = getNotificationSlack() !== null;
   const labels = new Map(codes.map((c) => [c.id, c.label]));
   const byPerson = new Map(people.map((p) => [p.id, p]));
   const name = (id: string | null) => (id ? (byPerson.has(id) ? qrName(byPerson.get(id)!) : "Someone") : "Someone");
@@ -99,7 +101,7 @@ export default async function QrInboxPage({ searchParams }: { searchParams?: Pro
                     <span className="muted">
                       {" "}
                       · Not posted in Slack
-                      {channel && n.moderatedAt && n.moderatedAt.getTime() > now.getTime() - REPOST_DAYS * 86_400_000 ? " yet: the daily run tries again" : ""}
+                      {slackReady && channel && n.moderatedAt && n.moderatedAt.getTime() > now.getTime() - REPOST_DAYS * 86_400_000 ? " yet: the daily run tries again" : ""}
                     </span>
                   ) : null}
                 </p>

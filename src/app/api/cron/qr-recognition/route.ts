@@ -7,8 +7,9 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 /**
- * Vercel Cron, daily (see vercel.json): delete QR rate limit counters older than 2 days, and DM
- * the moderators about waiting QR notes nobody was told about. Only with the CRON_SECRET bearer
+ * Vercel Cron, daily (see vercel.json): delete QR rate limit counters older than 2 days, DM the
+ * moderators about waiting QR notes nobody was told about, and post approved visitor notes whose
+ * kudos channel post failed (at most 20 a run, oldest approval first, the card only). Only with the CRON_SECRET bearer
  * token. Once per local day (its own run marker, given back if the run fails). Errors are logged
  * with ids only.
  */

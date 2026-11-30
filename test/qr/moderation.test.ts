@@ -209,7 +209,7 @@ describe("when the channel post fails", () => {
     expect(channelPosts()).toHaveLength(1);
   });
 
-  it("a post whose save fails is deleted, so the daily run's repost is the only card", async () => {
+  it("a post whose save fails is deleted, the recipients still get their DM, and the daily run's repost is the only card", async () => {
     const code = await addCode();
     const note = await visitorNote(code);
     const save = vi.spyOn(ctx.env.store, "setQrPost").mockRejectedValueOnce(new Error("db down"));
@@ -218,10 +218,43 @@ describe("when the channel post fails", () => {
     save.mockRestore();
     expect(channelPosts()).toEqual([]);
     expect(ctx.env.slack.deletedMessages).toHaveLength(1);
+    expect(ctx.env.slack.posted.filter((p) => p.channel === "U0ALICE")).toHaveLength(1);
     const { runQrRecognition } = await import("@/lib/qr/cron");
     await runQrRecognition(ctx.env.deps, { now: new Date(Date.now() + 15 * 60_000), timeZone: "Asia/Hebron" });
     expect(channelPosts()).toHaveLength(1);
     expect((await ctx.env.store.getQrRecognition(note.id))!.slackMessageTs).toBe(channelPosts()[0]!.ts);
+  });
+
+  it("a save that went through but whose reply was lost keeps the post (and the DMs go)", async () => {
+    const code = await addCode();
+    const note = await visitorNote(code);
+    const real = ctx.env.store.setQrPost.bind(ctx.env.store);
+    const save = vi.spyOn(ctx.env.store, "setQrPost").mockImplementationOnce(async (id, channel, ts) => {
+      await real(id, channel, ts);
+      throw new Error("connection reset");
+    });
+    await moderateQrAction(null, form({ id: note.id, decision: "approve" }));
+    await runDeferred();
+    save.mockRestore();
+    expect(channelPosts()).toHaveLength(1);
+    expect(ctx.env.slack.deletedMessages).toEqual([]);
+    expect((await ctx.env.store.getQrRecognition(note.id))!.slackMessageTs).toBe(channelPosts()[0]!.ts);
+    expect(ctx.env.slack.posted.filter((p) => p.channel === "U0ALICE")).toHaveLength(1);
+  });
+
+  it("when it can't tell whether the save went through, the post stays", async () => {
+    const code = await addCode();
+    const note = await visitorNote(code);
+    await ctx.env.store.moderateQr({ recognitionId: note.id, adminPersonId: pid("U0CARA"), decision: "approve", note: null, actor: "cara", timeZone: "Asia/Hebron" });
+    const approved = (await ctx.env.store.getQrRecognition(note.id))!;
+    const save = vi.spyOn(ctx.env.store, "setQrPost").mockRejectedValueOnce(new Error("timeout"));
+    const read = vi.spyOn(ctx.env.store, "getQrRecognition").mockRejectedValueOnce(new Error("db down"));
+    const errors = await shareVisitorNote(ctx.env.deps, approved);
+    save.mockRestore();
+    read.mockRestore();
+    expect(channelPosts()).toHaveLength(1);
+    expect(ctx.env.slack.deletedMessages).toEqual([]);
+    expect(errors.some((e) => e.includes("kept; whether it was saved is unknown"))).toBe(true);
   });
 
   it("approval is refused when someone on the note has left the team", async () => {

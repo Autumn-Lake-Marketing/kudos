@@ -124,21 +124,27 @@ export async function shareVisitorNote(deps: QrDeps, r: QrRecognition, options: 
   if (settings.kudosChannelId) {
     try {
       const posted = await deps.slack.postMessage({ channel: settings.kudosChannelId, ...visitorCard(r, recipients) });
-      let saved: boolean;
+      let saved: "yes" | "no" | "other" | "unknown";
       try {
-        saved = await deps.store.setQrPost(r.id, posted.channel, posted.ts);
+        saved = (await deps.store.setQrPost(r.id, posted.channel, posted.ts)) ? "yes" : "other";
       } catch (error) {
-        // Not remembered, so the daily run would post it again: this one goes (or is logged for a hand clean-up).
+        // The save may have gone through with its reply lost: look before cleaning up.
         errors.push(`save post: ${errorText(error)}`);
-        await deps.slack.deleteMessage({ channel: posted.channel, ts: posted.ts }).catch((e: unknown) => errors.push(`delete unsaved post ${posted.channel} ${posted.ts}: ${errorText(e)}`));
-        return errors;
+        const now = await deps.store.getQrRecognition(r.id).catch(() => undefined);
+        saved = now === undefined ? "unknown" : now?.slackMessageTs === posted.ts ? "yes" : now?.slackMessageTs ? "other" : "no";
       }
-      if (saved) {
-        permalink = await deps.slack.getPermalink(posted.channel, posted.ts).catch(() => null);
-      } else {
-        // Another post was saved first: ours is a duplicate, so it goes.
+      if (saved === "other") {
+        // Another post was saved first: ours is a duplicate, so it goes (that caller sends the DMs).
         await deps.slack.deleteMessage({ channel: posted.channel, ts: posted.ts }).catch((error: unknown) => errors.push(`delete duplicate: ${errorText(error)}`));
         return errors;
+      }
+      if (saved === "no") {
+        // Not remembered, so the daily run would post it again: this one goes. The DMs still go below.
+        await deps.slack.deleteMessage({ channel: posted.channel, ts: posted.ts }).catch((e: unknown) => errors.push(`delete unsaved post ${posted.channel} ${posted.ts}: ${errorText(e)}`));
+      } else {
+        // Saved, or we can't tell (then it stays: a possible second card beats losing the only one).
+        if (saved === "unknown") errors.push(`post ${posted.channel} ${posted.ts} kept; whether it was saved is unknown`);
+        permalink = await deps.slack.getPermalink(posted.channel, posted.ts).catch(() => null);
       }
     } catch (error) {
       errors.push(`card: ${errorText(error)}`);
