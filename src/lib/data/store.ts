@@ -651,6 +651,9 @@ export interface QrRecognitionQuery {
   /** Sent before (the daily run's untold ones). */
   createdBefore?: Date;
   createdAfter?: Date;
+  /** Decided in [moderatedAfter, moderatedBefore] (the daily run's reposts of approved notes). */
+  moderatedAfter?: Date;
+  moderatedBefore?: Date;
   /** Newest first, at most this many (oldest first with `oldestFirst`). */
   limit?: number;
   oldestFirst?: boolean;

@@ -3041,6 +3041,8 @@ export class SupabaseStore implements KudosStore {
       if (query.statuses) q = q.in("status", query.statuses);
       if (query.createdBefore) q = q.lt("created_at", query.createdBefore.toISOString());
       if (query.createdAfter) q = q.gte("created_at", query.createdAfter.toISOString());
+      if (query.moderatedAfter) q = q.gte("moderated_at", query.moderatedAfter.toISOString());
+      if (query.moderatedBefore) q = q.lte("moderated_at", query.moderatedBefore.toISOString());
       return q;
     };
     const rows =
@@ -3098,10 +3100,11 @@ export class SupabaseStore implements KudosStore {
     if (ids.length === 0) return new Set<string>();
     const out = new Set<string>();
     for (let i = 0; i < ids.length; i += 100) {
-      const rows = check(
-        await this.db.from("kudos_qr_admin_messages").select("recognition_id").in("recognition_id", ids.slice(i, i + 100)).limit(1000),
-        "list QR moderator messages",
-      ) as { recognition_id: string }[];
+      // Every page (one note has a row per moderator, so 100 notes can be well over 1,000 rows).
+      const batch = ids.slice(i, i + 100);
+      const rows = await allRows<{ recognition_id: string }>("list QR moderator messages", () =>
+        this.db.from("kudos_qr_admin_messages").select("recognition_id").in("recognition_id", batch).order("id"),
+      );
       for (const r of rows) out.add(r.recognition_id);
     }
     return out;

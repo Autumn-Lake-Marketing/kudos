@@ -85,7 +85,7 @@ export function qrModeratorMessage(r: QrRecognition, ctx: QrModeratorContext): {
           style: "danger",
           confirm: {
             title: plainText("Mark as spam?", 100),
-            text: plainText("Nothing is posted, and notes from the same device on this code are refused for 24 hours.", 300),
+            text: plainText("Nothing is posted, and notes from the same sender on this code are refused for 24 hours.", 300),
             confirm: plainText("Mark spam", 30),
             deny: plainText("Cancel", 30),
             style: "danger",

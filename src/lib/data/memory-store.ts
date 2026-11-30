@@ -2609,7 +2609,9 @@ export class MemoryStore implements KudosStore {
         (!query.ids || query.ids.includes(x.id)) &&
         (!query.statuses || query.statuses.includes(x.status)) &&
         (!query.createdBefore || x.createdAt < query.createdBefore) &&
-        (!query.createdAfter || x.createdAt >= query.createdAfter),
+        (!query.createdAfter || x.createdAt >= query.createdAfter) &&
+        (!query.moderatedAfter || (x.moderatedAt !== null && x.moderatedAt >= query.moderatedAfter)) &&
+        (!query.moderatedBefore || (x.moderatedAt !== null && x.moderatedAt <= query.moderatedBefore)),
     );
     rows = rows.sort((a, b) => (query.oldestFirst ? a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id) : b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id)));
     if (query.limit !== undefined) rows = rows.slice(0, query.limit);

@@ -13,7 +13,7 @@ export const QR_TEXT = {
   inactiveHint: "It may have been switched off or replaced. Ask whoever put it up for the current one.",
   thanksVisitor: "Thanks! Your note will be shared after a quick review.",
   thanksReview: "Thanks! It will be shared after a quick review.",
-  sent: "Sent! It's posted in the kudos channel, and they'll get a DM.",
+  sent: "Sent! It's on its way to the kudos channel, and they'll get a DM.",
   tryLater: "Sorry, we couldn't send that right now. Please try again later.",
   tooFast: "That was quick! Wait a few seconds, then send it again.",
   expired: "This form expired. Reload the page and try again.",

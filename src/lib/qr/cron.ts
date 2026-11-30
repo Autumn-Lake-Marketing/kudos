@@ -17,6 +17,8 @@ export const UNTOLD_NOTE_MINUTES = 10;
 export const UNTOLD_PER_RUN = 50;
 /** An approved visitor note with no channel post is posted by the daily run for this long after its approval. */
 export const REPOST_DAYS = 7;
+/** At most this many reposts in one run, oldest approval first (the rest the next day, still inside the week). */
+export const REPOSTS_PER_RUN = 20;
 
 export interface QrRunResult {
   status: "ran" | "skipped";
@@ -52,9 +54,13 @@ export async function runQrRecognition(deps: { store: KudosStore; slack: SlackCl
         result.errors.push(...sent.errors.map((e) => `note ${r.id}: ${e}`));
       }
       if (settings.kudosChannelId) {
+        // By when it was approved (a note may have waited long before that), oldest first, capped.
         const since = new Date(options.now.getTime() - REPOST_DAYS * 86_400_000);
-        const approved = await deps.store.listQrRecognitions({ statuses: ["approved"], createdAfter: new Date(since.getTime() - 60 * 86_400_000) });
-        const unposted = approved.filter((r) => r.mode === "external" && !r.slackMessageTs && r.moderatedAt && r.moderatedAt >= since && r.moderatedAt <= settled);
+        const approved = await deps.store.listQrRecognitions({ statuses: ["approved"], moderatedAfter: since, moderatedBefore: settled });
+        const unposted = approved
+          .filter((r) => r.mode === "external" && !r.slackMessageTs)
+          .sort((a, b) => a.moderatedAt!.getTime() - b.moderatedAt!.getTime())
+          .slice(0, REPOSTS_PER_RUN);
         for (const r of unposted) {
           const errors = await shareVisitorNote({ store: deps.store, slack }, r, { dms: false });
           if ((await deps.store.getQrRecognition(r.id))?.slackMessageTs) {

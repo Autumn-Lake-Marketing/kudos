@@ -69,6 +69,12 @@ export function clientKey(ip: string): string {
   const v = ip.trim().toLowerCase();
   const mapped = /^(?:::ffff:|0{1,4}(?::0{1,4}){4}:ffff:)(\d{1,3}(?:\.\d{1,3}){3})$/.exec(v);
   if (mapped) return mapped[1]!;
+  // The same written in hex (::ffff:102:304 is 1.2.3.4).
+  const mappedHex = /^(?:::ffff:|0{1,4}(?::0{1,4}){4}:ffff:)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(v);
+  if (mappedHex) {
+    const [hi, lo] = [parseInt(mappedHex[1]!, 16), parseInt(mappedHex[2]!, 16)];
+    return [hi >> 8, hi & 255, lo >> 8, lo & 255].join(".");
+  }
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(v)) return v;
   if (!v.includes(":") || v.split("::").length > 2) return "unknown";
   // An embedded IPv4 tail (e.g. 64:ff9b::1.2.3.4) takes two groups; only the first four are kept.

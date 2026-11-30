@@ -70,6 +70,21 @@ describe("the daily QR run", () => {
     expect((await runQrRecognition(env.deps, { now: tomorrow, timeZone: TZ })).status).toBe("ran");
   });
 
+  it("reposts at most 20 approved notes a run, oldest approval first; the rest the next run", async () => {
+    const tamar = people.get("U0CARA")!;
+    const notes = [];
+    for (let i = 0; i < 22; i++) notes.push(await waitingNote(60));
+    for (const [i, r] of notes.entries()) {
+      await env.store.moderateQr({ recognitionId: r.id, adminPersonId: tamar.id, decision: "approve", note: null, actor: "cara", timeZone: TZ });
+      r.moderatedAt = new Date(NOW.getTime() - (60 - i) * 60_000);
+    }
+    const first = await runQrRecognition(env.deps, { now: NOW, timeZone: TZ });
+    expect(first.reposted).toBe(20);
+    expect(notes.slice(0, 20).every((r) => r.slackMessageTs)).toBe(true);
+    expect(notes.slice(20).some((r) => r.slackMessageTs)).toBe(false);
+    expect((await runQrRecognition(env.deps, { now: NOW, timeZone: TZ, force: true })).reposted).toBe(2);
+  });
+
   it("without Slack it only prunes", async () => {
     await waitingNote(30);
     const result = await runQrRecognition({ store: env.store, slack: null }, { now: NOW, timeZone: TZ });

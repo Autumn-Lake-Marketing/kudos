@@ -124,7 +124,16 @@ export async function shareVisitorNote(deps: QrDeps, r: QrRecognition, options: 
   if (settings.kudosChannelId) {
     try {
       const posted = await deps.slack.postMessage({ channel: settings.kudosChannelId, ...visitorCard(r, recipients) });
-      if (await deps.store.setQrPost(r.id, posted.channel, posted.ts)) {
+      let saved: boolean;
+      try {
+        saved = await deps.store.setQrPost(r.id, posted.channel, posted.ts);
+      } catch (error) {
+        // Not remembered, so the daily run would post it again: this one goes (or is logged for a hand clean-up).
+        errors.push(`save post: ${errorText(error)}`);
+        await deps.slack.deleteMessage({ channel: posted.channel, ts: posted.ts }).catch((e: unknown) => errors.push(`delete unsaved post ${posted.channel} ${posted.ts}: ${errorText(e)}`));
+        return errors;
+      }
+      if (saved) {
         permalink = await deps.slack.getPermalink(posted.channel, posted.ts).catch(() => null);
       } else {
         // Another post was saved first: ours is a duplicate, so it goes.

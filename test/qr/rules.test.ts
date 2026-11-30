@@ -140,6 +140,8 @@ describe("form token and client hash", () => {
   it("a client is an IPv4 address, an IPv6 /64 (one subscriber's whole range), or a signed-in teammate", () => {
     expect(clientKey("203.0.113.5")).toBe("203.0.113.5");
     expect(clientKey("::ffff:203.0.113.5")).toBe("203.0.113.5");
+    expect(clientKey("::ffff:cb00:7105")).toBe("203.0.113.5");
+    expect(clientKey("0:0:0:0:0:ffff:102:304")).toBe("1.2.3.4");
     expect(clientKey("2001:db8:abcd:12:1:2:3:4")).toBe("2001:db8:abcd:12::/64");
     expect(clientKey("2001:DB8:ABCD:0012::99")).toBe("2001:db8:abcd:12::/64");
     expect(clientKey("garbage")).toBe("unknown");

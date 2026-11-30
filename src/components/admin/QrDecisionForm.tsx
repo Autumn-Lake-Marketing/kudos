@@ -16,7 +16,7 @@ export function QrDecisionForm({ action, id, external }: { action: (prev: Action
     if (running.current) return;
     const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
     const decision = submitter?.value ?? "";
-    if (decision === "spam" && !window.confirm("Mark this as spam? Nothing is posted, and that device can't send notes on this code for 24 hours.")) return;
+    if (decision === "spam" && !window.confirm("Mark this as spam? Nothing is posted, and that sender can't send notes on this code for 24 hours.")) return;
     if (decision === "reject" && !window.confirm("Reject this note? Nothing is posted.")) return;
     const data = new FormData(event.currentTarget);
     data.set("decision", decision);

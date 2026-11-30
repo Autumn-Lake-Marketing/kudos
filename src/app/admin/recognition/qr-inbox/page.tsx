@@ -5,6 +5,7 @@ import { appTimezone } from "@/lib/config";
 import { getUserStore } from "@/lib/data";
 import type { QrRecognitionStatus } from "@/lib/domain/types";
 import { formatDateTime } from "@/lib/format";
+import { REPOST_DAYS } from "@/lib/qr/cron";
 import { qrName } from "@/lib/qr/scope";
 import { moderateQrAction } from "./actions";
 
@@ -28,11 +29,13 @@ export default async function QrInboxPage({ searchParams }: { searchParams?: Pro
   const filter: Filter = (FILTERS as readonly string[]).includes(params.status ?? "") ? (params.status as Filter) : "pending";
   const store = await getUserStore();
   const timeZone = appTimezone();
-  const [notes, waiting, codes, people] = await Promise.all([
+  const now = new Date();
+  const [notes, waiting, codes, people, channel] = await Promise.all([
     store.listQrRecognitions(filter === "pending" ? { statuses: ["pending"], oldestFirst: true, limit: SHOWN } : { statuses: [filter], limit: SHOWN }),
     filter === "pending" ? Promise.resolve(null) : store.listQrRecognitions({ statuses: ["pending"] }),
     store.listQrCodes(),
     store.listPeople(),
+    store.getSettings().then((s) => s.kudosChannelId),
   ]);
   const waitingCount = waiting ? waiting.length : notes.length;
   const labels = new Map(codes.map((c) => [c.id, c.label]));
@@ -93,7 +96,11 @@ export default async function QrInboxPage({ searchParams }: { searchParams?: Pro
                   {n.moderatedAt ? ` · ${formatDateTime(n.moderatedAt, timeZone)}` : ""}
                   {n.note ? <span className="muted"> · {n.note}</span> : null}
                   {n.status === "approved" && n.mode === "external" && !n.slackMessageTs ? (
-                    <span className="muted"> · Not posted in Slack yet: the daily run tries again for a week.</span>
+                    <span className="muted">
+                      {" "}
+                      · Not posted in Slack
+                      {channel && n.moderatedAt && n.moderatedAt.getTime() > now.getTime() - REPOST_DAYS * 86_400_000 ? " yet: the daily run tries again" : ""}
+                    </span>
                   ) : null}
                 </p>
               )}

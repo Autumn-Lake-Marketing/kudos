@@ -154,7 +154,7 @@ describe("the QR inbox", () => {
     if (sent.kind !== "recognition") throw new Error("expected a note");
     expect(await moderateQrAction(null, form({ id: sent.recognition.id, decision: "approve" }))).toEqual({ ok: false, message: "You can't moderate your own note. Another admin will." });
     ctx.user = as(ADMIN_EMAILS[0]!);
-    expect(await moderateQrAction(null, form({ id: sent.recognition.id, decision: "approve" }))).toEqual({ ok: true, message: "Approved. It's sent as a kudos from them and posted in the kudos channel." });
+    expect(await moderateQrAction(null, form({ id: sent.recognition.id, decision: "approve" }))).toEqual({ ok: true, message: "Approved. It's sent as a kudos from them and is being posted in the kudos channel." });
     await runDeferred();
     const kudos = ctx.env.store.kudos.filter((k) => k.source === "qr");
     expect(kudos).toHaveLength(1);
@@ -194,6 +194,34 @@ describe("when the channel post fails", () => {
     expect(JSON.stringify(ctx.env.slack.updatedMessages.at(-1)!.blocks)).toContain("Shared in the kudos channel");
     expect((await runQrRecognition(ctx.env.deps, { now: later, timeZone: "Asia/Hebron", force: true })).reposted).toBe(0);
     expect(channelPosts()).toHaveLength(1);
+  });
+
+  it("a note sent long ago and approved today is still reposted (by its approval time)", async () => {
+    const code = await addCode();
+    const note = await visitorNote(code);
+    ctx.env.store.qrRecognitions.find((r) => r.id === note.id)!.createdAt = new Date(Date.now() - 120 * 86_400_000);
+    const spy = vi.spyOn(ctx.env.slack, "postMessage").mockRejectedValue(new Error("slack down"));
+    await moderateQrAction(null, form({ id: note.id, decision: "approve" }));
+    await runDeferred();
+    spy.mockRestore();
+    const { runQrRecognition } = await import("@/lib/qr/cron");
+    expect((await runQrRecognition(ctx.env.deps, { now: new Date(Date.now() + 15 * 60_000), timeZone: "Asia/Hebron" })).reposted).toBe(1);
+    expect(channelPosts()).toHaveLength(1);
+  });
+
+  it("a post whose save fails is deleted, so the daily run's repost is the only card", async () => {
+    const code = await addCode();
+    const note = await visitorNote(code);
+    const save = vi.spyOn(ctx.env.store, "setQrPost").mockRejectedValueOnce(new Error("db down"));
+    await moderateQrAction(null, form({ id: note.id, decision: "approve" }));
+    await runDeferred();
+    save.mockRestore();
+    expect(channelPosts()).toEqual([]);
+    expect(ctx.env.slack.deletedMessages).toHaveLength(1);
+    const { runQrRecognition } = await import("@/lib/qr/cron");
+    await runQrRecognition(ctx.env.deps, { now: new Date(Date.now() + 15 * 60_000), timeZone: "Asia/Hebron" });
+    expect(channelPosts()).toHaveLength(1);
+    expect((await ctx.env.store.getQrRecognition(note.id))!.slackMessageTs).toBe(channelPosts()[0]!.ts);
   });
 
   it("approval is refused when someone on the note has left the team", async () => {

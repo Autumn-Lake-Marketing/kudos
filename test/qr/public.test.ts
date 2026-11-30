@@ -217,6 +217,16 @@ describe("the picker", () => {
     expect((await pick(code, { q: "ma" }, browser("2001:db8:abcd:13::1"))).status).toBe(200);
   });
 
+  it("past the daily search cap the answer says to come back tomorrow", async () => {
+    const code = await addCode();
+    const { clientHash } = await import("@/lib/qr/form-token");
+    const hash = clientHash("203.0.113.5", qrHashKey()!);
+    for (let i = 0; i < QR_LIMITS.lookupsPerClientPerDay.limit; i++) ctx.store.qrRateEvents.push({ bucket: `client-day:${code.id}:${hash}`, kind: "lookup", at: new Date() });
+    const res = await pick(code, { q: "ma" });
+    expect(res.status).toBe(429);
+    expect((await res.json()).error).toBe("That's a lot of searches for one day. Please try again tomorrow.");
+  });
+
   it("internal codes: signed-in teammates only, never themselves, with avatars", async () => {
     const code = await addCode({ mode: "internal", moderated: false });
     expect((await pick(code, { q: "no" })).status).toBe(401);
@@ -401,7 +411,7 @@ describe("the teammate form (internal codes)", () => {
     const code = await addCode({ mode: "internal", moderated: false });
     ctx.user = as(NOA);
     const ledger = ctx.store.ledger.length;
-    expect(await submit(code, teammateForm(code, { name: "Forged", giverId: person(OMAR).id }))).toEqual({ ok: true, message: "Sent! It's posted in the kudos channel, and they'll get a DM." });
+    expect(await submit(code, teammateForm(code, { name: "Forged", giverId: person(OMAR).id }))).toEqual({ ok: true, message: "Sent! It's on its way to the kudos channel, and they'll get a DM." });
     const [kudos] = ctx.store.kudos.filter((k) => k.source === "qr");
     expect(kudos).toMatchObject({ giverId: person(NOA).id, recipientIds: [person(MAYA).id], source: "qr", message: "Thanks for &lt;!​here&gt; covering my shift" });
     expect(ctx.store.ledger.length).toBe(ledger);

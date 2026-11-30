@@ -44,7 +44,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
   const query = pickerQuery(body?.q ?? null);
   if (!query) return json({ error: "Type at least 2 letters" }, 400);
   const client = excludeId ? personClientHash(excludeId, key) : clientHash(clientIp(request.headers), key);
-  if (await store.takeQrRate("lookup", clientRules("lookup", code.id, client))) return json({ error: "Too many searches. Please wait a few minutes." }, 429);
+  const over = await store.takeQrRate("lookup", clientRules("lookup", code.id, client));
+  if (over) return json({ error: over.startsWith("client-day:") ? "That's a lot of searches for one day. Please try again tomorrow." : "Too many searches. Please wait a few minutes." }, 429);
   if (await store.takeQrRate("lookup", codeRules("lookup", code.id))) return json({ error: "Search is busy right now. Please try again later." }, 429);
   const [people, groups] = await Promise.all([store.listPeople(), code.scope === "groups" ? store.listGroups() : Promise.resolve([])]);
   return json({ people: searchPeople(people, { code, groups, query, excludeId }) });
