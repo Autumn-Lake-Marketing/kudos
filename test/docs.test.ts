@@ -50,13 +50,14 @@ describe(".env.example", () => {
 describe("vercel.json crons", () => {
   const crons = (JSON.parse(read("vercel.json")) as { crons: { path: string; schedule: string }[] }).crons;
 
-  it("schedules the weekly recap, daily celebrations, the daily gift card catalog sync, surveys and challenges", () => {
+  it("schedules the weekly recap, daily celebrations, the daily gift card catalog sync, surveys, challenges and the QR run", () => {
     expect(crons).toEqual([
       { path: "/api/cron/weekly-recap", schedule: "0 6 * * 0" },
       { path: "/api/cron/celebrations", schedule: "0 5 * * *" },
       { path: "/api/cron/tremendous-catalog", schedule: "0 4 * * *" },
       { path: "/api/cron/surveys", schedule: "0 6 * * *" },
       { path: "/api/cron/challenges", schedule: "30 5 * * *" },
+      { path: "/api/cron/qr-recognition", schedule: "45 5 * * *" },
     ]);
   });
 
