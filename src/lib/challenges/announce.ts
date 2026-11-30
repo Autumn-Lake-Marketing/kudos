@@ -34,7 +34,11 @@ export async function announceChallenge(deps: AnnounceDeps, challengeId: string)
   if (!settings.kudosChannelId) return { posted: false, error: "no kudos channel set" };
   try {
     const posted = await deps.slack.postMessage({ channel: settings.kudosChannelId, ...message });
-    if (!(await deps.store.setChallengeMessage(challenge.id, posted.channel, posted.ts))) return { posted: false, error: "another post was saved first" };
+    if (!(await deps.store.setChallengeMessage(challenge.id, posted.channel, posted.ts))) {
+      // Another run's post was saved first: this one would be a second, untracked copy.
+      await deps.slack.deleteMessage({ channel: posted.channel, ts: posted.ts });
+      return { posted: false, error: null };
+    }
     const now = await deps.store.getChallenge(challenge.id);
     if (now && now.status !== "live") {
       const redrawn = await refreshChallengeAnnouncement(deps, challenge.id);

@@ -71,13 +71,20 @@ export async function submitClaimAction(_prev: ActionResult, formData: FormData)
     console.error("claim failed", challengeId, error instanceof Error ? error.name : typeof error);
     return { ok: false, message: "Sorry, we couldn't confirm your claim. Check Your claims before sending it again." };
   }
+  const slack = getNotificationSlack();
+  const claim = done.claim;
   if (!done.submitted) {
     if (path) await writer.removeEvidence(path).catch(() => undefined);
+    // The first send's reply was lost before the reviewers were told: tell them now.
+    if (slack && claim.status === "submitted" && (await writer.listClaimAdminMessages(claim.id)).length === 0) {
+      after(async () => {
+        const result = await notifyReviewers({ store: writer, slack }, claim);
+        if (result.errors.length > 0) console.error("claim notice errors", claim.id, result.errors);
+      });
+    }
     return { ok: true, message: "That claim was already sent, so nothing changed." };
   }
-  const slack = getNotificationSlack();
   if (slack) {
-    const claim = done.claim;
     after(async () => {
       const result = await notifyReviewers({ store: writer, slack }, claim);
       if (result.errors.length > 0) console.error("claim notice errors", claim.id, result.errors);

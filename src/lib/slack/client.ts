@@ -40,6 +40,8 @@ export interface SlackClient {
   postMessage(message: SlackMessage): Promise<{ channel: string; ts: string }>;
   /** Replace a message the app posted (chat.update; needs only chat:write). */
   updateMessage(message: SlackMessage & { ts: string }): Promise<void>;
+  /** Delete a message the app posted (chat.delete; the bot's own messages need only chat:write). */
+  deleteMessage(message: { channel: string; ts: string }): Promise<void>;
   /** Opens a modal (views.open); resolves to its view id (null if Slack didn't say), for views.update later. */
   openView(triggerId: string, view: Block): Promise<string | null>;
   /**
@@ -137,6 +139,10 @@ export class WebSlackClient implements SlackClient {
 
   async updateMessage({ ts, ...message }: SlackMessage & { ts: string }) {
     await this.call("chat.update", { ...guardMessage(message, "chat.update"), ts });
+  }
+
+  async deleteMessage(message: { channel: string; ts: string }) {
+    await this.call("chat.delete", { channel: message.channel, ts: message.ts });
   }
 
   async openView(triggerId: string, view: Block) {

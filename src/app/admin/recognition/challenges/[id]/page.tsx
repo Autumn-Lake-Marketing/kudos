@@ -46,7 +46,7 @@ export default async function ChallengePage({ params, searchParams }: { params: 
       {challenge.description ? <p className="pre-wrap">{challenge.description}</p> : null}
       <ul className="facts">
         <li>{challengeDatesText(challenge, timeZone)}</li>
-        <li>For {challenge.audience === "everyone" ? "everyone" : groupNames(groups, challenge.groupIds) || "no groups yet"}</li>
+        <li>For {challenge.audience === "everyone" ? "everyone" : groupNames(groups, challenge.groupIds) || (challenge.status === "archived" ? "groups since deleted" : "no groups yet")}</li>
         {points ? <li>{points}</li> : null}
         <li>
           {EVIDENCE_LABELS[challenge.evidence]}
@@ -73,7 +73,7 @@ export default async function ChallengePage({ params, searchParams }: { params: 
           </>
         ) : null}
         {challenge.status === "ended" ? <p className="muted small">Ended {challenge.endedAt ? formatDate(challenge.endedAt, timeZone) : ""}. Waiting claims can still be reviewed.</p> : null}
-        {challenge.status !== "archived" ? statusForm("archived", "Archive", `Archive “${challenge.title}”? It stops taking claims and is hidden from members.`) : <p className="muted small">Archived.</p>}
+        {challenge.status !== "archived" ? statusForm("archived", "Archive", `Archive “${challenge.title}”? It stops taking claims and leaves the members' Challenges page; people who claimed it still see it with their claims.`) : <p className="muted small">Archived.</p>}
       </section>
 
       <section className="card">

@@ -120,12 +120,23 @@ describe("members", () => {
       await submit(input);
       throw new Error("fetch failed");
     });
-    expect(await submitClaimAction(null, form({ requestKey: randomUUID(), challengeId: id, evidenceFile: new File([PNG], "cert.png") }))).toEqual({
+    const key = randomUUID();
+    expect(await submitClaimAction(null, form({ requestKey: key, challengeId: id, evidenceFile: new File([PNG], "cert.png") }))).toEqual({
       ok: false,
       message: "Sorry, we couldn't confirm your claim. Check Your claims before sending it again.",
     });
     const [claim] = await ctx.store.listChallengeClaims();
     expect(ctx.store.evidence.has(claim!.evidencePath!)).toBe(true);
+    expect(ctx.deferred).toHaveLength(0);
+    // Sent again with the same form: nothing new is saved, the new copy of the file isn't kept, and
+    // the reviewers (never told) get their DM now; a third send tells nobody again.
+    expect(await submitClaimAction(null, form({ requestKey: key, challengeId: id, evidenceFile: new File([PNG], "cert.png") }))).toEqual({ ok: true, message: "That claim was already sent, so nothing changed." });
+    expect(ctx.store.evidence.size).toBe(1);
+    await runAfter();
+    expect(ctx.slack.posted.map((p) => p.channel)).toEqual([person(DANIEL).slackUserId]);
+    await submitClaimAction(null, form({ requestKey: key, challengeId: id, evidenceUrl: "https://example.com/x" }));
+    await runAfter();
+    expect(ctx.slack.posted).toHaveLength(1);
     await ctx.store.setChallengeStatus(id, "archived");
     expect(await html(ChallengesPage())).toContain("Your claims (1)");
     const page = await html(ChallengePage({ params: Promise.resolve({ id }) }));

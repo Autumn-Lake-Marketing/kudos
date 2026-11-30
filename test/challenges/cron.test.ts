@@ -89,6 +89,20 @@ describe("runChallenges()", () => {
     expect((await store.getChallenge(id))!.slackMessageTs).toBe(first);
   });
 
+  it("a post that loses to one saved first is deleted (no second copy with a live button)", async () => {
+    const id = await live({ title: "Twice" });
+    const post = slack.postMessage.bind(slack);
+    vi.spyOn(slack, "postMessage").mockImplementationOnce(async (message) => {
+      const posted = await post(message);
+      await store.setChallengeMessage(id, "C0KUDOS", "1700000000.888888");
+      return posted;
+    });
+    expect(await announceChallenge({ store, slack }, id)).toEqual({ posted: false, error: null });
+    expect(slack.deletedMessages).toHaveLength(1);
+    expect(slack.posted).toEqual([]);
+    expect((await store.getChallenge(id))!.slackMessageTs).toBe("1700000000.888888");
+  });
+
   it("once per local day; a failed run gives the day back; force runs anyway", async () => {
     expect((await runChallenges({ store, slack }, { now, timeZone: TZ })).status).toBe("ran");
     expect(await runChallenges({ store, slack }, { now, timeZone: TZ })).toMatchObject({ status: "skipped" });

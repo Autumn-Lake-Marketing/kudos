@@ -60,7 +60,7 @@ export default async function ChallengesPage() {
                     <span className="muted small"> · {EVIDENCE_LABELS[c.evidence]}</span>
                   </td>
                   <td>{challengeDatesText(c, timeZone)}</td>
-                  <td>{c.audience === "everyone" ? "Everyone" : groupNames(groups, c.groupIds) || "No groups yet"}</td>
+                  <td>{c.audience === "everyone" ? "Everyone" : groupNames(groups, c.groupIds) || (c.status === "archived" ? "Groups since deleted" : "No groups yet")}</td>
                   {config.pointsEnabled ? <td>{challengePointsLine(c.points, true)?.replace(" when approved", "") ?? "None"}</td> : null}
                   <td>
                     {count(c.id, "approved")} approved

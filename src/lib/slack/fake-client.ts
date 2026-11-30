@@ -19,6 +19,8 @@ export class FakeSlackClient implements SlackClient {
   readonly responses: { responseUrl: string; message: RespondMessage }[] = [];
   /** chat.update calls, in order. */
   readonly updatedMessages: (SlackMessage & { ts: string })[] = [];
+  /** chat.delete calls, in order. */
+  readonly deletedMessages: { channel: string; ts: string }[] = [];
   /** Channels whose chat.update should fail. */
   failUpdatesTo = new Set<string>();
   /** Channels/users whose chat.postMessage should fail, to test partial failures. */
@@ -48,6 +50,12 @@ export class FakeSlackClient implements SlackClient {
     this.updatedMessages.push({ ...message });
     const posted = this.posted.find((p) => p.channel === message.channel && p.ts === message.ts);
     if (posted) Object.assign(posted, { text: message.text, blocks: message.blocks });
+  }
+
+  async deleteMessage(message: { channel: string; ts: string }) {
+    this.deletedMessages.push({ ...message });
+    const i = this.posted.findIndex((p) => p.channel === message.channel && p.ts === message.ts);
+    if (i >= 0) this.posted.splice(i, 1);
   }
 
   async openView(triggerId: string, view: Block) {

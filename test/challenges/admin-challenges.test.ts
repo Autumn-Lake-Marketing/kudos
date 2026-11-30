@@ -141,6 +141,8 @@ describe("going live, ending and archiving", () => {
     expect(ended.ts).toBe(post.ts);
     expect(JSON.stringify(ended.blocks)).not.toContain(CHALLENGE_CLAIM_ACTION_ID);
     expect(JSON.stringify(ended.blocks)).toContain("This challenge has ended");
+    // Its groups may change or be deleted later, so an ended post says nothing about who it was for.
+    expect(JSON.stringify(ended.blocks)).not.toContain("For everyone");
     expect(await setChallengeStatusAction(null, form({ id, status: "live" }))).toEqual({ ok: false, message: "A challenge that's ended can't become live." });
   });
 

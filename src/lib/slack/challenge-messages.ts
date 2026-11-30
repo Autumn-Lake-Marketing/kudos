@@ -23,10 +23,15 @@ export interface AnnouncementInput {
   timeZone: string;
 }
 
-/** The challenge's details, one per line (dates, who it's for, points, evidence). */
+/**
+ * The challenge's details, one per line (dates, who it's for, points, evidence). Once it has ended
+ * or is archived there's no "For" line: its groups may have changed or been deleted since.
+ */
 export function challengeFacts(input: AnnouncementInput): string[] {
   const c = input.challenge;
-  const lines = [`:calendar: ${challengeDatesText(c, input.timeZone)}`, `:busts_in_silhouette: For ${c.audience === "everyone" ? "everyone" : escapeMrkdwn(input.groupNames.join(", ") || "some groups")}`];
+  const over = c.status === "ended" || c.status === "archived";
+  const lines = [`:calendar: ${challengeDatesText(c, input.timeZone)}`];
+  if (!over) lines.push(`:busts_in_silhouette: For ${c.audience === "everyone" ? "everyone" : escapeMrkdwn(input.groupNames.join(", ") || "some groups")}`);
   const points = challengePointsLine(c.points, input.pointsEnabled);
   if (points) lines.push(`:gem: ${points}`);
   if (c.evidence !== "none") lines.push(`:paperclip: ${EVIDENCE_LABELS[c.evidence]}${c.evidencePrompt ? `: ${escapeMrkdwn(c.evidencePrompt)}` : ""}`);
