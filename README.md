@@ -217,7 +217,8 @@ redeploy.
 | `/kudos-balance` | Points left to give (this month, or your reset period), your balance to spend, and a shop link |
 | `/kudos-prizes` | The same, plus prizes you can redeem right now, with **Redeem** buttons that open a form in Slack |
 | **⋯ → Give kudos** on a message | Opens the form with the message's author filled in and links that message |
-| The **Home** tab of the Kudos app | Give Kudos, Give Kudos to All, your points and links (round 1) |
+| The **Home** tab of the Kudos app | Give Kudos, Give Kudos to All, your points and links (round 1), and surveys to answer |
+| **Start survey** on a survey DM (or the Home tab) | Opens the survey in Slack; you can also answer on the Kudos site under **Feedback** |
 
 Typing `/ku` in Slack lists all four commands (`/kudos`, `/kudos-balance`, `/kudos-prizes`,
 `/kudos-help`), each with a short description. Slack shows that list the same way to everyone,
@@ -268,6 +269,7 @@ emoji, the message (up to 1,000 characters, line breaks kept), the order and on/
 | Weekly recap | Sundays 06:00 | 08:00 (winter) / 09:00 (summer) | Recap of last Sunday–Saturday in #kudos |
 | Celebrations | Daily 05:00 | 07:00 / 08:00 | Today's birthdays and work anniversaries; posts nothing on a quiet day |
 | Gift card catalog | Daily 04:00 | 06:00 / 07:00 | Syncs every US Tremendous gift card into Rewards (nothing while Tremendous is off; posts nothing) |
+| Surveys | Daily 06:00 | 08:00 / 09:00 | Opens due survey rounds and DMs a **Start survey** button, sends the one reminder the day before a round closes, closes rounds (nothing while surveys are off) |
 
 Each job posts at most once per week or day, even if Vercel retries. Birthdays on Feb 29 are
 celebrated on Feb 28 in other years. Admins can turn either job off in Settings.
@@ -1084,8 +1086,8 @@ order, with **Open admin**. It's drawn each time you open it.
 ### Admin sidebar
 
 Every page has a left sidebar: **Home**, **Rewards** (the shop with search, and My redemptions)
-and **Feedback** (what you've received and given; surveys come later). Admins also get the
-**Admin** section: Analytics; Recognition (Kudos types); Rewards (Overview, Gift shelf, Order
+and **Feedback** (surveys to answer, and what you've received and given). Admins also get the
+**Admin** section: Analytics; Recognition (Kudos types); Feedback (Surveys); Rewards (Overview, Gift shelf, Order
 queue, Direct gifts, Requests, Reports); People; Approvals; Templates; Points; Settings (Settings,
 Point giving, Test mode). Point giving is only there for super admins and owners. On a phone, the
 **Menu** button opens it. Old addresses (`/prizes`, `/redemptions`, every `/admin/...` page) still
@@ -1249,6 +1251,82 @@ admin Tamar) are in [`docs/screenshots/gift-pages/`](docs/screenshots/gift-pages
 (Check folder and done: 30 gifts, 118 photos), the admin gallery, the product page (desktop and
 phone) and Rewards sorted and grouped.
 
+## Surveys
+
+Admins build surveys in **Admin → Feedback → Surveys**; people answer in Slack (a DM with a
+**Start survey** button) or on the Kudos site under **Feedback**.
+
+- **Custom surveys** go out once (when you launch them, or on a send date), to everyone or to the
+  people you pick, **anonymous** or **attributed**.
+- **Onboarding check-ins** go to each new teammate **Day 7, 30, 60 or 90** after their start date
+  (their work anniversary date in Admin → People, in the company timezone). Each day is its own
+  survey. Only people who start on or after the day it was launched are asked (nobody earlier is
+  back-filled). A check-in goes to one person, so it's always attributed and says so.
+- **Pulse surveys** repeat every month or quarter on a day you pick, with an **eNPS** question
+  (0–10: % promoters 9–10 minus % detractors 0–6) and question **categories** (ours: Recognition,
+  Growth & learning, Workload & balance, Teamwork, Manager support, Wellbeing, Communication; you
+  can type your own). Results show each round's eNPS, category averages and a trend across rounds.
+- Up to **15 questions** each: recommend score (eNPS, at most one), agree scale (1–5), one choice,
+  several choices, written answer. The builder has our own starter questions for pulse and
+  onboarding surveys, and a preview. Once someone answered, the questions and anonymity lock.
+- **Sending.** A launch sends right away; the daily job opens the next pulse round on its day,
+  starts onboarding check-ins, sends **one reminder** the day before a round closes (to people who
+  haven't answered) and closes rounds (7 days by default, 3 for onboarding). A survey can also post
+  its Start button in the surveys channel (Settings); each person can still answer once, and only
+  if it's for them. The Slack **Home** tab lists surveys to answer, and `/kudos-help` has a line.
+- **Settings → Surveys**: on / off (off: nothing is sent, nobody can answer, no survey lines
+  anywhere), the minimum answers before anonymous results show (3 or more), and the surveys channel.
+
+### Anonymity rules
+
+1. An anonymous answer is stored with **no person, no Slack id, no time or date and no request
+   key**; nothing in it links to who finished (`kudos_survey_completions`), who was asked
+   (`kudos_survey_invites`), the points ledger or Slack's event receipts.
+2. Anonymous results stay **locked until the round is closed and at least the minimum number of
+   people answered** (Settings, never below 3), so watching results after each answer, or comparing
+   them with reward times, tells you nothing. Then you see totals only (written answers in a random
+   order, with nothing to say whose). Nobody signed in can read anonymous answer rows directly.
+3. The reward entry says only "survey round X, N points", saved together with the completion. Its
+   time shows **who finished** (Admin → Points lists rewards), never what they said. Admin pages
+   show participation as counts, never names, for anonymous surveys.
+4. Nothing logs, stores or echoes what someone answered (errors are logged with ids only). A second
+   submit is caught by the completion row, never by Slack event receipts.
+5. Onboarding check-ins are always attributed, and the form says "Your answers are shared with Kudos
+   admins." Anonymous forms say "Your answers are anonymous. Admins see totals only, after the
+   survey closes, when at least N people have answered."
+6. Exports: an anonymous survey exports totals only (no written answers, no rows per person); an
+   attributed one may also export each person's answers.
+
+### Points for finishing a survey
+
+A survey can give **0 to 1,000 points** to everyone who finishes it (set by super admins and owners
+only; hidden while points are off, and nothing is paid while they're off). It's a new ledger kind,
+**reward** (`source` = `survey`, `source_id` = the round), company-funded: it never uses anyone's
+giving allowance. Rewards count in balances, "received" totals, `/kudos-balance`, the Home tab and
+Admin → Points ("Survey reward: <title>"), and in the ledger CSV (`source`, `source_id`,
+`source_label`). The points leaderboard still counts kudos points from teammates only.
+
+## Turning on surveys for staging (Avi)
+
+**No new environment variables** (the cron uses `CRON_SECRET`), **no Slack app change** (no new
+scopes or commands: DMs, buttons and the modal use what the app already has), and `vercel.json`
+turns off automatic Vercel builds for `feat/kudos-surveys`.
+
+1. **Database first.** In the staging Supabase **SQL Editor**, run
+   `20261130000100_kudos_surveys.sql` (after the gift card catalog file). It only adds things:
+   the `kudos_survey_*` tables with row level security, the survey functions, four `settings`
+   columns (surveys on, the minimum answers, the surveys channel, the cron's day), and the ledger's
+   `reward` kind with its `source` / `source_id` columns; `points_available()` and
+   `points_balances()` are replaced (same signatures) to count rewards.
+2. **Then the code:** merge this branch into the Phase 1 branch so staging redeploys (the daily
+   `/api/cron/surveys` job is in `vercel.json`).
+3. **Smoke test:** in **Admin → Feedback → Surveys**, create a custom anonymous survey with two
+   questions, launch it, and check the Slack DM, the **Start survey** modal and the "Done, thanks"
+   DM after answering. On the site, **Feedback** lists it as answered. The results page says it's
+   locked (open). Press **Close now**: with fewer than 3 answers it stays locked and says why.
+   Read-only SQL: `select person_id, submitted_at from kudos_survey_responses;` shows only nulls for
+   anonymous surveys.
+
 ## Update the Slack app (Avi)
 
 Typing `/ku` in Slack should list every Kudos command, so the manifest now registers four:
@@ -1359,7 +1437,8 @@ npm run build && npm run lint && npm run typecheck && npm test
 | Piece | Where |
 | --- | --- |
 | Slack endpoints (signature-checked) | `src/app/api/slack/{commands,interactions,events}` |
-| Scheduled jobs (cron-secret-checked) | `src/app/api/cron/{weekly-recap,celebrations}` |
+| Scheduled jobs (cron-secret-checked) | `src/app/api/cron/{weekly-recap,celebrations,tremendous-catalog,surveys}` |
+| Surveys | `src/lib/surveys` (rules, schedule, delivery, results), `src/lib/slack/surveys.ts` (the modal), `src/app/admin/surveys`, `src/app/feedback/surveys` |
 | Web pages | `src/app/page.tsx` (home; list lengths in `src/lib/home/feed.ts`), `src/app/admin/*` |
 | Business logic (pure, tested) | `src/lib/{kudos,recap,celebrations,analytics,points}` (analytics ranges in `analytics/ranges.ts`, chart labels in `analytics/axis.ts`) |
 | Prize shop and redemptions | `src/app/{prizes,redemptions,leaderboard}`, `src/app/admin/{prizes,redemptions,points}` |

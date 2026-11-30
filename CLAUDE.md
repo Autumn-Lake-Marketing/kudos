@@ -270,3 +270,30 @@ lists, nothing from its "Out of scope".
 - Navigation: the left sidebar (`Header` → `Sidebar`), items in `src/lib/nav/sidebar.ts`
   (`memberNav()`, `adminNav(access)`; `superOnly` items for owners / super admins only). Keep old
   URLs working (`/prizes`, `/redemptions` render the shared views).
+- Surveys (`src/lib/surveys`, migration `20261130000100_kudos_surveys.sql`): kinds custom /
+  pulse (eNPS + categories, monthly / quarterly) / onboarding (Day 7/30/60/90 from the work
+  anniversary start date in `KUDOS_TIMEZONE`, only people who started on or after launch, always
+  attributed). Rules are pure (`rules.ts`: `checkSurveyAnswers()` mirrors
+  `kudos_submit_survey_response()`, `surveyProblem()` mirrors `kudos_save_survey()`, `enpsOf()`,
+  `categoryAverages()`, `resultsLock()`; `schedule.ts`: `dueRounds()`, reminders, closes) and
+  `MemoryStore` mirrors the SQL. Sending is `runSurveys()` (`deliver.ts`): the daily
+  `/api/cron/surveys` (run marker `lastSurveysDate`) and a launch (`after()`, one survey); the
+  invite insert is the DM claim. Slack: `kudos_survey_start` (value = round id) opens the modal
+  (`src/lib/slack/surveys.ts`; eNPS `static_select`, `private_metadata` = round id only), checked
+  per click; the site fallback is `/feedback/surveys/[roundId]` (person from the sign-in). Answers
+  only through `kudos_submit_survey_response()` (service role; completion → response → answers →
+  reward, once per person per round); results only through `kudos_survey_results()` (admins).
+  Survey config writes go through `kudos_save_survey()` / `kudos_set_survey_status()` /
+  `kudos_close_survey_round()` with the admin's own session (`assertAdmin()`; a reward needs
+  `assertSuperAdmin()` and `is_super_admin_user()`).
+- Survey anonymity (hard rules, each tested): an anonymous response row has no person, Slack id,
+  time or key and nothing joins it to completions, invites, the ledger or event receipts; nobody
+  signed in selects anonymous response / answer rows (no policy); anonymous results stay locked
+  until the round is closed AND has ≥ `survey_min_responses` (never below 3); admin pages show
+  counts, never names, for anonymous surveys; never log, store or echo answers (errors: ids and the
+  error's name only); onboarding is always attributed; anonymous exports are totals only.
+- Ledger kind `reward` (`source` survey / award / challenge, `source_id`; a survey's is the round id,
+  never a response id): company-funded, positive, never from an allowance; counted like a positive
+  adjust in `balanceOf()` / `lifetimeReceived()` / `points_available()` / `points_balances()`, not
+  in the leaderboard; labelled "Survey reward: <title>" (`rewardLabels()`); the reward field is for
+  super admins and owners only and nothing is paid while points are off.

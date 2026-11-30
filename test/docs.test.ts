@@ -87,6 +87,18 @@ describe("vercel.json crons", () => {
     expect(config.git?.deploymentEnabled?.["feat/kudos-tremendous-catalog"]).toBe(false);
   });
 
+  it("surveys are documented for staging: one migration, no new env vars or Slack changes, the anonymity rules, the cron", () => {
+    const file = "20261130000100_kudos_surveys.sql";
+    expect(existsSync(path.join(root, "supabase", "migrations", file))).toBe(true);
+    const readme = read("README.md");
+    for (const heading of ["## Surveys", "### Anonymity rules", "### Points for finishing a survey", "## Turning on surveys for staging (Avi)"]) expect(readme).toContain(heading);
+    const section = readme.slice(readme.indexOf("## Turning on surveys for staging (Avi)"));
+    for (const words of [file, "No new environment variables", "no Slack app change", "Smoke test"]) expect(section).toContain(words);
+    expect(readme).toContain("| Surveys | Daily 06:00 |");
+    expect(read("supabase/README.md")).toContain(file);
+    for (const words of ["kudos_submit_survey_response()", "kudos_survey_results()", "Ledger kind `reward`", "never log, store or echo answers"]) expect(read("CLAUDE.md")).toContain(words);
+  });
+
   it("the surveys branch never deploys on its own either (its migration is applied by hand first)", () => {
     const config = JSON.parse(read("vercel.json")) as { git?: { deploymentEnabled?: Record<string, boolean> } };
     expect(config.git?.deploymentEnabled?.["feat/kudos-surveys"]).toBe(false);
