@@ -1,0 +1,235 @@
+/**
+ * Step 4: the daily celebrations run (opt-outs hide the post, not the points; the optional DM;
+ * celebration points once per person, kind and year under retries, none while points are off and
+ * none in test mode; Feb 29; a failed post pays nothing and gives the day back) and Admin >
+ * Recognition > Celebrations (the upcoming list with opt-outs greyed, settings, points fields for
+ * super admins only). An anniversary opt-out never changes what onboarding surveys read.
+ */
+import { renderToStaticMarkup } from "react-dom/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
+import type { SessionUser } from "@/lib/auth/authorize";
+import { runDailyCelebrations } from "@/lib/celebrations/run";
+import { MemoryStore } from "@/lib/data/memory-store";
+import type { CelebrationDate, Person } from "@/lib/domain/types";
+import { buildFakeData } from "@/lib/seed/fake-data";
+import { FakeSlackClient } from "@/lib/slack/fake-client";
+import { dueRounds, startDates } from "@/lib/surveys/schedule";
+
+const ctx = vi.hoisted(() => ({ user: null as SessionUser | null, store: null as unknown as MemoryStore, slack: null as unknown as FakeSlackClient }));
+
+vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user }));
+vi.mock("@/lib/data", () => ({
+  getAdminDeps: async () => ({ store: ctx.store, slack: ctx.slack }),
+  getUserStore: async () => ctx.store,
+  getPointsWriter: async () => ctx.store,
+  getNotificationSlack: () => ctx.slack,
+}));
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => null,
+  redirect: (url: string) => {
+    throw new Error(`REDIRECT:${url}`);
+  },
+}));
+
+const { default: CelebrationsAdminPage } = await import("@/app/admin/recognition/celebrations/page");
+const { saveCelebrationSettingsAction } = await import("@/app/admin/recognition/celebrations/actions");
+
+const TZ = "Asia/Hebron";
+const DAY = new Date("2026-12-03T05:00:00Z"); // Thursday Dec 3 in Hebron
+const person = (id: string, extra: Partial<Person> = {}): Person => ({ id, slackUserId: `U_${id}`, email: `${id}@example.com`, displayName: id, realName: null, avatarUrl: null, title: null, isActive: true, isBot: false, ...extra });
+const bday = (personId: string, month = 12, day = 3): CelebrationDate => ({ personId, kind: "birthday", month, day, year: null });
+const anniv = (personId: string, year: number, month = 12, day = 3): CelebrationDate => ({ personId, kind: "work_anniversary", month, day, year });
+
+function deps(dates: CelebrationDate[], settings: Record<string, unknown> = {}) {
+  const store = new MemoryStore({ people: [person("ann"), person("ben"), person("cy"), person("guest", { isGuest: true }), person("bot", { isBot: true })], celebrations: dates });
+  store.settings = { ...store.settings, kudosChannelId: "C0KUDOS", birthdayPoints: 25, anniversaryPoints: 100, ...settings };
+  store.now = () => DAY;
+  return { store, slack: new FakeSlackClient() };
+}
+const channelPosts = (slack: FakeSlackClient) => slack.posted.filter((m) => m.channel === "C0KUDOS");
+const dms = (slack: FakeSlackClient) => slack.posted.filter((m) => m.channel.startsWith("U_"));
+const rewards = (store: MemoryStore) => store.ledger.filter((e) => e.source === "celebration").map((e) => [e.personId, e.amount]);
+
+describe("the daily run", () => {
+  it("leaves out people who turned that post off, guests and bots; still pays the opted-out", async () => {
+    const d = deps([bday("ann"), bday("ben"), anniv("cy", 2020), bday("guest"), bday("bot")]);
+    d.store.celebrationPrefs = [{ personId: "ben", birthdayPost: false, anniversaryPost: true }];
+    const result = await runDailyCelebrations(d, { now: DAY, timeZone: TZ });
+    expect(result).toMatchObject({ status: "posted", rewarded: 3 });
+    expect(channelPosts(d.slack)).toHaveLength(1);
+    const text = JSON.stringify(channelPosts(d.slack)[0]);
+    expect(text).toContain("<@U_ann>");
+    expect(text).toContain("<@U_cy>: *6 years*");
+    expect(text).not.toContain("U_ben");
+    expect(text).not.toContain("U_guest");
+    expect(text).toContain("thread");
+    expect(rewards(d.store).sort()).toEqual([["ann", 25], ["ben", 25], ["cy", 100]]);
+  });
+
+  it("a day where everyone celebrating opted out posts nothing, keeps the day and pays them once", async () => {
+    const d = deps([bday("ben")]);
+    d.store.celebrationPrefs = [{ personId: "ben", birthdayPost: false, anniversaryPost: true }];
+    expect(await runDailyCelebrations(d, { now: DAY, timeZone: TZ })).toMatchObject({ status: "skipped", rewarded: 1 });
+    expect(d.slack.posted).toHaveLength(0);
+    expect(d.store.settings.lastCelebrationsDate).toBe("2026-12-03");
+    await runDailyCelebrations(d, { now: new Date(DAY.getTime() + 3_600_000), timeZone: TZ });
+    expect(rewards(d.store)).toEqual([["ben", 25]]);
+  });
+
+  it("a retry never pays twice: the day's marker, and the database guard if the marker was given back", async () => {
+    const d = deps([bday("ann"), anniv("ann", 2019)]);
+    await runDailyCelebrations(d, { now: DAY, timeZone: TZ });
+    await runDailyCelebrations(d, { now: DAY, timeZone: TZ });
+    d.store.settings.lastCelebrationsDate = null; // as if the claim was released after a lost reply
+    await runDailyCelebrations(d, { now: DAY, timeZone: TZ });
+    expect(channelPosts(d.slack)).toHaveLength(2);
+    expect(rewards(d.store)).toEqual([["ann", 25], ["ann", 100]]);
+  });
+
+  it("points off, or 0 points: no rewards and no points words in the DM", async () => {
+    const d = deps([bday("ann")], { pointsEnabled: false, celebrationDmEnabled: true });
+    expect(await runDailyCelebrations(d, { now: DAY, timeZone: TZ })).toMatchObject({ status: "posted", dms: 1 });
+    expect(rewards(d.store)).toEqual([]);
+    expect(JSON.stringify(dms(d.slack))).not.toMatch(/point/i);
+    const zero = deps([bday("ann")], { birthdayPoints: 0 });
+    await runDailyCelebrations(zero, { now: DAY, timeZone: TZ });
+    expect(rewards(zero.store)).toEqual([]);
+  });
+
+  it("the DM goes to each person in the post (Block Kit guarded), naming the points just paid; never to the opted-out", async () => {
+    const d = deps([bday("ann"), anniv("cy", 2025), bday("ben")], { celebrationDmEnabled: true });
+    d.store.celebrationPrefs = [{ personId: "ben", birthdayPost: false, anniversaryPost: true }];
+    await runDailyCelebrations(d, { now: DAY, timeZone: TZ });
+    expect(dms(d.slack).map((m) => m.channel).sort()).toEqual(["U_ann", "U_cy"]);
+    expect(dms(d.slack).find((m) => m.channel === "U_ann")!.text).toContain("Happy birthday! The team is celebrating you today");
+    expect(dms(d.slack).find((m) => m.channel === "U_ann")!.text).toContain("You got 25 points to celebrate.");
+    expect(dms(d.slack).find((m) => m.channel === "U_cy")!.text).toContain("1 year with the team");
+    expect(JSON.stringify(dms(d.slack))).not.toMatch(/\b(19|20)\d\d\b/);
+  });
+
+  it("the DM is off by default", async () => {
+    const d = deps([bday("ann")]);
+    await runDailyCelebrations(d, { now: DAY, timeZone: TZ });
+    expect(dms(d.slack)).toEqual([]);
+  });
+
+  it("test mode posts but never pays, never DMs and never touches the marker", async () => {
+    const d = deps([bday("ann")], { celebrationDmEnabled: true, celebrationsEnabled: false });
+    expect(await runDailyCelebrations(d, { now: DAY, timeZone: TZ, force: true })).toMatchObject({ status: "posted" });
+    expect(channelPosts(d.slack)).toHaveLength(1);
+    expect(dms(d.slack)).toEqual([]);
+    expect(rewards(d.store)).toEqual([]);
+    expect(d.store.settings.lastCelebrationsDate).toBeNull();
+  });
+
+  it("a failed post pays nothing and gives the day back", async () => {
+    const d = deps([bday("ann")]);
+    d.slack.postMessage = async () => {
+      throw new Error("channel_not_found");
+    };
+    await expect(runDailyCelebrations(d, { now: DAY, timeZone: TZ })).rejects.toThrow("channel_not_found");
+    expect(rewards(d.store)).toEqual([]);
+    expect(d.store.settings.lastCelebrationsDate).toBeNull();
+  });
+
+  it("Feb 29 birthdays are celebrated (and paid) on Feb 28 in other years", async () => {
+    const d = deps([bday("ann", 2, 29)]);
+    d.store.now = () => new Date("2027-02-28T05:00:00Z");
+    expect((await runDailyCelebrations(d, { now: new Date("2027-02-28T05:00:00Z"), timeZone: TZ })).status).toBe("posted");
+    expect(d.store.celebrationRewards.map((r) => [r.personId, r.year])).toEqual([["ann", 2027]]);
+  });
+
+  it("a failed reward or DM never undoes the post", async () => {
+    const d = deps([bday("ann")], { celebrationDmEnabled: true });
+    d.store.grantCelebrationReward = async () => {
+      throw new Error("boom");
+    };
+    const result = await runDailyCelebrations(d, { now: DAY, timeZone: TZ });
+    expect(result).toMatchObject({ status: "posted", dms: 1, errors: ["reward ann birthday: Error"] });
+    expect(d.store.settings.lastCelebrationsDate).toBe("2026-12-03");
+  });
+
+  it("an anniversary opt-out hides the post only: onboarding check-ins still read the start date", async () => {
+    const d = deps([anniv("ann", 2026, 11, 3)]);
+    await d.store.setCelebrationPrefsFor("ann", { anniversaryPost: false });
+    const starts = startDates(await d.store.listCelebrations());
+    expect(starts.get("ann")).toEqual({ year: 2026, month: 11, day: 3 });
+    const due = dueRounds({
+      survey: { kind: "onboarding", status: "live", opensAt: null, cadence: null, cadenceDay: null, onboardingDay: 30, launchedAt: new Date("2026-10-01T00:00:00Z") },
+      existingKeys: new Set(),
+      now: DAY,
+      timeZone: TZ,
+      starts,
+      eligible: new Set(["ann"]),
+    });
+    expect(due.map((r) => r.personId)).toEqual(["ann"]);
+  });
+});
+
+describe("Admin > Recognition > Celebrations", () => {
+  const OWNER: SessionUser = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true, signInMethod: "google" };
+  const DANIEL = "daniel.levi@example.com";
+  const MAYA = "maya.cohen@example.com";
+  const as = (email: string): SessionUser => ({ id: `u-${email}`, email, emailVerified: true, signInMethod: "google" });
+  const who = (email: string) => ctx.store.people.find((p) => p.email === email)!;
+  const form = (fields: Record<string, string>) => {
+    const fd = new FormData();
+    for (const [k, v] of Object.entries(fields)) fd.append(k, v);
+    return fd;
+  };
+  const html = async () => renderToStaticMarkup(await CelebrationsAdminPage());
+
+  beforeEach(async () => {
+    ctx.store = MemoryStore.fromFakeData(buildFakeData(), new Date());
+    ctx.slack = new FakeSlackClient();
+    await ctx.store.setRole(who(DANIEL).id, "admin");
+    ctx.user = as(DANIEL);
+  });
+
+  it("lists what's coming up, opted-out people greyed as not posted, never a birth year", async () => {
+    const today = new Date();
+    const local = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, month: "2-digit", day: "2-digit" }).formatToParts(today);
+    const month = Number(local.find((p) => p.type === "month")!.value);
+    const day = Number(local.find((p) => p.type === "day")!.value);
+    ctx.store.celebrations = [bday(who(MAYA).id, month, day), anniv(who(DANIEL).id, 2019, month, day)];
+    await ctx.store.setCelebrationPrefsFor(who(MAYA).id, { birthdayPost: false });
+    const page = await html();
+    expect(page).toContain("birthday");
+    expect(page).toMatch(/not-posted[^>]*>.*?Not posted \(turned off\)/s);
+    expect(page).toContain("with the team");
+    expect(page).toContain("Run celebrations now");
+    expect(page).not.toContain('name="birthdayPoints"');
+  });
+
+  it("points fields: owners and super admins only, and only while points are on", async () => {
+    ctx.user = OWNER;
+    expect(await html()).toContain('name="birthdayPoints"');
+    await ctx.store.setRole(who(MAYA).id, "super_admin");
+    ctx.user = as(MAYA);
+    expect(await html()).toContain('name="anniversaryPoints"');
+    ctx.store.settings.pointsEnabled = false;
+    expect(await html()).not.toContain('name="birthdayPoints"');
+  });
+
+  it("every admin saves the celebration settings; points need a super admin", async () => {
+    expect(await saveCelebrationSettingsAction(null, form({ celebrationsEnabled: "on", celebrationsChannelId: "C0PARTY1", celebrationDmEnabled: "on", celebrationUpcomingDays: "14" }))).toEqual({ ok: true, message: "Celebration settings saved." });
+    expect(ctx.store.settings).toMatchObject({ celebrationsEnabled: true, celebrationsChannelId: "C0PARTY1", celebrationDmEnabled: true, celebrationUpcomingDays: 14 });
+    expect(await saveCelebrationSettingsAction(null, form({ celebrationUpcomingDays: "7", birthdayPoints: "50" }))).toEqual({ ok: false, message: "Only super admins can change celebration points." });
+    expect(ctx.store.settings.birthdayPoints).toBe(0);
+    expect(await saveCelebrationSettingsAction(null, form({ celebrationUpcomingDays: "31" }))).toMatchObject({ ok: false });
+    expect(await saveCelebrationSettingsAction(null, form({ celebrationUpcomingDays: "7", celebrationsChannelId: "general" }))).toMatchObject({ ok: false });
+    ctx.user = OWNER;
+    expect(await saveCelebrationSettingsAction(null, form({ celebrationUpcomingDays: "7", birthdayPoints: "50", anniversaryPoints: "200" }))).toMatchObject({ ok: true });
+    expect(ctx.store.settings).toMatchObject({ birthdayPoints: 50, anniversaryPoints: 200 });
+    expect(await saveCelebrationSettingsAction(null, form({ celebrationUpcomingDays: "7", birthdayPoints: "10001", anniversaryPoints: "0" }))).toMatchObject({ ok: false });
+  });
+
+  it("members are refused", async () => {
+    ctx.user = as("noa.shapiro@example.com");
+    await expect(html()).rejects.toThrow(/REDIRECT:\/not-allowed/);
+    await expect(saveCelebrationSettingsAction(null, form({ celebrationUpcomingDays: "7" }))).rejects.toThrow();
+    expect(ctx.store.settings.celebrationUpcomingDays).toBe(7);
+  });
+});

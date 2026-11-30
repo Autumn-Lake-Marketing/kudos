@@ -29,3 +29,16 @@ export function celebrationsCard(matches: CelebrationMatch[], people: Map<string
   blocks.push({ type: "context", elements: [{ type: "mrkdwn", text: "Add your wishes in the thread :thread:" }] });
   return { text: summary.join(" "), blocks };
 }
+
+/**
+ * The short DM on someone's day (settings.celebrationDmEnabled; never to someone who turned that
+ * post off). Points are named only when this run just paid them (so never while points are off).
+ */
+export function celebrationDm(match: CelebrationMatch, options: { points?: number } = {}): { text: string; blocks: Block[] } {
+  const points = options.points && options.points > 0 ? ` You got *${options.points.toLocaleString("en-US")} ${options.points === 1 ? "point" : "points"}* to celebrate.` : "";
+  const text =
+    match.kind === "birthday"
+      ? `:birthday: Happy birthday! The team is celebrating you today in the kudos channel.${points}`
+      : `:confetti_ball: Happy work anniversary: *${years(match.years ?? 0)}* with the team! Thank you for everything you do.${points}`;
+  return { text: text.replace(/\*/g, ""), blocks: [{ type: "section", text: { type: "mrkdwn", text } }] };
+}

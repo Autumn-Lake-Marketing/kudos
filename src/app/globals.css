@@ -3865,3 +3865,28 @@ th {
   color: var(--critical);
   border-color: var(--critical);
 }
+
+/* Admin > Recognition > Celebrations: the upcoming list (people who turned a post off are greyed). */
+.celebration-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.celebration-list li {
+  padding: 0.4rem 0;
+  border-bottom: 1px solid var(--border, #e5e7eb);
+}
+.celebration-list li:last-child {
+  border-bottom: none;
+}
+.celebration-date {
+  display: inline-block;
+  min-width: 7.5rem;
+  font-variant-numeric: tabular-nums;
+}
+.celebration-list .not-posted {
+  opacity: 0.6;
+}
+.celebration-list .pill {
+  margin-left: 0.5rem;
+}
