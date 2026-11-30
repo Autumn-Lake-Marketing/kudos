@@ -81,6 +81,8 @@ describe("answer checks (mirror kudos_submit_survey_response())", () => {
     expect(checkSurveyAnswers(QUESTIONS, { ...ok, t: "x".repeat(2001) })).toMatchObject({ ok: false, message: "Question 5: keep it to 2,000 characters" });
     expect(checkSurveyAnswers(QUESTIONS, { ...ok, t: 5 })).toMatchObject({ ok: false, message: "Question 5: write your answer as text" });
     expect(checkSurveyAnswers(QUESTIONS, { ...ok, gone: 1 })).toEqual({ ok: false, questionId: null, message: SURVEY_CHANGED_TEXT });
+    // Unknown ids are reported first, before a missing required answer.
+    expect(checkSurveyAnswers(QUESTIONS, { gone: null })).toEqual({ ok: false, questionId: null, message: SURVEY_CHANGED_TEXT });
   });
 
   it("never puts an answer in a message", () => {

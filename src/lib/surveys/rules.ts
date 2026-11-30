@@ -191,11 +191,15 @@ const blank = (v: unknown) =>
   v === undefined || v === null || (typeof v === "string" && v.trim() === "") || (Array.isArray(v) && v.length === 0);
 
 /**
- * Checks answers against the questions, the way kudos_submit_survey_response() does (same order,
- * same words: the question's number, never the answer), and returns them cleaned up: text
+ * Checks answers against the questions, the way kudos_submit_survey_response() does (same order:
+ * unknown question ids first, then each question; same words: the question's number, never the
+ * answer), and returns them cleaned up: text
  * trimmed, choices in the question's order, unanswered optional questions left out.
  */
 export function checkSurveyAnswers(questions: readonly SurveyQuestion[], answers: Readonly<Record<string, unknown>>): AnswerCheck {
+  // A form opened before the questions changed sends ids that no longer exist: say so first.
+  const known = new Set(questions.map((q) => q.id));
+  if (Object.keys(answers).some((id) => !known.has(id))) return { ok: false, questionId: null, message: SURVEY_CHANGED_TEXT };
   const out: SurveyAnswers = {};
   const sorted = [...questions].sort((a, b) => a.position - b.position);
   for (const q of sorted) {
@@ -227,8 +231,6 @@ export function checkSurveyAnswers(questions: readonly SurveyQuestion[], answers
       out[q.id] = text;
     }
   }
-  const known = new Set(questions.map((q) => q.id));
-  if (Object.keys(answers).some((id) => !known.has(id))) return { ok: false, questionId: null, message: SURVEY_CHANGED_TEXT };
   return { ok: true, answers: out };
 }
 

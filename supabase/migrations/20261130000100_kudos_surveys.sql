@@ -671,7 +671,7 @@ begin
            or (select count(distinct btrim(e #>> '{}')) from jsonb_array_elements(o) e) <> jsonb_array_length(o) then
           raise exception 'Question %: each choice is 1 to 75 characters, and no two are the same', i + 1;
         end if;
-        o := (select jsonb_agg(btrim(e #>> '{}')) from jsonb_array_elements(o) e);
+        o := (select jsonb_agg(btrim(x.e #>> '{}') order by x.n) from jsonb_array_elements(o) with ordinality as x(e, n));
       elsif jsonb_array_length(o) > 0 then
         raise exception 'Question %: only choice questions have choices', i + 1;
       end if;
@@ -854,6 +854,14 @@ begin
   if not found then
     return jsonb_build_object('submitted', false, 'rewardPoints', 0);
   end if;
+  -- A form opened before the questions changed sends ids that no longer exist: say so before any
+  -- per-question check (the transaction rolls back, completion included).
+  if exists (
+    select 1 from jsonb_object_keys(p_answers) k
+    where not exists (select 1 from public.kudos_survey_questions q2 where q2.survey_id = s.id and q2.id::text = k)
+  ) then
+    raise exception 'This survey changed since you opened it. Open it again';
+  end if;
 
   -- What they said: anonymous = no person, no time (the guard trigger checks it too).
   if s.anonymity = 'attributed' then
@@ -911,12 +919,6 @@ begin
       insert into public.kudos_survey_answers (response_id, question_id, text) values (resp, q.id, t);
     end if;
   end loop;
-  if exists (
-    select 1 from jsonb_object_keys(p_answers) k
-    where not exists (select 1 from public.kudos_survey_questions q2 where q2.survey_id = s.id and q2.id::text = k)
-  ) then
-    raise exception 'This survey changed since you opened it. Open it again';
-  end if;
 
   -- The reward: company-funded, never anyone's giving allowance. "Survey round X, N points".
   if s.reward_points > 0 and st.points_enabled then

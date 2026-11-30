@@ -153,6 +153,31 @@ describe("custom surveys", () => {
     expect(store.surveyRounds[0]!.remindedAt).toBeNull();
   });
 
+  it("an invite DM that finally goes out on reminder day isn't followed by a reminder in the same run; the next run reminds them", async () => {
+    await live({ closeAfterDays: 3 });
+    slack.failPostsTo.add("U0BEN");
+    await daily();
+    slack.failPostsTo.clear();
+    now = new Date(now.getTime() + 36 * 3600_000);
+    const run = await daily();
+    expect(run).toMatchObject({ dms: 1 });
+    // Ann (DMed on day 1) is reminded; Ben's invite just went out, so no reminder for him yet.
+    expect(dmsTo("U0BEN").map((m) => m.text)).toEqual(["A short survey for you: Office check"]);
+    expect(dmsTo("U0ANN").map((m) => m.text)).toEqual(["A short survey for you: Office check", "Reminder: Office check closes soon"]);
+  });
+
+  it("if the only person waiting was just DMed, the reminder is kept for a later run", async () => {
+    await live({ closeAfterDays: 3, audience: "people", audienceIds: ["ben"] });
+    slack.failPostsTo.add("U0BEN");
+    await daily();
+    slack.failPostsTo.clear();
+    now = new Date(now.getTime() + 36 * 3600_000);
+    expect(await daily()).toMatchObject({ dms: 1, reminded: 0 });
+    expect(store.surveyRounds[0]!.remindedAt).toBeNull();
+    now = new Date(now.getTime() + 6 * 3600_000);
+    expect(await runSurveys(deps(), { now, timeZone: TZ, force: true })).toMatchObject({ reminded: 1 });
+  });
+
   it("a reminder nobody could get is given back, and the next run sends it", async () => {
     await live({ closeAfterDays: 3 });
     await daily();

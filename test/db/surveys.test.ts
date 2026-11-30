@@ -416,6 +416,7 @@ describe("surveys in Postgres (PGlite)", () => {
       await save(surveyId, base({ title: "Renamed", audience: "people", audienceIds: [ALICE] }));
       const after = Object.fromEntries((await rows<{ id: string; type: string }>("select id, type from public.kudos_survey_questions where survey_id = $1", [surveyId])).map((x) => [x.type, x.id]));
       expect(after).toEqual(q);
+      expect((await rows<{ options: string[] }>("select options from public.kudos_survey_questions where id = $1", [q.multi])).map((x) => x.options)).toEqual([["A", "B", "C"]]);
       await expect(save(surveyId, base({ questions: [], audience: "people", audienceIds: [ALICE] }))).rejects.toThrow(/A live survey needs at least one question/);
       await expect(save(surveyId, base({ audience: "people", audienceIds: [] }))).rejects.toThrow(/Pick at least one person/);
       await submit(roundId, ALICE, full(q));
@@ -431,6 +432,10 @@ describe("surveys in Postgres (PGlite)", () => {
       await save(surveyId, base({ questions: QUESTIONS.map((x) => ({ ...x, required: false, prompt: `${x.prompt} (edited)` })) }));
       await expect(submit(roundId, ALICE, Object.fromEntries(old.map((id) => [id, null])))).rejects.toThrow(/survey changed/);
       expect(await su("select count(*)::int as n from public.kudos_survey_completions")).toEqual([{ n: 0 }]);
+      // With a required question in the new set, it still says the survey changed (checked first).
+      await asService();
+      await save(surveyId, base({ questions: QUESTIONS }));
+      await expect(submit(roundId, ALICE, Object.fromEntries(old.map((id) => [id, null])))).rejects.toThrow(/survey changed/);
     });
 
     it("locks anonymity once the survey has been sent (a round exists), and questions once someone answered; the title still changes", async () => {

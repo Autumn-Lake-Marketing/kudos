@@ -163,7 +163,7 @@ describe("the answer page and its form", () => {
     expect((await send(answers({ [answerField(q.enps!)]: "eleven" }))).result).toEqual({ ok: false, message: "Question 1: pick a number from 0 to 10." });
     expect((await send(answers({ requestKey: "x" }))).result).toEqual({ ok: false, message: "This form is out of date. Reload the page and try again." });
     // A page opened before the questions were edited (other ids) is refused, never saved without its answers.
-    expect((await send(answers({ questionIds: ["q-old-1", "q-old-2"] }))).result).toEqual({ ok: false, message: "This survey changed since you opened it. Open it again: reload the page." });
+    expect((await send(answers({ questionIds: ["q-old-1", "q-old-2"] }))).result).toEqual({ ok: false, message: "This survey changed since you opened it. Reload the page to answer." });
     ctx.user = null;
     expect((await send(answers())).result).toEqual({ ok: false, message: "Please sign in to answer surveys." });
     ctx.user = as(NOA);

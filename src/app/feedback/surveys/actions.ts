@@ -8,7 +8,9 @@ import { getNotificationSlack, getPointsWriter, getUserStore } from "@/lib/data"
 import { PointsRuleError } from "@/lib/data/store";
 import { markSurveyDmDone } from "@/lib/slack/surveys";
 import { formAnswers, readAnswers, sameQuestionSet } from "@/lib/surveys/form";
-import { checkSurveyAnswers, isCountedTeammate, SURVEY_CHANGED_TEXT } from "@/lib/surveys/rules";
+import { checkSurveyAnswers, isCountedTeammate } from "@/lib/surveys/rules";
+
+const SURVEY_CHANGED_PAGE_TEXT = "This survey changed since you opened it. Reload the page to answer.";
 
 /** The form's one-time key (a UUID made when the page renders). */
 const REQUEST_KEY = /^[A-Za-z0-9-]{16,64}$/;
@@ -33,7 +35,7 @@ export async function submitSurveyAction(_prev: ActionResult, formData: FormData
   if (!round || !survey) return { ok: false, message: "That survey isn't for you, or it doesn't exist anymore." };
   // Questions edited since the page opened: never save it without its answers.
   const questionIds = formData.getAll("questionIds").filter((v): v is string => typeof v === "string");
-  if (!sameQuestionSet(questionIds, survey.questions)) return { ok: false, message: `${SURVEY_CHANGED_TEXT}: reload the page.` };
+  if (!sameQuestionSet(questionIds, survey.questions)) return { ok: false, message: SURVEY_CHANGED_PAGE_TEXT };
   const checked = checkSurveyAnswers(survey.questions, readAnswers(survey.questions, (name) => formData.getAll(name).filter((v): v is string => typeof v === "string")));
   if (!checked.ok) return { ok: false, message: `${checked.message}.` };
   let result: { submitted: boolean; rewardPoints: number };

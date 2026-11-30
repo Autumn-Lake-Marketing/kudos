@@ -151,6 +151,8 @@ async function run(deps: { store: KudosStore; slack: SlackClient }, settings: Se
   const inviteOf = new Map(invites.map((i) => [`${i.roundId}:${i.personId}`, i]));
   const done = new Set(completions.map((c) => `${c.roundId}:${c.personId}`));
   const retryBefore = new Date(now.getTime() - DM_RETRY_AFTER_MS);
+  /** Invite DMs sent in this run ("round:person"): never followed by a reminder in the same run. */
+  const dmedNow = new Set<string>();
 
   // 2. Invite and DM. A new invite row is the claim (only the run that added it sends the DM); an
   // invite whose DM never went out (Slack refused it, or a run was cut off) is claimed again by a
@@ -180,6 +182,7 @@ async function run(deps: { store: KudosStore; slack: SlackClient }, settings: Se
         try {
           sent = await slack.postMessage(surveyInviteMessage(person.slackUserId, survey, round, opts));
           result.dms += 1;
+          dmedNow.add(key);
         } catch (error) {
           // The invite stays without a DM; a later run tries again.
           result.errors.push(`DM ${round.id} ${person.id}: ${reason(error)}`);
@@ -214,6 +217,9 @@ async function run(deps: { store: KudosStore; slack: SlackClient }, settings: Se
         const person = peopleById.get(invite.personId);
         if (!person?.slackUserId || answered.has(person.id) || !isCountedTeammate(person)) return;
         waiting += 1;
+        // Their invite went out moments ago: no reminder on top of it (if nobody else is reached,
+        // the claim goes back and a later run reminds them).
+        if (dmedNow.has(`${round.id}:${person.id}`)) return;
         // Their invite DM never went out: it's retried as an invite, not reminded.
         if (invite.dmTs === null) return;
         try {

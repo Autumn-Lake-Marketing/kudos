@@ -249,7 +249,13 @@ export async function submitSurveyModal(deps: SlackHandlerDeps, slackUserId: str
       const result = await work;
       if (result.kind === "saved") return afterAnswer(deps, result.loaded, slackUserId, result.rewardPoints, true);
       const text =
-        result.kind === "already" ? SURVEY_ALREADY_TEXT : result.kind === "failed" ? SURVEY_FAILED_TEXT : `Your survey answers weren't saved: ${result.kind === "errors" ? `${result.message}.` : result.text} Open the survey again to answer.`;
+        result.kind === "already"
+          ? SURVEY_ALREADY_TEXT
+          : result.kind === "failed"
+            ? SURVEY_FAILED_TEXT
+            : result.kind === "errors"
+              ? `Your survey answers weren't saved: ${result.message}. Open the survey again to answer.`
+              : `Your survey answers weren't saved: ${result.text}`;
       await deps.slack.postMessage({ channel: slackUserId, text }).catch(() => undefined);
     });
     return new Response(null, { status: 200 });
