@@ -9,6 +9,7 @@ import { weekAxis } from "@/lib/analytics/axis";
 import { DEFAULT_RANGE, parseRange, rangeById, RANGES, rangeWeeks } from "@/lib/analytics/ranges";
 import { kudosForSegment, parseSegmentRequest, peopleInSegment, personInSegment, resolveSegment, segmentQuery, segmentSplit } from "@/lib/analytics/segments";
 import { SegmentEditor, SegmentPicker } from "@/components/admin/Segments";
+import { ExportLog, ReportCard } from "@/components/admin/Report";
 import { requireAdminPage } from "@/lib/auth/guards";
 import { appTimezone } from "@/lib/config";
 import { getUserStore } from "@/lib/data";
@@ -56,6 +57,8 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
     store.listGroups().catch(() => []),
     store.listSegments().catch(() => []),
   ]);
+  // The last 20 report downloads (before the migration, or a failed read: none).
+  const exports = await store.listExportLog({ limit: 20 }).catch(() => []);
   const segment = resolveSegment(request, { segments, groups, people });
   const members = segment.members;
   const segmentLink = segmentQuery(segment.request);
@@ -103,7 +106,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
           <a className="button secondary" href={`/admin/export?range=${selected.id}`}>
             Export CSV ({period})
           </a>
-          <a className="button ghost" href="/admin/export">
+          <a className="button ghost" href="#report">
             Export all
           </a>
         </div>
@@ -244,6 +247,8 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
         )}
       </section>
 
+      <ReportCard range={selected.id} segment={segment} pointsEnabled={settings.pointsEnabled} />
+      <ExportLog entries={exports} segments={segments} groups={groups} />
       <SegmentEditor segments={segments} groups={groups} />
     </main>
   );
