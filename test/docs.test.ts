@@ -132,6 +132,32 @@ describe("vercel.json crons", () => {
     for (const words of ["resolveQrCode()", "kudos_qr_moderate()", "slackSafe()", "kudos-branding", "never the IP"]) expect(read("CLAUDE.md")).toContain(words);
   });
 
+  it("celebrations, the weekly reminder and the data export are documented for staging: one migration, no env vars, no Slack app change, the cron", () => {
+    const file = "20261201000300_kudos_celebrations_export.sql";
+    expect(existsSync(path.join(root, "supabase", "migrations", file))).toBe(true);
+    const readme = read("README.md");
+    for (const heading of [
+      "## Celebrations, the weekly reminder and the data export",
+      "### Birthdays and work anniversaries",
+      "### Weekly recognition reminder",
+      "### Analytics segments",
+      "### Downloading the raw data",
+      "## Turning on celebrations and the data export for staging (Avi)",
+    ]) {
+      expect(readme).toContain(heading);
+    }
+    const section = readme.slice(readme.indexOf("## Turning on celebrations and the data export for staging (Avi)"));
+    for (const words of [file, "No new environment variables", "no Slack app change", "Smoke test", "/api/cron/kudos-reminder"]) expect(section).toContain(words);
+    expect(readme).toContain("| Weekly reminder | Daily 09:00 |");
+    expect(read("supabase/README.md")).toContain(file);
+    for (const words of ["kudos_grant_celebration_reward()", "runKudosReminder()", "kudosForSegment()", "neutralizeFormula()", "kudos_log_export()", "resultsLock()"]) expect(read("CLAUDE.md")).toContain(words);
+  });
+
+  it("the celebrations and export branch never deploys on its own either (its migration is applied by hand first)", () => {
+    const config = JSON.parse(read("vercel.json")) as { git?: { deploymentEnabled?: Record<string, boolean> } };
+    expect(config.git?.deploymentEnabled?.["feat/kudos-celebrations-export"]).toBe(false);
+  });
+
   it("the QR recognition branch never deploys on its own either (its migration is applied by hand first)", () => {
     const config = JSON.parse(read("vercel.json")) as { git?: { deploymentEnabled?: Record<string, boolean> } };
     expect(config.git?.deploymentEnabled?.["feat/kudos-qr-recognition"]).toBe(false);
