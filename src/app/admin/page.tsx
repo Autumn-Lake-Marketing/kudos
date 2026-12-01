@@ -7,6 +7,9 @@ import { StatTile } from "@/components/StatTile";
 import { anyTemplateUsed, kudosByPerson, kudosByTemplate, kudosPerWeek, participation, recognitionCounts } from "@/lib/analytics/analytics";
 import { weekAxis } from "@/lib/analytics/axis";
 import { DEFAULT_RANGE, parseRange, rangeById, RANGES, rangeWeeks } from "@/lib/analytics/ranges";
+import { kudosForSegment, parseSegmentRequest, peopleInSegment, personInSegment, resolveSegment, segmentQuery, segmentSplit } from "@/lib/analytics/segments";
+import { SegmentEditor, SegmentPicker } from "@/components/admin/Segments";
+import { ExportLog, ReportCard } from "@/components/admin/Report";
 import { requireAdminPage } from "@/lib/auth/guards";
 import { appTimezone } from "@/lib/config";
 import { getUserStore } from "@/lib/data";
@@ -16,10 +19,22 @@ import { formatCalendarDate } from "@/lib/time/zoned";
 
 export const dynamic = "force-dynamic";
 
-export default async function AnalyticsPage({ searchParams }: { searchParams: Promise<{ range?: string | string[]; weeks?: string | string[] }> }) {
+type Params = { range?: string | string[]; weeks?: string | string[]; segment?: string | string[]; groups?: string | string[] };
+
+/**
+ * Admin > Analytics. The range (`?range=`), and a segment (`?segment=<id>`, or groups picked for
+ * this view `?groups=a,b`): every number then counts the segment's people only. A kudos counts
+ * when its giver or any recipient is in the segment (with "given by" / "received by" splits);
+ * participation is among the segment's people; points, awards, challenges and QR recognitions are
+ * theirs. Segments are saved and edited here (admins only).
+ */
+export default async function AnalyticsPage({ searchParams }: { searchParams: Promise<Params> }) {
   await requireAdminPage("/admin");
+  const params = await searchParams;
   // `?range=6m`; old `?weeks=N` links still work (see parseRange()).
-  const selected = rangeById(parseRange(await searchParams) ?? DEFAULT_RANGE);
+  const selected = rangeById(parseRange(params) ?? DEFAULT_RANGE);
+  // A form's group checkboxes arrive repeated (?groups=a&groups=b); a link carries them comma-separated.
+  const request = parseSegmentRequest({ segment: params.segment, groups: Array.isArray(params.groups) ? params.groups.join(",") : params.groups });
   const period = selected.label.toLowerCase();
   const timeZone = appTimezone();
   const weeks = rangeWeeks(selected.id, new Date(), timeZone);
@@ -27,7 +42,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   const store = await getUserStore();
   const range = { start: weeks[0]!.start, end: weeks[weeks.length - 1]!.end };
   const month = monthWindow(new Date(), timeZone);
-  const [kudos, people, templates, settings, grants, completed, waitingClaims, qr] = await Promise.all([
+  const [allKudos, people, templates, settings, allGrants, allCompleted, allWaiting, qrTotals, groups, segments] = await Promise.all([
     store.listKudos({ from: range.start, to: range.end }),
     store.listPeople(),
     store.listTemplates({ includeInactive: true }),
@@ -38,17 +53,34 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
     store.listChallengeClaims({ statuses: ["submitted"] }).catch(() => []),
     // QR recognitions by mode in the range, and visitor notes waiting now (before their migration: none).
     store.qrCounts({ from: range.start, to: range.end }).catch(() => null),
+    // Before the celebrations and export migration (or a failed read): no saved segments.
+    store.listGroups().catch(() => []),
+    store.listSegments().catch(() => []),
   ]);
+  // The last 20 report downloads (before the migration, or a failed read: none).
+  const exports = await store.listExportLog({ limit: 20 }).catch(() => []);
+  const segment = resolveSegment(request, { segments, groups, people });
+  const members = segment.members;
+  const segmentLink = segmentQuery(segment.request);
+  const kudos = kudosForSegment(allKudos, members);
+  const split = segmentSplit(allKudos, members);
+  const segmentPeople = peopleInSegment(people, members);
+  const grants = allGrants.filter((g) => personInSegment(g.recipientId, members) || (members !== null && members.has(g.giverId)));
+  const completed = allCompleted.filter((c) => personInSegment(c.personId, members));
+  const waitingClaims = allWaiting.filter((c) => personInSegment(c.personId, members));
   const recognition = recognitionCounts(grants, completed, range);
+  const qr = members === null ? qrTotals : qrTotals ? await segmentQr(store, range, kudos, members) : null;
   // Points analytics only when points are on (Phase 1 dashboard otherwise).
   const ledger = settings.pointsEnabled
-    ? await store.listLedger({ kinds: ["give", "spend"], from: range.start < month.start ? range.start : month.start })
+    ? (await store.listLedger({ kinds: ["give", "spend"], from: range.start < month.start ? range.start : month.start })).filter(
+        (e) => personInSegment(e.personId, members) || (members !== null && !!e.giverId && members.has(e.giverId)),
+      )
     : null;
 
   const perWeek = kudosPerWeek(kudos, weeks);
   const byTemplate = kudosByTemplate(kudos, templates);
-  const byPerson = kudosByPerson(kudos, people);
-  const part = participation(kudos, people);
+  const byPerson = kudosByPerson(kudos, segmentPeople);
+  const part = participation(kudos, segmentPeople);
   const recognized = byPerson.filter((p) => p.received > 0).length;
   const axis = weekAxis(perWeek.map((w) => w.week.key));
   const longDate = { month: "short", day: "numeric", year: "numeric" } as const;
@@ -61,7 +93,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
           {RANGES.map((r) => (
             <Link
               key={r.id}
-              href={`/admin?range=${r.id}`}
+              href={`/admin?range=${r.id}${segmentLink ? `&${segmentLink}` : ""}`}
               className={r.id === selected.id ? "segment selected" : "segment"}
               aria-current={r.id === selected.id ? "true" : undefined}
             >
@@ -74,14 +106,23 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
           <a className="button secondary" href={`/admin/export?range=${selected.id}`}>
             Export CSV ({period})
           </a>
-          <a className="button ghost" href="/admin/export">
+          <a className="button ghost" href="#report">
             Export all
           </a>
         </div>
       </div>
 
+      <SegmentPicker range={selected.id} segment={segment} segments={segments} groups={groups} />
+      {segment.missing ? <p className="notice">That segment or group doesn&apos;t exist anymore{members === null ? ", so this shows everyone" : ""}.</p> : null}
+
       <div className="stat-row">
-        <StatTile label="Kudos shared" value={String(kudos.length)} note={selected.label} />
+        <StatTile label="Kudos shared" value={String(kudos.length)} note={members === null ? selected.label : `Given or received by ${segment.label}`} />
+        {members !== null ? (
+          <>
+            <StatTile label="Given by the segment" value={split.givenBy.toLocaleString("en-US")} note={`${segmentPeople.length} ${segmentPeople.length === 1 ? "person" : "people"} in it`} />
+            <StatTile label="Received by the segment" value={split.receivedBy.toLocaleString("en-US")} note={selected.label} />
+          </>
+        ) : null}
         <StatTile label="Teammates recognized" value={String(recognized)} note={`of ${part.activePeople} active`} />
         <StatTile label="Giving participation" value={percent(part.givingRate)} note={`${part.givers} of ${part.activePeople} gave kudos`} />
         <StatTile label="Average per week" value={(kudos.length / weeks.length).toFixed(1)} />
@@ -174,7 +215,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
       </div>
 
       <section className="card">
-        <h2>By person</h2>
+        <h2>By person{members !== null ? `: ${segment.label}` : ""}</h2>
         {byPerson.length === 0 ? (
           <p className="muted empty">No kudos in this period.</p>
         ) : (
@@ -205,6 +246,24 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
           </div>
         )}
       </section>
+
+      <ReportCard range={selected.id} segment={segment} pointsEnabled={settings.pointsEnabled} />
+      <ExportLog entries={exports} segments={segments} groups={groups} />
+      <SegmentEditor segments={segments} groups={groups} />
     </main>
   );
+}
+
+/** QR numbers for a segment: kudos from QR codes among its kudos, and visitor notes for its people. */
+async function segmentQr(store: Awaited<ReturnType<typeof getUserStore>>, range: { start: Date; end: Date }, kudos: { source: string }[], members: ReadonlySet<string>) {
+  const [approved, pending] = await Promise.all([
+    store.listQrRecognitions({ statuses: ["approved"], moderatedAfter: range.start, moderatedBefore: range.end }).catch(() => []),
+    store.listQrRecognitions({ statuses: ["pending"] }).catch(() => []),
+  ]);
+  const theirs = (n: { recipientIds: string[] }) => n.recipientIds.some((id) => members.has(id));
+  return {
+    internal: kudos.filter((k) => k.source === "qr").length,
+    external: approved.filter((n) => n.mode === "external" && theirs(n) && (!n.moderatedAt || n.moderatedAt < range.end)).length,
+    waiting: pending.filter(theirs).length,
+  };
 }

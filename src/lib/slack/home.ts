@@ -22,7 +22,7 @@ import { formatCalendarDate } from "@/lib/time/zoned";
 import { clip, plainText, slackJson } from "./blockkit";
 import type { Block } from "./client";
 import type { SlackHandlerDeps } from "./handlers";
-import { CHALLENGE_CLAIM_ACTION_ID, GIVE_ALL_ACTION_ID, GIVE_ALL_CALLBACK_ID, GIVE_AWARD_ACTION_ID, GIVE_KUDOS_ACTION_ID, HELP_COMMAND, HOME_HELP_ACTION_ID, HOME_LINK_ACTION_ID, SURVEY_START_ACTION_ID } from "./ids";
+import { CELEBRATION_ANNIVERSARY_ACTION_ID, CELEBRATION_BIRTHDAY_ACTION_ID, CHALLENGE_CLAIM_ACTION_ID, GIVE_ALL_ACTION_ID, GIVE_ALL_CALLBACK_ID, GIVE_AWARD_ACTION_ID, GIVE_KUDOS_ACTION_ID, HELP_COMMAND, HOME_HELP_ACTION_ID, HOME_LINK_ACTION_ID, SURVEY_START_ACTION_ID } from "./ids";
 import { homeChallenges } from "./challenges";
 import { giverAwards } from "@/lib/awards/give";
 import { memberSurveys } from "@/lib/surveys/member";
@@ -46,6 +46,8 @@ export interface HomeData {
   canGiveAwards?: boolean;
   /** Live challenges they can claim now (at most 5); missing, null or empty: no Challenges section. */
   challenges?: { id: string; title: string; line: string }[] | null;
+  /** Their celebration switches and whether a birthday is on file (missing or null: no Celebrations section). */
+  celebrations?: { hasBirthday: boolean; birthdayPost: boolean; anniversaryPost: boolean } | null;
 }
 
 export const HOME_OUTSIDER_TEXT = "Kudos is for teammates in this workspace, so there's nothing here for guests or other organizations.";
@@ -129,6 +131,25 @@ export function homeView(data: HomeData): Block {
     });
   }
 
+  if (data.celebrations) {
+    const c = data.celebrations;
+    blocks.push({ type: "divider" });
+    const lines = [
+      "*Celebrations* :birthday:",
+      `• Birthday post: *${c.birthdayPost ? "on" : "off"}*${c.hasBirthday ? "" : " (add your birthday on the site first)"}`,
+      `• Work anniversary post: *${c.anniversaryPost ? "on" : "off"}*`,
+    ];
+    blocks.push(section(lines.join("\n"), linkButton(c.hasBirthday ? "Change my birthday" : "Add my birthday", "/me/celebrations") ?? undefined));
+    blocks.push({
+      type: "actions",
+      block_id: "home_celebrations",
+      elements: [
+        { type: "button", text: plainText(c.birthdayPost ? "Don't post my birthday" : "Post my birthday"), action_id: CELEBRATION_BIRTHDAY_ACTION_ID, value: c.birthdayPost ? "off" : "on" },
+        { type: "button", text: plainText(c.anniversaryPost ? "Don't post my work anniversary" : "Post my work anniversary"), action_id: CELEBRATION_ANNIVERSARY_ACTION_ID, value: c.anniversaryPost ? "off" : "on" },
+      ],
+    });
+  }
+
   blocks.push({ type: "divider" });
   const links = [link("/", "Your Kudos page"), ...(data.pointsEnabled ? [link("/rewards/history", "Your rewards and requests")] : []), link("/feedback", "Feedback")];
   blocks.push(section(`*Helpful links*\n${links.join(" · ")}`, { type: "button", text: plainText("Help"), action_id: HOME_HELP_ACTION_ID }));
@@ -173,6 +194,8 @@ export async function homeData(deps: SlackHandlerDeps, slackUserId: string, now:
     canGiveAwards: await giverAwards(deps.store, me, now, appTimezone()).then((g) => g.awards.length > 0, () => false),
     // Live challenges open to them now (a failed read only costs the section).
     challenges: await homeChallenges(deps, me.id, now).catch(() => null),
+    // Their own switches, while celebrations are on (a failed read only costs the section).
+    celebrations: settings.celebrationsEnabled ? await homeCelebrations(deps, me.id).catch(() => null) : null,
   };
   if (isAdmin) {
     const [requested, approved, prizes, gifts] = await Promise.all([
@@ -185,6 +208,27 @@ export async function homeData(deps: SlackHandlerDeps, slackUserId: string, now:
     data.waiting = { approvals: requested.length, toOrder: approved.filter((r) => isQueuePrize(types.get(r.prizeId))).length + gifts.length };
   }
   return data;
+}
+
+/** The Celebrations section's data: their switches and whether a birthday is on file (never the date). */
+async function homeCelebrations(deps: SlackHandlerDeps, personId: string): Promise<NonNullable<HomeData["celebrations"]>> {
+  const [dates, prefs] = await Promise.all([deps.store.listCelebrations({ personId }), deps.store.getCelebrationPrefs(personId)]);
+  return { hasBirthday: dates.some((d) => d.kind === "birthday"), birthdayPost: prefs.birthdayPost, anniversaryPost: prefs.anniversaryPost };
+}
+
+/**
+ * The Celebrations switches on the home tab (acked at once; this runs after the response): only
+ * for the teammate who clicked (matched from Slack's signed user id), then their home is redrawn.
+ * Guests, other organizations, bots and people who left change nothing.
+ */
+export async function toggleCelebrationPost(deps: SlackHandlerDeps, slackUserId: string, actionId: string, value: string | undefined): Promise<void> {
+  if (value !== "on" && value !== "off") return;
+  if (actionId !== CELEBRATION_BIRTHDAY_ACTION_ID && actionId !== CELEBRATION_ANNIVERSARY_ACTION_ID) return;
+  const me = await teammate(deps, slackUserId);
+  if (!me) return;
+  const on = value === "on";
+  await deps.store.setCelebrationPrefsFor(me.id, actionId === CELEBRATION_BIRTHDAY_ACTION_ID ? { birthdayPost: on } : { anniversaryPost: on });
+  await publishHome(deps, slackUserId);
 }
 
 /** app_home_opened: publish their home (Slack shows the last one until this lands). */

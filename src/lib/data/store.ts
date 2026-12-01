@@ -51,6 +51,15 @@ import type {
   QrRecognitionStatus,
   QrMode,
   VisitorRecognition,
+  AnalyticsSegment,
+  CelebrationPrefs,
+  CelebrationReward,
+  CelebrationDay,
+  CelebrationDue,
+  ExportDataset,
+  ExportFormat,
+  ExportLogEntry,
+  MyCelebrations,
 } from "@/lib/domain/types";
 import type { AwardInput } from "@/lib/awards/rules";
 import type { QrCodeInput } from "@/lib/qr/codes";
@@ -115,7 +124,7 @@ export interface KudosCounts {
 }
 
 /** The settings columns that say a cron already posted (week start / day, as YYYY-MM-DD). */
-export type RunMarker = "lastRecapWeekStart" | "lastCelebrationsDate" | "lastSurveysDate" | "lastChallengesDate" | "lastQrDate";
+export type RunMarker = "lastRecapWeekStart" | "lastCelebrationsDate" | "lastSurveysDate" | "lastChallengesDate" | "lastQrDate" | "lastKudosReminderWeekStart";
 
 /** What the admin "Message templates" page saves (the legacy description is left as it is). */
 export type TemplateInput = Pick<MessageTemplate, "name" | "emoji" | "templateText" | "sortOrder" | "isActive">;
@@ -677,6 +686,58 @@ export interface QrAdminMessage {
   ts: string;
 }
 
+/** A change to someone's celebration opt-outs (left out = keep). */
+export interface CelebrationPrefsPatch {
+  birthdayPost?: boolean;
+  anniversaryPost?: boolean;
+}
+
+/** One celebration reward to pay (kudos_grant_celebration_reward(), service role, the daily cron only). */
+export interface CelebrationRewardInput {
+  personId: string;
+  kind: CelebrationKind;
+  /** The calendar year it is in KUDOS_TIMEZONE on the day. */
+  year: number;
+  points: number;
+}
+
+/**
+ * What a reward call did: granted, or why not (points_off, no_points, not_counted, no_date, or
+ * already: this person was paid for this kind this year; rewardId is the first one).
+ */
+export interface CelebrationRewardResult {
+  granted: boolean;
+  reason?: "points_off" | "no_points" | "not_counted" | "no_date" | "already";
+  rewardId?: string;
+  ledgerId?: string;
+  points?: number;
+}
+
+/** What the segment editor saves (kudos_save_segment()). */
+export interface SegmentInput {
+  name: string;
+  groupIds: string[];
+  includeInactive: boolean;
+  /** Admin email (new segments). */
+  actor?: string;
+}
+
+/** One report download (kudos_log_export(), service role after assertAdmin()): never row data. */
+export interface ExportLogInput {
+  adminId: string | null;
+  adminEmail: string;
+  datasets: ExportDataset[];
+  format: ExportFormat;
+  range: "4w" | "3m" | "6m" | "12m" | "all" | "custom" | null;
+  /** YYYY-MM-DD (inclusive), local to KUDOS_TIMEZONE. */
+  from: string | null;
+  /** YYYY-MM-DD (inclusive), local to KUDOS_TIMEZONE. */
+  to: string | null;
+  segmentId: string | null;
+  groupIds: string[];
+  rowCount: number;
+}
+
 export interface KudosStore {
   /** Everyone in the directory (all pages). */
   listPeople(): Promise<Person[]>;
@@ -712,11 +773,46 @@ export interface KudosStore {
   /** How many kudos a person received and gave (without loading them). */
   kudosCounts(personId: string): Promise<KudosCounts>;
 
-  listCelebrations(): Promise<CelebrationDate[]>;
+  /** Admins and the service role (RLS: admins only). `personId`: just that person's dates. */
+  listCelebrations(query?: { personId?: string }): Promise<CelebrationDate[]>;
+  /** Admins and Admin > People only: a birthday's year is refused (kudos_celebrations_birthday_no_year_check). */
   setCelebration(input: CelebrationDate): Promise<void>;
   /** Saves many dates in one statement: all of them or none (the CSV import). */
   setCelebrations(inputs: CelebrationDate[]): Promise<void>;
   clearCelebration(personId: string, kind: CelebrationKind): Promise<void>;
+  /** Everyone's opt-outs that differ from the default (admins and the service role; a member's session reads their own). */
+  listCelebrationPrefs(): Promise<CelebrationPrefs[]>;
+  /** One person's opt-outs (both on when they never changed them). */
+  getCelebrationPrefs(personId: string): Promise<CelebrationPrefs>;
+  /** The signed-in teammate's own birthday, start-date flag and switches (kudos_my_celebrations()); null when they aren't a counted teammate. */
+  getMyCelebrations(): Promise<MyCelebrations | null>;
+  /** The signed-in teammate sets their own birthday (kudos_set_my_birthday(); month and day only). Throws PointsRuleError with the reason. */
+  setMyBirthday(month: number, day: number): Promise<void>;
+  /** The signed-in teammate clears their own birthday (kudos_clear_my_birthday()). */
+  clearMyBirthday(): Promise<void>;
+  /** The signed-in teammate's own switches (kudos_set_my_celebration_prefs()). */
+  setMyCelebrationPrefs(patch: CelebrationPrefsPatch): Promise<CelebrationPrefs>;
+  /** A known teammate's switches (kudos_set_celebration_prefs_for(); service role, after Slack's signature check). */
+  setCelebrationPrefsFor(personId: string, patch: CelebrationPrefsPatch): Promise<CelebrationPrefs>;
+  /** Pays one celebration reward, at most once per person, kind and year (kudos_grant_celebration_reward(); service role). */
+  grantCelebrationReward(input: CelebrationRewardInput): Promise<CelebrationRewardResult>;
+  /** Celebration rewards paid (admins; a member's session reads their own). */
+  listCelebrationRewards(query?: { ids?: string[]; personId?: string }): Promise<CelebrationReward[]>;
+  /** Records a day whose post went out and who it owed (once; false when it was already recorded). Service role. */
+  recordCelebrationDay(input: { day: string; due: CelebrationDue[] }): Promise<boolean>;
+  /** Days recorded on or after `since` (YYYY-MM-DD), oldest first. */
+  listCelebrationDays(query: { since: string }): Promise<CelebrationDay[]>;
+  /** This week's reminder DM rows: sent, or claimed and not sent yet. */
+  listReminderDms(weekStart: string): Promise<{ personId: string; sent: boolean }[]>;
+  /**
+   * Claims one person's reminder DM for the week with a 5-minute lease (kudos_claim_reminder_dm()):
+   * true when this call holds it (no row yet, or an unsent one whose lease ran out). Service role.
+   */
+  claimReminderDm(weekStart: string, personId: string): Promise<boolean>;
+  /** The DM went out: it's never sent again. Service role. */
+  markReminderDmSent(weekStart: string, personId: string): Promise<void>;
+  /** Slack refused the DM: its lease ends now, so a later run sends it. Service role. */
+  releaseReminderDm(weekStart: string, personId: string): Promise<void>;
 
   getSettings(): Promise<Settings>;
   updateSettings(patch: Partial<Settings>): Promise<Settings>;
@@ -1068,4 +1164,16 @@ export interface KudosStore {
   brandLogoUrl(path: string): Promise<string | null>;
   /** The logo's bytes (for the QR image and poster), or null. */
   readBrandLogo(path: string): Promise<{ data: Uint8Array; contentType: string } | null>;
+
+  // Analytics segments (admins, through their own session: kudos_save_segment() / kudos_delete_segment())
+  // and the export log (kudos_log_export(), service role after assertAdmin(); admins read it).
+  /** By name (admins only). */
+  listSegments(): Promise<AnalyticsSegment[]>;
+  /** Creates (id null) or updates a segment; throws PointsRuleError with the reason. Returns its id. */
+  saveSegment(id: string | null, input: SegmentInput): Promise<string>;
+  deleteSegment(id: string): Promise<void>;
+  /** Writes one export log row (no data). Returns its id. */
+  logExport(input: ExportLogInput): Promise<string>;
+  /** Newest first (admins). */
+  listExportLog(query?: { limit?: number }): Promise<ExportLogEntry[]>;
 }

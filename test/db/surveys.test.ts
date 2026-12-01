@@ -37,11 +37,12 @@ const MIGRATION = MIGRATIONS.find((m) => m.file.includes("kudos_surveys"))!;
 describe("surveys migration (static)", () => {
   const sql = stripComments(MIGRATION.sql);
 
-  it("is the one new migration, named 20261130000100_kudos_surveys.sql, after every other (only the awards and challenges build's and the QR recognition build's follow it)", () => {
+  it("is the one new migration, named 20261130000100_kudos_surveys.sql, after every other (only the awards and challenges, QR recognition and celebrations and export builds' follow it)", () => {
     expect(MIGRATION.file).toBe("20261130000100_kudos_surveys.sql");
-    expect(MIGRATIONS.at(-3)!.file).toBe(MIGRATION.file);
-    expect(MIGRATIONS.at(-2)!.file).toBe("20261130000200_kudos_awards_challenges.sql");
-    expect(MIGRATIONS.at(-1)!.file).toBe("20261130000300_kudos_qr_recognition.sql");
+    expect(MIGRATIONS.at(-4)!.file).toBe(MIGRATION.file);
+    expect(MIGRATIONS.at(-3)!.file).toBe("20261130000200_kudos_awards_challenges.sql");
+    expect(MIGRATIONS.at(-2)!.file).toBe("20261130000300_kudos_qr_recognition.sql");
+    expect(MIGRATIONS.at(-1)!.file).toBe("20261201000300_kudos_celebrations_export.sql");
   });
 
   it("creates only kudos_* tables and functions; the only others it touches are the ledger's balance functions (same signatures)", () => {

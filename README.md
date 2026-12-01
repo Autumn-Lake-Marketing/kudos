@@ -269,14 +269,16 @@ emoji, the message (up to 1,000 characters, line breaks kept), the order and on/
 | Job | When (UTC) | Asia/Hebron time | What it does |
 | --- | --- | --- | --- |
 | Weekly recap | Sundays 06:00 | 08:00 (winter) / 09:00 (summer) | Recap of last Sunday–Saturday in #kudos |
-| Celebrations | Daily 05:00 | 07:00 / 08:00 | Today's birthdays and work anniversaries; posts nothing on a quiet day |
+| Celebrations | Daily 05:00 | 07:00 / 08:00 | Today's birthdays and work anniversaries (people who turned their post off are left out); posts nothing on a quiet day; then the optional DMs and celebration points |
 | Gift card catalog | Daily 04:00 | 06:00 / 07:00 | Syncs every US Tremendous gift card into Rewards (nothing while Tremendous is off; posts nothing) |
 | Surveys | Daily 06:00 | 08:00 / 09:00 | Opens due survey rounds and DMs a **Start survey** button, sends the one reminder the day before a round closes, closes rounds (nothing while surveys are off) |
 | Challenges | Daily 05:30 | 07:30 / 08:30 | Ends challenges whose last day has passed and takes the **Submit a claim** button off their post; posts an announcement that didn't go out; DMs the admins about claims nobody was told about (award budgets need nothing: they follow the calendar) |
+| Weekly reminder | Daily 09:00 | 11:00 / 12:00 | Posts the nudge to recognize a teammate only on the configured weekday in `KUDOS_TIMEZONE` (Thursday by default), at most once a week; then the optional DMs to people who gave no kudos that week |
 | QR codes | Daily 05:45 | 07:45 / 08:45 | Deletes the QR forms' rate limit counters older than 2 days; DMs the admins about QR notes nobody was told about; posts approved visitor notes whose kudos channel post failed (for a week, the card only) |
 
 Each job posts at most once per week or day, even if Vercel retries. Birthdays on Feb 29 are
-celebrated on Feb 28 in other years. Admins can turn either job off in Settings.
+celebrated on Feb 28 in other years. Admins can turn either job off in Settings (the weekly reminder
+under Admin → Recognition → Celebrations).
 
 ## Admins
 
@@ -1524,6 +1526,107 @@ has), and `vercel.json` turns off automatic Vercel builds for `feat/kudos-qr-rec
    kudos channel card, the person's DM and their Feedback page. Add a teammates' code, scan it,
    sign in and send a kudos. Send a note with `<!here>` in it and check it shows as text.
 
+## Celebrations, the weekly reminder and the data export
+
+### Birthdays and work anniversaries
+
+Each morning Kudos posts the day's birthdays and work anniversaries in the celebrations channel (or
+the kudos channel), with a prompt to add wishes in the thread. **A birthday is a month and a day,
+never a year**: nothing asks for, keeps, shows or exports a birth year or an age (Admin → People,
+the CSV import and the member page all refuse one; `YYYY-MM-DD` in the import is a row error). Work
+anniversaries count years from the start date. Feb 29 birthdays are celebrated on Feb 28 in other
+years.
+
+- **Teammates choose.** **Celebrations** in the sidebar (`/me/celebrations`) lets anyone set their own
+  birthday (month and day pickers) and turn off "Post my birthday" / "Post my work anniversary". The
+  Slack home tab has the same two switches and a button to set the birthday on the site (while
+  celebrations are on). Turned off,
+  they're left out of the post, its DM, the weekly reminder's upcoming list and the report's
+  birthday column. It never changes onboarding surveys (they still use the start date).
+- **Admin → Recognition → Celebrations** (every admin): who's coming up in the next 7 days (1–30,
+  your choice; people who turned a post off are greyed, "not posted"), on / off, the channel, an
+  optional short **DM** to the person on their day, and **Run celebrations now** (posts only: no
+  DMs, no points, doesn't count as the day's post). Dates are still edited in Admin → People.
+- **Celebration points** (owners and super admins only, only while points are on): points for a
+  birthday and for a work anniversary, paid after the day's post, **at most once per person per
+  calendar year** whatever retries happen (the database keeps one reward row per person, kind and
+  year). People who turned their post off still get them. What a day owes is saved when its post
+  goes out (the amounts frozen then), and a reward that failed (a database hiccup) is paid by a
+  later run, for up to a week; if even that record can't be saved, the job's log names who is
+  still owed what, to add by hand in Admin → Points. The ledger shows "Celebration reward:
+  Birthday 2026".
+- **Opt-outs are never ignored:** if they can't be read, nothing is posted (the day or week is
+  tried again later).
+
+### Weekly recognition reminder
+
+A Slack post nudging everyone to recognize a teammate, on the weekday you pick (**Thursday** by
+default, the last day of a Sunday–Thursday week, in `KUDOS_TIMEZONE`): this week's kudos so far, a
+**Give kudos** button (the same form as everywhere) and, if you like, the coming week's birthdays
+and work anniversaries (names, not @mentions; people who turned their posts off are left out).
+Optionally it also **DMs teammates who haven't given kudos this week** (once a week each; a DM
+that couldn't go out is sent by a later run that week, or the next morning for a Saturday
+reminder). It goes
+out at most once a week: changing the day mid-week never sends a second one. Settings and **Send
+reminder now** are under Admin → Recognition → Celebrations ("Weekly reminder", with the next send
+date); Send reminder now posts only (no DMs).
+
+### Analytics segments
+
+**Admin → Analytics** has a **Segment** picker next to the ranges: Everyone, a saved segment, or
+groups picked just for this view. A segment is anyone in any of some groups (Admin → People →
+Groups); people who left are left out unless the segment includes them. Every number then counts
+the segment: kudos where the giver **or** anyone recognized is in it (with "given by" and
+"received by" tiles), participation among its people, points, awards, challenges and QR notes.
+Segments are added, edited and deleted at the bottom of the page. Only admins see segments.
+
+### Downloading the raw data
+
+**Download report** on Admin → Analytics (admins only) gives the raw data for the page's range (or
+dates you pick) and segment as an **Excel workbook** (a sheet per dataset, header row frozen, dates
+as real dates) or **CSV** (a zip for several): People, Kudos, Points ledger and Redemptions (while
+points are on), Awards given, Challenge claims, QR recognitions (visitor notes by when they were
+shared, like the Analytics tile) and Surveys (every round open at some point in the range). **Export all** opens
+it; the old CSV buttons and links still work.
+
+- **Never in it:** gift card codes or reward links, tracking links, street addresses, postal codes
+  or phone numbers, challenge evidence (files or links) or claim notes, a visitor's email, the QR
+  client hash, or a birth year (birthdays are `MM-DD`, only for people whose birthday post is on).
+- **Anonymous surveys** appear only as totals from rounds that are closed and have enough responses
+  (never fewer than 3); a locked round says "locked" with no numbers; never anyone's answers or who
+  finished (a count only); a segment never applies to them (their responses have no person).
+  Attributed surveys include each person's answers, filtered by the segment.
+- Anything a spreadsheet would read as a formula (`=`, `+`, `-`, `@`) gets a leading `'`, in CSV
+  and Excel alike. A sheet over 100,000 rows is refused: narrow the range or pick a segment.
+- **Every download is recorded** (who, when, datasets, format, filters, row count; never the data)
+  and the last 20 are listed under **Recent exports**. If the record can't be written, nothing is
+  downloaded.
+
+## Turning on celebrations and the data export for staging (Avi)
+
+**No new environment variables** and **no Slack app change** (no new scopes or commands: the home
+tab buttons, DMs and the reminder's Give kudos button use what the app already has). `vercel.json`
+turns off automatic Vercel builds for `feat/kudos-celebrations-export`.
+
+1. **Database first.** In the staging Supabase **SQL Editor**, run
+   `20261201000300_kudos_celebrations_export.sql` (after the QR recognition file). It clears any
+   birth years already saved (staging only holds test data) and then refuses them, and adds: the
+   `kudos_celebration_prefs`, `kudos_celebration_rewards`, `kudos_celebration_days`,
+   `kudos_reminder_dms`, `kudos_analytics_segments` and `kudos_export_log` tables with row level
+   security and no anonymous access, the functions for a
+   teammate's own birthday and switches, celebration rewards (server only), segments and the export
+   log, eleven `settings` columns (the celebration DM and points, the upcoming days, the weekly
+   reminder), and `celebration` as a reward source on the ledger.
+2. **Then the code:** merge this branch into the Phase 1 branch so staging redeploys (the daily
+   `/api/cron/kudos-reminder` job is in `vercel.json`). The reminder is **on by default** (Thursdays,
+   in the kudos channel); turn it off or change the day under Admin → Recognition → Celebrations.
+3. **Smoke test:** open **Celebrations** in the sidebar, set your birthday to today and turn your
+   work anniversary post off; in **Admin → Recognition → Celebrations** check you're listed today
+   and click **Run celebrations now** and **Send reminder now** (check both posts in Slack, then
+   click Give kudos on the reminder). In the Slack home tab, flip "Don't post my birthday" and see it
+   change on the site. In **Admin → Analytics**, add a segment from a group, pick it, then **Download
+   report** as Excel and as CSV and check **Recent exports**.
+
 ## Update the Slack app (Avi)
 
 Typing `/ku` in Slack should list every Kudos command, so the manifest now registers four:
@@ -1634,10 +1737,12 @@ npm run build && npm run lint && npm run typecheck && npm test
 | Piece | Where |
 | --- | --- |
 | Slack endpoints (signature-checked) | `src/app/api/slack/{commands,interactions,events}` |
-| Scheduled jobs (cron-secret-checked) | `src/app/api/cron/{weekly-recap,celebrations,tremendous-catalog,surveys,challenges,qr-recognition}` |
+| Scheduled jobs (cron-secret-checked) | `src/app/api/cron/{weekly-recap,celebrations,tremendous-catalog,surveys,challenges,qr-recognition,kudos-reminder}` |
 | Surveys | `src/lib/surveys` (rules, schedule, delivery, results), `src/lib/slack/surveys.ts` (the modal), `src/app/admin/surveys`, `src/app/feedback/surveys` |
 | Spot awards and challenges | `src/lib/awards` (budgets, giving), `src/lib/challenges` (rules, claims, evidence files, the daily run), `src/lib/groups`, `src/lib/slack/{awards,challenges}.ts` (the modals and buttons), `src/app/admin/recognition/{awards,challenges,claims}`, `src/app/admin/people/groups`, `src/app/awards/give`, `src/app/challenges` |
 | QR code recognition | `src/lib/qr` (text safety, form token, limits, scope, brand, the QR image, moderation, the daily run), `src/lib/slack/{qr,qr-messages}.ts` (moderator buttons, cards), `src/app/q/[token]` (the public page and form), `src/app/api/qr/[token]/people` (the picker), `src/app/admin/recognition/{qr-codes,qr-inbox}`, `src/app/admin/settings/branding` |
+| Celebrations and the weekly reminder | `src/lib/celebrations` (matching, opt-outs, upcoming, points, the daily run, a teammate's own settings), `src/lib/reminders` (the weekday and week, the post, the run), `src/lib/slack/home.ts` (the home tab's switches), `src/app/me/celebrations`, `src/app/admin/recognition/celebrations` |
+| Analytics segments and the report | `src/lib/analytics/segments.ts`, `src/lib/analytics/report` (parameters, datasets, CSV / zip / Excel), `src/app/admin/export/report`, `src/components/admin/{Segments,Report}.tsx` |
 | Web pages | `src/app/page.tsx` (home; list lengths in `src/lib/home/feed.ts`), `src/app/admin/*` |
 | Business logic (pure, tested) | `src/lib/{kudos,recap,celebrations,analytics,points}` (analytics ranges in `analytics/ranges.ts`, chart labels in `analytics/axis.ts`) |
 | Prize shop and redemptions | `src/app/{prizes,redemptions,leaderboard}`, `src/app/admin/{prizes,redemptions,points}` |

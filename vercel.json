@@ -6,7 +6,8 @@
     { "path": "/api/cron/tremendous-catalog", "schedule": "0 4 * * *" },
     { "path": "/api/cron/surveys", "schedule": "0 6 * * *" },
     { "path": "/api/cron/challenges", "schedule": "30 5 * * *" },
-    { "path": "/api/cron/qr-recognition", "schedule": "45 5 * * *" }
+    { "path": "/api/cron/qr-recognition", "schedule": "45 5 * * *" },
+    { "path": "/api/cron/kudos-reminder", "schedule": "0 9 * * *" }
   ],
   "git": {
     "deploymentEnabled": {
@@ -29,7 +30,8 @@
       "feat/kudos-gift-pages": false,
       "feat/kudos-surveys": false,
       "feat/kudos-awards-challenges": false,
-      "feat/kudos-qr-recognition": false
+      "feat/kudos-qr-recognition": false,
+      "feat/kudos-celebrations-export": false
     }
   }
 }

@@ -79,9 +79,9 @@ describe("member pages", () => {
   });
 
   it("members get only member items in the sidebar config; regular admins no super-only items", () => {
-    // The awards and challenges build added Challenges (every member, with points on or off).
-    expect(memberNav({ pointsEnabled: true }).map((i) => i.label)).toEqual(["Home", "Rewards", "Feedback", "Challenges"]);
-    expect(memberNav({ pointsEnabled: false }).map((i) => i.label)).toEqual(["Home", "Feedback", "Challenges"]);
+    // The awards and challenges build added Challenges, the celebrations build Celebrations (every member, with points on or off).
+    expect(memberNav({ pointsEnabled: true }).map((i) => i.label)).toEqual(["Home", "Rewards", "Feedback", "Challenges", "Celebrations"]);
+    expect(memberNav({ pointsEnabled: false }).map((i) => i.label)).toEqual(["Home", "Feedback", "Challenges", "Celebrations"]);
     expect(adminNav(null)).toEqual([]);
     const regular = adminNav("admin").flatMap((g) => g.items.map((i) => i.label));
     const owner = adminNav("owner").flatMap((g) => g.items.map((i) => i.label));

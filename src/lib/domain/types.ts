@@ -83,8 +83,91 @@ export interface CelebrationDate {
   kind: CelebrationKind;
   month: number;
   day: number;
-  /** Birth year is optional; start year is required for work anniversaries. */
+  /** Work anniversaries: the start year (required). Birthdays: always null (month and day only, never an age). */
   year: number | null;
+}
+
+/** "Post my birthday" / "Post my work anniversary" (kudos_celebration_prefs; no row = both on). */
+export interface CelebrationPrefs {
+  personId: string;
+  birthdayPost: boolean;
+  anniversaryPost: boolean;
+}
+
+/** What /me/celebrations shows the signed-in teammate (kudos_my_celebrations()). */
+export interface MyCelebrations {
+  /** Month and day only. */
+  birthday: { month: number; day: number } | null;
+  /** A work start date is on file (set by admins; never shown here). */
+  hasStartDate: boolean;
+  birthdayPost: boolean;
+  anniversaryPost: boolean;
+}
+
+/** One celebration reward paid (kudos_celebration_rewards: once per person, kind and calendar year). */
+export interface CelebrationReward {
+  id: string;
+  personId: string;
+  kind: CelebrationKind;
+  /** The calendar year in KUDOS_TIMEZONE it was paid for. */
+  year: number;
+  points: number;
+  ledgerId: string;
+  createdAt: Date;
+}
+
+/** Celebration points one person was due on a posted day (frozen when the post went out). */
+export interface CelebrationDue {
+  personId: string;
+  kind: CelebrationKind;
+  points: number;
+}
+
+/** A day whose celebration post went out (kudos_celebration_days): who it owed points (later runs pay what's unpaid). */
+export interface CelebrationDay {
+  /** YYYY-MM-DD in KUDOS_TIMEZONE. */
+  day: string;
+  due: CelebrationDue[];
+  postedAt: Date;
+}
+
+/** A saved Admin > Analytics segment: anyone in any of these groups (admins only). */
+export interface AnalyticsSegment {
+  id: string;
+  /** 1–60 characters, unique (ignoring case). */
+  name: string;
+  /** Any of these groups (a group deleted since is ignored). */
+  groupIds: string[];
+  /** Also count people who left (off by default). */
+  includeInactive: boolean;
+  createdBy: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+/** The report's datasets (one CSV or one xlsx sheet each). */
+export type ExportDataset = "people" | "kudos" | "ledger" | "redemptions" | "awards" | "challenges" | "qr" | "surveys";
+export type ExportFormat = "csv" | "xlsx";
+
+/** What a report download asked for (never row data). */
+export interface ExportFilters {
+  range?: string;
+  from?: string;
+  to?: string;
+  segment?: string;
+  groups?: string[];
+}
+
+/** One report download (kudos_export_log, append-only; admins read it). */
+export interface ExportLogEntry {
+  id: string;
+  adminId: string | null;
+  adminEmail: string;
+  datasets: ExportDataset[];
+  format: ExportFormat;
+  filters: ExportFilters;
+  rowCount: number;
+  createdAt: Date;
 }
 
 export interface Settings {
@@ -153,6 +236,27 @@ export interface Settings {
   brandAccent: string | null;
   /** The QR run's marker (the local day it last ran, YYYY-MM-DD). */
   lastQrDate: string | null;
+  /** A short DM to the person on their birthday / work anniversary (off by default; never to someone who opted out). */
+  celebrationDmEnabled: boolean;
+  /** Admin > Recognition > Celebrations lists the next this-many days (1–30, default 7). */
+  celebrationUpcomingDays: number;
+  /** Points for a birthday / work anniversary (0 = none; once per person per calendar year; only while points are on). Super admins only. */
+  birthdayPoints: number;
+  anniversaryPoints: number;
+  /** The weekly recognition reminder in Slack (on by default). */
+  kudosReminderEnabled: boolean;
+  /** Its day in KUDOS_TIMEZONE: 0 = Sunday … 6 = Saturday (default 4 = Thursday). */
+  kudosReminderWeekday: number;
+  /** Where it's posted (null = the kudos channel). */
+  kudosReminderChannelId: string | null;
+  /** Also DM teammates who gave no kudos this week (off by default). */
+  kudosReminderDmEnabled: boolean;
+  /** Add the coming week's celebrations to the post (on by default; opt-outs respected). */
+  kudosReminderIncludeUpcoming: boolean;
+  /** The reminder's week marker (the local week start it was last sent for, YYYY-MM-DD). */
+  lastKudosReminderWeekStart: string | null;
+  /** The week whose reminder went out with DMs on (saved right after its post): later runs send what it still owes. */
+  lastKudosReminderDmWeekStart: string | null;
 }
 
 /** How often a giving allowance resets: calendar periods in KUDOS_TIMEZONE, or only by an admin. */
@@ -204,13 +308,17 @@ export interface PersonGiving {
  * release: a declined request returns its hold
  * spend: the hold becomes final when the order is placed
  * adjust: an admin's manual change (either sign), with a reason
- * reward: company-funded points for something done (finishing a survey today; awards and
- *   challenges later), always positive, never from anyone's allowance; `source` / `sourceId` say what for
+ * reward: company-funded points for something done (finishing a survey, an award, a challenge,
+ *   a birthday or work anniversary), always positive, never from anyone's allowance; `source` /
+ *   `sourceId` say what for
  */
 export type LedgerKind = "give" | "hold" | "release" | "spend" | "adjust" | "reward";
 
-/** What a reward entry is for; sourceId is that thing's id (a survey round for "survey", never a response). */
-export type RewardSource = "survey" | "award" | "challenge";
+/**
+ * What a reward entry is for; sourceId is that thing's id (a survey round for "survey", never a
+ * response; a kudos_celebration_rewards row for "celebration").
+ */
+export type RewardSource = "survey" | "award" | "challenge" | "celebration";
 
 export interface LedgerEntry {
   id: string;

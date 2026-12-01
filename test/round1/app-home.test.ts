@@ -38,7 +38,8 @@ describe("App Home", () => {
     expect(ctx.slack.publishedHomes[0]!.userId).toBe("U0ALICE");
     const home = lastHome();
     expect(home.type).toBe("home");
-    expect(buttons(home)).toEqual(["Give Kudos", "Give Kudos to All", "Redeem Reward", "Help"]);
+    // The celebrations build added the Celebrations section (every member).
+    expect(buttons(home)).toEqual(["Give Kudos", "Give Kudos to All", "Redeem Reward", "Add my birthday", "Don't post my birthday", "Don't post my work anniversary", "Help"]);
     expect(text(home)).toMatch(/\*100 of 100\* points left to give this month \(resets on [A-Z][a-z]{2} \d+\)/);
     expect(text(home)).toContain("*320 points* earned to spend");
     expect(text(home)).toContain("https://kudos-staging.example.com/rewards");
@@ -50,7 +51,7 @@ describe("App Home", () => {
     await opened("U0CARA");
     await ctx.flush();
     const home = lastHome();
-    expect(buttons(home)).toEqual(["Give Kudos", "Give Kudos to All", "Add Custom Kudos", "Redeem Reward", "Help", "Open admin"]);
+    expect(buttons(home)).toEqual(["Give Kudos", "Give Kudos to All", "Add Custom Kudos", "Redeem Reward", "Add my birthday", "Don't post my birthday", "Don't post my work anniversary", "Help", "Open admin"]);
     expect(text(home)).toContain("https://kudos-staging.example.com/admin/recognition/kudos-types/new");
     expect(text(home)).toContain("0 requests waiting for approval · 0 gifts to order");
   });
@@ -68,7 +69,7 @@ describe("App Home", () => {
     ctx.store.settings.pointsEnabled = false;
     await opened("U0ALICE");
     await ctx.flush();
-    expect(buttons(lastHome())).toEqual(["Give Kudos", "Give Kudos to All", "Help"]);
+    expect(buttons(lastHome())).toEqual(["Give Kudos", "Give Kudos to All", "Add my birthday", "Don't post my birthday", "Don't post my work anniversary", "Help"]);
     expect(text(lastHome())).not.toMatch(/points|rewards/i);
   });
 

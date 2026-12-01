@@ -55,7 +55,7 @@ export const REDEMPTION_COLUMNS = [
   "provider_ref",
 ] as const;
 
-function names(people: Person[]) {
+export function names(people: Person[]) {
   const byId = new Map(people.map((p) => [p.id, p]));
   return {
     name: (id: string | null) => (id ? (byId.get(id)?.realName ?? byId.get(id)?.displayName ?? "Unknown") : ""),
@@ -105,58 +105,65 @@ export function ledgerCsvStream(
 
 function ledgerCsvRows(entries: LedgerEntry[], people: Person[], timeZone: string, labels: ReadonlyMap<string, string>): string {
   if (entries.length === 0) return "";
+  const row = ledgerRowBuilder(people, timeZone);
+  return rows(entries.map((e) => row(e, labels)));
+}
+
+/** One ledger entry as the LEDGER_COLUMNS cells (shared by the ledger CSV and the report). */
+export function ledgerRowBuilder(people: Person[], timeZone: string): (e: LedgerEntry, labels: ReadonlyMap<string, string>) => (string | number | null)[] {
   const { name, email } = names(people);
-  return rows(
-    entries.map((e) => [
-      e.createdAt.toISOString(),
-      toIsoDate(zonedDate(e.createdAt, timeZone)),
-      e.kind,
-      name(e.personId),
-      email(e.personId),
-      e.amount,
-      name(e.giverId),
-      email(e.giverId),
-      e.kudosId,
-      e.redemptionId,
-      e.reason,
-      e.createdBy,
-      e.source ?? null,
-      e.sourceId ?? null,
-      labels.get(e.id) ?? null,
-    ]),
-  );
+  return (e, labels) => [
+    e.createdAt.toISOString(),
+    toIsoDate(zonedDate(e.createdAt, timeZone)),
+    e.kind,
+    name(e.personId),
+    email(e.personId),
+    e.amount,
+    name(e.giverId),
+    email(e.giverId),
+    e.kudosId,
+    e.redemptionId,
+    e.reason,
+    e.createdBy,
+    e.source ?? null,
+    e.sourceId ?? null,
+    labels.get(e.id) ?? null,
+  ];
 }
 
 export function redemptionsToCsv(redemptions: Redemption[], people: Person[], dollarsPerPoint: number, timeZone: string): string {
-  const { name, email } = names(people);
   const sorted = [...redemptions].sort((a, b) => a.requestedAt.getTime() - b.requestedAt.getTime() || a.id.localeCompare(b.id));
-  return rows([
-    [...REDEMPTION_COLUMNS],
-    ...sorted.map((r) => {
-      const s = r.shipping;
-      return [
-        r.requestedAt.toISOString(),
-        toIsoDate(zonedDate(r.requestedAt, timeZone)),
-        r.status,
-        name(r.personId),
-        email(r.personId),
-        r.prizeName,
-        r.optionLabel,
-        r.points,
-        dollarsFor(r.points, dollarsPerPoint).toFixed(2),
-        iso(r.approvedAt),
-        iso(r.orderedAt),
-        iso(r.shippedAt),
-        iso(r.deliveredAt),
-        iso(r.declinedAt),
-        s?.name ?? null,
-        s?.city ?? null,
-        s?.country ?? null,
-        r.trackingUrl,
-        r.adminNote,
-        r.provider,
-        r.providerRef,
-      ];
-    }),
-  ]);
+  const row = redemptionRowBuilder(people, dollarsPerPoint, timeZone);
+  return rows([[...REDEMPTION_COLUMNS], ...sorted.map(row)]);
+}
+
+/** One redemption as the REDEMPTION_COLUMNS cells (shared by the redemptions CSV and the report). */
+export function redemptionRowBuilder(people: Person[], dollarsPerPoint: number, timeZone: string): (r: Redemption) => (string | number | null)[] {
+  const { name, email } = names(people);
+  return (r) => {
+    const s = r.shipping;
+    return [
+      r.requestedAt.toISOString(),
+      toIsoDate(zonedDate(r.requestedAt, timeZone)),
+      r.status,
+      name(r.personId),
+      email(r.personId),
+      r.prizeName,
+      r.optionLabel,
+      r.points,
+      dollarsFor(r.points, dollarsPerPoint).toFixed(2),
+      iso(r.approvedAt),
+      iso(r.orderedAt),
+      iso(r.shippedAt),
+      iso(r.deliveredAt),
+      iso(r.declinedAt),
+      s?.name ?? null,
+      s?.city ?? null,
+      s?.country ?? null,
+      r.trackingUrl,
+      r.adminNote,
+      r.provider,
+      r.providerRef,
+    ];
+  };
 }

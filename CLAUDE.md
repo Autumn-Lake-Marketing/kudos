@@ -363,3 +363,39 @@ lists, nothing from its "Out of scope".
   (`listVisitorRecognitions()`). The daily `/api/cron/qr-recognition` (run marker `lastQrDate`)
   prunes rate events older than 2 days, DMs moderators about untold notes and posts approved visitor
   notes whose channel post failed (a week, the card only; "Shared" only once a post is saved).
+- Celebrations, the weekly reminder, segments and the report (migration
+  `20261201000300_kudos_celebrations_export.sql`; pure rules in `src/lib/celebrations`
+  (`prefs.ts`, `upcoming.ts`, `rewards.ts`), `src/lib/reminders/schedule.ts`,
+  `src/lib/analytics/segments.ts`, `src/lib/analytics/report`; `MemoryStore` mirrors the SQL).
+  Birthdays are month and day only: `parseBirthday()` refuses a year (Admin > People, the CSV
+  import's row error), `kudos_celebrations_birthday_no_year_check`, and nothing shows or exports a
+  birth year or an age. Opt-outs (`kudos_celebration_prefs`, no row = both on; `isPosted()`) hide a
+  person from the post, its DM, the reminder's upcoming lines and the report's birthday column,
+  never from onboarding surveys and never from celebration points. A teammate's own birthday and
+  switches: `/me/celebrations` through `ownCelebrations()` (their session's `kudos_*_my_*`
+  functions; demo / open access: `celebrationsFor()` with the person matched on the server) and
+  the App Home buttons (`toggleCelebrationPost()`, `kudos_set_celebration_prefs_for()`). The daily
+  run (`runDailyCelebrations()`): counted teammates only; a failed opt-out read posts nothing and
+  gives the day back (never fails open; the reminder too); after the post (cron only) points through
+  `kudos_grant_celebration_reward()` (service role, person `for no key update`, once per person /
+  kind / year, nothing while points are off; `birthday_points` / `anniversary_points` for super
+  admins and owners only: `canManageGiving()` + `kudos_settings_celebration_points_guard`); what a
+  day owes is recorded only after its post (`kudos_celebration_days`, amounts frozen then) and
+  every cron run pays what's unpaid from the last `REWARD_CATCH_UP_DAYS` recorded days (never a
+  day still posting or whose post failed), then the optional DM; test mode posts only. The weekly reminder (`runKudosReminder()`, daily
+  `/api/cron/kudos-reminder`): only on `kudos_reminder_weekday` in `KUDOS_TIMEZONE` (default 4 =
+  Thursday), week marker `last_kudos_reminder_week_start` claimed first and given back on failure;
+  Give kudos is `GIVE_KUDOS_ACTION_ID`; DMs only to counted teammates who gave nothing this week,
+  each claimed with a 5-minute lease (`kudos_claim_reminder_dm()`) and marked sent after Slack takes
+  it (a refused one gives its lease back), a few at a time; later runs that week, and the next
+  week's first day (not when it's the reminder day), send the rest, only for a week whose DMs are
+  owed (`last_kudos_reminder_dm_week_start`, saved right after its post) or that has DM rows. Segments: any of the groups, people who left only with
+  `include_inactive`, a kudos counts when the giver or any recipient is in it
+  (`kudosForSegment()`); admins only (`kudos_save_segment()`). The report
+  (`/admin/export/report`, `assertAdmin()`, no-store): never codes, links, addresses, evidence,
+  claim notes, visitors' emails, client hashes or birth years; anonymous surveys only as
+  `kudos_survey_results()` totals of unlocked rounds (closed and ≥ min responses, re-checked with
+  `resultsLock()`), "locked" with no numbers otherwise, a completion count only, never
+  segment-filtered; every text cell through `neutralizeFormula()`; ≤ 100,000 rows a sheet; every
+  download writes `kudos_export_log` first through `kudos_log_export()` (no data) or sends
+  nothing. Old export URLs stay as they were.

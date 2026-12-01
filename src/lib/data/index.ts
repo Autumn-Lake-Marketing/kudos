@@ -7,6 +7,7 @@ import { WebSlackClient, type SlackClient } from "@/lib/slack/client";
 import { requireEnv } from "@/lib/supabase/env";
 import { createUserSupabase } from "@/lib/supabase/server";
 import { createServiceSupabase } from "@/lib/supabase/service";
+import { celebrationsFor, sessionCelebrations, type OwnCelebrations } from "@/lib/celebrations/member";
 import type { KudosStore } from "./store";
 import { SupabaseStore } from "./supabase-store";
 
@@ -95,4 +96,16 @@ export async function cancelOwnRedemption(redemptionId: string, personId: string
     return new SupabaseStore(createServiceSupabase()).cancelRedemptionFor({ redemptionId, personId });
   }
   return new SupabaseStore(await createUserSupabase()).cancelRedemption(redemptionId);
+}
+
+/**
+ * The signed-in teammate's own birthday and celebration switches (/me/celebrations). With a
+ * Supabase session: the kudos_*_my_* functions under their own login. Demo mode and the staging
+ * open-access stand-in have no session for that, so the person matched from the sign-in
+ * (`personId`, never from the browser) goes through the service role with the same checks.
+ */
+export async function ownCelebrations(personId: string): Promise<OwnCelebrations> {
+  if (isDemoMode()) return celebrationsFor(demoDeps().store, personId);
+  if (isOpenAccess() && isOpenAccessUser(await getSessionUser())) return celebrationsFor(new SupabaseStore(createServiceSupabase()), personId);
+  return sessionCelebrations(new SupabaseStore(await createUserSupabase()));
 }

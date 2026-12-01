@@ -41,7 +41,15 @@ import type {
   QrCode,
   QrRecognition,
   VisitorRecognition,
+  AnalyticsSegment,
+  CelebrationPrefs,
+  CelebrationReward,
+  CelebrationDay,
+  CelebrationDue,
+  ExportLogEntry,
+  MyCelebrations,
 } from "@/lib/domain/types";
+import { defaultPrefs, isValidBirthday } from "@/lib/celebrations/prefs";
 import { qrCodeProblem, type QrCodeInput } from "@/lib/qr/codes";
 import type { RateKind, RateRule } from "@/lib/qr/limits";
 import { SPAM_BLOCK_HOURS, RATE_EVENT_KEEP_DAYS } from "@/lib/qr/limits";
@@ -119,6 +127,11 @@ import {
   type QrRecognitionQuery,
   type QrSubmission,
   type QrSubmitResult,
+  type CelebrationPrefsPatch,
+  type CelebrationRewardInput,
+  type CelebrationRewardResult,
+  type ExportLogInput,
+  type SegmentInput,
 } from "./store";
 
 const DEFAULT_SETTINGS: Settings = {
@@ -153,6 +166,17 @@ const DEFAULT_SETTINGS: Settings = {
   brandPrimary: null,
   brandAccent: null,
   lastQrDate: null,
+  celebrationDmEnabled: false,
+  celebrationUpcomingDays: 7,
+  birthdayPoints: 0,
+  anniversaryPoints: 0,
+  kudosReminderEnabled: true,
+  kudosReminderWeekday: 4,
+  kudosReminderChannelId: null,
+  kudosReminderDmEnabled: false,
+  kudosReminderIncludeUpcoming: true,
+  lastKudosReminderWeekStart: null,
+  lastKudosReminderDmWeekStart: null,
 };
 
 let idCounter = 0;
@@ -248,6 +272,18 @@ export class MemoryStore implements KudosStore {
   qrAdminMessages: QrAdminMessage[] = [];
   /** The brand logo (the private kudos-branding bucket), by path. */
   brandLogos = new Map<string, { data: Buffer; contentType: string }>();
+  /** Celebration opt-outs that differ from the default (kudos_celebration_prefs). */
+  celebrationPrefs: CelebrationPrefs[] = [];
+  /** Celebration rewards paid (kudos_celebration_rewards, append-only). */
+  celebrationRewards: CelebrationReward[] = [];
+  /** Posted celebration days and who they owed (kudos_celebration_days, append-only). */
+  celebrationDays: CelebrationDay[] = [];
+  /** Weekly reminder DMs by "weekStart:personId" (kudos_reminder_dms): the lease and when it was sent. */
+  reminderDms = new Map<string, { claimedAt: Date; sentAt: Date | null }>();
+  /** Saved Admin > Analytics segments (kudos_analytics_segments). */
+  segments: AnalyticsSegment[] = [];
+  /** Report downloads (kudos_export_log, append-only). */
+  exportLog: ExportLogEntry[] = [];
   /** Shuffles text answers in results (tests can pin it), like Postgres random(). */
   random: () => number = Math.random;
   /** Clock for ledger and redemption timestamps (tests can pin it). */
@@ -457,11 +493,12 @@ export class MemoryStore implements KudosStore {
     };
   }
 
-  async listCelebrations() {
-    return this.celebrations.map((c) => ({ ...c }));
+  async listCelebrations(query: { personId?: string } = {}) {
+    return this.celebrations.filter((c) => !query.personId || c.personId === query.personId).map((c) => ({ ...c }));
   }
 
   async setCelebration(input: CelebrationDate) {
+    celebrationRowCheck(input);
     const existing = this.celebrations.find((c) => c.personId === input.personId && c.kind === input.kind);
     if (existing) Object.assign(existing, input);
     else this.celebrations.push({ ...input });
@@ -471,11 +508,160 @@ export class MemoryStore implements KudosStore {
   async setCelebrations(inputs: CelebrationDate[]) {
     const bad = inputs.find((c) => !this.people.some((p) => p.id === c.personId) || c.month < 1 || c.month > 12 || c.day < 1 || c.day > 31);
     if (bad) throw new Error(`insert or update on table "celebrations" violates a constraint (person ${bad.personId})`);
+    for (const input of inputs) celebrationRowCheck(input);
     for (const input of inputs) await this.setCelebration(input);
   }
 
   async clearCelebration(personId: string, kind: CelebrationKind) {
     this.celebrations = this.celebrations.filter((c) => !(c.personId === personId && c.kind === kind));
+  }
+
+  async listCelebrationPrefs() {
+    return this.celebrationPrefs.map((p) => ({ ...p }));
+  }
+
+  async getCelebrationPrefs(personId: string) {
+    const found = this.celebrationPrefs.find((p) => p.personId === personId);
+    return found ? { ...found } : defaultPrefs(personId);
+  }
+
+  /** kudos_my_counted_person(): the session's person while they're a counted teammate. */
+  private myCountedPerson(): string | null {
+    const me = this.people.find((p) => p.id === this.sessionPersonId);
+    return me && isCountedPerson(me) ? me.id : null;
+  }
+
+  /** Mirrors kudos_my_celebrations(). */
+  async getMyCelebrations(): Promise<MyCelebrations | null> {
+    const me = this.myCountedPerson();
+    if (!me) return null;
+    const birthday = this.celebrations.find((c) => c.personId === me && c.kind === "birthday");
+    const prefs = await this.getCelebrationPrefs(me);
+    return {
+      birthday: birthday ? { month: birthday.month, day: birthday.day } : null,
+      hasStartDate: this.celebrations.some((c) => c.personId === me && c.kind === "work_anniversary"),
+      birthdayPost: prefs.birthdayPost,
+      anniversaryPost: prefs.anniversaryPost,
+    };
+  }
+
+  /** Mirrors kudos_set_my_birthday(). */
+  async setMyBirthday(month: number, day: number) {
+    const me = this.myCountedPerson();
+    if (!me) throw new Error("Only active teammates can set a birthday");
+    if (!Number.isInteger(month) || month < 1 || month > 12) throw new PointsRuleError("Pick a month");
+    if (!isValidBirthday(month, day)) throw new PointsRuleError("Pick a day that exists in that month");
+    await this.setCelebration({ personId: me, kind: "birthday", month, day, year: null });
+  }
+
+  /** Mirrors kudos_clear_my_birthday(). */
+  async clearMyBirthday() {
+    const me = this.myCountedPerson();
+    if (!me) throw new Error("Only active teammates can clear a birthday");
+    await this.clearCelebration(me, "birthday");
+  }
+
+  /** kudos_write_celebration_prefs(): left out = keep. */
+  private writePrefs(personId: string, patch: CelebrationPrefsPatch): CelebrationPrefs {
+    let row = this.celebrationPrefs.find((p) => p.personId === personId);
+    if (!row) {
+      row = defaultPrefs(personId);
+      this.celebrationPrefs.push(row);
+    }
+    if (patch.birthdayPost !== undefined) row.birthdayPost = patch.birthdayPost;
+    if (patch.anniversaryPost !== undefined) row.anniversaryPost = patch.anniversaryPost;
+    return { ...row };
+  }
+
+  /** Mirrors kudos_set_my_celebration_prefs(). */
+  async setMyCelebrationPrefs(patch: CelebrationPrefsPatch) {
+    const me = this.myCountedPerson();
+    if (!me) throw new Error("Only active teammates can change their celebration settings");
+    return this.writePrefs(me, patch);
+  }
+
+  /** Mirrors kudos_set_celebration_prefs_for() (service role). */
+  async setCelebrationPrefsFor(personId: string, patch: CelebrationPrefsPatch) {
+    if (!isCountedPerson(this.people.find((p) => p.id === personId))) throw new PointsRuleError("Only active teammates can change their celebration settings");
+    return this.writePrefs(personId, patch);
+  }
+
+  /** Mirrors kudos_grant_celebration_reward(): checked and written with no await in between. */
+  async grantCelebrationReward(input: CelebrationRewardInput): Promise<CelebrationRewardResult> {
+    const thisYear = this.now().getUTCFullYear();
+    if (input.kind !== "birthday" && input.kind !== "work_anniversary") throw new PointsRuleError("Unknown celebration");
+    if (!Number.isInteger(input.year) || input.year < thisYear - 1 || input.year > thisYear + 1) throw new PointsRuleError("That year isn't this year");
+    if (!Number.isInteger(input.points) || input.points < 0 || input.points > 10_000) throw new PointsRuleError("Celebration points are 0 to 10,000");
+    if (!this.settings.pointsEnabled) return { granted: false, reason: "points_off" };
+    if (input.points === 0) return { granted: false, reason: "no_points" };
+    if (!isCountedPerson(this.people.find((p) => p.id === input.personId))) return { granted: false, reason: "not_counted" };
+    if (!this.celebrations.some((c) => c.personId === input.personId && c.kind === input.kind)) return { granted: false, reason: "no_date" };
+    const existing = this.celebrationRewards.find((r) => r.personId === input.personId && r.kind === input.kind && r.year === input.year);
+    if (existing) return { granted: false, reason: "already", rewardId: existing.id, ledgerId: existing.ledgerId, points: existing.points };
+    const id = randomUUID();
+    const at = this.now();
+    const entry: LedgerEntry = {
+      id: newId(),
+      kind: "reward",
+      personId: input.personId,
+      amount: input.points,
+      giverId: null,
+      kudosId: null,
+      redemptionId: null,
+      reason: null,
+      createdBy: null,
+      createdAt: at,
+      source: "celebration",
+      sourceId: id,
+    };
+    this.ledger.push(entry);
+    this.celebrationRewards.push({ id, personId: input.personId, kind: input.kind, year: input.year, points: input.points, ledgerId: entry.id, createdAt: at });
+    return { granted: true, rewardId: id, ledgerId: entry.id, points: input.points };
+  }
+
+  /** Mirrors the insert … on conflict do nothing into kudos_celebration_days. */
+  async recordCelebrationDay(input: { day: string; due: CelebrationDue[] }) {
+    if (this.celebrationDays.some((d) => d.day === input.day)) return false;
+    this.celebrationDays.push({ day: input.day, due: input.due.map((d) => ({ ...d })), postedAt: this.now() });
+    return true;
+  }
+
+  async listCelebrationDays(query: { since: string }) {
+    return this.celebrationDays
+      .filter((d) => d.day >= query.since)
+      .sort((a, b) => a.day.localeCompare(b.day))
+      .map((d) => ({ ...d, due: d.due.map((x) => ({ ...x })) }));
+  }
+
+  async listReminderDms(weekStart: string) {
+    return [...this.reminderDms.entries()].filter(([k]) => k.startsWith(`${weekStart}:`)).map(([k, v]) => ({ personId: k.slice(weekStart.length + 1), sent: v.sentAt !== null }));
+  }
+
+  /** Mirrors kudos_claim_reminder_dm(): checked and set with no await in between. */
+  async claimReminderDm(weekStart: string, personId: string) {
+    const key = `${weekStart}:${personId}`;
+    const row = this.reminderDms.get(key);
+    const now = this.now();
+    if (row && (row.sentAt !== null || row.claimedAt.getTime() >= now.getTime() - 5 * 60_000)) return false;
+    this.reminderDms.set(key, { claimedAt: now, sentAt: null });
+    return true;
+  }
+
+  async markReminderDmSent(weekStart: string, personId: string) {
+    const row = this.reminderDms.get(`${weekStart}:${personId}`);
+    if (row && row.sentAt === null) row.sentAt = this.now();
+  }
+
+  async releaseReminderDm(weekStart: string, personId: string) {
+    const row = this.reminderDms.get(`${weekStart}:${personId}`);
+    if (row && row.sentAt === null) row.claimedAt = new Date(0);
+  }
+
+  async listCelebrationRewards(query: { ids?: string[]; personId?: string } = {}) {
+    return this.celebrationRewards
+      .filter((r) => (!query.ids || query.ids.includes(r.id)) && (!query.personId || r.personId === query.personId))
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+      .map((r) => ({ ...r }));
   }
 
   async getSettings() {
@@ -2719,6 +2905,77 @@ export class MemoryStore implements KudosStore {
     const file = this.brandLogos.get(path);
     return file ? { data: new Uint8Array(file.data), contentType: file.contentType } : null;
   }
+
+  // ---------------------------------------------------------------------------
+  // Analytics segments and the export log
+  // ---------------------------------------------------------------------------
+
+  async listSegments() {
+    return [...this.segments].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)).map(clone);
+  }
+
+  /** Mirrors kudos_save_segment(). */
+  async saveSegment(id: string | null, input: SegmentInput) {
+    const name = input.name.trim();
+    if (charLength(name) < 1 || charLength(name) > 60) throw new PointsRuleError("Give the segment a name (up to 60 characters)");
+    const groupIds = [...new Set(input.groupIds)];
+    if (groupIds.length === 0) throw new PointsRuleError("Pick at least one group");
+    if (groupIds.length > 50) throw new PointsRuleError("Pick at most 50 groups");
+    if (groupIds.some((g) => !this.groups.some((x) => x.id === g))) throw new PointsRuleError("One of those groups doesn't exist anymore");
+    if (this.segments.some((x) => x.name.trim().toLowerCase() === name.toLowerCase() && x.id !== id)) throw new PointsRuleError(`There's already a segment called ${name}`);
+    const now = this.now();
+    if (id) {
+      const existing = this.segments.find((x) => x.id === id);
+      if (!existing) throw new PointsRuleError("That segment doesn't exist anymore");
+      Object.assign(existing, { name, groupIds, includeInactive: input.includeInactive, updatedAt: now });
+      return existing.id;
+    }
+    const segment: AnalyticsSegment = { id: randomUUID(), name, groupIds, includeInactive: input.includeInactive, createdBy: input.actor ?? null, createdAt: now, updatedAt: now };
+    this.segments.push(segment);
+    return segment.id;
+  }
+
+  async deleteSegment(id: string) {
+    this.segments = this.segments.filter((x) => x.id !== id);
+  }
+
+  /** Mirrors kudos_log_export() and the table's checks. */
+  async logExport(input: ExportLogInput) {
+    const known = ["people", "kudos", "ledger", "redemptions", "awards", "challenges", "qr", "surveys"];
+    if (input.datasets.length < 1 || input.datasets.length > 8 || input.datasets.some((d) => !known.includes(d))) throw new Error('new row for relation "kudos_export_log" violates check constraint');
+    if (input.format !== "csv" && input.format !== "xlsx") throw new Error('new row for relation "kudos_export_log" violates check constraint');
+    if (!Number.isInteger(input.rowCount) || input.rowCount < 0) throw new Error('new row for relation "kudos_export_log" violates check constraint');
+    if (input.groupIds.length > 50) throw new PointsRuleError("Too many groups");
+    const filters: ExportLogEntry["filters"] = {};
+    if (input.range) filters.range = input.range;
+    if (input.from) filters.from = input.from;
+    if (input.to) filters.to = input.to;
+    if (input.segmentId) filters.segment = input.segmentId;
+    if (input.groupIds.length > 0) filters.groups = [...input.groupIds];
+    const entry: ExportLogEntry = {
+      id: randomUUID(),
+      adminId: input.adminId,
+      adminEmail: input.adminEmail.trim().toLowerCase(),
+      datasets: [...input.datasets],
+      format: input.format,
+      filters,
+      rowCount: input.rowCount,
+      createdAt: this.now(),
+    };
+    this.exportLog.push(entry);
+    return entry.id;
+  }
+
+  async listExportLog(query: { limit?: number } = {}) {
+    const sorted = [...this.exportLog].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    return (query.limit ? sorted.slice(0, query.limit) : sorted).map(clone);
+  }
+}
+
+/** Mirrors the celebrations checks: a birthday never has a year (kudos_celebrations_birthday_no_year_check); an anniversary needs one. */
+function celebrationRowCheck(c: CelebrationDate): void {
+  if (c.kind === "birthday" && c.year !== null) throw new Error('new row for relation "celebrations" violates check constraint "kudos_celebrations_birthday_no_year_check"');
+  if (c.kind === "work_anniversary" && c.year === null) throw new Error('new row for relation "celebrations" violates check constraint "celebrations_check"');
 }
 
 /** A QR recognition without its private form key. */

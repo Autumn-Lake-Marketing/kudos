@@ -60,10 +60,10 @@ describe("the sidebar highlights the current page (one item)", () => {
     expect(html).toMatch(/class="active" aria-current="page"/);
   });
 
-  it("members get only Home, Rewards, Feedback and Challenges; no Rewards with points off", () => {
+  it("members get only Home, Rewards, Feedback, Challenges and Celebrations; no Rewards with points off", () => {
     nav.pathname = "/";
     const member = renderToStaticMarkup(Header({ email: "maya@example.com", isAdmin: false, points: POINTS_ON }));
-    expect([...member.matchAll(/<a [^>]*href="([^"]+)"[^>]*>([^<]*)<\/a>/g)].map((m) => m[2])).toEqual(["Home", "Rewards", "Feedback", "Challenges"]);
+    expect([...member.matchAll(/<a [^>]*href="([^"]+)"[^>]*>([^<]*)<\/a>/g)].map((m) => m[2])).toEqual(["Home", "Rewards", "Feedback", "Challenges", "Celebrations"]);
     expect(member).not.toContain('aria-label="Admin"');
     expect(member).not.toContain("/admin");
     const off = renderToStaticMarkup(Header({ email: "maya@example.com", isAdmin: false, points: { pointsEnabled: false, leaderboardEnabled: false } }));

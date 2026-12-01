@@ -6,6 +6,7 @@ import { assertAdmin, assertSuperAdmin } from "@/lib/auth/guards";
 import { savePersonDates } from "@/lib/celebrations/admin";
 import { applyCelebrationImport, planCelebrationImport } from "@/lib/celebrations/import";
 import { runDailyCelebrations } from "@/lib/celebrations/run";
+import { runKudosReminder } from "@/lib/reminders/run";
 import { checkTemplateForm, templateSaveError } from "@/lib/kudos/templates";
 import { appTimezone } from "@/lib/config";
 import { getAdminDeps, getPointsWriter } from "@/lib/data";
@@ -264,6 +265,19 @@ export async function runRecapAction(_prev: ActionResult, formData: FormData): P
     return await jobResult(await runWeeklyRecap(await getAdminDeps(), { now, timeZone, force: true }));
   } catch (error) {
     return { ok: false, message: `Recap failed: ${errorMessage(error)}` };
+  }
+}
+
+/** "Send reminder now" (test mode): the weekly reminder post whatever the day; no marker, no DMs. */
+export async function runReminderAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  await assertAdmin();
+  const timeZone = appTimezone();
+  const now = asOf(formData, timeZone);
+  if ("error" in now) return { ok: false, message: now.error };
+  try {
+    return await jobResult(await runKudosReminder(await getAdminDeps(), { now, timeZone, force: true }));
+  } catch (error) {
+    return { ok: false, message: `Reminder failed: ${errorMessage(error)}` };
   }
 }
 

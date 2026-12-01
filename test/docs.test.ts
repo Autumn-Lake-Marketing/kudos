@@ -50,7 +50,7 @@ describe(".env.example", () => {
 describe("vercel.json crons", () => {
   const crons = (JSON.parse(read("vercel.json")) as { crons: { path: string; schedule: string }[] }).crons;
 
-  it("schedules the weekly recap, daily celebrations, the daily gift card catalog sync, surveys, challenges and the QR run", () => {
+  it("schedules the weekly recap, daily celebrations, the daily gift card catalog sync, surveys, challenges, the QR run and the weekly reminder's daily check", () => {
     expect(crons).toEqual([
       { path: "/api/cron/weekly-recap", schedule: "0 6 * * 0" },
       { path: "/api/cron/celebrations", schedule: "0 5 * * *" },
@@ -58,6 +58,7 @@ describe("vercel.json crons", () => {
       { path: "/api/cron/surveys", schedule: "0 6 * * *" },
       { path: "/api/cron/challenges", schedule: "30 5 * * *" },
       { path: "/api/cron/qr-recognition", schedule: "45 5 * * *" },
+      { path: "/api/cron/kudos-reminder", schedule: "0 9 * * *" },
     ]);
   });
 
@@ -129,6 +130,32 @@ describe("vercel.json crons", () => {
     expect(read("supabase/README.md")).toContain(file);
     for (const name of ["KUDOS_QR_HASH_KEY", "KUDOS_TURNSTILE_SITE_KEY", "KUDOS_TURNSTILE_SECRET_KEY"]) expect(envExample.has(name), name).toBe(true);
     for (const words of ["resolveQrCode()", "kudos_qr_moderate()", "slackSafe()", "kudos-branding", "never the IP"]) expect(read("CLAUDE.md")).toContain(words);
+  });
+
+  it("celebrations, the weekly reminder and the data export are documented for staging: one migration, no env vars, no Slack app change, the cron", () => {
+    const file = "20261201000300_kudos_celebrations_export.sql";
+    expect(existsSync(path.join(root, "supabase", "migrations", file))).toBe(true);
+    const readme = read("README.md");
+    for (const heading of [
+      "## Celebrations, the weekly reminder and the data export",
+      "### Birthdays and work anniversaries",
+      "### Weekly recognition reminder",
+      "### Analytics segments",
+      "### Downloading the raw data",
+      "## Turning on celebrations and the data export for staging (Avi)",
+    ]) {
+      expect(readme).toContain(heading);
+    }
+    const section = readme.slice(readme.indexOf("## Turning on celebrations and the data export for staging (Avi)"));
+    for (const words of [file, "No new environment variables", "no Slack app change", "Smoke test", "/api/cron/kudos-reminder"]) expect(section).toContain(words);
+    expect(readme).toContain("| Weekly reminder | Daily 09:00 |");
+    expect(read("supabase/README.md")).toContain(file);
+    for (const words of ["kudos_grant_celebration_reward()", "runKudosReminder()", "kudosForSegment()", "neutralizeFormula()", "kudos_log_export()", "resultsLock()"]) expect(read("CLAUDE.md")).toContain(words);
+  });
+
+  it("the celebrations and export branch never deploys on its own either (its migration is applied by hand first)", () => {
+    const config = JSON.parse(read("vercel.json")) as { git?: { deploymentEnabled?: Record<string, boolean> } };
+    expect(config.git?.deploymentEnabled?.["feat/kudos-celebrations-export"]).toBe(false);
   });
 
   it("the QR recognition branch never deploys on its own either (its migration is applied by hand first)", () => {
@@ -233,13 +260,14 @@ describe("vercel.json crons", () => {
     for (const heading of ["### Premium gift shelf", "### Kudos types and cards", "### Slack Home tab", "### Admin sidebar"]) expect(readme).toContain(heading);
     // Round 1 files are the last migrations before the gift card catalog column.
     // (The gift card catalog column comes next, then the surveys build's migration, then the awards
-    // and challenges build's, then the QR recognition build's.)
+    // and challenges build's, then the QR recognition build's, then the celebrations and export build's.)
     const all = readdirSync(path.join(root, "supabase", "migrations")).sort();
-    expect(all.slice(-files.length - 4, -4)).toEqual(files);
-    expect(all.at(-4)).toBe("20261126000100_kudos_gift_card_catalog.sql");
-    expect(all.at(-3)).toBe("20261130000100_kudos_surveys.sql");
-    expect(all.at(-2)).toBe("20261130000200_kudos_awards_challenges.sql");
-    expect(all.at(-1)).toBe("20261130000300_kudos_qr_recognition.sql");
+    expect(all.slice(-files.length - 5, -5)).toEqual(files);
+    expect(all.at(-5)).toBe("20261126000100_kudos_gift_card_catalog.sql");
+    expect(all.at(-4)).toBe("20261130000100_kudos_surveys.sql");
+    expect(all.at(-3)).toBe("20261130000200_kudos_awards_challenges.sql");
+    expect(all.at(-2)).toBe("20261130000300_kudos_qr_recognition.sql");
+    expect(all.at(-1)).toBe("20261201000300_kudos_celebrations_export.sql");
     expect(read("CLAUDE.md")).toContain("premiumPoints()");
     expect(read("CLAUDE.md")).toContain("rateRuleText()");
   });

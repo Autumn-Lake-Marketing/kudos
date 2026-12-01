@@ -12,37 +12,12 @@ import { TremendousGiftCardProvider } from "@/lib/fulfillment/tremendous/provide
 import { ALLOWANCE_PERIODS, PERIOD_LABELS } from "@/lib/points/giving";
 import { formatUsd, monthWindow, spendEstimate } from "@/lib/points/math";
 import type { SlackChannel } from "@/lib/slack/client";
+import { ChannelField } from "@/components/admin/ChannelField";
 import { saveSettingsAction, saveSurveySettingsAction } from "../actions";
 import { MAX_MIN_RESPONSES, MIN_RESPONSES_FLOOR } from "@/lib/surveys/rules";
 import { resetAllowancesAction, savePointsSettingsAction } from "../points-actions";
 
 export const dynamic = "force-dynamic";
-
-function ChannelField({ name, label, value, channels, optionalLabel }: { name: string; label: string; value: string | null; channels: SlackChannel[] | null; optionalLabel?: string }) {
-  if (!channels) {
-    return (
-      <label className="field">
-        <span>{label} (channel ID)</span>
-        <input name={name} defaultValue={value ?? ""} placeholder="C0123456789" pattern="[CG][A-Z0-9]{6,}" />
-      </label>
-    );
-  }
-  const known = channels.some((c) => c.id === value);
-  return (
-    <label className="field">
-      <span>{label}</span>
-      <select name={name} defaultValue={value ?? ""}>
-        <option value="">{optionalLabel ?? "Not set"}</option>
-        {value && !known ? <option value={value}>{value} (not found in Slack)</option> : null}
-        {channels.map((c) => (
-          <option key={c.id} value={c.id}>
-            #{c.name}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
 
 export default async function SettingsPage() {
   const admin = await requireAdminPage("/admin/settings");
@@ -246,7 +221,8 @@ export default async function SettingsPage() {
         <p className="muted">
           Timezone: <strong>{appTimezone()}</strong> (set with the <code>KUDOS_TIMEZONE</code> env var). Weeks run Sunday to
           Saturday. Last recap posted for the week of <strong>{settings.lastRecapWeekStart ?? "never"}</strong>; last
-          celebrations posted on <strong>{settings.lastCelebrationsDate ?? "never"}</strong>.
+          celebrations posted on <strong>{settings.lastCelebrationsDate ?? "never"}</strong>; last weekly reminder sent for the week of{" "}
+          <strong>{settings.lastKudosReminderWeekStart ?? "never"}</strong> (<a href="/admin/recognition/celebrations#reminder">reminder settings</a>).
         </p>
       </section>
     </main>

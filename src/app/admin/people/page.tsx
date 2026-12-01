@@ -44,8 +44,9 @@ export default async function PeoplePage() {
         <section className="card column">
           <h2>Import birthdays &amp; work anniversaries</h2>
           <p className="muted">
-            CSV with a header row: <code>email,birthday,work_start_date</code>. Birthday is <code>MM-DD</code>, start date is{" "}
-            <code>YYYY-MM-DD</code>. Empty cells leave dates unchanged. Rows with problems are listed so you can fix them.{" "}
+            CSV with a header row: <code>email,birthday,work_start_date</code>. Birthday is <code>MM-DD</code> (month and day only: a
+            birth year is refused), start date is <code>YYYY-MM-DD</code>. Empty cells leave dates unchanged. Rows with problems are
+            listed so you can fix them.{" "}
             <a href={`data:text/csv;charset=utf-8,${encodeURIComponent(CSV_TEMPLATE)}`} download="kudos-dates-template.csv">
               Download a template
             </a>
@@ -58,7 +59,10 @@ export default async function PeoplePage() {
 
       <section className="card">
         <h2>Team ({visible.filter((p) => p.isActive).length} active)</h2>
-        <p className="muted small">Birthdays are celebrated on Feb 28 in years without a Feb 29. Leave a field empty to remove it.</p>
+        <p className="muted small">
+          Birthdays are a month and a day only (never a year) and are celebrated on Feb 28 in years without a Feb 29. Leave a field empty to
+          remove it. Teammates can set their own birthday and turn their posts off on their <a href="/me/celebrations">Celebrations</a> page.
+        </p>
         {canChangeRoles ? (
           <ul className="muted small role-legend">
             {KUDOS_ROLES.map((r) => (
@@ -95,7 +99,7 @@ export default async function PeoplePage() {
                   <input type="hidden" name="personId" value={p.id} />
                   <label className="field">
                     <span>Birthday (MM-DD)</span>
-                    <input name="birthday" defaultValue={birthday.get(p.id) ?? ""} placeholder="03-14" pattern="\d{1,2}-\d{1,2}|\d{4}-\d{2}-\d{2}" />
+                    <input name="birthday" defaultValue={birthday.get(p.id) ?? ""} placeholder="03-14" pattern="\d{1,2}-\d{1,2}" title="Month and day only, e.g. 03-14 (no year)" />
                   </label>
                   <label className="field">
                     <span>Work start date</span>
