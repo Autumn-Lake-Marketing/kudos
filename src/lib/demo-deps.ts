@@ -10,6 +10,7 @@ import { appTimezone } from "@/lib/config";
 import { isCountedTeammate } from "@/lib/surveys/rules";
 import { pulsePeriod } from "@/lib/surveys/schedule";
 import { defaultQuestions } from "@/lib/surveys/starter";
+import { addDays, zonedDate } from "@/lib/time/zoned";
 
 /**
  * Demo-mode singletons (see src/lib/demo.ts): the fake seed in memory and a fake Slack
@@ -209,6 +210,26 @@ async function showQrRecognition(store: MemoryStore) {
   await store.submitQr({ codeId: desk, mode: "external", requestKey: "demo-qr-note-000002", clientHash: "demo-client-hash-0002", recipientIds: [noa.id, omar.id], message: "Noa and Omar fixed our booking in two minutes. Thank you both!", name: "Sam Guest", org: null, email: null, timeZone });
 }
 
+/**
+ * Celebrations and segments: a birthday today and one in two days (that person turned their
+ * birthday post off), a work anniversary in four days, a segment made from the walking club, and
+ * celebration points to show the super admin fields. Fake people only; no birth years.
+ */
+async function showCelebrations(store: MemoryStore) {
+  const byEmail = (email: string) => store.people.find((p) => p.email === email);
+  const [maya, noa, omar] = ["maya.cohen@example.com", "noa.shapiro@example.com", "omar.haddad@example.com"].map(byEmail);
+  if (!maya || !noa || !omar) return;
+  const today = zonedDate(new Date(), appTimezone());
+  const on = (days: number) => addDays(today, days);
+  await store.setCelebration({ personId: maya.id, kind: "birthday", month: today.month, day: today.day, year: null });
+  await store.setCelebration({ personId: noa.id, kind: "birthday", month: on(2).month, day: on(2).day, year: null });
+  await store.setCelebration({ personId: omar.id, kind: "work_anniversary", month: on(4).month, day: on(4).day, year: on(4).year - 3 });
+  await store.setCelebrationPrefsFor(noa.id, { birthdayPost: false });
+  await store.updateSettings({ birthdayPoints: 25, anniversaryPoints: 100 });
+  const walkers = store.groups.find((g) => g.name === "Walking club");
+  if (walkers) await store.saveSegment(null, { name: "Walkers", groupIds: [walkers.id], includeInactive: false, actor: "demo-admin@example.com" });
+}
+
 export function demoDeps(): { store: MemoryStore; slack: FakeSlackClient } {
   if (!holder.__kudosDemo) {
     const data = buildFakeData();
@@ -225,7 +246,11 @@ export function demoDeps(): { store: MemoryStore; slack: FakeSlackClient } {
     store.priceChecks.push(...shelf.checks);
     showRound1(store);
     void showSurveys(store).catch((error: unknown) => console.error("demo surveys seed failed", error instanceof Error ? error.message : typeof error));
-    void showAwardsAndChallenges(store).catch((error: unknown) => console.error("demo awards seed failed", error instanceof Error ? error.message : typeof error));
+    void showAwardsAndChallenges(store)
+      .catch((error: unknown) => console.error("demo awards seed failed", error instanceof Error ? error.message : typeof error))
+      // After the awards seed (it makes the walking club the demo segment uses).
+      .then(() => showCelebrations(store))
+      .catch((error: unknown) => console.error("demo celebrations seed failed", error instanceof Error ? error.message : typeof error));
     void showQrRecognition(store).catch((error: unknown) => console.error("demo QR seed failed", error instanceof Error ? error.message : typeof error));
     holder.__kudosDemo = {
       store,
