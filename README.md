@@ -1539,7 +1539,8 @@ years.
 
 - **Teammates choose.** **Celebrations** in the sidebar (`/me/celebrations`) lets anyone set their own
   birthday (month and day pickers) and turn off "Post my birthday" / "Post my work anniversary". The
-  Slack home tab has the same two switches and a button to set the birthday on the site. Turned off,
+  Slack home tab has the same two switches and a button to set the birthday on the site (while
+  celebrations are on). Turned off,
   they're left out of the post, its DM, the weekly reminder's upcoming list and the report's
   birthday column. It never changes onboarding surveys (they still use the start date).
 - **Admin → Recognition → Celebrations** (every admin): who's coming up in the next 7 days (1–30,
@@ -1549,8 +1550,10 @@ years.
 - **Celebration points** (owners and super admins only, only while points are on): points for a
   birthday and for a work anniversary, paid after the day's post, **at most once per person per
   calendar year** whatever retries happen (the database keeps one reward row per person, kind and
-  year). People who turned their post off still get them. The ledger shows "Celebration reward:
-  Birthday 2026".
+  year). People who turned their post off still get them. A reward that failed (a database hiccup)
+  is paid by the next run, for up to a week. The ledger shows "Celebration reward: Birthday 2026".
+- **Opt-outs are never ignored:** if they can't be read, nothing is posted (the day or week is
+  tried again later).
 
 ### Weekly recognition reminder
 
@@ -1577,7 +1580,8 @@ Segments are added, edited and deleted at the bottom of the page. Only admins se
 **Download report** on Admin → Analytics (admins only) gives the raw data for the page's range (or
 dates you pick) and segment as an **Excel workbook** (a sheet per dataset, header row frozen, dates
 as real dates) or **CSV** (a zip for several): People, Kudos, Points ledger and Redemptions (while
-points are on), Awards given, Challenge claims, QR recognitions and Surveys. **Export all** opens
+points are on), Awards given, Challenge claims, QR recognitions (visitor notes by when they were
+shared, like the Analytics tile) and Surveys (every round open at some point in the range). **Export all** opens
 it; the old CSV buttons and links still work.
 
 - **Never in it:** gift card codes or reward links, tracking links, street addresses, postal codes

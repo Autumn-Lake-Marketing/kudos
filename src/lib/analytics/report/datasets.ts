@@ -203,17 +203,20 @@ async function qrSheet(ctx: ReportContext, request: ReportRequest, { people, seg
   const window = request.window;
   const [kudos, notes] = await Promise.all([
     ctx.store.listKudos(window ? { from: window.start, to: window.end } : {}),
-    ctx.store.listQrRecognitions({ statuses: ["approved"], ...(window ? { createdAfter: new Date(window.start.getTime() - 1), createdBefore: window.end } : {}) }),
+    // Visitor notes by when they were approved (shared), like Analytics' "Visitor notes shared".
+    ctx.store.listQrRecognitions({ statuses: ["approved"], ...(window ? { moderatedAfter: window.start, moderatedBefore: window.end } : {}) }),
   ]);
   const { name, email } = names(people);
-  const columns = ["created_at_utc", "local_date", "from_type", "from", "organization", "recipients", "recipient_emails", "message"];
+  // A teammate's QR kudos is shared when it's sent; a visitor's note when it's approved.
+  const columns = ["shared_at_utc", "local_date", "from_type", "from", "organization", "recipients", "recipient_emails", "message"];
   type Row = { at: Date; id: string; cells: Cell[] };
   const out: Row[] = [];
   for (const k of kudos.filter((k: Kudos) => k.source === "qr" && kudosInSegment(k, segment.members))) {
     out.push({ at: k.createdAt, id: k.id, cells: [iso(k.createdAt), localDate(k.createdAt, ctx.timeZone), "teammate", name(k.giverId), null, k.recipientIds.map(name).join("; "), k.recipientIds.map(email).join("; "), k.message] });
   }
-  for (const n of notes.filter((n) => n.mode === "external" && inWindow(n.createdAt, window) && (segment.members === null || n.recipientIds.some((id) => segment.members!.has(id))))) {
-    out.push({ at: n.createdAt, id: n.id, cells: [iso(n.createdAt), localDate(n.createdAt, ctx.timeZone), "visitor", n.submitterName, n.submitterOrg, n.recipientIds.map(name).join("; "), n.recipientIds.map(email).join("; "), n.message] });
+  for (const n of notes.filter((n) => n.mode === "external" && n.moderatedAt && inWindow(n.moderatedAt, window) && (segment.members === null || n.recipientIds.some((id) => segment.members!.has(id))))) {
+    const at = n.moderatedAt!;
+    out.push({ at, id: n.id, cells: [iso(at), localDate(at, ctx.timeZone), "visitor", n.submitterName, n.submitterOrg, n.recipientIds.map(name).join("; "), n.recipientIds.map(email).join("; "), n.message] });
   }
   out.sort((a, b) => a.at.getTime() - b.at.getTime() || a.id.localeCompare(b.id));
   return sheet("qr", columns, out.map((r) => r.cells), ["local_date"]);
@@ -232,7 +235,8 @@ async function surveysSheet(ctx: ReportContext, request: ReportRequest, { people
   const [surveys, rounds] = await Promise.all([ctx.store.listSurveys(), ctx.store.listSurveyRounds()]);
   const byId = new Map(surveys.map((s) => [s.id, s]));
   const chosen = rounds
-    .filter((r) => byId.has(r.surveyId) && inWindow(r.opensAt, window))
+    // Every round open at some point in the range (opened before it and still open counts too).
+    .filter((r) => byId.has(r.surveyId) && (window === null || (r.opensAt < window.end && (r.closedAt ?? r.closesAt) > window.start)))
     .filter((r) => !(r.personId && segment.members !== null && !segment.members.has(r.personId)))
     .sort((a, b) => a.opensAt.getTime() - b.opensAt.getTime() || a.id.localeCompare(b.id));
   const completions = chosen.length ? await ctx.store.listSurveyCompletions({ roundIds: chosen.map((r) => r.id) }) : [];

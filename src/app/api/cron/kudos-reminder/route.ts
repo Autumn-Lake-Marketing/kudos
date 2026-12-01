@@ -4,6 +4,8 @@ import { runKudosReminder } from "@/lib/reminders/run";
 import { getSlackDeps } from "@/lib/slack/deps";
 
 export const dynamic = "force-dynamic";
+// The DMs go one after another (like the other daily jobs' limit).
+export const maxDuration = 60;
 
 /**
  * Vercel Cron: the weekly recognition reminder (see vercel.json). It runs every day and posts only

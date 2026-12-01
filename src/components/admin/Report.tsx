@@ -22,6 +22,7 @@ export function ReportCard({ range, segment, pointsEnabled }: { range: string; s
       </p>
       <form method="get" action="/admin/export/report" className="settings-form report-form">
         <input type="hidden" name="range" value={range} />
+        <input type="hidden" name="fromForm" value="1" />
         {segment.request.kind === "segment" ? <input type="hidden" name="segment" value={segment.request.segmentId} /> : null}
         {segment.request.kind === "groups" ? <input type="hidden" name="groups" value={segment.groupIds.join(",")} /> : null}
         <fieldset className="check-list">

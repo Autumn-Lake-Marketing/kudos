@@ -194,8 +194,8 @@ export async function homeData(deps: SlackHandlerDeps, slackUserId: string, now:
     canGiveAwards: await giverAwards(deps.store, me, now, appTimezone()).then((g) => g.awards.length > 0, () => false),
     // Live challenges open to them now (a failed read only costs the section).
     challenges: await homeChallenges(deps, me.id, now).catch(() => null),
-    // Their own switches (a failed read, e.g. before the celebrations migration, only costs the section).
-    celebrations: await homeCelebrations(deps, me.id).catch(() => null),
+    // Their own switches, while celebrations are on (a failed read only costs the section).
+    celebrations: settings.celebrationsEnabled ? await homeCelebrations(deps, me.id).catch(() => null) : null,
   };
   if (isAdmin) {
     const [requested, approved, prizes, gifts] = await Promise.all([

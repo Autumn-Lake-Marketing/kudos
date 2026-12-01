@@ -29,7 +29,8 @@ const first = (params: Params, name: string) => (all(params, name)[0] ?? "").tri
 /**
  * Reads the report's query string: `range` (4w / 3m / 6m / 12m / all; default 3m) or `from` and
  * `to` (YYYY-MM-DD, both, local to KUDOS_TIMEZONE); `segment` or `groups`; `datasets` (comma-
- * separated or repeated; default all of them; ledger and redemptions only while points are on);
+ * separated or repeated; default all of them, except from the report form (`fromForm=1`), where
+ * none ticked is refused; ledger and redemptions only while points are on);
  * `format` (csv or xlsx; default xlsx).
  */
 export function parseReportRequest(params: Params, input: { now: Date; timeZone: string; pointsEnabled: boolean }): { ok: true; request: ReportRequest } | { ok: false; error: string } {
@@ -44,6 +45,9 @@ export function parseReportRequest(params: Params, input: { now: Date; timeZone:
   if (unknown.length > 0) return { ok: false, error: `Unknown dataset: ${unknown.slice(0, 3).join(", ").slice(0, 80)}.` };
   const offered = DATASETS.filter((d) => input.pointsEnabled || !POINTS_DATASETS.includes(d));
   if (!input.pointsEnabled && asked.some((d) => POINTS_DATASETS.includes(d as ExportDataset))) return { ok: false, error: "Points are turned off, so there's no points ledger or redemptions to export." };
+  // The report form marks itself (`fromForm=1`): with every box unticked it sends no dataset at
+  // all, which means "none", not "all" (an API call without `datasets` still gets all of them).
+  if (asked.length === 0 && first(params, "fromForm") === "1") return { ok: false, error: "Pick at least one dataset." };
   const datasets = asked.length === 0 ? [...offered] : offered.filter((d) => asked.includes(d));
 
   const today = zonedDate(input.now, input.timeZone);

@@ -8,6 +8,8 @@ import { getPointsWriter, getUserStore } from "@/lib/data";
 import { toIsoDate, zonedDate } from "@/lib/time/zoned";
 
 export const dynamic = "force-dynamic";
+// Up to 8 sheets of up to 100,000 rows, built in memory (like the daily jobs' limit).
+export const maxDuration = 60;
 
 const plain = (text: string, status: number) => new Response(text, { status, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
 

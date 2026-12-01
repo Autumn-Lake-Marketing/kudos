@@ -210,6 +210,16 @@ describe("who can download", () => {
     expect(ctx.store.exportLog).toEqual([]);
   });
 
+  it("the report form with every dataset unticked is refused; an API call without datasets gets them all", async () => {
+    const res = await get("range=3m&fromForm=1&format=csv");
+    expect(res.status).toBe(400);
+    expect(await res.text()).toBe("Pick at least one dataset.");
+    expect(ctx.store.exportLog).toEqual([]);
+    expect((await get("range=3m&fromForm=1&format=csv&datasets=people")).status).toBe(200);
+    expect((await get("range=3m&format=xlsx")).status).toBe(200);
+    expect(ctx.store.exportLog.map((e) => e.datasets.length)).toEqual([1, 8]);
+  });
+
   it("bad requests say why (400) and log nothing", async () => {
     expect((await get("datasets=secrets")).status).toBe(400);
     expect(await (await get("from=2026-11-30&to=2026-11-01")).text()).toBe("The start date is after the end date.");
@@ -328,6 +338,39 @@ describe("surveys and anonymity", () => {
     const segmented = surveyRows(await (await get(`range=all&datasets=surveys&format=csv&groups=${group}`)).text()).filter((r) => r.survey === "Named check-in" && r.row_type === "answer");
     expect([...new Set(segmented.map((r) => r.person_email))]).toEqual([MAYA]);
     expect(segmented.find((r) => r.question === "Anything else?")!.answer).toBe("More pairing");
+  });
+});
+
+describe("what falls in the range", () => {
+  it("visitor notes by when they were shared (approved), like the Analytics tile", async () => {
+    const note = ctx.store.qrRecognitions.find((n) => n.id === "qr-note-1")!;
+    const day = 86_400_000;
+    const now = ctx.store.now().getTime();
+    // Sent 40 days ago, approved an hour ago: in "Last 4 weeks".
+    note.createdAt = new Date(now - 40 * day);
+    note.moderatedAt = new Date(now - 3_600_000);
+    let rows = surveyRows(await (await get("range=4w&datasets=qr&format=csv")).text());
+    expect(rows.filter((r) => r.from_type === "visitor").map((r) => r.from)).toEqual(["Dana Visitor"]);
+    // Sent an hour ago but approved 40 days ago can't happen; approved 40 days ago: out of range.
+    note.createdAt = new Date(now - 41 * day);
+    note.moderatedAt = new Date(now - 40 * day);
+    rows = surveyRows(await (await get("range=4w&datasets=qr&format=csv")).text());
+    expect(rows.filter((r) => r.from_type === "visitor")).toEqual([]);
+  });
+
+  it("survey rounds open at any point in the range, not only those that opened in it", async () => {
+    const { round } = await survey({ title: "Long pulse" }, "once", [{ email: MAYA, scale: 4 }], false);
+    // Opened 60 days ago, closes in 10 days: open during "Last 4 weeks".
+    round.opensAt = new Date(ctx.store.now().getTime() - 60 * DAY);
+    ctx.store.surveyRounds.find((r) => r.id === round.id)!.opensAt = round.opensAt;
+    const rows = surveyRows(await (await get("range=4w&datasets=surveys&format=csv")).text()).filter((r) => r.survey === "Long pulse");
+    expect(rows).toEqual([expect.objectContaining({ row_type: "round", results: "locked (not closed yet)" })]);
+    // Closed before the range started: left out.
+    const stored = ctx.store.surveyRounds.find((r) => r.id === round.id)!;
+    stored.closesAt = new Date(ctx.store.now().getTime() - 50 * DAY);
+    stored.closedAt = new Date(ctx.store.now().getTime() - 50 * DAY);
+    const after = surveyRows(await (await get("range=4w&datasets=surveys&format=csv")).text()).filter((r) => r.survey === "Long pulse");
+    expect(after).toEqual([]);
   });
 });
 

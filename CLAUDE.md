@@ -375,11 +375,13 @@ lists, nothing from its "Out of scope".
   switches: `/me/celebrations` through `ownCelebrations()` (their session's `kudos_*_my_*`
   functions; demo / open access: `celebrationsFor()` with the person matched on the server) and
   the App Home buttons (`toggleCelebrationPost()`, `kudos_set_celebration_prefs_for()`). The daily
-  run (`runDailyCelebrations()`): counted teammates only; after the post (cron only) points through
+  run (`runDailyCelebrations()`): counted teammates only; a failed opt-out read posts nothing and
+  gives the day back (never fails open; the reminder too); after the post (cron only) points through
   `kudos_grant_celebration_reward()` (service role, person `for no key update`, once per person /
   kind / year, nothing while points are off; `birthday_points` / `anniversary_points` for super
-  admins and owners only: `canManageGiving()` + `kudos_settings_celebration_points_guard`), then the
-  optional DM; test mode posts only. The weekly reminder (`runKudosReminder()`, daily
+  admins and owners only: `canManageGiving()` + `kudos_settings_celebration_points_guard`; unpaid ones
+  are paid by a re-run that day and by the next run for the last posted day, up to
+  `REWARD_CATCH_UP_DAYS`), then the optional DM; test mode posts only. The weekly reminder (`runKudosReminder()`, daily
   `/api/cron/kudos-reminder`): only on `kudos_reminder_weekday` in `KUDOS_TIMEZONE` (default 4 =
   Thursday), week marker `last_kudos_reminder_week_start` claimed first and given back on failure;
   Give kudos is `GIVE_KUDOS_ACTION_ID`; DMs only to counted teammates who gave nothing this week,

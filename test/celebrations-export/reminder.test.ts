@@ -138,6 +138,18 @@ describe("what it posts", () => {
     expect(text).not.toMatch(/\b(19|20)\d\d\b/);
   });
 
+  it("if the opt-outs can't be read, nothing is posted and the week is given back (never fails open)", async () => {
+    const d = deps();
+    d.store.celebrations = [bday("ben", 12, 4)];
+    d.store.celebrationPrefs = [{ personId: "ben", birthdayPost: false, anniversaryPost: true }];
+    d.store.listCelebrationPrefs = async () => {
+      throw new Error("timeout");
+    };
+    await expect(run(d, THU)).rejects.toThrow("timeout");
+    expect(d.slack.posted).toEqual([]);
+    expect(d.store.settings.lastKudosReminderWeekStart).toBeNull();
+  });
+
   it("no celebration lines while celebrations are off", async () => {
     const d = deps({ celebrationsEnabled: false });
     d.store.celebrations = [bday("ann", 12, 4)];
@@ -163,6 +175,12 @@ describe("the DMs", () => {
     const d = deps();
     await run(d, THU);
     expect(dms(d.slack)).toEqual([]);
+  });
+
+  it("every quiet teammate gets one, however many (no cap that would drop the rest for the week)", async () => {
+    const d = deps({ kudosReminderDmEnabled: true });
+    for (let i = 0; i < 600; i++) d.store.people.push(person(`p${i}`));
+    expect(await run(d, THU)).toMatchObject({ status: "posted", dms: 603 });
   });
 
   it("a failed DM doesn't stop the others or undo the post", async () => {

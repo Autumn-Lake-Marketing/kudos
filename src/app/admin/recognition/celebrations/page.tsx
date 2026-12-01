@@ -35,11 +35,11 @@ export default async function CelebrationsAdminPage() {
     store.getSettings(),
     store.listCelebrations(),
     store.listPeople(),
-    // Before the celebrations migration: nobody has turned anything off.
-    store.listCelebrationPrefs().catch((): CelebrationPrefs[] => []),
+    // A failed read shows a notice instead of a list that would call everyone "posted".
+    store.listCelebrationPrefs().catch((): CelebrationPrefs[] | null => null),
   ]);
   const today = zonedDate(new Date(), timeZone);
-  const upcoming = upcomingCelebrations({ today, days: settings.celebrationUpcomingDays, dates, people, prefs });
+  const upcoming = prefs ? upcomingCelebrations({ today, days: settings.celebrationUpcomingDays, dates, people, prefs }) : [];
   const byId = new Map(people.map((p) => [p.id, p]));
   const nextReminder = nextReminderDate(new Date(), timeZone, settings);
   let channels: SlackChannel[] | null = null;
@@ -63,7 +63,9 @@ export default async function CelebrationsAdminPage() {
             Coming up (next {settings.celebrationUpcomingDays} {settings.celebrationUpcomingDays === 1 ? "day" : "days"})
           </h2>
           {!settings.celebrationsEnabled ? <p className="notice">Celebrations are turned off, so nothing is posted.</p> : null}
-          {upcoming.length === 0 ? (
+          {!prefs ? (
+            <p className="notice">Couldn&apos;t read who turned their posts off, so the list isn&apos;t shown. Reload the page to try again.</p>
+          ) : upcoming.length === 0 ? (
             <p className="muted empty">No birthdays or work anniversaries coming up.</p>
           ) : (
             <ul className="celebration-list">

@@ -188,6 +188,14 @@ describe("the App Home Celebrations section", () => {
     expect(await slackCtx.store.getCelebrationPrefs(alice.id)).toMatchObject({ birthdayPost: true, anniversaryPost: false });
   });
 
+  it("no Celebrations section while celebrations are turned off", async () => {
+    slackCtx.store.settings.celebrationsEnabled = false;
+    await opened("U0ALICE");
+    await slackCtx.flush();
+    expect(JSON.stringify(lastHome())).not.toContain("*Celebrations*");
+    expect(lastHome().blocks.find((b) => b.block_id === "home_celebrations")).toBeUndefined();
+  });
+
   it("guests and odd values change nothing", async () => {
     await click("U0GUEST", CELEBRATION_BIRTHDAY_ACTION_ID, "off");
     await click("U0ALICE", CELEBRATION_BIRTHDAY_ACTION_ID, "maybe");

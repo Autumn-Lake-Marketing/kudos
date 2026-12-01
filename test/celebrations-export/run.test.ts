@@ -151,6 +151,59 @@ describe("the daily run", () => {
     expect(d.store.settings.lastCelebrationsDate).toBe("2026-12-03");
   });
 
+  it("if the opt-outs can't be read, nothing is posted or sent and the day is given back (never fails open)", async () => {
+    const d = deps([bday("ann"), bday("ben")], { celebrationDmEnabled: true });
+    d.store.celebrationPrefs = [{ personId: "ben", birthdayPost: false, anniversaryPost: true }];
+    d.store.listCelebrationPrefs = async () => {
+      throw new Error("timeout");
+    };
+    await expect(runDailyCelebrations(d, { now: DAY, timeZone: TZ })).rejects.toThrow("timeout");
+    expect(d.slack.posted).toEqual([]);
+    expect(rewards(d.store)).toEqual([]);
+    expect(d.store.settings.lastCelebrationsDate).toBeNull();
+  });
+
+  it("a reward that failed is paid by a later run: the same day's re-run, or the next day's run (never twice)", async () => {
+    const d = deps([bday("ann"), anniv("ben", 2020)]);
+    const real = d.store.grantCelebrationReward.bind(d.store);
+    d.store.grantCelebrationReward = async (input) => {
+      if (input.personId === "ann") throw new Error("deadlock");
+      return real(input);
+    };
+    expect(await runDailyCelebrations(d, { now: DAY, timeZone: TZ })).toMatchObject({ status: "posted", rewarded: 1, errors: ["reward ann birthday: Error"] });
+    expect(rewards(d.store)).toEqual([["ben", 100]]);
+    d.store.grantCelebrationReward = real;
+    // A second cron run the same day: no second post, the unpaid reward is paid.
+    expect(await runDailyCelebrations(d, { now: new Date(DAY.getTime() + 3_600_000), timeZone: TZ })).toMatchObject({ status: "skipped", rewarded: 1 });
+    expect(channelPosts(d.slack)).toHaveLength(1);
+    expect(rewards(d.store).sort()).toEqual([["ann", 25], ["ben", 100]]);
+
+    // The next day's run pays what the day before left unpaid (and pays nobody twice).
+    const e = deps([bday("cy")]);
+    e.store.grantCelebrationReward = async () => {
+      throw new Error("deadlock");
+    };
+    await runDailyCelebrations(e, { now: DAY, timeZone: TZ });
+    expect(rewards(e.store)).toEqual([]);
+    e.store.grantCelebrationReward = MemoryStore.prototype.grantCelebrationReward.bind(e.store);
+    e.store.now = () => new Date(DAY.getTime() + 86_400_000);
+    await runDailyCelebrations(e, { now: new Date(DAY.getTime() + 86_400_000), timeZone: TZ });
+    await runDailyCelebrations(e, { now: new Date(DAY.getTime() + 2 * 86_400_000), timeZone: TZ });
+    expect(rewards(e.store)).toEqual([["cy", 25]]);
+  });
+
+  it("a day that never posted (the post failed) isn't paid by the catch-up", async () => {
+    const d = deps([bday("ann")]);
+    const real = d.slack.postMessage.bind(d.slack);
+    d.slack.postMessage = async () => {
+      throw new Error("channel_not_found");
+    };
+    await expect(runDailyCelebrations(d, { now: DAY, timeZone: TZ })).rejects.toThrow();
+    d.slack.postMessage = real;
+    await runDailyCelebrations(d, { now: new Date(DAY.getTime() + 86_400_000), timeZone: TZ });
+    expect(rewards(d.store)).toEqual([]);
+  });
+
   it("an anniversary opt-out hides the post only: onboarding check-ins still read the start date", async () => {
     const d = deps([anniv("ann", 2026, 11, 3)]);
     await d.store.setCelebrationPrefsFor("ann", { anniversaryPost: false });
@@ -186,6 +239,15 @@ describe("Admin > Recognition > Celebrations", () => {
     ctx.slack = new FakeSlackClient();
     await ctx.store.setRole(who(DANIEL).id, "admin");
     ctx.user = as(DANIEL);
+  });
+
+  it("if the opt-outs can't be read, the list says so instead of calling everyone posted", async () => {
+    ctx.store.listCelebrationPrefs = async () => {
+      throw new Error("timeout");
+    };
+    const page = await html();
+    expect(page).toContain("Couldn&#x27;t read who turned their posts off");
+    expect(page).not.toContain("celebration-list");
   });
 
   it("lists what's coming up, opted-out people greyed as not posted, never a birth year", async () => {
