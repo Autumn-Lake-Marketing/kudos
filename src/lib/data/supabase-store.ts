@@ -61,6 +61,8 @@ import type {
   AnalyticsSegment,
   CelebrationPrefs,
   CelebrationReward,
+  CelebrationDay,
+  CelebrationDue,
   ExportDataset,
   ExportLogEntry,
   MyCelebrations,
@@ -1804,6 +1806,42 @@ export class SupabaseStore implements KudosStore {
       ...(r.ledgerId ? { ledgerId: r.ledgerId } : {}),
       ...(r.points !== undefined ? { points: Number(r.points) } : {}),
     };
+  }
+
+  async recordCelebrationDay(input: { day: string; due: CelebrationDue[] }) {
+    // Once: a second run's insert is ignored (the first one's dues stand).
+    const res = await this.db.from("kudos_celebration_days").upsert({ day: input.day, due: input.due }, { onConflict: "day", ignoreDuplicates: true }).select("day");
+    if (res.error) throw new Error(`record celebration day: ${res.error.message}`);
+    return (res.data ?? []).length === 1;
+  }
+
+  async listCelebrationDays(query: { since: string }) {
+    const rows = await allRows<{ day: string; due: CelebrationDue[] | null; posted_at: string }>("list celebration days", () =>
+      this.db.from("kudos_celebration_days").select("day, due, posted_at").gte("day", query.since).order("day"),
+    );
+    return rows.map(
+      (r): CelebrationDay => ({
+        day: r.day,
+        due: (Array.isArray(r.due) ? r.due : []).filter((d) => typeof d?.personId === "string" && (d.kind === "birthday" || d.kind === "work_anniversary") && Number.isInteger(d.points)),
+        postedAt: new Date(r.posted_at),
+      }),
+    );
+  }
+
+  async listReminderDms(weekStart: string) {
+    const rows = await allRows<{ person_id: string }>("list reminder DMs", () => this.db.from("kudos_reminder_dms").select("person_id").eq("week_start", weekStart).order("person_id"));
+    return rows.map((r) => r.person_id);
+  }
+
+  async claimReminderDm(weekStart: string, personId: string) {
+    const res = await this.db.from("kudos_reminder_dms").upsert({ week_start: weekStart, person_id: personId }, { onConflict: "week_start,person_id", ignoreDuplicates: true }).select("person_id");
+    if (res.error) throw new Error(`claim reminder DM: ${res.error.message}`);
+    return (res.data ?? []).length === 1;
+  }
+
+  async releaseReminderDm(weekStart: string, personId: string) {
+    const res = await this.db.from("kudos_reminder_dms").delete().eq("week_start", weekStart).eq("person_id", personId);
+    if (res.error) throw new Error(`release reminder DM: ${res.error.message}`);
   }
 
   async listCelebrationRewards(query: { ids?: string[]; personId?: string } = {}) {

@@ -379,13 +379,15 @@ lists, nothing from its "Out of scope".
   gives the day back (never fails open; the reminder too); after the post (cron only) points through
   `kudos_grant_celebration_reward()` (service role, person `for no key update`, once per person /
   kind / year, nothing while points are off; `birthday_points` / `anniversary_points` for super
-  admins and owners only: `canManageGiving()` + `kudos_settings_celebration_points_guard`; unpaid ones
-  are paid by a re-run that day and by the next run for the last posted day, up to
-  `REWARD_CATCH_UP_DAYS`), then the optional DM; test mode posts only. The weekly reminder (`runKudosReminder()`, daily
+  admins and owners only: `canManageGiving()` + `kudos_settings_celebration_points_guard`); what a
+  day owes is recorded only after its post (`kudos_celebration_days`, amounts frozen then) and
+  every cron run pays what's unpaid from the last `REWARD_CATCH_UP_DAYS` recorded days (never a
+  day still posting or whose post failed), then the optional DM; test mode posts only. The weekly reminder (`runKudosReminder()`, daily
   `/api/cron/kudos-reminder`): only on `kudos_reminder_weekday` in `KUDOS_TIMEZONE` (default 4 =
   Thursday), week marker `last_kudos_reminder_week_start` claimed first and given back on failure;
   Give kudos is `GIVE_KUDOS_ACTION_ID`; DMs only to counted teammates who gave nothing this week,
-  only from the run holding the week. Segments: any of the groups, people who left only with
+  each claimed first in `kudos_reminder_dms` (once per person per week, given back if Slack
+  refuses), a few at a time; a later day of the same week (never the reminder day) sends the rest. Segments: any of the groups, people who left only with
   `include_inactive`, a kudos counts when the giver or any recipient is in it
   (`kudosForSegment()`); admins only (`kudos_save_segment()`). The report
   (`/admin/export/report`, `assertAdmin()`, no-store): never codes, links, addresses, evidence,

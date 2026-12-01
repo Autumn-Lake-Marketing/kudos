@@ -44,6 +44,8 @@ import type {
   AnalyticsSegment,
   CelebrationPrefs,
   CelebrationReward,
+  CelebrationDay,
+  CelebrationDue,
   ExportLogEntry,
   MyCelebrations,
 } from "@/lib/domain/types";
@@ -273,6 +275,10 @@ export class MemoryStore implements KudosStore {
   celebrationPrefs: CelebrationPrefs[] = [];
   /** Celebration rewards paid (kudos_celebration_rewards, append-only). */
   celebrationRewards: CelebrationReward[] = [];
+  /** Posted celebration days and who they owed (kudos_celebration_days, append-only). */
+  celebrationDays: CelebrationDay[] = [];
+  /** Weekly reminder DM claims, "weekStart:personId" (kudos_reminder_dms). */
+  reminderDms = new Set<string>();
   /** Saved Admin > Analytics segments (kudos_analytics_segments). */
   segments: AnalyticsSegment[] = [];
   /** Report downloads (kudos_export_log, append-only). */
@@ -610,6 +616,36 @@ export class MemoryStore implements KudosStore {
     this.ledger.push(entry);
     this.celebrationRewards.push({ id, personId: input.personId, kind: input.kind, year: input.year, points: input.points, ledgerId: entry.id, createdAt: at });
     return { granted: true, rewardId: id, ledgerId: entry.id, points: input.points };
+  }
+
+  /** Mirrors the insert … on conflict do nothing into kudos_celebration_days. */
+  async recordCelebrationDay(input: { day: string; due: CelebrationDue[] }) {
+    if (this.celebrationDays.some((d) => d.day === input.day)) return false;
+    this.celebrationDays.push({ day: input.day, due: input.due.map((d) => ({ ...d })), postedAt: this.now() });
+    return true;
+  }
+
+  async listCelebrationDays(query: { since: string }) {
+    return this.celebrationDays
+      .filter((d) => d.day >= query.since)
+      .sort((a, b) => a.day.localeCompare(b.day))
+      .map((d) => ({ ...d, due: d.due.map((x) => ({ ...x })) }));
+  }
+
+  async listReminderDms(weekStart: string) {
+    return [...this.reminderDms].filter((k) => k.startsWith(`${weekStart}:`)).map((k) => k.slice(weekStart.length + 1));
+  }
+
+  /** Mirrors the insert into kudos_reminder_dms (its primary key): checked and set with no await in between. */
+  async claimReminderDm(weekStart: string, personId: string) {
+    const key = `${weekStart}:${personId}`;
+    if (this.reminderDms.has(key)) return false;
+    this.reminderDms.add(key);
+    return true;
+  }
+
+  async releaseReminderDm(weekStart: string, personId: string) {
+    this.reminderDms.delete(`${weekStart}:${personId}`);
   }
 
   async listCelebrationRewards(query: { ids?: string[]; personId?: string } = {}) {

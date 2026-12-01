@@ -192,6 +192,55 @@ describe("the daily run", () => {
     expect(rewards(e.store)).toEqual([["cy", 25]]);
   });
 
+  it("an unpaid day isn't forgotten when a later day posts: it's tried again for a week", async () => {
+    const d = deps([bday("ann", 12, 3), bday("ben", 12, 4)]);
+    const real = MemoryStore.prototype.grantCelebrationReward.bind(d.store);
+    d.store.grantCelebrationReward = async (input) => {
+      if (input.personId === "ann") throw new Error("deadlock");
+      return real(input);
+    };
+    const at = (days: number) => new Date(DAY.getTime() + days * 86_400_000);
+    await runDailyCelebrations(d, { now: at(0), timeZone: TZ }); // Thu: ann's reward fails
+    await runDailyCelebrations(d, { now: at(1), timeZone: TZ }); // Fri: ann fails again, ben posted and paid
+    expect(rewards(d.store)).toEqual([["ben", 25]]);
+    d.store.grantCelebrationReward = real;
+    const sat = await runDailyCelebrations(d, { now: at(2), timeZone: TZ }); // Sat: nothing to post, ann paid
+    expect(sat).toMatchObject({ status: "skipped", rewarded: 1 });
+    expect(rewards(d.store).sort()).toEqual([["ann", 25], ["ben", 25]]);
+    await runDailyCelebrations(d, { now: at(3), timeZone: TZ });
+    expect(rewards(d.store)).toHaveLength(2);
+  });
+
+  it("a run that starts while another is still posting pays nothing for today (only recorded days are owed)", async () => {
+    const d = deps([bday("ann")]);
+    // Another run holds today's claim and hasn't posted yet.
+    d.store.settings.lastCelebrationsDate = "2026-12-03";
+    expect(await runDailyCelebrations(d, { now: DAY, timeZone: TZ })).toEqual({ status: "skipped", detail: "Celebrations for 2026-12-03 were already posted." });
+    expect(rewards(d.store)).toEqual([]);
+  });
+
+  it("what a day owes is frozen when it posts: points turned on or raised later, or a birthday added later, pay nothing for it", async () => {
+    const d = deps([bday("ann")], { pointsEnabled: false });
+    await runDailyCelebrations(d, { now: DAY, timeZone: TZ });
+    expect(d.store.celebrationDays).toEqual([{ day: "2026-12-03", due: [], postedAt: expect.any(Date) }]);
+    d.store.settings = { ...d.store.settings, pointsEnabled: true, birthdayPoints: 500 };
+    await d.store.setCelebration(bday("ben"));
+    await runDailyCelebrations(d, { now: new Date(DAY.getTime() + 3_600_000), timeZone: TZ });
+    await runDailyCelebrations(d, { now: new Date(DAY.getTime() + 86_400_000), timeZone: TZ });
+    expect(rewards(d.store)).toEqual([]);
+  });
+
+  it("a recorded day is only caught up for a week", async () => {
+    const d = deps([bday("ann")]);
+    d.store.grantCelebrationReward = async () => {
+      throw new Error("deadlock");
+    };
+    await runDailyCelebrations(d, { now: DAY, timeZone: TZ });
+    d.store.grantCelebrationReward = MemoryStore.prototype.grantCelebrationReward.bind(d.store);
+    await runDailyCelebrations(d, { now: new Date(DAY.getTime() + 8 * 86_400_000), timeZone: TZ });
+    expect(rewards(d.store)).toEqual([]);
+  });
+
   it("a day that never posted (the post failed) isn't paid by the catch-up", async () => {
     const d = deps([bday("ann")]);
     const real = d.slack.postMessage.bind(d.slack);

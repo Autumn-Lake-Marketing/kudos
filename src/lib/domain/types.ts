@@ -116,6 +116,21 @@ export interface CelebrationReward {
   createdAt: Date;
 }
 
+/** Celebration points one person was due on a posted day (frozen when the post went out). */
+export interface CelebrationDue {
+  personId: string;
+  kind: CelebrationKind;
+  points: number;
+}
+
+/** A day whose celebration post went out (kudos_celebration_days): who it owed points (later runs pay what's unpaid). */
+export interface CelebrationDay {
+  /** YYYY-MM-DD in KUDOS_TIMEZONE. */
+  day: string;
+  due: CelebrationDue[];
+  postedAt: Date;
+}
+
 /** A saved Admin > Analytics segment: anyone in any of these groups (admins only). */
 export interface AnalyticsSegment {
   id: string;

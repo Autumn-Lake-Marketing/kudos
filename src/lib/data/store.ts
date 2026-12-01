@@ -54,6 +54,8 @@ import type {
   AnalyticsSegment,
   CelebrationPrefs,
   CelebrationReward,
+  CelebrationDay,
+  CelebrationDue,
   ExportDataset,
   ExportFormat,
   ExportLogEntry,
@@ -796,6 +798,16 @@ export interface KudosStore {
   grantCelebrationReward(input: CelebrationRewardInput): Promise<CelebrationRewardResult>;
   /** Celebration rewards paid (admins; a member's session reads their own). */
   listCelebrationRewards(query?: { ids?: string[]; personId?: string }): Promise<CelebrationReward[]>;
+  /** Records a day whose post went out and who it owed (once; false when it was already recorded). Service role. */
+  recordCelebrationDay(input: { day: string; due: CelebrationDue[] }): Promise<boolean>;
+  /** Days recorded on or after `since` (YYYY-MM-DD), oldest first. */
+  listCelebrationDays(query: { since: string }): Promise<CelebrationDay[]>;
+  /** Who already got (or is getting) this week's reminder DM. */
+  listReminderDms(weekStart: string): Promise<string[]>;
+  /** Claims one person's reminder DM for the week (the insert is the claim): true for the call that made it. Service role. */
+  claimReminderDm(weekStart: string, personId: string): Promise<boolean>;
+  /** Gives a claim back when its DM failed, so a later run of the week sends it. Service role. */
+  releaseReminderDm(weekStart: string, personId: string): Promise<void>;
 
   getSettings(): Promise<Settings>;
   updateSettings(patch: Partial<Settings>): Promise<Settings>;

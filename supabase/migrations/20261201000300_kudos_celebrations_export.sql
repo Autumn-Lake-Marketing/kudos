@@ -17,7 +17,9 @@
 --      kudos_grant_celebration_reward() (service role): the guard row and the reward ledger row in
 --      one transaction, nothing while points are off.
 --   6. kudos_analytics_segments: saved Admin > Analytics segments (any of some groups). Admins only.
---   7. kudos_export_log: one row per report download (who, when, datasets, format, filters, row
+--   7. kudos_celebration_days (each posted day and who it owed points, frozen then) and
+--      kudos_reminder_dms (the weekly reminder's DM claims): service role writes, admins read.
+--   8. kudos_export_log: one row per report download (who, when, datasets, format, filters, row
 --      count; never row data). Append-only; admins read; the server writes it (service role).
 
 -- ---------------------------------------------------------------------------
@@ -503,6 +505,59 @@ $$;
 
 revoke execute on function public.kudos_delete_segment(uuid) from public, anon;
 grant execute on function public.kudos_delete_segment(uuid) to authenticated, service_role;
+
+-- ---------------------------------------------------------------------------
+-- 6b. Days posted (what each owed) and the weekly reminder's DM claims (service role writes)
+-- ---------------------------------------------------------------------------
+
+-- One row per day whose celebration post went out (or whose celebrants all turned their post
+-- off), written only after that: who was due celebration points and how many, frozen then. Later
+-- cron runs pay what's still unpaid from the last week of these rows (kudos_grant_celebration_reward()
+-- refuses a second payment), so a claim still posting, or a post that failed, owes nothing.
+create table if not exists public.kudos_celebration_days (
+  day date primary key,
+  -- [{"personId": uuid, "kind": "birthday" | "work_anniversary", "points": 1..10000}] (empty: nothing due).
+  due jsonb not null default '[]'::jsonb check (jsonb_typeof(due) = 'array' and jsonb_array_length(due) <= 5000),
+  posted_at timestamptz not null default now()
+);
+
+alter table public.kudos_celebration_days enable row level security;
+
+drop policy if exists kudos_celebration_days_select on public.kudos_celebration_days;
+create policy kudos_celebration_days_select on public.kudos_celebration_days
+  for select to authenticated
+  using (public.is_admin());
+
+revoke all on table public.kudos_celebration_days from public, anon, authenticated;
+grant select on table public.kudos_celebration_days to authenticated;
+grant all on table public.kudos_celebration_days to service_role;
+
+drop trigger if exists kudos_celebration_days_append_only on public.kudos_celebration_days;
+create trigger kudos_celebration_days_append_only before update or delete on public.kudos_celebration_days
+  for each row execute function public.kudos_append_only();
+drop trigger if exists kudos_celebration_days_no_truncate on public.kudos_celebration_days;
+create trigger kudos_celebration_days_no_truncate before truncate on public.kudos_celebration_days
+  for each statement execute function public.kudos_append_only();
+
+-- The weekly reminder's DMs: the insert is the claim (one DM per person per week, however many
+-- runs try); a DM that failed gives its claim back so a later run of the same week sends it.
+create table if not exists public.kudos_reminder_dms (
+  week_start date not null,
+  person_id uuid not null references public.people (id) on delete cascade,
+  sent_at timestamptz not null default now(),
+  primary key (week_start, person_id)
+);
+
+alter table public.kudos_reminder_dms enable row level security;
+
+drop policy if exists kudos_reminder_dms_select on public.kudos_reminder_dms;
+create policy kudos_reminder_dms_select on public.kudos_reminder_dms
+  for select to authenticated
+  using (public.is_admin());
+
+revoke all on table public.kudos_reminder_dms from public, anon, authenticated;
+grant select on table public.kudos_reminder_dms to authenticated;
+grant all on table public.kudos_reminder_dms to service_role;
 
 -- ---------------------------------------------------------------------------
 -- 7. Export log (append-only; no row data)

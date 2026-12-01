@@ -1550,8 +1550,9 @@ years.
 - **Celebration points** (owners and super admins only, only while points are on): points for a
   birthday and for a work anniversary, paid after the day's post, **at most once per person per
   calendar year** whatever retries happen (the database keeps one reward row per person, kind and
-  year). People who turned their post off still get them. A reward that failed (a database hiccup)
-  is paid by the next run, for up to a week. The ledger shows "Celebration reward: Birthday 2026".
+  year). People who turned their post off still get them. What a day owes is saved when its post
+  goes out (the amounts frozen then), and a reward that failed (a database hiccup) is paid by a
+  later run, for up to a week. The ledger shows "Celebration reward: Birthday 2026".
 - **Opt-outs are never ignored:** if they can't be read, nothing is posted (the day or week is
   tried again later).
 
@@ -1561,7 +1562,8 @@ A Slack post nudging everyone to recognize a teammate, on the weekday you pick (
 default, the last day of a Sunday–Thursday week, in `KUDOS_TIMEZONE`): this week's kudos so far, a
 **Give kudos** button (the same form as everywhere) and, if you like, the coming week's birthdays
 and work anniversaries (names, not @mentions; people who turned their posts off are left out).
-Optionally it also **DMs teammates who haven't given kudos this week** (once a week each). It goes
+Optionally it also **DMs teammates who haven't given kudos this week** (once a week each; a DM
+that couldn't go out is sent on a later day of that week). It goes
 out at most once a week: changing the day mid-week never sends a second one. Settings and **Send
 reminder now** are under Admin → Recognition → Celebrations ("Weekly reminder", with the next send
 date); Send reminder now posts only (no DMs).
@@ -1606,8 +1608,9 @@ turns off automatic Vercel builds for `feat/kudos-celebrations-export`.
 1. **Database first.** In the staging Supabase **SQL Editor**, run
    `20261201000300_kudos_celebrations_export.sql` (after the QR recognition file). It clears any
    birth years already saved (staging only holds test data) and then refuses them, and adds: the
-   `kudos_celebration_prefs`, `kudos_celebration_rewards`, `kudos_analytics_segments` and
-   `kudos_export_log` tables with row level security and no anonymous access, the functions for a
+   `kudos_celebration_prefs`, `kudos_celebration_rewards`, `kudos_celebration_days`,
+   `kudos_reminder_dms`, `kudos_analytics_segments` and `kudos_export_log` tables with row level
+   security and no anonymous access, the functions for a
    teammate's own birthday and switches, celebration rewards (server only), segments and the export
    log, ten `settings` columns (the celebration DM and points, the upcoming days, the weekly
    reminder), and `celebration` as a reward source on the ledger.

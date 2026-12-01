@@ -183,6 +183,41 @@ describe("the DMs", () => {
     expect(await run(d, THU)).toMatchObject({ status: "posted", dms: 603 });
   });
 
+  it("DMs a run couldn't send go out on a later day of the same week, once each", async () => {
+    const d = deps({ kudosReminderDmEnabled: true });
+    const real = d.slack.postMessage.bind(d.slack);
+    d.slack.postMessage = async (m) => {
+      if (m.channel === "U_ben") throw new Error("ratelimited");
+      return real(m);
+    };
+    expect(await run(d, THU)).toMatchObject({ status: "posted", dms: 2 });
+    d.slack.postMessage = real;
+    expect(await run(d, new Date("2026-12-04T09:00:00Z"))).toMatchObject({ status: "skipped", dms: 1 });
+    expect(await run(d, new Date("2026-12-05T09:00:00Z"))).toEqual({ status: "skipped", detail: "The reminder goes out on Thursdays." });
+    expect(dms(d.slack).map((m) => m.channel).sort()).toEqual(["U_ann", "U_ben", "U_cy"]);
+    // A new week starts fresh, and its DMs wait for its own post.
+    expect(await run(d, new Date("2026-12-07T09:00:00Z"))).toEqual({ status: "skipped", detail: "The reminder goes out on Thursdays." });
+  });
+
+  it("the reminder day's re-run never sends DMs (a post may still be going out), and no DMs without this week's post", async () => {
+    const d = deps({ kudosReminderDmEnabled: true });
+    d.store.settings.lastKudosReminderWeekStart = "2026-11-29"; // held by a run that may still be posting
+    expect(await run(d, THU)).toEqual({ status: "skipped", detail: "The reminder for the week of 2026-11-29 was already sent." });
+    const none = deps({ kudosReminderDmEnabled: true });
+    expect(await run(none, new Date("2026-12-04T09:00:00Z"))).toEqual({ status: "skipped", detail: "The reminder goes out on Thursdays." });
+    expect(dms(d.slack)).toEqual([]);
+    expect(dms(none.slack)).toEqual([]);
+  });
+
+  it("two runs sending at once DM each person once", async () => {
+    const d = deps({ kudosReminderDmEnabled: true });
+    await run(d, THU);
+    d.store.reminderDms.clear(); // as if the claims were lost, then two later runs race
+    const before = d.slack.posted.length;
+    await Promise.all([run(d, new Date("2026-12-04T09:00:00Z")), run(d, new Date("2026-12-04T09:00:01Z"))]);
+    expect(d.slack.posted.slice(before).map((m) => m.channel).sort()).toEqual(["U_ann", "U_ben", "U_cy"]);
+  });
+
   it("a failed DM doesn't stop the others or undo the post", async () => {
     const d = deps({ kudosReminderDmEnabled: true });
     const real = d.slack.postMessage.bind(d.slack);

@@ -49,7 +49,7 @@ describe("celebrations and export migration (static)", () => {
 
   it("creates only kudos_* tables, functions, indexes, policies, triggers and constraints", () => {
     const tables = [...sql.matchAll(/create\s+table\s+(?:if\s+not\s+exists\s+)?public\.(\w+)/gi)].map((m) => m[1]!);
-    expect(tables.sort()).toEqual(["kudos_analytics_segments", "kudos_celebration_prefs", "kudos_celebration_rewards", "kudos_export_log"]);
+    expect(tables.sort()).toEqual(["kudos_analytics_segments", "kudos_celebration_days", "kudos_celebration_prefs", "kudos_celebration_rewards", "kudos_export_log", "kudos_reminder_dms"]);
     for (const f of [...sql.matchAll(/create\s+(?:or\s+replace\s+)?function\s+public\.(\w+)\(/gi)].map((m) => m[1]!)) expect(f).toMatch(/^kudos_/);
     for (const m of sql.matchAll(/create\s+unique\s+index\s+(?:if\s+not\s+exists\s+)?(\w+)|create\s+index\s+(?:if\s+not\s+exists\s+)?(\w+)/gi)) expect(m[1] ?? m[2]).toMatch(/^kudos_/);
     for (const p of [...sql.matchAll(/create\s+policy\s+(\w+)/gi)].map((m) => m[1]!)) expect(p).toMatch(/^kudos_/);
@@ -75,6 +75,7 @@ describe("celebrations and export migration (static)", () => {
     expect(updates.filter((t) => !t.startsWith("kudos_"))).toEqual(["celebrations"]);
     expect(sql).toMatch(/update public\.celebrations set year = null where kind = 'birthday' and year is not null;/);
     for (const m of sql.matchAll(/\bdelete\s+from\s+public\.(\w+)/gi)) expect(["celebrations", "kudos_analytics_segments"]).toContain(m[1]);
+    expect(sql).not.toMatch(/grant (all|insert|update|delete)[^;]*on table public\.kudos_(celebration_days|reminder_dms) to authenticated/i);
     for (const m of sql.matchAll(/\balter\s+table\s+public\.(\w+)/gi)) expect(["settings", "celebrations", "points_ledger"].includes(m[1]!) || m[1]!.startsWith("kudos_")).toBe(true);
     expect([...sql.matchAll(/add column if not exists (\w+)/gi)].map((m) => m[1])).toEqual([
       "celebration_dm_enabled",
@@ -462,9 +463,40 @@ describe("celebrations and export in Postgres (PGlite)", () => {
     });
   });
 
+  describe("posted days and reminder DM claims", () => {
+    it("a posted day is recorded once with what it owes, and can't be changed; only the service role writes", async () => {
+      await asService();
+      await db.query("insert into public.kudos_celebration_days (day, due) values ('2026-12-03', $1::jsonb) on conflict do nothing", [JSON.stringify([{ personId: ALICE, kind: "birthday", points: 25 }])]);
+      await db.query("insert into public.kudos_celebration_days (day, due) values ('2026-12-03', '[]'::jsonb) on conflict do nothing");
+      expect(await rows("select day::text, due from public.kudos_celebration_days where day = '2026-12-03'")).toEqual([{ day: "2026-12-03", due: [{ personId: ALICE, kind: "birthday", points: 25 }] }]);
+      await expect(db.query("update public.kudos_celebration_days set due = '[]'::jsonb")).rejects.toThrow(/append-only/);
+      await expect(db.query("delete from public.kudos_celebration_days")).rejects.toThrow(/append-only/);
+      await expect(db.query("insert into public.kudos_celebration_days (day, due) values ('2026-12-04', '{}'::jsonb)")).rejects.toThrow(/check constraint/);
+      await actAs(db, EMAIL[HEAD]!);
+      expect((await rows("select * from public.kudos_celebration_days")).length).toBeGreaterThan(0);
+      await expect(db.query("insert into public.kudos_celebration_days (day) values ('2026-12-05')")).rejects.toThrow(/permission denied/);
+      await actAs(db, EMAIL[ALICE]!);
+      expect(await rows("select * from public.kudos_celebration_days")).toEqual([]);
+    });
+
+    it("a reminder DM is claimed once per person per week; a failed one can be given back", async () => {
+      await asService();
+      const claim = async () => (await db.query("insert into public.kudos_reminder_dms (week_start, person_id) values ('2026-11-29', $1) on conflict do nothing returning person_id", [ALICE])).rows.length;
+      expect(await claim()).toBe(1);
+      expect(await claim()).toBe(0);
+      await db.query("delete from public.kudos_reminder_dms where week_start = '2026-11-29' and person_id = $1", [ALICE]);
+      expect(await claim()).toBe(1);
+      await actAs(db, EMAIL[ALICE]!);
+      expect(await rows("select * from public.kudos_reminder_dms")).toEqual([]);
+      await expect(db.query("insert into public.kudos_reminder_dms (week_start, person_id) values ('2026-12-06', $1)", [ALICE])).rejects.toThrow(/permission denied/);
+      await actAs(db, EMAIL[HEAD]!);
+      expect((await rows("select * from public.kudos_reminder_dms")).length).toBe(1);
+    });
+  });
+
   it("anon reads nothing and calls nothing", async () => {
     await actAsAnon(db);
-    for (const t of ["kudos_celebration_prefs", "kudos_celebration_rewards", "kudos_analytics_segments", "kudos_export_log"]) {
+    for (const t of ["kudos_celebration_prefs", "kudos_celebration_rewards", "kudos_analytics_segments", "kudos_export_log", "kudos_celebration_days", "kudos_reminder_dms"]) {
       await expect(db.query(`select * from public.${t}`), t).rejects.toThrow(/permission denied/);
     }
     for (const call of ["select public.kudos_clear_my_birthday()", "select public.kudos_set_my_celebration_prefs(false, false)", "select public.kudos_delete_segment(gen_random_uuid())"]) {

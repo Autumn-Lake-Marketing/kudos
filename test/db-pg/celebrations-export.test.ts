@@ -11,7 +11,8 @@ if (!TEST_DATABASE_URL) console.warn(SKIP_MESSAGE);
  * Celebrations and the export log on a real Postgres (CI's postgres:16 service), every call on its
  * own connection: a celebration reward is paid once per person, kind and year however many runs
  * ask at once; rewards next to hand adjustments for the same people never deadlock (the person
- * lock is `for no key update`); nothing is paid while points are off; a signed-in member sets and
+ * lock is `for no key update`); a posted day is recorded once and a reminder DM claimed once under
+ * a race; nothing is paid while points are off; a signed-in member sets and
  * clears only their own birthday and never reads anyone's dates (RLS as real sessions); the export
  * log is append-only even for the service role.
  */
@@ -124,6 +125,16 @@ describe.skipIf(!TEST_DATABASE_URL)("celebrations and the export log (Postgres, 
       { kind: "work_anniversary", month: 6, day: 1, year: 2019 },
     ]);
     await expect(db.service("update public.celebrations set year = 1990 where person_id = $1 and kind = 'birthday'", [other.id])).rejects.toThrow(/kudos_celebrations_birthday_no_year_check/);
+  });
+
+  it("10 runs recording the same day or claiming the same person's reminder DM at once: one row each", async () => {
+    const { id } = await person();
+    const due = JSON.stringify([{ personId: id, kind: "birthday", points: 25 }]);
+    const days = await Promise.all(Array.from({ length: 10 }, (_, i) => db.service("insert into public.kudos_celebration_days (day, due) values ('2026-12-03', $1::jsonb) on conflict do nothing returning day", [i === 0 ? due : "[]"])));
+    expect(days.filter((r) => r.rowCount === 1)).toHaveLength(1);
+    expect(await count("select count(*)::int as n from public.kudos_celebration_days where day = '2026-12-03'")).toBe(1);
+    const claims = await Promise.all(Array.from({ length: 10 }, () => db.service("insert into public.kudos_reminder_dms (week_start, person_id) values ('2026-11-29', $1) on conflict do nothing returning person_id", [id])));
+    expect(claims.filter((r) => r.rowCount === 1)).toHaveLength(1);
   });
 
   it("the export log is append-only, even for the service role; members read none of it", async () => {

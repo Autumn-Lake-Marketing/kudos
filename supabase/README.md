@@ -193,7 +193,9 @@
     applied anywhere yet**: `20261201000300_kudos_celebrations_export.sql`: birth years cleared and
     then refused (`kudos_celebrations_birthday_no_year_check`); `kudos_celebration_prefs` (no row =
     both posts on; members read their own, admins all), `kudos_celebration_rewards` (one per person,
-    kind and calendar year; append-only), `kudos_analytics_segments` (admins) and
+    kind and calendar year; append-only), `kudos_celebration_days` (each posted day and who it owed
+    points, frozen then; append-only; service role writes), `kudos_reminder_dms` (the weekly
+    reminder's DM claims; service role writes), `kudos_analytics_segments` (admins) and
     `kudos_export_log` (append-only; admins read; never row data), RLS on all of them and no anon
     grants; ten `settings` columns (`celebration_dm_enabled`, `celebration_upcoming_days`,
     `birthday_points` / `anniversary_points` (super admins and owners only, the
