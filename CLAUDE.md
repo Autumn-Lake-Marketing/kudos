@@ -386,8 +386,9 @@ lists, nothing from its "Out of scope".
   `/api/cron/kudos-reminder`): only on `kudos_reminder_weekday` in `KUDOS_TIMEZONE` (default 4 =
   Thursday), week marker `last_kudos_reminder_week_start` claimed first and given back on failure;
   Give kudos is `GIVE_KUDOS_ACTION_ID`; DMs only to counted teammates who gave nothing this week,
-  each claimed first in `kudos_reminder_dms` (once per person per week, given back if Slack
-  refuses), a few at a time; a later day of the same week (never the reminder day) sends the rest. Segments: any of the groups, people who left only with
+  each claimed with a 5-minute lease (`kudos_claim_reminder_dm()`) and marked sent after Slack takes
+  it (a refused one gives its lease back), a few at a time; later runs that week, and the next
+  week's first day, send the rest, only for a week that already has DM rows. Segments: any of the groups, people who left only with
   `include_inactive`, a kudos counts when the giver or any recipient is in it
   (`kudosForSegment()`); admins only (`kudos_save_segment()`). The report
   (`/admin/export/report`, `assertAdmin()`, no-store): never codes, links, addresses, evidence,

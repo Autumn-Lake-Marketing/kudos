@@ -230,6 +230,31 @@ describe("the daily run", () => {
     expect(rewards(d.store)).toEqual([]);
   });
 
+  it("the day's record is tried again after a hiccup; if it can't be saved, the errors name who's still owed", async () => {
+    const d = deps([bday("ann")]);
+    const real = MemoryStore.prototype.recordCelebrationDay.bind(d.store);
+    let fails = 2;
+    d.store.recordCelebrationDay = async (input) => {
+      if (fails-- > 0) throw new Error("blip");
+      return real(input);
+    };
+    await runDailyCelebrations(d, { now: DAY, timeZone: TZ });
+    expect(d.store.celebrationDays.map((x) => x.day)).toEqual(["2026-12-03"]);
+
+    const e = deps([bday("ann"), bday("ben")]);
+    e.store.recordCelebrationDay = async () => {
+      throw new Error("down");
+    };
+    const realGrant = MemoryStore.prototype.grantCelebrationReward.bind(e.store);
+    e.store.grantCelebrationReward = async (input) => {
+      if (input.personId === "ann") throw new Error("down");
+      return realGrant(input);
+    };
+    const result = await runDailyCelebrations(e, { now: DAY, timeZone: TZ });
+    expect(result).toMatchObject({ status: "posted", rewarded: 1 });
+    expect(result.errors).toContain("record 2026-12-03: Error; unpaid: ann birthday 25");
+  });
+
   it("a recorded day is only caught up for a week", async () => {
     const d = deps([bday("ann")]);
     d.store.grantCelebrationReward = async () => {

@@ -4,7 +4,7 @@ import { runKudosReminder } from "@/lib/reminders/run";
 import { getSlackDeps } from "@/lib/slack/deps";
 
 export const dynamic = "force-dynamic";
-// The DMs go one after another (like the other daily jobs' limit).
+// The DMs go a few at a time; anything a cut-off run leaves is sent by a later run (like the other daily jobs' limit).
 export const maxDuration = 60;
 
 /**

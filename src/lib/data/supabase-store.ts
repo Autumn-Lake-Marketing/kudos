@@ -1829,18 +1829,23 @@ export class SupabaseStore implements KudosStore {
   }
 
   async listReminderDms(weekStart: string) {
-    const rows = await allRows<{ person_id: string }>("list reminder DMs", () => this.db.from("kudos_reminder_dms").select("person_id").eq("week_start", weekStart).order("person_id"));
-    return rows.map((r) => r.person_id);
+    const rows = await allRows<{ person_id: string; sent_at: string | null }>("list reminder DMs", () =>
+      this.db.from("kudos_reminder_dms").select("person_id, sent_at").eq("week_start", weekStart).order("person_id"),
+    );
+    return rows.map((r) => ({ personId: r.person_id, sent: r.sent_at !== null }));
   }
 
   async claimReminderDm(weekStart: string, personId: string) {
-    const res = await this.db.from("kudos_reminder_dms").upsert({ week_start: weekStart, person_id: personId }, { onConflict: "week_start,person_id", ignoreDuplicates: true }).select("person_id");
-    if (res.error) throw new Error(`claim reminder DM: ${res.error.message}`);
-    return (res.data ?? []).length === 1;
+    return rpcResult<boolean>(await this.db.rpc("kudos_claim_reminder_dm", { p_week: weekStart, p_person: personId }), "claim reminder DM") === true;
+  }
+
+  async markReminderDmSent(weekStart: string, personId: string) {
+    const res = await this.db.from("kudos_reminder_dms").update({ sent_at: new Date().toISOString() }).eq("week_start", weekStart).eq("person_id", personId).is("sent_at", null);
+    if (res.error) throw new Error(`mark reminder DM: ${res.error.message}`);
   }
 
   async releaseReminderDm(weekStart: string, personId: string) {
-    const res = await this.db.from("kudos_reminder_dms").delete().eq("week_start", weekStart).eq("person_id", personId);
+    const res = await this.db.from("kudos_reminder_dms").update({ claimed_at: "-infinity" }).eq("week_start", weekStart).eq("person_id", personId).is("sent_at", null);
     if (res.error) throw new Error(`release reminder DM: ${res.error.message}`);
   }
 

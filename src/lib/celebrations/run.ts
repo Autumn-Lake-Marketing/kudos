@@ -31,7 +31,8 @@ type Deps = { store: KudosStore; slack: SlackClient };
  * paid through kudos_grant_celebration_reward(), once per person, kind and year whatever retries.
  * Every cron run first pays what's still unpaid from the days recorded in the last week, so a
  * reward that failed is paid later, while a day still being posted (or whose post failed) owes
- * nothing. Then, with settings.celebrationDmEnabled, a short DM to each person in the post. Failed
+ * nothing. The record is tried a few times; if it can't be saved at all, the run's errors name who
+ * is still owed what (an admin adjusts it by hand). Then, with settings.celebrationDmEnabled, a short DM to each person in the post. Failed
  * DMs or rewards never undo the post.
  *
  * `force` (admin test mode) skips the enabled / already-posted checks, never touches the marker,
@@ -89,12 +90,14 @@ export async function runDailyCelebrations(deps: Deps, options: { now: Date; tim
   if (!options.force) {
     // The post went out (or everyone turned theirs off): record what the day owes, then pay it.
     const due: CelebrationDue[] = [...shown, ...quiet].map((m) => ({ personId: m.personId, kind: m.kind, points: celebrationPoints(settings, m.kind) })).filter((d) => d.points > 0);
-    try {
-      await deps.store.recordCelebrationDay({ day: key, due });
-    } catch (error) {
-      errors.push(`record ${key}: ${error instanceof Error ? error.name : typeof error}`);
-    }
+    const recorded = await recordDay(deps, key, due);
     await payDue(deps, today.year, due, paid, errors);
+    if (!recorded.ok) {
+      // Not saved even after retries: later runs can't catch it up, so name what's still owed (ids
+      // and points only) for an admin to adjust by hand.
+      const owed = due.filter((d) => !paid.has(`${d.personId}:${d.kind}`));
+      errors.push(`record ${key}: ${recorded.error}${owed.length ? `; unpaid: ${owed.map((d) => `${d.personId} ${d.kind} ${d.points}`).join(", ")}` : ""}`);
+    }
   }
 
   let dms = 0;
@@ -113,6 +116,24 @@ export async function runDailyCelebrations(deps: Deps, options: { now: Date; tim
 
   if (!card || !posted) return { status: "skipped", detail: `Nothing to post on ${key}: everyone celebrating turned their post off.`, ...extra(dms) };
   return { status: "posted", detail: `Posted celebrations for ${key}.`, channel: posted.channel, ts: posted.ts, message: card, ...extra(dms) };
+}
+
+/** Times the day's record is tried (a short pause between tries). */
+export const RECORD_DAY_ATTEMPTS = 3;
+
+/** Saves what the day owes, trying again after a pause (a database hiccup right after the post). */
+async function recordDay(deps: Pick<Deps, "store">, day: string, due: CelebrationDue[]): Promise<{ ok: true } | { ok: false; error: string }> {
+  let error = "unknown";
+  for (let attempt = 1; attempt <= RECORD_DAY_ATTEMPTS; attempt++) {
+    try {
+      await deps.store.recordCelebrationDay({ day, due });
+      return { ok: true };
+    } catch (e) {
+      error = e instanceof Error ? e.name : typeof e;
+      if (attempt < RECORD_DAY_ATTEMPTS) await new Promise((r) => setTimeout(r, 200 * attempt));
+    }
+  }
+  return { ok: false, error };
 }
 
 /** Pays what the days recorded from `since` to `until` still owe. Returns how many were newly paid. */

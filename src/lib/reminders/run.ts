@@ -5,7 +5,7 @@ import type { Person } from "@/lib/domain/types";
 import type { JobResult } from "@/lib/recap/run";
 import type { WeekWindow } from "@/lib/recap/week";
 import type { Block, SlackClient } from "@/lib/slack/client";
-import { zonedDate } from "@/lib/time/zoned";
+import { toIsoDate, zonedDate } from "@/lib/time/zoned";
 import { kudosReminderCard, kudosReminderDm } from "./card";
 import { isReminderDay, reminderWeek, WEEKDAY_NAMES } from "./schedule";
 
@@ -27,10 +27,12 @@ type Deps = { store: KudosStore; slack: SlackClient };
  * never ignored).
  *
  * After the post, with kudosReminderDmEnabled, one DM to each counted teammate who gave no kudos
- * since the week started, a few at a time. Each DM is claimed first (kudos_reminder_dms: one per
- * person per week, however many runs try) and its claim given back if it fails. A later day of the
- * same week (not the reminder day, so never while a post may still be going out) sends the DMs a
- * run that was cut off or failed didn't.
+ * since the week started, a few at a time. Each DM is claimed with a 5-minute lease
+ * (kudos_claim_reminder_dm()) and marked sent once Slack takes it; a refused DM gives its lease
+ * back at once and one a cut-off run left behind expires. Every later cron run of that week, and
+ * the first day of the next week (so a Saturday reminder too), sends what's left, but only for a
+ * week that already has DM rows: its post went out with DMs on (no DMs for a week whose post never
+ * went out, or whose DMs were switched on afterwards).
  *
  * `force` ("Send reminder now", test mode) posts whatever the day, never touches the marker and
  * sends no DMs.
@@ -42,20 +44,19 @@ export async function runKudosReminder(deps: Deps, options: { now: Date; timeZon
   if (!channel) return { status: "skipped", detail: "No reminder or kudos channel is configured." };
   const weekday = settings.kudosReminderWeekday;
   const week = reminderWeek(options.now, options.timeZone);
+  const errors: string[] = [];
+  let dms = 0;
+  const extra = () => ({ ...(dms ? { dms } : {}), ...(errors.length ? { errors } : {}) });
+
+  // The DMs a run didn't get to, for the week whose reminder went out.
+  if (!options.force && settings.kudosReminderDmEnabled) dms += await resumeDms(deps, settings.lastKudosReminderWeekStart, week, options, errors);
 
   if (!options.force && !isReminderDay(options.now, options.timeZone, weekday)) {
-    const notToday = { status: "skipped", detail: `The reminder goes out on ${WEEKDAY_NAMES[weekday] ?? "its day"}s.` } as const;
-    // This week's reminder went out on an earlier day: send any DMs a run didn't get to.
-    if (!settings.kudosReminderDmEnabled || settings.lastKudosReminderWeekStart !== week.key) return notToday;
-    const errors: string[] = [];
-    const [kudos, people] = await Promise.all([deps.store.listKudos({ from: week.start, to: options.now }), deps.store.listPeople()]);
-    const dms = await sendDms(deps, week, people, new Set(kudos.map((k) => k.giverId)), errors);
-    return { ...notToday, ...(dms ? { dms } : {}), ...(errors.length ? { errors } : {}) };
+    return { status: "skipped", detail: `The reminder goes out on ${WEEKDAY_NAMES[weekday] ?? "its day"}s.`, ...extra() };
   }
-
-  const already = { status: "skipped", detail: `The reminder for the week of ${week.key} was already sent.` } as const;
-  if (settings.lastKudosReminderWeekStart === week.key && !options.force) return already;
-  if (!options.force && !(await deps.store.claimRunMarker("lastKudosReminderWeekStart", week.key))) return already;
+  const already = `The reminder for the week of ${week.key} was already sent.`;
+  if (settings.lastKudosReminderWeekStart === week.key && !options.force) return { status: "skipped", detail: already, ...extra() };
+  if (!options.force && !(await deps.store.claimRunMarker("lastKudosReminderWeekStart", week.key))) return { status: "skipped", detail: already, ...extra() };
   const release = () => (options.force ? Promise.resolve() : deps.store.releaseRunMarker("lastKudosReminderWeekStart", week.key, settings.lastKudosReminderWeekStart));
 
   let card: { text: string; blocks: Block[] };
@@ -79,34 +80,44 @@ export async function runKudosReminder(deps: Deps, options: { now: Date; timeZon
     throw error;
   }
 
-  let dms = 0;
-  const errors: string[] = [];
-  if (settings.kudosReminderDmEnabled && !options.force) dms = await sendDms(deps, week, people, givers, errors);
-  return {
-    status: "posted",
-    detail: `Posted the weekly reminder for the week of ${week.key}.`,
-    channel: posted.channel,
-    ts: posted.ts,
-    message: card,
-    ...(dms ? { dms } : {}),
-    ...(errors.length ? { errors } : {}),
-  };
+  if (settings.kudosReminderDmEnabled && !options.force) dms += await sendDms(deps, week, people, givers, errors);
+  return { status: "posted", detail: `Posted the weekly reminder for the week of ${week.key}.`, channel: posted.channel, ts: posted.ts, message: card, ...extra() };
 }
 
 /**
- * One DM to each counted teammate who gave no kudos this week and hasn't had this week's DM,
- * REMINDER_DM_POOL at a time. Each is claimed first (the insert is the claim) and given back if
- * Slack refuses it. Returns how many were sent.
+ * Sends what's left for the week whose reminder went out (`marker`): this week, or last week on
+ * the first day of this one. Only for a week that already has DM rows (its post went out with DMs
+ * on); who gave kudos is read again for that week.
+ */
+async function resumeDms(deps: Deps, marker: string | null, week: WeekWindow, options: { now: Date; timeZone: string }, errors: string[]): Promise<number> {
+  if (!marker) return 0;
+  const previous = reminderWeek(new Date(week.start.getTime() - 1), options.timeZone);
+  const target = marker === week.key ? week : marker === previous.key && toIsoDate(zonedDate(options.now, options.timeZone)) === week.key ? previous : null;
+  if (!target) return 0;
+  try {
+    if ((await deps.store.listReminderDms(target.key)).length === 0) return 0;
+    const [kudos, people] = await Promise.all([deps.store.listKudos({ from: target.start, to: options.now < target.end ? options.now : target.end }), deps.store.listPeople()]);
+    return await sendDms(deps, target, people, new Set(kudos.map((k) => k.giverId)), errors);
+  } catch (error) {
+    errors.push(`dm resume: ${error instanceof Error ? error.name : typeof error}`);
+    return 0;
+  }
+}
+
+/**
+ * One DM to each counted teammate who gave no kudos that week and hasn't had it, REMINDER_DM_POOL
+ * at a time: claimed (a 5-minute lease), sent, then marked sent; a refused one gives its lease
+ * back. Returns how many were sent.
  */
 async function sendDms(deps: Deps, week: WeekWindow, people: Person[], givers: ReadonlySet<string>, errors: string[]): Promise<number> {
-  let sentBefore: Set<string>;
+  let done: Set<string>;
   try {
-    sentBefore = new Set(await deps.store.listReminderDms(week.key));
+    done = new Set((await deps.store.listReminderDms(week.key)).filter((r) => r.sent).map((r) => r.personId));
   } catch (error) {
     errors.push(`dm list: ${error instanceof Error ? error.name : typeof error}`);
     return 0;
   }
-  const todo = people.filter((p) => isCountedPerson(p) && p.slackUserId && !givers.has(p.id) && !sentBefore.has(p.id));
+  const todo = people.filter((p) => isCountedPerson(p) && p.slackUserId && !givers.has(p.id) && !done.has(p.id));
   let sent = 0;
   let next = 0;
   const worker = async () => {
@@ -120,11 +131,16 @@ async function sendDms(deps: Deps, week: WeekWindow, people: Person[], givers: R
       }
       try {
         await deps.slack.postMessage({ channel: p.slackUserId!, ...kudosReminderDm() });
-        sent += 1;
       } catch (error) {
         errors.push(`dm ${p.id}: ${error instanceof Error ? error.name : typeof error}`);
         await deps.store.releaseReminderDm(week.key, p.id).catch(() => undefined);
+        continue;
       }
+      sent += 1;
+      // Twice, so one database hiccup doesn't leave a sent DM looking unsent (its lease would let it go again).
+      await deps.store.markReminderDmSent(week.key, p.id).catch(() => deps.store.markReminderDmSent(week.key, p.id)).catch((error: unknown) => {
+        errors.push(`dm mark ${p.id}: ${error instanceof Error ? error.name : typeof error}`);
+      });
     }
   };
   await Promise.all(Array.from({ length: Math.min(REMINDER_DM_POOL, todo.length) }, worker));

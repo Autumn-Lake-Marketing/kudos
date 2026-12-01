@@ -277,8 +277,8 @@ export class MemoryStore implements KudosStore {
   celebrationRewards: CelebrationReward[] = [];
   /** Posted celebration days and who they owed (kudos_celebration_days, append-only). */
   celebrationDays: CelebrationDay[] = [];
-  /** Weekly reminder DM claims, "weekStart:personId" (kudos_reminder_dms). */
-  reminderDms = new Set<string>();
+  /** Weekly reminder DMs by "weekStart:personId" (kudos_reminder_dms): the lease and when it was sent. */
+  reminderDms = new Map<string, { claimedAt: Date; sentAt: Date | null }>();
   /** Saved Admin > Analytics segments (kudos_analytics_segments). */
   segments: AnalyticsSegment[] = [];
   /** Report downloads (kudos_export_log, append-only). */
@@ -633,19 +633,27 @@ export class MemoryStore implements KudosStore {
   }
 
   async listReminderDms(weekStart: string) {
-    return [...this.reminderDms].filter((k) => k.startsWith(`${weekStart}:`)).map((k) => k.slice(weekStart.length + 1));
+    return [...this.reminderDms.entries()].filter(([k]) => k.startsWith(`${weekStart}:`)).map(([k, v]) => ({ personId: k.slice(weekStart.length + 1), sent: v.sentAt !== null }));
   }
 
-  /** Mirrors the insert into kudos_reminder_dms (its primary key): checked and set with no await in between. */
+  /** Mirrors kudos_claim_reminder_dm(): checked and set with no await in between. */
   async claimReminderDm(weekStart: string, personId: string) {
     const key = `${weekStart}:${personId}`;
-    if (this.reminderDms.has(key)) return false;
-    this.reminderDms.add(key);
+    const row = this.reminderDms.get(key);
+    const now = this.now();
+    if (row && (row.sentAt !== null || row.claimedAt.getTime() >= now.getTime() - 5 * 60_000)) return false;
+    this.reminderDms.set(key, { claimedAt: now, sentAt: null });
     return true;
   }
 
+  async markReminderDmSent(weekStart: string, personId: string) {
+    const row = this.reminderDms.get(`${weekStart}:${personId}`);
+    if (row && row.sentAt === null) row.sentAt = this.now();
+  }
+
   async releaseReminderDm(weekStart: string, personId: string) {
-    this.reminderDms.delete(`${weekStart}:${personId}`);
+    const row = this.reminderDms.get(`${weekStart}:${personId}`);
+    if (row && row.sentAt === null) row.claimedAt = new Date(0);
   }
 
   async listCelebrationRewards(query: { ids?: string[]; personId?: string } = {}) {

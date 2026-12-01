@@ -36,11 +36,11 @@ export function kudosReminderCard(input: { kudosThisWeek: number; upcoming: read
   return { text: `Who made your week better? Take a minute to thank a teammate. ${count.toLocaleString("en-US")} kudos shared this week so far.`, blocks };
 }
 
-/** The optional DM to a teammate who gave no kudos this week (no points lines, ever). */
+/** The optional DM to a teammate who gave no kudos that week (no points lines, ever; it may arrive the day after). */
 export function kudosReminderDm(): { text: string; blocks: Block[] } {
-  const text = ":wave: Quick nudge: you haven't recognized anyone this week yet. Who helped you out or did great work?";
+  const text = ":wave: Quick nudge: who's helped you out or done great work lately? Take a minute to recognize them.";
   return {
-    text: "Quick nudge: you haven't recognized anyone this week yet. Who helped you out or did great work?",
+    text: "Quick nudge: who's helped you out or done great work lately? Take a minute to recognize them.",
     blocks: [
       { type: "section", text: { type: "mrkdwn", text } },
       { type: "actions", block_id: "kudos_reminder_dm_actions", elements: [{ type: "button", text: plainText("Give kudos"), action_id: GIVE_KUDOS_ACTION_ID, style: "primary" }] },

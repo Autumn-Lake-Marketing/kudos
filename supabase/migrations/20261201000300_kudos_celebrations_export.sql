@@ -18,7 +18,8 @@
 --      one transaction, nothing while points are off.
 --   6. kudos_analytics_segments: saved Admin > Analytics segments (any of some groups). Admins only.
 --   7. kudos_celebration_days (each posted day and who it owed points, frozen then) and
---      kudos_reminder_dms (the weekly reminder's DM claims): service role writes, admins read.
+--      kudos_reminder_dms (the weekly reminder's DMs: a 5-minute lease, then sent once;
+--      kudos_claim_reminder_dm()): service role writes, admins read.
 --   8. kudos_export_log: one row per report download (who, when, datasets, format, filters, row
 --      count; never row data). Append-only; admins read; the server writes it (service role).
 
@@ -539,12 +540,15 @@ drop trigger if exists kudos_celebration_days_no_truncate on public.kudos_celebr
 create trigger kudos_celebration_days_no_truncate before truncate on public.kudos_celebration_days
   for each statement execute function public.kudos_append_only();
 
--- The weekly reminder's DMs: the insert is the claim (one DM per person per week, however many
--- runs try); a DM that failed gives its claim back so a later run of the same week sends it.
+-- The weekly reminder's DMs: one row per person per week. A run claims a DM with a 5-minute lease
+-- (kudos_claim_reminder_dm()), sends it, then sets sent_at; a DM Slack refused gives its lease back
+-- at once, and a lease left by a run that was cut off expires, so a later run sends it. A sent DM
+-- is never sent again.
 create table if not exists public.kudos_reminder_dms (
   week_start date not null,
   person_id uuid not null references public.people (id) on delete cascade,
-  sent_at timestamptz not null default now(),
+  claimed_at timestamptz not null default now(),
+  sent_at timestamptz,
   primary key (week_start, person_id)
 );
 
@@ -558,6 +562,34 @@ create policy kudos_reminder_dms_select on public.kudos_reminder_dms
 revoke all on table public.kudos_reminder_dms from public, anon, authenticated;
 grant select on table public.kudos_reminder_dms to authenticated;
 grant all on table public.kudos_reminder_dms to service_role;
+
+-- Claims one person's reminder DM for the week: true when this call holds it (no row yet, or an
+-- unsent one whose lease has run out). Service role only.
+create or replace function public.kudos_claim_reminder_dm(p_week date, p_person uuid)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  trusted boolean := (current_setting('role', true) = 'service_role' or coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role', '') = 'service_role');
+  claimed boolean;
+begin
+  if not trusted then
+    raise exception 'Only the Kudos server can send reminders' using errcode = '42501';
+  end if;
+  insert into public.kudos_reminder_dms (week_start, person_id, claimed_at)
+  values (p_week, p_person, now())
+  on conflict (week_start, person_id) do update set claimed_at = now()
+    where public.kudos_reminder_dms.sent_at is null
+      and public.kudos_reminder_dms.claimed_at < now() - interval '5 minutes'
+  returning true into claimed;
+  return coalesce(claimed, false);
+end;
+$$;
+
+revoke execute on function public.kudos_claim_reminder_dm(date, uuid) from public, anon, authenticated;
+grant execute on function public.kudos_claim_reminder_dm(date, uuid) to service_role;
 
 -- ---------------------------------------------------------------------------
 -- 7. Export log (append-only; no row data)

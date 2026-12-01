@@ -1552,7 +1552,9 @@ years.
   calendar year** whatever retries happen (the database keeps one reward row per person, kind and
   year). People who turned their post off still get them. What a day owes is saved when its post
   goes out (the amounts frozen then), and a reward that failed (a database hiccup) is paid by a
-  later run, for up to a week. The ledger shows "Celebration reward: Birthday 2026".
+  later run, for up to a week; if even that record can't be saved, the job's log names who is
+  still owed what, to add by hand in Admin → Points. The ledger shows "Celebration reward:
+  Birthday 2026".
 - **Opt-outs are never ignored:** if they can't be read, nothing is posted (the day or week is
   tried again later).
 
@@ -1563,7 +1565,8 @@ default, the last day of a Sunday–Thursday week, in `KUDOS_TIMEZONE`): this we
 **Give kudos** button (the same form as everywhere) and, if you like, the coming week's birthdays
 and work anniversaries (names, not @mentions; people who turned their posts off are left out).
 Optionally it also **DMs teammates who haven't given kudos this week** (once a week each; a DM
-that couldn't go out is sent on a later day of that week). It goes
+that couldn't go out is sent by a later run that week, or the next morning for a Saturday
+reminder). It goes
 out at most once a week: changing the day mid-week never sends a second one. Settings and **Send
 reminder now** are under Admin → Recognition → Celebrations ("Weekly reminder", with the next send
 date); Send reminder now posts only (no DMs).

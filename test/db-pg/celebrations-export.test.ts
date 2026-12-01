@@ -133,8 +133,8 @@ describe.skipIf(!TEST_DATABASE_URL)("celebrations and the export log (Postgres, 
     const days = await Promise.all(Array.from({ length: 10 }, (_, i) => db.service("insert into public.kudos_celebration_days (day, due) values ('2026-12-03', $1::jsonb) on conflict do nothing returning day", [i === 0 ? due : "[]"])));
     expect(days.filter((r) => r.rowCount === 1)).toHaveLength(1);
     expect(await count("select count(*)::int as n from public.kudos_celebration_days where day = '2026-12-03'")).toBe(1);
-    const claims = await Promise.all(Array.from({ length: 10 }, () => db.service("insert into public.kudos_reminder_dms (week_start, person_id) values ('2026-11-29', $1) on conflict do nothing returning person_id", [id])));
-    expect(claims.filter((r) => r.rowCount === 1)).toHaveLength(1);
+    const claims = await Promise.all(Array.from({ length: 10 }, () => db.service<{ r: boolean }>("select public.kudos_claim_reminder_dm('2026-11-29', $1) as r", [id])));
+    expect(claims.filter((c) => c.rows[0]!.r)).toHaveLength(1);
   });
 
   it("the export log is append-only, even for the service role; members read none of it", async () => {

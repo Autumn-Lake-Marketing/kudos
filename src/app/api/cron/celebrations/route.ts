@@ -5,6 +5,8 @@ import { checkLowBalance } from "@/lib/redemptions/balance";
 import { getSlackDeps } from "@/lib/slack/deps";
 
 export const dynamic = "force-dynamic";
+// Like the other daily jobs: the post, its record, the rewards and the DMs fit well inside it.
+export const maxDuration = 60;
 
 /**
  * Vercel Cron: daily birthdays and work anniversaries (see vercel.json; with their optional DMs and

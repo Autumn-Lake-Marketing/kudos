@@ -97,6 +97,7 @@ describe("celebrations and export migration (static)", () => {
       "kudos_grant_celebration_reward(uuid, text, integer, integer)",
       "kudos_log_export(uuid, text, text[], text, text, date, date, uuid, uuid[], integer)",
       "kudos_set_celebration_prefs_for(uuid, boolean, boolean)",
+      "kudos_claim_reminder_dm(date, uuid)",
     ]) {
       const name = fn.replace(/[()[\]]/g, "\\$&");
       expect(sql).toMatch(new RegExp(`revoke execute on function public\\.${name} from public, anon, authenticated;`));
@@ -112,7 +113,7 @@ describe("celebrations and export migration (static)", () => {
     }
     // Every function pins its search path.
     const functions = [...sql.matchAll(/create\s+or\s+replace\s+function[\s\S]*?\$\$;/gi)].map((m) => m[0]);
-    expect(functions.length).toBe(12);
+    expect(functions.length).toBe(13);
     for (const f of functions) expect(f).toMatch(/security (definer|invoker)\s+set search_path = ''/);
   });
 });
@@ -479,13 +480,20 @@ describe("celebrations and export in Postgres (PGlite)", () => {
       expect(await rows("select * from public.kudos_celebration_days")).toEqual([]);
     });
 
-    it("a reminder DM is claimed once per person per week; a failed one can be given back", async () => {
+    it("a reminder DM is claimed with a 5-minute lease, sent once; a given-back or expired lease can be claimed again", async () => {
       await asService();
-      const claim = async () => (await db.query("insert into public.kudos_reminder_dms (week_start, person_id) values ('2026-11-29', $1) on conflict do nothing returning person_id", [ALICE])).rows.length;
-      expect(await claim()).toBe(1);
-      expect(await claim()).toBe(0);
-      await db.query("delete from public.kudos_reminder_dms where week_start = '2026-11-29' and person_id = $1", [ALICE]);
-      expect(await claim()).toBe(1);
+      const claim = async () => (await one<{ r: boolean }>("select public.kudos_claim_reminder_dm('2026-11-29', $1) as r", [ALICE])).r;
+      expect(await claim()).toBe(true);
+      expect(await claim()).toBe(false); // leased
+      await db.query("update public.kudos_reminder_dms set claimed_at = '-infinity' where week_start = '2026-11-29' and person_id = $1 and sent_at is null", [ALICE]);
+      expect(await claim()).toBe(true); // given back
+      await db.query("update public.kudos_reminder_dms set claimed_at = now() - interval '6 minutes' where person_id = $1", [ALICE]);
+      expect(await claim()).toBe(true); // expired
+      await db.query("update public.kudos_reminder_dms set sent_at = now() where person_id = $1", [ALICE]);
+      await db.query("update public.kudos_reminder_dms set claimed_at = '-infinity' where person_id = $1", [ALICE]);
+      expect(await claim()).toBe(false); // sent: never again
+      await actAs(db, EMAIL[HEAD]!);
+      await expect(db.query("select public.kudos_claim_reminder_dm('2026-11-29', $1)", [ALICE])).rejects.toThrow(/permission denied/);
       await actAs(db, EMAIL[ALICE]!);
       expect(await rows("select * from public.kudos_reminder_dms")).toEqual([]);
       await expect(db.query("insert into public.kudos_reminder_dms (week_start, person_id) values ('2026-12-06', $1)", [ALICE])).rejects.toThrow(/permission denied/);

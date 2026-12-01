@@ -802,11 +802,16 @@ export interface KudosStore {
   recordCelebrationDay(input: { day: string; due: CelebrationDue[] }): Promise<boolean>;
   /** Days recorded on or after `since` (YYYY-MM-DD), oldest first. */
   listCelebrationDays(query: { since: string }): Promise<CelebrationDay[]>;
-  /** Who already got (or is getting) this week's reminder DM. */
-  listReminderDms(weekStart: string): Promise<string[]>;
-  /** Claims one person's reminder DM for the week (the insert is the claim): true for the call that made it. Service role. */
+  /** This week's reminder DM rows: sent, or claimed and not sent yet. */
+  listReminderDms(weekStart: string): Promise<{ personId: string; sent: boolean }[]>;
+  /**
+   * Claims one person's reminder DM for the week with a 5-minute lease (kudos_claim_reminder_dm()):
+   * true when this call holds it (no row yet, or an unsent one whose lease ran out). Service role.
+   */
   claimReminderDm(weekStart: string, personId: string): Promise<boolean>;
-  /** Gives a claim back when its DM failed, so a later run of the week sends it. Service role. */
+  /** The DM went out: it's never sent again. Service role. */
+  markReminderDmSent(weekStart: string, personId: string): Promise<void>;
+  /** Slack refused the DM: its lease ends now, so a later run sends it. Service role. */
   releaseReminderDm(weekStart: string, personId: string): Promise<void>;
 
   getSettings(): Promise<Settings>;
