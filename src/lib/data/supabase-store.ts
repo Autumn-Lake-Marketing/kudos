@@ -266,6 +266,7 @@ interface SettingsRow {
   kudos_reminder_dm_enabled?: boolean | null;
   kudos_reminder_include_upcoming?: boolean | null;
   last_kudos_reminder_week_start?: string | null;
+  last_kudos_reminder_dm_week_start?: string | null;
 }
 
 interface CelebrationPrefsRow {
@@ -1469,6 +1470,7 @@ function toSettings(r: SettingsRow): Settings {
     kudosReminderDmEnabled: r.kudos_reminder_dm_enabled ?? false,
     kudosReminderIncludeUpcoming: r.kudos_reminder_include_upcoming ?? true,
     lastKudosReminderWeekStart: r.last_kudos_reminder_week_start ?? null,
+    lastKudosReminderDmWeekStart: r.last_kudos_reminder_dm_week_start ?? null,
   };
 }
 
@@ -1515,6 +1517,7 @@ function settingsColumns(s: Partial<Settings>): Partial<SettingsRow> {
   if (s.kudosReminderDmEnabled !== undefined) out.kudos_reminder_dm_enabled = s.kudosReminderDmEnabled;
   if (s.kudosReminderIncludeUpcoming !== undefined) out.kudos_reminder_include_upcoming = s.kudosReminderIncludeUpcoming;
   if (s.lastKudosReminderWeekStart !== undefined) out.last_kudos_reminder_week_start = s.lastKudosReminderWeekStart;
+  if (s.lastKudosReminderDmWeekStart !== undefined) out.last_kudos_reminder_dm_week_start = s.lastKudosReminderDmWeekStart;
   return out;
 }
 

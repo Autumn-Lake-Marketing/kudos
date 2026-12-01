@@ -198,12 +198,12 @@
     reminder's DMs: a 5-minute lease through `kudos_claim_reminder_dm()`, then sent once; service
     role writes), `kudos_analytics_segments` (admins) and
     `kudos_export_log` (append-only; admins read; never row data), RLS on all of them and no anon
-    grants; ten `settings` columns (`celebration_dm_enabled`, `celebration_upcoming_days`,
+    grants; eleven `settings` columns (`celebration_dm_enabled`, `celebration_upcoming_days`,
     `birthday_points` / `anniversary_points` (super admins and owners only, the
     `kudos_settings_celebration_points_guard` trigger), `kudos_reminder_enabled`,
     `kudos_reminder_weekday` (default 4 = Thursday), `kudos_reminder_channel_id`,
     `kudos_reminder_dm_enabled`, `kudos_reminder_include_upcoming`,
-    `last_kudos_reminder_week_start`); `celebration` added to the ledger's reward sources (its
+    `last_kudos_reminder_week_start`, `last_kudos_reminder_dm_week_start`); `celebration` added to the ledger's reward sources (its
     check replaced by name); `kudos_set_my_birthday()`, `kudos_clear_my_birthday()`,
     `kudos_my_celebrations()`, `kudos_set_my_celebration_prefs()` (the signed-in teammate's own),
     `kudos_set_celebration_prefs_for()`, `kudos_grant_celebration_reward()` and

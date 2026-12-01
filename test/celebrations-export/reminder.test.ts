@@ -262,6 +262,32 @@ describe("the DMs", () => {
     expect(dms(d.slack).filter((m) => m.channel === "U_ann")).toHaveLength(1);
   });
 
+  it("a post that went out but couldn't list or claim a single DM still owes them: the next run sends them", async () => {
+    const d = deps({ kudosReminderDmEnabled: true });
+    const realList = MemoryStore.prototype.listReminderDms.bind(d.store);
+    d.store.listReminderDms = async () => {
+      throw new Error("blip");
+    };
+    expect(await run(d, THU)).toMatchObject({ status: "posted", errors: ["dm list: Error"] });
+    expect(d.store.settings.lastKudosReminderDmWeekStart).toBe("2026-11-29");
+    expect(dms(d.slack)).toEqual([]);
+    d.store.listReminderDms = realList;
+    expect(await run(d, new Date("2026-12-04T09:00:00Z"))).toMatchObject({ status: "skipped", dms: 3 });
+  });
+
+  it("a Sunday reminder doesn't also send last week's leftovers: one nudge each, and the post comes first", async () => {
+    const d = deps({ kudosReminderDmEnabled: true, kudosReminderWeekday: 0 });
+    const real = d.slack.postMessage.bind(d.slack);
+    d.slack.postMessage = async (m) => {
+      if (m.channel === "U_ben") throw new Error("ratelimited");
+      return real(m);
+    };
+    await run(d, new Date("2026-11-29T09:00:00Z")); // Sunday: ben's DM refused
+    d.slack.postMessage = real;
+    expect(await run(d, new Date("2026-12-06T09:00:00Z"))).toMatchObject({ status: "posted", dms: 3 }); // next Sunday
+    expect(dms(d.slack).filter((m) => m.channel === "U_ben")).toHaveLength(1);
+  });
+
   it("two runs sending at once DM each person once", async () => {
     const d = deps({ kudosReminderDmEnabled: true });
     const real = d.slack.postMessage.bind(d.slack);

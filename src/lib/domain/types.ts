@@ -255,6 +255,8 @@ export interface Settings {
   kudosReminderIncludeUpcoming: boolean;
   /** The reminder's week marker (the local week start it was last sent for, YYYY-MM-DD). */
   lastKudosReminderWeekStart: string | null;
+  /** The week whose reminder went out with DMs on (saved right after its post): later runs send what it still owes. */
+  lastKudosReminderDmWeekStart: string | null;
 }
 
 /** How often a giving allowance resets: calendar periods in KUDOS_TIMEZONE, or only by an admin. */

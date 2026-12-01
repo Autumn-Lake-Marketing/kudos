@@ -91,12 +91,12 @@ export async function runDailyCelebrations(deps: Deps, options: { now: Date; tim
     // The post went out (or everyone turned theirs off): record what the day owes, then pay it.
     const due: CelebrationDue[] = [...shown, ...quiet].map((m) => ({ personId: m.personId, kind: m.kind, points: celebrationPoints(settings, m.kind) })).filter((d) => d.points > 0);
     const recorded = await recordDay(deps, key, due);
-    await payDue(deps, today.year, due, paid, errors);
+    const failed = await payDue(deps, today.year, due, paid, errors);
     if (!recorded.ok) {
-      // Not saved even after retries: later runs can't catch it up, so name what's still owed (ids
-      // and points only) for an admin to adjust by hand.
-      const owed = due.filter((d) => !paid.has(`${d.personId}:${d.kind}`));
-      errors.push(`record ${key}: ${recorded.error}${owed.length ? `; unpaid: ${owed.map((d) => `${d.personId} ${d.kind} ${d.points}`).join(", ")}` : ""}`);
+      // Not saved even after retries: later runs can't catch it up, so name the rewards that failed
+      // on every try (ids and points only) for an admin to adjust by hand. A refusal or "already"
+      // isn't owed and is never named.
+      errors.push(`record ${key}: ${recorded.error}${failed.length ? `; unpaid: ${failed.map((d) => `${d.personId} ${d.kind} ${d.points}`).join(", ")}` : ""}`);
     }
   }
 
@@ -152,15 +152,21 @@ async function catchUp(deps: Pick<Deps, "store">, until: string, since: string, 
 
 /**
  * One reward per entry, for that day's calendar year (kudos_grant_celebration_reward() refuses a
- * second one). `paid` collects the newly paid (person:kind → points); failures go to `errors`.
+ * second one). A call that throws is tried once more (if the first had gone through, the repeat
+ * answers "already"). `paid` collects the newly paid (person:kind → points); failures go to
+ * `errors`. Returns the entries every try failed on.
  */
-async function payDue(deps: Pick<Deps, "store">, year: number, due: readonly CelebrationDue[], paid: Map<string, number>, errors: string[]): Promise<void> {
+async function payDue(deps: Pick<Deps, "store">, year: number, due: readonly CelebrationDue[], paid: Map<string, number>, errors: string[]): Promise<CelebrationDue[]> {
+  const failed: CelebrationDue[] = [];
   for (const d of due) {
+    const grant = () => deps.store.grantCelebrationReward({ personId: d.personId, kind: d.kind, year, points: d.points });
     try {
-      const r = await deps.store.grantCelebrationReward({ personId: d.personId, kind: d.kind, year, points: d.points });
+      const r = await grant().catch(() => grant());
       if (r.granted) paid.set(`${d.personId}:${d.kind}`, d.points);
     } catch (error) {
+      failed.push(d);
       errors.push(`reward ${d.personId} ${d.kind}: ${error instanceof Error ? error.name : typeof error}`);
     }
   }
+  return failed;
 }

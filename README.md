@@ -1615,7 +1615,7 @@ turns off automatic Vercel builds for `feat/kudos-celebrations-export`.
    `kudos_reminder_dms`, `kudos_analytics_segments` and `kudos_export_log` tables with row level
    security and no anonymous access, the functions for a
    teammate's own birthday and switches, celebration rewards (server only), segments and the export
-   log, ten `settings` columns (the celebration DM and points, the upcoming days, the weekly
+   log, eleven `settings` columns (the celebration DM and points, the upcoming days, the weekly
    reminder), and `celebration` as a reward source on the ledger.
 2. **Then the code:** merge this branch into the Phase 1 branch so staging redeploys (the daily
    `/api/cron/kudos-reminder` job is in `vercel.json`). The reminder is **on by default** (Thursdays,

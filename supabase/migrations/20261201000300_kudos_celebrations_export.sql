@@ -12,7 +12,7 @@
 --      signed-in teammate (their own row only, year always null); kudos_my_celebrations() reads it.
 --   4. Settings: the celebration DM, the upcoming window, celebration points (super admins and
 --      owners only, a guard trigger), and the weekly reminder (weekday, channel, DMs, upcoming
---      lines, its week marker).
+--      lines, its week marker, and the week whose DMs are owed).
 --   5. Celebration points: kudos_celebration_rewards (one per person, kind and calendar year) and
 --      kudos_grant_celebration_reward() (service role): the guard row and the reward ledger row in
 --      one transaction, nothing while points are off.
@@ -241,7 +241,10 @@ alter table public.settings
   add column if not exists kudos_reminder_channel_id text,
   add column if not exists kudos_reminder_dm_enabled boolean not null default false,
   add column if not exists kudos_reminder_include_upcoming boolean not null default true,
-  add column if not exists last_kudos_reminder_week_start date;
+  add column if not exists last_kudos_reminder_week_start date,
+  -- The week whose reminder went out with DMs on (saved right after its post): later runs send
+  -- the DMs it still owes.
+  add column if not exists last_kudos_reminder_dm_week_start date;
 
 alter table public.settings drop constraint if exists kudos_settings_celebration_upcoming_days_check;
 alter table public.settings add constraint kudos_settings_celebration_upcoming_days_check

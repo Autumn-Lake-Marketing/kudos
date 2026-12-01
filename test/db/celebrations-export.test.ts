@@ -58,7 +58,7 @@ describe("celebrations and export migration (static)", () => {
     for (const c of [...sql.matchAll(/constraint\s+(\w+)\s+unique/gi)].map((m) => m[1]!)) expect(c).toMatch(/^kudos_/);
   });
 
-  it("is additive: drops only kudos_* checks it re-adds by name; ten settings columns; one birth-year update", () => {
+  it("is additive: drops only kudos_* checks it re-adds by name; eleven settings columns; one birth-year update", () => {
     const drops = [...sql.matchAll(/\bdrop\s+(table|column|function|index|view|schema|constraint)\b[^;]*;/gi)].map((m) => m[0]);
     expect(drops).toEqual([
       "drop constraint if exists kudos_celebrations_birthday_no_year_check;",
@@ -88,6 +88,7 @@ describe("celebrations and export migration (static)", () => {
       "kudos_reminder_dm_enabled",
       "kudos_reminder_include_upcoming",
       "last_kudos_reminder_week_start",
+      "last_kudos_reminder_dm_week_start",
     ]);
   });
 

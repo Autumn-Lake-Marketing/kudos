@@ -255,6 +255,26 @@ describe("the daily run", () => {
     expect(result.errors).toContain("record 2026-12-03: Error; unpaid: ann birthday 25");
   });
 
+  it("a reward that went through but answered with an error is retried (\"already\"), never named for a hand adjustment", async () => {
+    const d = deps([bday("ann")]);
+    d.store.recordCelebrationDay = async () => {
+      throw new Error("down");
+    };
+    const real = MemoryStore.prototype.grantCelebrationReward.bind(d.store);
+    let first = true;
+    d.store.grantCelebrationReward = async (input) => {
+      const r = await real(input);
+      if (first) {
+        first = false;
+        throw new Error("lost reply"); // committed, but the answer never came back
+      }
+      return r;
+    };
+    const result = await runDailyCelebrations(d, { now: DAY, timeZone: TZ });
+    expect(result.errors).toEqual(["record 2026-12-03: Error"]);
+    expect(rewards(d.store)).toEqual([["ann", 25]]);
+  });
+
   it("a recorded day is only caught up for a week", async () => {
     const d = deps([bday("ann")]);
     d.store.grantCelebrationReward = async () => {

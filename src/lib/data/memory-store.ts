@@ -176,6 +176,7 @@ const DEFAULT_SETTINGS: Settings = {
   kudosReminderDmEnabled: false,
   kudosReminderIncludeUpcoming: true,
   lastKudosReminderWeekStart: null,
+  lastKudosReminderDmWeekStart: null,
 };
 
 let idCounter = 0;
