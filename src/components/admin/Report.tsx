@@ -1,3 +1,4 @@
+import { RANGES } from "@/lib/analytics/ranges";
 import { DATASET_LABELS, DATASETS, POINTS_DATASETS } from "@/lib/analytics/report/types";
 import type { ResolvedSegment } from "@/lib/analytics/segments";
 import type { AnalyticsSegment, ExportLogEntry, KudosGroup } from "@/lib/domain/types";
@@ -67,9 +68,11 @@ export function ExportLog({ entries, segments, groups }: { entries: readonly Exp
   const groupName = new Map(groups.map((g) => [g.id, g.name]));
   const filters = (e: ExportLogEntry) => {
     const parts: string[] = [];
-    if (e.filters.from && e.filters.to) parts.push(`${e.filters.from} to ${e.filters.to}`);
-    else if (e.filters.range === "all") parts.push("All time");
-    else if (e.filters.range) parts.push(e.filters.range);
+    const dates = e.filters.from && e.filters.to ? `${e.filters.from} to ${e.filters.to}` : null;
+    const named = RANGES.find((r) => r.id === e.filters.range);
+    if (e.filters.range === "all") parts.push("All time");
+    else if (named) parts.push(dates ? `${named.label} (${dates})` : named.label);
+    else if (dates) parts.push(dates);
     if (e.filters.segment) parts.push(`segment: ${segmentName.get(e.filters.segment) ?? "(deleted)"}`);
     if (e.filters.groups?.length) parts.push(`groups: ${e.filters.groups.map((g) => groupName.get(g) ?? "(deleted)").join(", ")}`);
     return parts.join(" · ") || "Everyone";

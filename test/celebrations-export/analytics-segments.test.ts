@@ -126,6 +126,24 @@ describe("Analytics filtered by a segment", () => {
   });
 });
 
+describe("download report and recent exports", () => {
+  it("the report form carries the page's range and segment; the last exports are listed without data", async () => {
+    const html = await page({ segment });
+    expect(html).toContain('action="/admin/export/report"');
+    expect(html).toMatch(/name="range" value="4w"/);
+    expect(html).toContain(`name="segment" value="${segment}"`);
+    expect(html).not.toContain('value="ledger"'); // points are off in this setup
+    expect(html).toContain('href="#report"');
+    await ctx.store.logExport({ adminId: null, adminEmail: OWNER.email, datasets: ["people", "surveys"], format: "xlsx", range: "3m", from: "2026-09-01", to: "2026-12-01", segmentId: segment, groupIds: [], rowCount: 42 });
+    await ctx.store.logExport({ adminId: null, adminEmail: OWNER.email, datasets: ["kudos"], format: "csv", range: "custom", from: "2026-01-01", to: "2026-01-31", segmentId: null, groupIds: [eng], rowCount: 7 });
+    const listed = (await page({})).replace(/<!-- -->/g, "");
+    expect(listed).toContain("Recent exports");
+    expect(listed).toContain("People, Surveys");
+    expect(listed).toContain("Last 3 months (2026-09-01 to 2026-12-01) · segment: Builders");
+    expect(listed).toContain("2026-01-01 to 2026-01-31 · groups: Engineering");
+  });
+});
+
 describe("segment editing", () => {
   it("admins add, edit and delete segments", async () => {
     expect(await saveSegmentAction(null, form({ name: "Ops only", groupIds: [ops] }))).toEqual({ ok: true, message: 'Segment "Ops only" added.' });
