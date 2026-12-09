@@ -153,6 +153,22 @@ describe("vercel.json crons", () => {
     for (const words of ["kudos_grant_celebration_reward()", "runKudosReminder()", "kudosForSegment()", "neutralizeFormula()", "kudos_log_export()", "resultsLock()"]) expect(read("CLAUDE.md")).toContain(words);
   });
 
+  it("the security pass is documented for staging: one migration, code first, no env vars or Slack change, the re-run note", () => {
+    const file = "20261209000100_kudos_security_pass.sql";
+    expect(existsSync(path.join(root, "supabase", "migrations", file))).toBe(true);
+    const readme = read("README.md");
+    const heading = "## Security pass and foreign key indexes for staging (Avi)";
+    expect(readme).toContain(heading);
+    const section = readme.slice(readme.indexOf(heading), readme.indexOf("\n## ", readme.indexOf(heading) + heading.length));
+    for (const words of [file, "No new environment variables", "no Slack app change", "Code first", "Then the database", "run this one again after it", "Smoke test", "SECURITY-PASS-TODOS.md"]) {
+      expect(section, words).toContain(words);
+    }
+    expect(section.indexOf("Code first")).toBeLessThan(section.indexOf("Then the database"));
+    expect(read("supabase/README.md")).toContain(file);
+    expect(existsSync(path.join(root, "SECURITY-PASS-TODOS.md"))).toBe(true);
+    for (const words of ["kudos_cancel_redemption_for()", "test/db/security-pass.test.ts", "never executable by `public` or `anon`"]) expect(read("CLAUDE.md")).toContain(words);
+  });
+
   it("the celebrations and export branch never deploys on its own either (its migration is applied by hand first)", () => {
     const config = JSON.parse(read("vercel.json")) as { git?: { deploymentEnabled?: Record<string, boolean> } };
     expect(config.git?.deploymentEnabled?.["feat/kudos-celebrations-export"]).toBe(false);
@@ -270,14 +286,16 @@ describe("vercel.json crons", () => {
     for (const heading of ["### Premium gift shelf", "### Kudos types and cards", "### Slack Home tab", "### Admin sidebar"]) expect(readme).toContain(heading);
     // Round 1 files are the last migrations before the gift card catalog column.
     // (The gift card catalog column comes next, then the surveys build's migration, then the awards
-    // and challenges build's, then the QR recognition build's, then the celebrations and export build's.)
+    // and challenges build's, then the QR recognition build's, then the celebrations and export
+    // build's, then the security pass.)
     const all = readdirSync(path.join(root, "supabase", "migrations")).sort();
-    expect(all.slice(-files.length - 5, -5)).toEqual(files);
-    expect(all.at(-5)).toBe("20261126000100_kudos_gift_card_catalog.sql");
-    expect(all.at(-4)).toBe("20261130000100_kudos_surveys.sql");
-    expect(all.at(-3)).toBe("20261130000200_kudos_awards_challenges.sql");
-    expect(all.at(-2)).toBe("20261130000300_kudos_qr_recognition.sql");
-    expect(all.at(-1)).toBe("20261201000300_kudos_celebrations_export.sql");
+    expect(all.slice(-files.length - 6, -6)).toEqual(files);
+    expect(all.at(-6)).toBe("20261126000100_kudos_gift_card_catalog.sql");
+    expect(all.at(-5)).toBe("20261130000100_kudos_surveys.sql");
+    expect(all.at(-4)).toBe("20261130000200_kudos_awards_challenges.sql");
+    expect(all.at(-3)).toBe("20261130000300_kudos_qr_recognition.sql");
+    expect(all.at(-2)).toBe("20261201000300_kudos_celebrations_export.sql");
+    expect(all.at(-1)).toBe("20261209000100_kudos_security_pass.sql");
     expect(read("CLAUDE.md")).toContain("premiumPoints()");
     expect(read("CLAUDE.md")).toContain("rateRuleText()");
   });

@@ -33,8 +33,32 @@ index. Touch only Kudos objects (the project is shared). Ticked after every step
       `supabase/README.md`, a CLAUDE.md convention. Older suites' migration-order checks now expect
       it last (awards-challenges, celebrations-export, gift-pages, prize-order, qr-recognition,
       roles, super-give, surveys, the round 1 docs check)
-- [ ] 5. Tests: members can't run locked / admin-only functions, the service role can, kept ones
-      still work for the right member, search paths set, the 13 indexes exist
+- [x] 5. Tests: `test/db/security-pass.test.ts` (23, PGlite, every migration applied once, in
+      order). Static: the last and only new file (39 in all); no row, table, policy, body,
+      `security` or `drop` changes; only the 28 and Kudos tables; `search_path = public, pg_temp`
+      once per function by its exact signature (28); every grant with its signature (locked one:
+      service role only; 27: never `public` / `anon`); the 13 `create index if not exists`
+      `<table>_<column>_idx`. Catalog: all 28 still definer with exactly `search_path=public,
+      pg_temp`, no overloads; every `SECURITY DEFINER` function in `public` has a fixed search path;
+      execute rights per function (anon none, `PUBLIC` none, `authenticated` all but the locked one,
+      `service_role` all). Calls: anon gets "permission denied" from all 28; a member's (and an
+      admin's, super admin's and owner's) session gets "permission denied" from
+      `kudos_cancel_redemption()` even for their own request, and it stays `requested`; a member and
+      a guest are refused by all 15 admin-only functions and nothing is written; an admin by the 2
+      super-only ones; the service role runs all 28 past every role check (the locked one refuses
+      only because it acts for nobody) and cancels a member's request for them (points back once,
+      someone else's refused). Kept: a member gets their id, points and surveys settings, the
+      leaderboard, visitor notes, and the policies that call the helpers still answer; a stranger
+      gets nothing; a member's own birthday and switches (a guest refused); an admin's own session
+      saves and deletes a group and a segment and gets past the role check on results and closing a
+      round; an owner too; a super admin past the super-only check. Indexes: the 13 exist (exact
+      definition), and every foreign key on a Kudos table now leads an index. Re-run: a second run
+      changes nothing; re-running the older cancel file re-grants it and running this one again
+      locks it. Mutation-checked: without the cancel revoke 4 fail, without one index 4 fail,
+      without one search path 2 fail. `test/docs.test.ts`: the staging docs (1 new; the round 1
+      order check now expects this file last). `test/db/slack-approvals.test.ts`: a note on why
+      its member-session cancel checks still run there (it re-applies the 20261119 files), title
+      only, no check changed
 - [ ] 6. lint, typecheck, test, build, `test:built` locally; `vercel.json`; push; ONE PR; CI green
 - [ ] 7. Review stack (council, up to 5 rounds); verdict in the PR; stop at ready to merge
 
