@@ -22,7 +22,17 @@ index. Touch only Kudos objects (the project is shared). Ticked after every step
       the refusal's words; a request that moved on; no `rpc("kudos_cancel_redemption")` anywhere in
       `src`). Mutation-checked: the old user-session path fails 3 of the 4. The grant change is in
       the step 4 migration
-- [ ] 4. ONE migration: `search_path = public, pg_temp` on all 28, the grants, the 13 indexes
+- [x] 4. ONE migration: `supabase/migrations/20261209000100_kudos_security_pass.sql` (the 39th
+      file, after `20261201000300_kudos_celebrations_export.sql`): `alter function … set search_path
+      = public, pg_temp` on all 28 by exact signature; `kudos_cancel_redemption(uuid)` revoked from
+      `public`, `anon`, `authenticated` and granted to `service_role` (+ a comment saying so); the
+      27 kept re-stated (`revoke … from public, anon`, `grant … to authenticated, service_role`:
+      exactly what they had, checked in PGlite); `create index if not exists` × 13. No rows, tables,
+      policies or function bodies change; re-runnable. Only Kudos objects. Docs: README "Security
+      pass and foreign key indexes for staging (Avi)" (code first, then the file; the re-run note),
+      `supabase/README.md`, a CLAUDE.md convention. Older suites' migration-order checks now expect
+      it last (awards-challenges, celebrations-export, gift-pages, prize-order, qr-recognition,
+      roles, super-give, surveys, the round 1 docs check)
 - [ ] 5. Tests: members can't run locked / admin-only functions, the service role can, kept ones
       still work for the right member, search paths set, the 13 indexes exist
 - [ ] 6. lint, typecheck, test, build, `test:built` locally; `vercel.json`; push; ONE PR; CI green
