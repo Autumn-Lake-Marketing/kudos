@@ -1627,6 +1627,30 @@ turns off automatic Vercel builds for `feat/kudos-celebrations-export`.
    change on the site. In **Admin → Analytics**, add a segment from a group, pick it, then **Download
    report** as Excel and as CSV and check **Recent exports**.
 
+## Security pass and foreign key indexes for staging (Avi)
+
+**No new environment variables**, **no Slack app change**, no new tables and no rows changed.
+`vercel.json` turns off automatic Vercel builds for `feat/kudos-security-pass`. What it is and why
+each function is kept or locked: `SECURITY-PASS-TODOS.md`.
+
+1. **Code first this time:** merge this branch into the Phase 1 branch so staging redeploys. The
+   new code cancels a prize request through `kudos_cancel_redemption_for()`, which staging already
+   has; the old code still needs the function this file locks, so the file must not go first.
+2. **Then the database.** In the staging Supabase **SQL Editor**, run
+   `20261209000100_kudos_security_pass.sql` (after the celebrations and export file). It fixes the
+   search path of 28 Kudos functions to `public, pg_temp`, makes `kudos_cancel_redemption()` service
+   role only (signed-in people can't call it any more), re-states who may call the other 27
+   (signed-in users and the server; each one refuses the wrong caller itself; never anonymous
+   visitors) and adds 13 indexes on Kudos foreign keys. Safe to run twice. If you ever re-run an
+   older migration file by hand, run this one again after it: older files grant and set things the
+   way they were.
+3. **Smoke test:** as a teammate, redeem a prize and click **Cancel request** on its page (the
+   points come back); open Home, Leaderboard, Feedback and Celebrations. As an admin, add and delete
+   a group under Admin → People → Groups. In the Supabase **Advisors**, the 13 "unindexed foreign
+   key" warnings for Kudos tables are gone. 27 "authenticated can execute a SECURITY DEFINER
+   function" warnings stay on purpose: each of those functions checks who's calling before it does
+   anything, and the app calls them with the teammate's or admin's own sign-in.
+
 ## Update the Slack app (Avi)
 
 Typing `/ku` in Slack should list every Kudos command, so the manifest now registers four:

@@ -5,7 +5,7 @@
  *        ↘          ↘                  (shipped is optional: ordered → delivered)
  *         declined   declined
  *        ↘
- *         cancelled (by the requester only, never an admin step: kudos_cancel_redemption())
+ *         cancelled (by the requester only, never an admin step: kudos_cancel_redemption_for())
  *
  * Points: held on request; approved keeps the hold; declined returns it; ordered turns it into
  * a final spend; shipped and delivered never charge again. No decline after ordered.

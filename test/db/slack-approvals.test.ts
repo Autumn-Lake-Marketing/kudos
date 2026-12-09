@@ -270,7 +270,12 @@ describe("Slack approvals, cancel, custom amounts, approval modes, low balance (
   });
 
   describe("cancel", () => {
-    it("the requester cancels from the web (their own session): points and stock back once; a repeat changes nothing", async () => {
+    // beforeAll re-applies these files after every migration, and 20261119000200 grants the member
+    // variant, kudos_cancel_redemption(), to signed-in users, so these tests still reach its own
+    // requester-only checks. The security pass (20261209000100) locks it to the service role and the
+    // web now cancels through kudos_cancel_redemption_for(); test/db/security-pass.test.ts checks
+    // that final state.
+    it("the requester cancels under their own session (as these files grant it): points and stock back once; a repeat changes nothing", async () => {
       await later();
       const before = await available(ALICE);
       const stockBefore = await stock(LUNCH);

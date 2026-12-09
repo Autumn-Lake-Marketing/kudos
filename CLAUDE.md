@@ -230,9 +230,18 @@ lists, nothing from its "Out of scope".
   `maxClaimHint()` on the prize page, checkout and Slack modal (prefilled there); over it
   `amountOverBalance()` names the max (Slack inline error, the checkout action re-checks). Redeem-time questions
   are `prizes.questions`, answers `redemptions.answers` (`checkAnswers()` mirrors the database).
+- `SECURITY DEFINER` functions (security pass, `20261209000100_kudos_security_pass.sql`,
+  `SECURITY-PASS-TODOS.md`): a fixed `search_path`, never executable by `public` or `anon`. One that
+  `authenticated` may execute must refuse the wrong caller on its own (role or membership checked
+  inside; a member can call it straight through PostgREST with any arguments), and only when the
+  app calls it with a user session or an RLS policy uses it; otherwise service role only, with the
+  caller checked on the server first. `test/db/security-pass.test.ts` pins the 28 the advisor listed
+  and every Kudos foreign key's index.
 - Cancel: status `cancelled`, only by the requester while `requested`, through
-  `kudos_cancel_redemption()` (their session) or `kudos_cancel_redemption_for()` (service role,
-  verified Slack user / demo); refund and restock once.
+  `kudos_cancel_redemption_for()` (service role; the person the server matched: the web's signed-in
+  teammate through `cancelOwnRedemption()`, the verified Slack user, demo); refund and restock once.
+  `kudos_cancel_redemption()` (the member-session variant) is service role only since the security
+  pass; nothing calls it.
 - Low balance alert: `checkLowBalance()` (`src/lib/redemptions/balance.ts`) after gift card orders
   and in the daily cron; `kudos_low_balance_check()` alerts once per drop below
   `settings.low_balance_threshold`. Never with Tremendous off.
