@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { ActionForm } from "@/components/ActionForm";
 import { ChannelField } from "@/components/admin/ChannelField";
@@ -15,6 +16,8 @@ import { nextReminderDate, WEEKDAY_NAMES } from "@/lib/reminders/schedule";
 import { saveCelebrationSettingsAction, saveReminderSettingsAction } from "./actions";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Celebrations" };
 
 const years = (n: number) => `${n} ${n === 1 ? "year" : "years"}`;
 

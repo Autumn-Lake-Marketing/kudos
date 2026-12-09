@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { randomUUID } from "node:crypto";
 import Link from "next/link";
 import { ActionForm } from "@/components/ActionForm";
@@ -11,6 +12,8 @@ import { getUserStore } from "@/lib/data";
 import { giveAwardAction } from "./actions";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Give an award" };
 
 /**
  * Give a spot award (delegated givers and admins). Only awards with budget left can be picked; each

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ActionForm } from "@/components/ActionForm";
@@ -9,6 +10,8 @@ import { pickablePeople } from "@/lib/groups/form";
 import { saveAwardAction } from "../actions";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "New award" };
 
 /** A new spot award (super admins and owners; anyone else goes back to the list). */
 export default async function NewAwardPage() {

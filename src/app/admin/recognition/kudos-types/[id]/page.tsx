@@ -1,11 +1,19 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { KudosTypeEditor } from "@/components/admin/KudosTypeEditor";
 import { requireAdminPage } from "@/lib/auth/guards";
 import { getUserStore } from "@/lib/data";
+import { adminTitleFrom } from "@/lib/meta/page-titles";
 import { saveKudosTypeAction } from "../../actions";
 
 export const dynamic = "force-dynamic";
+
+/** The tab: its title (for an admin), else "Kudos type". */
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const { id } = await params;
+  return adminTitleFrom("Kudos type", async (store) => (await store.getKudosType(id))?.title);
+}
 
 export default async function EditKudosTypePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ saved?: string }> }) {
   const { id } = await params;

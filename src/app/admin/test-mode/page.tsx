@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { ActionForm } from "@/components/ActionForm";
 import { requireAdminPage } from "@/lib/auth/guards";
 import { appTimezone } from "@/lib/config";
@@ -6,6 +7,8 @@ import { toIsoDate, zonedDate } from "@/lib/time/zoned";
 import { runCelebrationsAction, runRecapAction, runReminderAction, syncSlackUsersAction } from "../actions";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Test mode" };
 
 export default async function TestModePage() {
   await requireAdminPage("/admin/test-mode");

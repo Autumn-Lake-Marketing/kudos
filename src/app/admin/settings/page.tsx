@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { rateRuleText } from "@/lib/points/amounts";
 import { ActionForm } from "@/components/ActionForm";
 import { ApprovalModeCard } from "@/components/admin/ApprovalModeCard";
@@ -18,6 +19,8 @@ import { MAX_MIN_RESPONSES, MIN_RESPONSES_FLOOR } from "@/lib/surveys/rules";
 import { resetAllowancesAction, savePointsSettingsAction } from "../points-actions";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Settings" };
 
 export default async function SettingsPage() {
   const admin = await requireAdminPage("/admin/settings");

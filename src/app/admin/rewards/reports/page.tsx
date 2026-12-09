@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { StatTile } from "@/components/StatTile";
 import { requireAdminPage } from "@/lib/auth/guards";
 import { appTimezone } from "@/lib/config";
@@ -8,6 +9,8 @@ import { centsText } from "@/lib/points/premium";
 import { spendReport } from "@/lib/premium/spend-report";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Spend report" };
 
 const monthLabel = (month: string) => new Date(`${month}-15T12:00:00Z`).toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
 

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { canManageGiving } from "@/lib/auth/authorize";
 import { requireAdminPage } from "@/lib/auth/guards";
@@ -7,6 +8,8 @@ import { getUserStore } from "@/lib/data";
 import { formatDate } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Spot awards" };
 
 /**
  * Admin > Recognition > Spot awards: every award with what's left of its budget this period, and

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { BarList } from "@/components/charts/BarList";
@@ -13,6 +14,8 @@ import { pulseTrend } from "@/lib/surveys/results";
 import { ANONYMITY_LABELS, ANONYMOUS_ADMIN_HELP, categoryAverages, enpsOf, KIND_LABELS, lockText, meanOf, scaleOptionLabel } from "@/lib/surveys/rules";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Survey results" };
 
 const fmt = (n: number, digits = 1) => n.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 const signed = (n: number | null) => (n === null ? "—" : n > 0 ? `+${n}` : String(n));

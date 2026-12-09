@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { ActionForm } from "@/components/ActionForm";
 import { vendorFor } from "@/components/admin/RedemptionActions";
@@ -24,6 +25,8 @@ import {
 import { checkVendorOrderAction, redeemRedemptionAction, sendGiftCardLinkAction, transitionRedemptionAction } from "../points-actions";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Redemptions" };
 
 /** The one next step for a row, as a one-click button. */
 function NextStep({ r, action }: { r: Redemption; action: PrimaryAction }) {

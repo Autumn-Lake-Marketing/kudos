@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { ActionForm } from "@/components/ActionForm";
 import { SortablePrizeList } from "@/components/admin/SortablePrizeList";
@@ -10,6 +11,8 @@ import { CATEGORY_LABELS, minCost, prizeOptions, TYPE_LABELS } from "@/lib/point
 import { duplicatePrizeAction, reorderPrizesAction, setPrizeFlagsAction, syncGiftCardsAction } from "../points-actions";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Prizes" };
 /** "Sync all gift cards" runs here (it stops starting saves at 45 s; the next run carries on). */
 export const maxDuration = 60;
 

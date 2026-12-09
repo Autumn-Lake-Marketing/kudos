@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { rateRuleText } from "@/lib/points/amounts";
 import Link from "next/link";
 import { BarList } from "@/components/charts/BarList";
@@ -18,6 +19,10 @@ import { formatUsd, monthWindow, spendEstimate, totalOf } from "@/lib/points/mat
 import { formatCalendarDate } from "@/lib/time/zoned";
 
 export const dynamic = "force-dynamic";
+
+// Same segment as the admin layout, whose template only reaches the pages below it: this page
+// spells out "Admin · " itself (the root template adds "Kudos – ").
+export const metadata: Metadata = { title: "Admin · Analytics" };
 
 type Params = { range?: string | string[]; weeks?: string | string[]; segment?: string | string[]; groups?: string | string[] };
 

@@ -1,6 +1,9 @@
+import type { Metadata } from "next";
 import { permanentRedirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Reward" };
 
 /**
  * Old links to a prize's page: a permanent redirect (308) to /rewards/[id], keeping the picked

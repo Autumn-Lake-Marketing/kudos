@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { ActionForm } from "@/components/ActionForm";
 import { PeopleTabs } from "@/components/admin/PeopleTabs";
 import { RoleControl } from "@/components/admin/RoleControl";
@@ -13,6 +14,8 @@ import { countedRole, isKudosRole, KUDOS_ROLES, ROLE_HELP, ROLE_LABELS } from "@
 import { importCelebrationsAction, savePersonDatesAction, syncSlackUsersAction } from "../actions";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "People" };
 
 export default async function PeoplePage() {
   const admin = await requireAdminPage("/admin/people");

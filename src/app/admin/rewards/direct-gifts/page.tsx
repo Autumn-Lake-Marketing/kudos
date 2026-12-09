@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { randomUUID } from "node:crypto";
 import Link from "next/link";
 import { ActionForm } from "@/components/ActionForm";
@@ -10,6 +11,8 @@ import { ORDER_STAGE_LABELS, directGiftStage } from "@/lib/premium/queue";
 import { sendDirectGiftAction } from "../actions";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Direct gifts" };
 
 /**
  * Admin > Rewards > Direct gifts: send a premium gift straight to a teammate, with no

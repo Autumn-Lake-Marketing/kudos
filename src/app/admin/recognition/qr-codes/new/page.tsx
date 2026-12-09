@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { ActionForm } from "@/components/ActionForm";
 import { QrCodeFields } from "@/components/admin/QrCodeFields";
@@ -8,6 +9,8 @@ import { qrName } from "@/lib/qr/scope";
 import { saveQrCodeAction } from "../actions";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "New QR code" };
 
 /** A new QR code (every admin). */
 export default async function NewQrCodePage() {

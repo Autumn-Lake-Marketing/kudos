@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { randomUUID } from "node:crypto";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -14,6 +15,8 @@ import { getUserStore } from "@/lib/data";
 import { submitClaimAction, withdrawClaimAction } from "../actions";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Challenge" };
 
 /** One challenge for a member: what it is, the claim form (note, link, file), and their claims. Only challenges they can see (RLS). */
 export default async function ChallengePage({ params }: { params: Promise<{ id: string }> }) {

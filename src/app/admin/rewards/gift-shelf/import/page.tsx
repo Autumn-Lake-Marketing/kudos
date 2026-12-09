@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { GiftPhotoImport } from "@/components/admin/GiftPhotoImport";
@@ -7,6 +8,8 @@ import { PHOTO_HINT_TEXT } from "@/lib/points/prize-photos";
 import { checkGiftImportAction, importGiftPhotosAction } from "./actions";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Import gift photos" };
 // One gift's photos per request, uploaded to Storage before the answer.
 export const maxDuration = 60;
 

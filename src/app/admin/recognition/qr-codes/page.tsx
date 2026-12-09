@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { requireAdminPage } from "@/lib/auth/guards";
 import { appTimezone } from "@/lib/config";
@@ -8,6 +9,8 @@ import { qrHashKey, turnstileKeys } from "@/lib/qr/config";
 import { scopeSummary } from "@/lib/qr/summary";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "QR codes" };
 
 /**
  * Admin > Recognition > QR codes (every admin): the codes, who scans each (teammates or visitors),

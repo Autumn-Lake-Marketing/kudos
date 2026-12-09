@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Header } from "@/components/Header";
 import { AwardItem, buildKudosContext, KudosList, VisitorItem } from "@/components/KudosItem";
@@ -11,6 +12,8 @@ import { memberSurveys } from "@/lib/surveys/member";
 import { rewardLine } from "@/lib/surveys/rules";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Feedback" };
 
 const LIMIT = 20;
 

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Header } from "@/components/Header";
 import { ClaimList } from "@/components/ClaimList";
@@ -10,6 +11,8 @@ import { getUserStore } from "@/lib/data";
 import { withdrawClaimAction } from "./actions";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Challenges" };
 
 /** Challenges: the ones open to you (claim them here or in Slack), what's coming up, and your claims. */
 export default async function ChallengesPage() {

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm } from "@/components/ActionForm";
@@ -7,6 +8,7 @@ import { requireAdminPage } from "@/lib/auth/guards";
 import { appTimezone } from "@/lib/config";
 import { getUserStore } from "@/lib/data";
 import { formatDateTime } from "@/lib/format";
+import { adminTitleFrom } from "@/lib/meta/page-titles";
 import { QR_MODE_LABELS } from "@/lib/qr/codes";
 import { qrHashKey, qrPublicUrl } from "@/lib/qr/config";
 import { requestOrigin } from "@/lib/qr/origin";
@@ -15,6 +17,12 @@ import { scopeSummary } from "@/lib/qr/summary";
 import { rotateQrCodeAction, saveQrCodeAction, setQrCodeActiveAction } from "../actions";
 
 export const dynamic = "force-dynamic";
+
+/** The tab: its label (for an admin), else "QR code". */
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const { id } = await params;
+  return adminTitleFrom("QR code", async (store) => (await store.getQrCode(id))?.label);
+}
 
 /** One QR code (every admin): its address, the image downloads and poster, rotate, on / off, and the editor. */
 export default async function QrCodePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams?: Promise<{ saved?: string }> }) {

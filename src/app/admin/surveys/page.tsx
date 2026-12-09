@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { requireAdminPage } from "@/lib/auth/guards";
 import { appTimezone } from "@/lib/config";
@@ -6,6 +7,8 @@ import { participation, roundLabel, scheduleText } from "@/lib/surveys/admin";
 import { ANONYMITY_LABELS, KIND_LABELS, STATUS_LABELS } from "@/lib/surveys/rules";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Surveys" };
 
 /** Admin → Surveys: every survey, newest first, with its latest round's participation (counts only). */
 export default async function SurveysPage() {

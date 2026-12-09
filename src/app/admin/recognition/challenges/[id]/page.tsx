@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm } from "@/components/ActionForm";
@@ -10,9 +11,16 @@ import { appTimezone } from "@/lib/config";
 import { getUserStore } from "@/lib/data";
 import { formatDate } from "@/lib/format";
 import { groupNames } from "@/lib/groups/form";
+import { adminTitleFrom } from "@/lib/meta/page-titles";
 import { saveChallengeAction, setChallengeStatusAction } from "../actions";
 
 export const dynamic = "force-dynamic";
+
+/** The tab: its title (for an admin), else "Challenge". */
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const { id } = await params;
+  return adminTitleFrom("Challenge", async (store) => (await store.getChallenge(id))?.title);
+}
 
 /** One challenge: its details and claims, Go live / End / Archive, and the editor (every admin; points for super admins and owners). */
 export default async function ChallengePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams?: Promise<{ saved?: string }> }) {

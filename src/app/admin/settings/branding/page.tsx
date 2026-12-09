@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { BrandingEditor } from "@/components/admin/BrandingEditor";
 import { requireAdminPage } from "@/lib/auth/guards";
 import { getAdminDeps } from "@/lib/data";
@@ -6,6 +7,8 @@ import { LOGO_HINT_TEXT } from "@/lib/qr/logo";
 import { saveBrandingAction } from "./actions";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Branding" };
 
 /**
  * Admin > Settings > Branding (every admin): one brand kit for QR code pages, posters and the QR

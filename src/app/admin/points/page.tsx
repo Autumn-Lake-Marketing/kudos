@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { rateRuleText } from "@/lib/points/amounts";
 import { randomUUID } from "node:crypto";
 import Link from "next/link";
@@ -28,6 +29,8 @@ import { rewardLabels } from "@/lib/surveys/ledger";
 import { adjustPointsAction, bulkAdjustPointsAction, resetAllowancesAction, savePersonGivingAction } from "../points-actions";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Points" };
 
 const RECENT = 40;
 /** Above this many never-reset manual givers, all gives are read in one query instead. */

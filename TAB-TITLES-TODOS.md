@@ -11,7 +11,7 @@ Every tab reads `Kudos – <Page>` (en dash with spaces); the home page is just 
 ## Steps
 - [x] 1. Inventory every `page.tsx` route and its current title (below); this checklist; `vercel.json` entry
 - [x] 2. Root template (`{ default: "Kudos", template: "Kudos – %s" }`, `ROOT_TITLE` in `src/lib/meta/titles.ts`) + home default (the home page sets no title)
-- [ ] 3. Per-page / per-segment titles everywhere
+- [x] 3. Per-page / per-segment titles everywhere: 54 static `metadata` titles, 8 `generateMetadata` (7 admin detail pages through `adminTitleFrom()`, `/rewards/[id]` through `memberTitleFrom()`, `src/lib/meta/page-titles.ts`; both gate on the page's own check, then `titleFrom()` falls back to the generic label), the admin layout's `ADMIN_TITLE` template, `/admin` itself `Admin · Analytics`, and a root `not-found.tsx` (Next's own 404 view, unchanged, titled `Page not found`). Checked in `next dev` demo mode (in-memory store): all 64 routes + the 404 as a super admin, and the admin detail pages as a member (redirected; generic label only, no names in the response)
 - [ ] 4. Coverage test (walks `src/app`) + template test
 - [ ] 5. lint + typecheck + test + build locally; push; ONE PR into `feat/kudos-phase1`; CI green
 - [ ] 6. One self-review of the diff; route → title table in the PR body; report
@@ -26,6 +26,7 @@ There's no `not-found.tsx`, `error.tsx` or `global-error.tsx`: Next's built-in o
 | Route | Current | Planned | Kind |
 | --- | --- | --- | --- |
 | `/` | Kudos | (none: `Kudos`) | home |
+| (any 404) | Kudos | Page not found (new `src/app/not-found.tsx`) | 404 |
 | `/login` | Kudos | Sign in | public |
 | `/not-allowed` | Kudos | Admins only | public |
 | `/q/[token]` | Recognize someone | Recognize someone (static, never the code's details) | public |
@@ -48,7 +49,7 @@ There's no `not-found.tsx`, `error.tsx` or `global-error.tsx`: Next's built-in o
 ### Admin (`Kudos – Admin · <Page>`)
 | Route | Current | Planned | Kind |
 | --- | --- | --- | --- |
-| `/admin` | Kudos | Analytics | |
+| `/admin` | Kudos | Admin · Analytics (spelled out: the layout's own segment) | |
 | `/admin/approvals` | Kudos | Approvals | |
 | `/admin/people` | Kudos | People | |
 | `/admin/people/groups` | Kudos | Groups | |
@@ -96,3 +97,27 @@ There's no `not-found.tsx`, `error.tsx` or `global-error.tsx`: Next's built-in o
 
 ## Decisions
 - No TodoWrite tool in this harness: this file is the checklist (as in earlier builds).
+- Admin convention: `Kudos – Admin · <Page>`. Members and admins share page names (Challenges,
+  Celebrations, Rewards), so the prefix tells an admin's two tabs apart. It's the admin layout's
+  template (`ADMIN_TITLE`); Next applies a layout's template only below its own segment, so
+  `/admin` itself spells out `Admin · Analytics`.
+- Page names follow each page's own heading; `/admin/people/groups` is `Groups` (its heading is the
+  shared `People`). Old URLs (`/prizes`, `/redemptions`) are titled like the page they show, and
+  redirect-only pages get a title too (one rule for every page; it's never seen).
+- Dynamic names only where the heading is an item's name and the page is admin-only or the shop:
+  read again in `generateMetadata` only after the page's own check passes (`isAdminUser()` /
+  signed in), because metadata can run before the layout's redirect. Anyone else, a missing item,
+  a blank name or a failed read gets the generic label. A page that ends in `notFound()` is titled
+  from the layouts and `not-found.tsx` only, never its `generateMetadata`.
+- Static labels where the heading names a person (`Challenge claim`) or the page checks an invite,
+  audience or ownership (member challenge, survey answer, redemption), plus the QR poster, survey
+  results and admin redemption: no second copy of those checks.
+- Public pages (`/q/[token]`, `/login`, `/not-allowed`) are static: never a code's headline, brand,
+  label or a person.
+- 404: the app had no `not-found.tsx`, so every 404 showed the root's plain `Kudos`. The new root
+  `not-found.tsx` renders Next's own built-in 404 view (`next/dist/client/components/builtin/not-found`)
+  unchanged and only adds the title (under `/admin`: `Kudos – Admin · Page not found`). It's an
+  internal Next path: an upgrade that moves it fails the build, so CI catches it.
+- Error screens: none added. The app has no `error.tsx` / `global-error.tsx`, and adding one would
+  change what an error shows (an error boundary with a retry); Next's built-in error screen keeps
+  its own title.

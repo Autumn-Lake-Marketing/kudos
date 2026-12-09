@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { randomUUID } from "node:crypto";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -13,6 +14,8 @@ import { isRoundOpen } from "@/lib/surveys/schedule";
 import { submitSurveyAction } from "../actions";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Survey" };
 
 /**
  * Answer a survey on the site (the fallback for Slack): the same questions and the same database

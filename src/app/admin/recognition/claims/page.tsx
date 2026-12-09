@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { requireAdminPage } from "@/lib/auth/guards";
 import { CLAIM_STATUS_LABELS } from "@/lib/challenges/rules";
@@ -7,6 +8,8 @@ import type { ClaimStatus } from "@/lib/domain/types";
 import { formatDate } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Challenge claims" };
 
 const FILTERS = ["submitted", "approved", "rejected", "withdrawn", "all"] as const;
 type Filter = (typeof FILTERS)[number];

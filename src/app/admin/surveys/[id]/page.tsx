@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm } from "@/components/ActionForm";
@@ -7,6 +8,7 @@ import { requireAdminPage } from "@/lib/auth/guards";
 import { appTimezone } from "@/lib/config";
 import { getUserStore } from "@/lib/data";
 import { formatDateTime } from "@/lib/format";
+import { adminTitleFrom } from "@/lib/meta/page-titles";
 import { participation, roundLabel, scheduleText } from "@/lib/surveys/admin";
 import { ANONYMITY_LABELS, ANONYMOUS_ADMIN_HELP, isCountedTeammate, KIND_LABELS, rewardLine, roundClosed, STATUS_LABELS } from "@/lib/surveys/rules";
 import { startersFor } from "@/lib/surveys/starter";
@@ -14,6 +16,12 @@ import { toIsoDate, zonedDate } from "@/lib/time/zoned";
 import { archiveSurveyAction, closeSurveyRoundAction, launchSurveyAction, saveSurveyAction } from "../actions";
 
 export const dynamic = "force-dynamic";
+
+/** The tab: its title (for an admin), else "Survey". */
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const { id } = await params;
+  return adminTitleFrom("Survey", async (store) => (await store.getSurvey(id))?.title);
+}
 
 /**
  * One survey: launch / archive, its rounds with how many were asked and answered (counts; names
