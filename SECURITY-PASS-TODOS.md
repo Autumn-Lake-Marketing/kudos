@@ -99,7 +99,8 @@ with a member's token gets the same answer as the app.
 - **search_path:** all 28 already had a fixed `search_path = ''` (the advisor lists 0 mutable).
   As asked, the migration sets `public, pg_temp`. Every body schema-qualifies its own objects, so
   name lookup is unchanged; `pg_catalog` is still searched first and `pg_temp` is now explicitly
-  last. `authenticated` and `anon` have no `CREATE` on `public`, so nothing can be planted there.
+  last. Planting a look-alike in `public` would take DDL, which PostgREST never runs for
+  `authenticated` or `anon` (and since Postgres 15 `PUBLIC` has no `CREATE` on `public`).
 - **Migration name:** `20261209000100_kudos_security_pass.sql` (today, after
   `20261201000300_kudos_celebrations_export.sql`, the 38th file).
 - **Indexes:** plain `create index if not exists` (not `concurrently`): migrations run in a
