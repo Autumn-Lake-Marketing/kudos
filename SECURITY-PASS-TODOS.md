@@ -59,7 +59,10 @@ index. Touch only Kudos objects (the project is shared). Ticked after every step
       order check now expects this file last). `test/db/slack-approvals.test.ts`: a note on why
       its member-session cancel checks still run there (it re-applies the 20261119 files), title
       only, no check changed
-- [ ] 6. lint, typecheck, test, build, `test:built` locally; `vercel.json`; push; ONE PR; CI green
+- [ ] 6. lint, typecheck, test, build, `test:built` locally; `vercel.json`; push; ONE PR; CI green.
+      Local: lint clean, typecheck clean, `npm test` 2520 passed / 48 skipped (the CI-Postgres suite
+      and the 2 built-app tests), build ok, `test:built` 2 passed. `vercel.json`
+      `deploymentEnabled["feat/kudos-security-pass"] = false` (+ a docs check)
 - [ ] 7. Review stack (council, up to 5 rounds); verdict in the PR; stop at ready to merge
 
 ## Inventory (step 1)

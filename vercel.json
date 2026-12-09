@@ -33,7 +33,8 @@
       "feat/kudos-qr-recognition": false,
       "feat/kudos-celebrations-export": false,
       "feat/kudos-tab-titles": false,
-      "feat/kudos-404-title": false
+      "feat/kudos-404-title": false,
+      "feat/kudos-security-pass": false
     }
   }
 }
