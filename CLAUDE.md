@@ -115,7 +115,11 @@ lists, nothing from its "Out of scope".
   "Kudos"), admin "Kudos – Admin · <Page>" (the admin layout's `ADMIN_TITLE`; `/admin` itself spells
   out "Admin · Analytics"). Every new page exports its own short `metadata.title` (never "Kudos");
   an item's name only through `adminTitleFrom()` / `memberTitleFrom()` (`page-titles.ts`, the page's
-  own check first), public pages static. `test/tab-titles.test.ts` walks `src/app`.
+  own check first), public pages static. `test/tab-titles.test.ts` walks `src/app`. 404s: our own
+  `src/app/not-found.tsx` titles the tab through `metadata` only and never renders a `<title>` (Next's
+  built-in 404 view did, so the page had two); an unknown `/admin/…` URL is a root 404, "Kudos – Page
+  not found". Never import from `next/dist` (`test/next-internals.test.ts`); `npm run test:built`
+  checks the built app's 404s (CI runs it after the build).
 - Fulfillment goes through the `FulfillmentProvider` interface (`src/lib/fulfillment`);
   `manual` is the default. Tremendous (gift cards, `src/lib/fulfillment/tremendous`) moves a
   redemption only through the same `transition_redemption()` steps (spend once on `ordered`);
