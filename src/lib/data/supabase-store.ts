@@ -2431,14 +2431,6 @@ export class SupabaseStore implements KudosStore {
     return { acted: done.acted, redemption: toRedemption(done.redemption) };
   }
 
-  async cancelRedemption(redemptionId: string): Promise<RedemptionCancelResult> {
-    const done = rpcResult<{ cancelled: boolean; redemption: RedemptionRow }>(
-      await this.db.rpc("kudos_cancel_redemption", { p_redemption_id: redemptionId }),
-      "cancel redemption",
-    );
-    return { cancelled: done.cancelled, redemption: toRedemption(done.redemption) };
-  }
-
   async cancelRedemptionFor(input: { redemptionId: string; personId: string }): Promise<RedemptionCancelResult> {
     const done = rpcResult<{ cancelled: boolean; redemption: RedemptionRow }>(
       await this.db.rpc("kudos_cancel_redemption_for", { p_redemption_id: input.redemptionId, p_person_id: input.personId }),

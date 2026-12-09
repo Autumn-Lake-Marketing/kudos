@@ -946,9 +946,10 @@ export interface KudosStore {
    * two admins at once, one acts and the other gets acted = false with the row as it is now.
    */
   actOnRedemption(input: RedemptionActInput): Promise<RedemptionActResult>;
-  /** The signed-in requester cancels their own waiting request (kudos_cancel_redemption(); their session). */
-  cancelRedemption(redemptionId: string): Promise<RedemptionCancelResult>;
-  /** The same for a known person (kudos_cancel_redemption_for(); service role, after Slack's signature check). */
+  /**
+   * The requester cancels their own waiting request (kudos_cancel_redemption_for(); service role).
+   * `personId` is who the server matched: the web's signed-in teammate, or Slack's verified user.
+   */
   cancelRedemptionFor(input: { redemptionId: string; personId: string }): Promise<RedemptionCancelResult>;
   /** Remembers a Slack message posted to admins about a request (one per channel; a repeat keeps the first). */
   saveAdminMessage(message: RedemptionAdminMessage): Promise<void>;

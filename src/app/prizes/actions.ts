@@ -134,8 +134,9 @@ export async function requestRedemptionAction(_prev: CheckoutResult, formData: F
 
 /**
  * "Cancel request" on the requester's own redemption page, while it still waits for an admin: the
- * held points and any reserved stock go back once (kudos_cancel_redemption(), under their own
- * session where there is one), and every admin's Slack message about it says it was cancelled.
+ * held points and any reserved stock go back once (kudos_cancel_redemption_for() through the service
+ * role, for the teammate matched from the sign-in here, never an id from the form), and every
+ * admin's Slack message about it says it was cancelled.
  */
 export async function cancelRedemptionAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
   const user = await getSessionUser();

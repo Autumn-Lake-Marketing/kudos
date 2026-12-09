@@ -224,7 +224,7 @@ export class MemoryStore implements KudosStore {
   giftCardCodes = new Map<string, string>();
   /** Slack messages admins got about each request (redemption_admin_messages). */
   adminMessages: RedemptionAdminMessage[] = [];
-  /** The signed-in person for cancelRedemption() (my_person_id() in Postgres); null = nobody. */
+  /** The signed-in person for the kudos_*_my_* celebration functions (my_person_id() in Postgres); null = nobody. */
   sessionPersonId: string | null = null;
   /** Uploaded prize images (demo mode), by Storage path. */
   uploads = new Map<string, { data: Buffer; contentType: string }>();
@@ -1384,16 +1384,8 @@ export class MemoryStore implements KudosStore {
     return { acted: true, redemption: clone(r) };
   }
 
-  async cancelRedemption(redemptionId: string) {
-    if (!this.sessionPersonId) throw new PointsRuleError("Only the person who asked for it can cancel this request");
-    return this.cancelNow(redemptionId, this.sessionPersonId);
-  }
-
-  async cancelRedemptionFor(input: { redemptionId: string; personId: string }) {
-    return this.cancelNow(input.redemptionId, input.personId);
-  }
-
-  private cancelNow(redemptionId: string, personId: string): RedemptionCancelResult {
+  async cancelRedemptionFor(input: { redemptionId: string; personId: string }): Promise<RedemptionCancelResult> {
+    const { redemptionId, personId } = input;
     const r = this.redemptions.find((x) => x.id === redemptionId);
     if (!r || r.personId !== personId) throw new PointsRuleError("Only the person who asked for it can cancel this request");
     if (r.status !== "requested") return { cancelled: false, redemption: clone(r) };

@@ -231,8 +231,10 @@ lists, nothing from its "Out of scope".
   `amountOverBalance()` names the max (Slack inline error, the checkout action re-checks). Redeem-time questions
   are `prizes.questions`, answers `redemptions.answers` (`checkAnswers()` mirrors the database).
 - Cancel: status `cancelled`, only by the requester while `requested`, through
-  `kudos_cancel_redemption()` (their session) or `kudos_cancel_redemption_for()` (service role,
-  verified Slack user / demo); refund and restock once.
+  `kudos_cancel_redemption_for()` (service role; the person the server matched: the web's signed-in
+  teammate through `cancelOwnRedemption()`, the verified Slack user, demo); refund and restock once.
+  `kudos_cancel_redemption()` (the member-session variant) is service role only since the security
+  pass; nothing calls it.
 - Low balance alert: `checkLowBalance()` (`src/lib/redemptions/balance.ts`) after gift card orders
   and in the daily cron; `kudos_low_balance_check()` alerts once per drop below
   `settings.low_balance_threshold`. Never with Tremendous off.

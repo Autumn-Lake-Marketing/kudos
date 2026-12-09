@@ -12,7 +12,16 @@ index. Touch only Kudos objects (the project is shared). Ticked after every step
 ## Steps
 - [x] 1. Inventory: every caller of the 28 and its client (below)
 - [x] 2. Decide each one (KEEP for `authenticated` / LOCK to `service_role` / INVOKER)
-- [ ] 3. `kudos_cancel_redemption`: service role only, the web cancel moved to the service role
+- [x] 3. `kudos_cancel_redemption`: service role only, the web cancel moved to the service role.
+      `cancelOwnRedemption()` (`src/lib/data/index.ts`) now always calls
+      `kudos_cancel_redemption_for()` through `getPointsWriter()` (demo: `MemoryStore`) with the
+      person `cancelRedemptionAction` matched through the member's own RLS session (never an id
+      from the form). The unused `cancelRedemption()` store method is gone (`KudosStore`,
+      `SupabaseStore`, `MemoryStore`), so nothing can call the locked function by mistake. Test:
+      `test/security-pass-cancel.test.ts` (4: service role, the matched person, never a user client;
+      the refusal's words; a request that moved on; no `rpc("kudos_cancel_redemption")` anywhere in
+      `src`). Mutation-checked: the old user-session path fails 3 of the 4. The grant change is in
+      the step 4 migration
 - [ ] 4. ONE migration: `search_path = public, pg_temp` on all 28, the grants, the 13 indexes
 - [ ] 5. Tests: members can't run locked / admin-only functions, the service role can, kept ones
       still work for the right member, search paths set, the 13 indexes exist
