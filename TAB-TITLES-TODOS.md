@@ -121,3 +121,8 @@ There's no `not-found.tsx`, `error.tsx` or `global-error.tsx`: Next's built-in o
 - Error screens: none added. The app has no `error.tsx` / `global-error.tsx`, and adding one would
   change what an error shows (an error boundary with a retry); Next's built-in error screen keeps
   its own title.
+- Out of scope but needed for a green CI: `test/shop-sort.test.ts` ("sorts every tab … sale points
+  count") failed on the untouched base too (checked on a `git archive` of `8ded906`). The page reads the
+  real clock and the starter shelf's sale ended 2026-12-01, so since Dec 2 the sale no longer counted.
+  Its member-page block now pins `Date` to the file's own `NOW` (2026-11-29), like
+  `admin-templates` and `analytics-ranges` do. Same assertions, nothing weakened.
