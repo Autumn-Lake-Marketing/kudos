@@ -1711,6 +1711,9 @@ npm run build && npm run lint && npm run typecheck && npm test
   `postgres://postgres:postgres@localhost:5432/postgres`); each run makes its own database,
   applies every migration and drops it. Without it they're skipped. CI runs them against a
   `postgres:16` service.
+- **The built app's 404s:** after `npm run build`, `npm run test:built` starts `next start` (with a
+  clean environment, nothing outside is called) and checks that unknown URLs answer 404 with exactly
+  one tab title, "Kudos – Page not found". `npm test` skips it; CI runs it after its build.
 - **Seed:** `npm run seed:generate` regenerates `supabase/seed.sql` from
   `src/lib/seed/fake-data.ts` (a test fails if they drift).
 - **Tests** cover the recap and Kudos MVP, week and timezone edges, celebrations (including

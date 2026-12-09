@@ -1,7 +1,9 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { resolveTitle } from "next/dist/lib/metadata/resolvers/resolve-title";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
@@ -23,8 +25,22 @@ const { metadata: adminLayout } = await import("@/app/admin/layout");
 const { generateMetadata: adminPrizeTitle } = await import("@/app/admin/prizes/[id]/page");
 const { generateMetadata: giftShelfTitle } = await import("@/app/admin/rewards/gift-shelf/[id]/page");
 const { generateMetadata: rewardTitle } = await import("@/app/rewards/[id]/page");
+const notFoundPage = await import("@/app/not-found");
 
 const EN_DASH = "–";
+
+/**
+ * Next's title rule, as its resolver applies it (a copy: nothing may import Next's internals,
+ * test/next-internals.test.ts): a string title fills the nearest parent's template ("%s"); an object
+ * title's `default` does too, and its `template` is what the pages below it get.
+ * test/built-app-404.test.ts checks the real resolver on the built app.
+ */
+function resolveTitle(title: Metadata["title"], parentTemplate: string | null): { absolute: string; template: string | null } {
+  const fill = (name: string) => (parentTemplate ? parentTemplate.replace(/%s/g, name) : name);
+  if (typeof title === "string") return { absolute: fill(title), template: null };
+  if (!title || !("default" in title) || !("template" in title)) throw new Error("only plain titles and { default, template } are used here");
+  return { absolute: fill(title.default), template: title.template };
+}
 
 describe("the title template", () => {
   it('is "Kudos – %s" with an en dash and spaces, and the home page default is just "Kudos"', () => {
@@ -35,7 +51,7 @@ describe("the title template", () => {
     expect(resolveTitle(ROOT_TITLE, null).absolute).toBe("Kudos");
   });
 
-  it('puts "Kudos – " in front of a page\'s own name (Next\'s own resolver)', () => {
+  it('puts "Kudos – " in front of a page\'s own name (Next\'s title rule)', () => {
     const root = resolveTitle(ROOT_TITLE, null);
     expect(resolveTitle("Rewards", root.template).absolute).toBe(`Kudos ${EN_DASH} Rewards`);
     expect(resolveTitle("Sign in", root.template).absolute).toBe(`Kudos ${EN_DASH} Sign in`);
@@ -146,11 +162,32 @@ describe("every page has a tab title", () => {
     expect(setsTitle(ROOT_LAYOUT)).toBe(true);
   });
 
-  it('every 404 is titled ("Page not found") and keeps Next\'s own 404 view', () => {
+  it('every 404 is titled ("Page not found") through its metadata only: our own view renders no <title> of its own', () => {
     const notFound = path.join(APP, "not-found.tsx");
     expect(setsTitle(notFound)).toBe(true);
     expect(titleStrings(notFound)).toEqual(["Page not found"]);
-    expect(source(notFound)).toContain('from "next/dist/client/components/builtin/not-found"');
+    expect(notFoundPage.metadata).toEqual({ title: "Page not found" });
+    // The tab: "Kudos – Page not found", and "Kudos – Admin · Page not found" for a notFound()
+    // inside an admin page (Next titles a 404 from the layouts on its path + not-found.tsx).
+    const root = resolveTitle(ROOT_TITLE, null);
+    const admin = resolveTitle(ADMIN_TITLE, root.template);
+    expect(resolveTitle(notFoundPage.metadata.title, root.template).absolute).toBe(`Kudos ${EN_DASH} Page not found`);
+    expect(resolveTitle(notFoundPage.metadata.title, admin.template).absolute).toBe(`Kudos ${EN_DASH} Admin · Page not found`);
+    // The view: a heading, a line and a link home; a <title> here would be a second one on the page.
+    const html = renderToStaticMarkup(createElement(notFoundPage.default));
+    expect(html).not.toMatch(/<title\b/i);
+    expect(html).toContain("<h1>Page not found</h1>");
+    expect(html).toMatch(/<a [^>]*href="\/"[^>]*>Back to Kudos<\/a>/);
+  });
+
+  it("any not-found.tsx (a segment's own too) names its tab through metadata and never renders a <title>", () => {
+    const notFounds = FILES.filter((f) => /(^|\/)not-found\.(tsx|ts|jsx|js)$/.test(rel(f)));
+    expect(notFounds).toContain(path.join(APP, "not-found.tsx"));
+    const code = (file: string) => source(file).replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "$1");
+    for (const file of notFounds) {
+      expect(setsTitle(file), rel(file)).toBe(true);
+      expect(code(file), rel(file)).not.toMatch(/<title\b|next\/head/);
+    }
   });
 
   it('titles give only the page\'s name: never the "Kudos – " prefix (the template adds it) and "Admin · " only where the admin template doesn\'t reach', () => {
