@@ -10,7 +10,7 @@ Every tab reads `Kudos – <Page>` (en dash with spaces); the home page is just 
 
 ## Steps
 - [x] 1. Inventory every `page.tsx` route and its current title (below); this checklist; `vercel.json` entry
-- [ ] 2. Root template (`{ default: "Kudos", template: "Kudos – %s" }`) + home default
+- [x] 2. Root template (`{ default: "Kudos", template: "Kudos – %s" }`, `ROOT_TITLE` in `src/lib/meta/titles.ts`) + home default (the home page sets no title)
 - [ ] 3. Per-page / per-segment titles everywhere
 - [ ] 4. Coverage test (walks `src/app`) + template test
 - [ ] 5. lint + typecheck + test + build locally; push; ONE PR into `feat/kudos-phase1`; CI green

@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
+import { ROOT_TITLE } from "@/lib/meta/titles";
 import { isOpenAccess, OPEN_ACCESS_BANNER } from "@/lib/open-access";
 import "./globals.css";
 
+/** Tabs read "Kudos – <Page>"; the home page sets no title, so its tab is just "Kudos". */
 export const metadata: Metadata = {
-  title: "Kudos",
+  title: ROOT_TITLE,
   description: "Recognize your teammates.",
 };
 
