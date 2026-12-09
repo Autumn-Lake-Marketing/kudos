@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { trackingText } from "@/lib/premium/queue";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -13,6 +14,8 @@ import { isGiftCardLink } from "@/lib/redemptions/notify";
 import { getShopContext } from "@/lib/shop/context";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Redemption" };
 
 const POINTS_STATE = {
   requested: "on hold",

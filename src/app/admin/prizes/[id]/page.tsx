@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm } from "@/components/ActionForm";
@@ -10,6 +11,7 @@ import { getUserStore } from "@/lib/data";
 import { providerEnv } from "@/lib/fulfillment/registry";
 import { loadCatalog } from "@/lib/fulfillment/tremendous/catalog";
 import { catalogPrizeId } from "@/lib/fulfillment/tremendous/sync-plan";
+import { adminTitleFrom } from "@/lib/meta/page-titles";
 import { TYPE_LABELS } from "@/lib/points/catalogue";
 import { savedGiftCardProduct } from "@/lib/points/prize-form";
 import { isPlaceholderImage, MAX_IMAGES_PER_PRIZE, PHOTO_HINT_TEXT, realImages } from "@/lib/points/prize-photos";
@@ -17,6 +19,12 @@ import { duplicatePrizeAction, refreshTremendousCatalogAction, removePrizeImageA
 import { addPrizePhotoAction, movePrizeImageAction, reorderPrizeImagesAction, savePrizeImageAltAction } from "../photo-actions";
 
 export const dynamic = "force-dynamic";
+
+/** The tab: its name (for an admin), else "Prize". */
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const { id } = await params;
+  return adminTitleFrom("Prize", async (store) => (await store.getPrize(id))?.name);
+}
 
 export default async function EditPrizePage({
   params,

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { SurveyBuilder } from "@/components/admin/SurveyBuilder";
 import { canManageGiving } from "@/lib/auth/authorize";
@@ -9,6 +10,8 @@ import { defaultQuestions, startersFor } from "@/lib/surveys/starter";
 import { saveSurveyAction } from "../actions";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "New survey" };
 
 const KIND_HELP: Record<SurveyKind, string> = {
   custom: "Ask anything, once. Anonymous or attributed, everyone or the people you pick.",

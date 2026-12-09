@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm } from "@/components/ActionForm";
@@ -6,11 +7,21 @@ import { requireAdminPage } from "@/lib/auth/guards";
 import { appTimezone } from "@/lib/config";
 import { getUserStore } from "@/lib/data";
 import { formatDate, formatDateTime } from "@/lib/format";
+import { adminTitleFrom } from "@/lib/meta/page-titles";
 import { centsText, isSaleActive, markupText, premiumPoints, STOCK_LABELS, STOCK_STATUSES, toLocalInput } from "@/lib/points/premium";
 import { photoCountText } from "@/lib/points/prize-photos";
 import { decidePriceReviewAction, recordPriceCheckAction, saveGiftPointsAction, saveSaleAction, saveSourcingAction } from "../../actions";
 
 export const dynamic = "force-dynamic";
+
+/** The tab: the gift's name (for an admin), else "Gift". */
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const { id } = await params;
+  return adminTitleFrom("Gift", async (store) => {
+    const prize = await store.getPrize(id);
+    return prize?.type === "premium_gift" ? prize.name : null;
+  });
+}
 
 const dollars = (cents: number | null | undefined) => (cents === null || cents === undefined ? "" : (cents / 100).toFixed(2));
 

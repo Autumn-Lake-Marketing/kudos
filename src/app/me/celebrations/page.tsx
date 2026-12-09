@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { ActionForm } from "@/components/ActionForm";
 import { Header } from "@/components/Header";
 import { isAdminUser, requireUserPage } from "@/lib/auth/guards";
@@ -8,6 +9,8 @@ import type { MyCelebrations } from "@/lib/domain/types";
 import { clearMyBirthdayAction, saveMyBirthdayAction, saveMyCelebrationPrefsAction } from "./actions";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Celebrations" };
 
 /**
  * A teammate's own celebrations: their birthday (a month and a day, never a year) and whether

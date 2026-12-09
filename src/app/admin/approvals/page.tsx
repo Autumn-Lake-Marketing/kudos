@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { ActionForm } from "@/components/ActionForm";
 import { requireAdminPage } from "@/lib/auth/guards";
@@ -9,6 +10,8 @@ import { inFilter, primaryAction } from "@/lib/redemptions/queue";
 import { transitionRedemptionAction } from "../points-actions";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Approvals" };
 
 /**
  * Admin → Approvals: prize requests waiting for an admin to approve or decline (the queue's

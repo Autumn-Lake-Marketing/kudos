@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { ActionForm } from "@/components/ActionForm";
 import { requireAdminPage } from "@/lib/auth/guards";
@@ -10,6 +11,8 @@ import { ORDER_STAGE_LABELS, ORDER_STAGES, orderQueueRows, parseOrderStage, trac
 import { cancelDirectGiftAction, deliveredOrderAction, recordOrderAction, shipOrderAction } from "../actions";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Order queue" };
 
 function Address({ a }: { a: ShippingAddress | null }) {
   if (!a) return <span className="muted">No address</span>;

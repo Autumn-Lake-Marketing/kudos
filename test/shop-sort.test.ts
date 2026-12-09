@@ -3,7 +3,7 @@
  * page (every tab, links keep the choice, empty states). MemoryStore with fake data only.
  */
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionUser } from "@/lib/auth/authorize";
 import { MemoryStore } from "@/lib/data/memory-store";
 import type { Prize } from "@/lib/domain/types";
@@ -155,10 +155,17 @@ describe("Rewards with sort and grouping (member GET)", () => {
   const html = async (q: Record<string, string> = {}) => renderToStaticMarkup(await RewardsPage({ searchParams: Promise.resolve(q) }));
 
   beforeEach(() => {
+    // The page reads the clock (a sale counts while it's on); the shelf's sale ends 2026-12-01, so
+    // pin "now" to NOW like the shelf rows, or this test would start failing once that date passed.
+    vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
     ctx.store = MemoryStore.fromFakeData(buildFakeData(), NOW, { kudosChannelId: "C0KUDOS" });
     const shelf = premiumShelfRows({ now: NOW, published: ["jbl-charge-6", "jbl-flip-7", "jbl-go-4", "yeti-rambler-20-oz-tumbler", "ember-mug-2-10-oz"] });
     ctx.store.prizes.push(...shelf.prizes);
     ctx.user = { id: "u-maya", email: "maya.cohen@example.com", emailVerified: true, signInMethod: "google" };
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("shows the Sort by select and the Group by brand checkbox in the filter form, with the current choice", async () => {

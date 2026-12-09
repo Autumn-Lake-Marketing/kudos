@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm } from "@/components/ActionForm";
@@ -10,6 +11,8 @@ import { formatDateTime } from "@/lib/format";
 import { reviewClaimAction } from "../actions";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Challenge claim" };
 
 /** One claim for admins: what was claimed, the evidence (a short-lived link to a file), and Approve / Reject while it waits. */
 export default async function ClaimPage({ params }: { params: Promise<{ id: string }> }) {

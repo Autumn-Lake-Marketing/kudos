@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PrintButton } from "@/components/PrintButton";
@@ -7,6 +8,8 @@ import { brandOf, textOn } from "@/lib/qr/brand";
 import { DEFAULT_HEADLINES, DEFAULT_PROMPTS } from "@/lib/qr/codes";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "QR poster" };
 
 /**
  * A printable poster for one code (admins): the brand's logo and colours, the headline and prompt,

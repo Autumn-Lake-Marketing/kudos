@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { SalePrice } from "@/components/shop/SalePrice";
 import { isSaleActive } from "@/lib/points/premium";
 import { randomUUID } from "node:crypto";
@@ -13,6 +14,8 @@ import { getShopContext } from "@/lib/shop/context";
 import { requestRedemptionAction } from "../../actions";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Checkout" };
 
 export default async function CheckoutPage({
   params,

@@ -1,9 +1,12 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { requireAdminPage } from "@/lib/auth/guards";
 import { getUserStore } from "@/lib/data";
 import { PERMISSION_LABELS, textColorFor } from "@/lib/kudos/types";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Kudos types" };
 
 /** Admin > Recognition > Kudos types: the cards people can pick when they give kudos. */
 export default async function KudosTypesPage() {

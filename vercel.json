@@ -31,7 +31,8 @@
       "feat/kudos-surveys": false,
       "feat/kudos-awards-challenges": false,
       "feat/kudos-qr-recognition": false,
-      "feat/kudos-celebrations-export": false
+      "feat/kudos-celebrations-export": false,
+      "feat/kudos-tab-titles": false
     }
   }
 }

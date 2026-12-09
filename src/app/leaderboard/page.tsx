@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Avatar } from "@/components/Avatar";
@@ -7,6 +8,8 @@ import { monthWindow } from "@/lib/points/math";
 import { getShopContext } from "@/lib/shop/context";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Leaderboard" };
 
 const MEDALS = ["🥇", "🥈", "🥉"];
 const LEADERBOARD_SIZE = 20;

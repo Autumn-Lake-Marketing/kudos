@@ -158,6 +158,11 @@ describe("vercel.json crons", () => {
     expect(config.git?.deploymentEnabled?.["feat/kudos-celebrations-export"]).toBe(false);
   });
 
+  it("the tab titles branch never deploys on its own either (like every feature branch)", () => {
+    const config = JSON.parse(read("vercel.json")) as { git?: { deploymentEnabled?: Record<string, boolean> } };
+    expect(config.git?.deploymentEnabled?.["feat/kudos-tab-titles"]).toBe(false);
+  });
+
   it("the QR recognition branch never deploys on its own either (its migration is applied by hand first)", () => {
     const config = JSON.parse(read("vercel.json")) as { git?: { deploymentEnabled?: Record<string, boolean> } };
     expect(config.git?.deploymentEnabled?.["feat/kudos-qr-recognition"]).toBe(false);

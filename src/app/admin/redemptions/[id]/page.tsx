@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { RedemptionActions, RedemptionFacts, vendorFor } from "@/components/admin/RedemptionActions";
@@ -13,6 +14,8 @@ import { linkDeliveryBlocker } from "@/lib/redemptions/deliver";
 import { QUEUE_FILTER_LABELS, queueStage } from "@/lib/redemptions/queue";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Redemption" };
 
 const LEDGER_WORDS: Partial<Record<LedgerEntry["kind"], string>> = {
   hold: "Points held",

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { ActionForm } from "@/components/ActionForm";
 import { ChallengeFields } from "@/components/admin/ChallengeFields";
@@ -8,6 +9,8 @@ import { getUserStore } from "@/lib/data";
 import { saveChallengeAction } from "../actions";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "New challenge" };
 
 /** A new challenge (every admin; the points field only for super admins and owners while points are on). */
 export default async function NewChallengePage() {

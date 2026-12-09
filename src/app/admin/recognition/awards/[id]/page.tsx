@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm } from "@/components/ActionForm";
@@ -9,9 +10,16 @@ import { appTimezone } from "@/lib/config";
 import { getUserStore } from "@/lib/data";
 import { formatDate } from "@/lib/format";
 import { pickablePeople } from "@/lib/groups/form";
+import { adminTitleFrom } from "@/lib/meta/page-titles";
 import { saveAwardAction, setAwardStateAction } from "../actions";
 
 export const dynamic = "force-dynamic";
+
+/** The tab: its name (for an admin), else "Spot award". */
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const { id } = await params;
+  return adminTitleFrom("Spot award", async (store) => (await store.getAward(id))?.name);
+}
 
 /**
  * One spot award: this period's budget, the count per period, every time it was given, and (super

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { ActionForm } from "@/components/ActionForm";
 import type { MessageTemplate } from "@/lib/domain/types";
 import { requireAdminPage } from "@/lib/auth/guards";
@@ -7,6 +8,8 @@ import { templateButtonText } from "@/lib/slack/views";
 import { deleteTemplateAction, saveTemplateAction } from "../actions";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Message templates" };
 
 function TemplateFields({ template }: { template?: MessageTemplate }) {
   const key = template?.id ?? "new";

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { ActionForm } from "@/components/ActionForm";
 import { PeopleChecklist } from "@/components/admin/PeopleChecklist";
 import { PeopleTabs } from "@/components/admin/PeopleTabs";
@@ -7,6 +8,8 @@ import { pickablePeople } from "@/lib/groups/form";
 import { deleteGroupAction, saveGroupAction } from "./actions";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Groups" };
 
 /** Admin > People > Groups: named sets of teammates that challenges can be aimed at. Every admin. */
 export default async function GroupsPage() {

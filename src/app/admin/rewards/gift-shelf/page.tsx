@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { ActionForm } from "@/components/ActionForm";
 import { PrizeImage } from "@/components/shop/PrizeImage";
@@ -13,6 +14,8 @@ import { photoCountText } from "@/lib/points/prize-photos";
 import { decidePriceReviewAction, saveMarkupAction } from "../actions";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Gift shelf" };
 
 const FILTERS = ["all", "live", "drafts", "hidden", "review"] as const;
 type ShelfFilter = (typeof FILTERS)[number];

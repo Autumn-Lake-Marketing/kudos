@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { requireAdminPage } from "@/lib/auth/guards";
 import { challengeDatesText } from "@/lib/challenges/form";
@@ -7,6 +8,8 @@ import { getUserStore } from "@/lib/data";
 import { groupNames } from "@/lib/groups/form";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Challenges" };
 
 /** Admin > Recognition > Challenges: every challenge (archived ones folded away), with its claims. Every admin. */
 export default async function ChallengesPage() {

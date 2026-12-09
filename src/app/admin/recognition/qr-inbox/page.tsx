@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { QrDecisionForm } from "@/components/admin/QrDecisionForm";
 import { requireAdminPage } from "@/lib/auth/guards";
@@ -10,6 +11,8 @@ import { qrName } from "@/lib/qr/scope";
 import { moderateQrAction } from "./actions";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "QR inbox" };
 
 const FILTERS = ["pending", "approved", "rejected", "spam"] as const;
 type Filter = (typeof FILTERS)[number];

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { ActionForm } from "@/components/ActionForm";
 import { PrizeFields, WizardSteps } from "@/components/admin/PrizeFields";
@@ -11,6 +12,8 @@ import { isPrizeType } from "@/lib/points/prize-form";
 import { refreshTremendousCatalogAction, savePrizeAction } from "../../points-actions";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Add a prize" };
 
 export default async function NewPrizePage({ searchParams }: { searchParams: Promise<{ type?: string }> }) {
   await requireAdminPage("/admin/prizes/new");
