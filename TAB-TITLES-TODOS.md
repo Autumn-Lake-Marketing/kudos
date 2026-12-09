@@ -13,8 +13,8 @@ Every tab reads `Kudos – <Page>` (en dash with spaces); the home page is just 
 - [x] 2. Root template (`{ default: "Kudos", template: "Kudos – %s" }`, `ROOT_TITLE` in `src/lib/meta/titles.ts`) + home default (the home page sets no title)
 - [x] 3. Per-page / per-segment titles everywhere: 54 static `metadata` titles, 8 `generateMetadata` (7 admin detail pages through `adminTitleFrom()`, `/rewards/[id]` through `memberTitleFrom()`, `src/lib/meta/page-titles.ts`; both gate on the page's own check, then `titleFrom()` falls back to the generic label), the admin layout's `ADMIN_TITLE` template, `/admin` itself `Admin · Analytics`, and a root `not-found.tsx` (Next's own 404 view, unchanged, titled `Page not found`). Checked in `next dev` demo mode (in-memory store): all 64 routes + the 404 as a super admin, and the admin detail pages as a member (redirected; generic label only, no names in the response)
 - [x] 4. Coverage test (walks `src/app`) + template test: `test/tab-titles.test.ts` (15): the template through Next's own `resolveTitle()` (en dash, home = `Kudos`, admin prefix, `/admin` itself); `titleFrom()` (tidy, fallbacks, a failed read, Next's redirect passes through); the walk (every page except home has a title source, own or the nearest layout; every page names itself; home sets none; the 404 is titled; no title repeats the `Kudos – ` prefix or `Admin · `; dynamic titles only through `adminTitleFrom()` / `memberTitleFrom()`, public pages static); the real `generateMetadata` of three pages as an owner, a member and a visitor. Mutation-checked: a page without a title, the admin gate removed, a home title and a hyphen each fail it
-- [ ] 5. lint + typecheck + test + build locally; push; ONE PR into `feat/kudos-phase1`; CI green
-- [ ] 6. One self-review of the diff; route → title table in the PR body; report
+- [x] 5. lint + typecheck + test + build locally (2486 passed, 46 need the CI Postgres); pushed; ONE PR into `feat/kudos-phase1`: https://github.com/Autumn-Lake-Marketing/kudos/pull/24; CI on the PR
+- [x] 6. One self-review of the diff (titles match the headings, no private data in public titles, no behavior change beyond the tab text). Fixed: the `ADMIN_TITLE` and `titleFrom()` comments (every page, redirects too, has its own title; a 404 is titled from the layouts and `not-found.tsx`); a `CLAUDE.md` convention line so new pages keep the rule; the PR notes the one extra read per detail page. Route → title table in the PR body
 
 ## Inventory (step 1)
 64 `page.tsx` files: 19 member / public, 45 admin. Before this branch every page showed `Kudos` (the
@@ -126,3 +126,6 @@ There's no `not-found.tsx`, `error.tsx` or `global-error.tsx`: Next's built-in o
   real clock and the starter shelf's sale ended 2026-12-01, so since Dec 2 the sale no longer counted.
   Its member-page block now pins `Date` to the file's own `NOW` (2026-11-29), like
   `admin-templates` and `analytics-ranges` do. Same assertions, nothing weakened.
+- Cost: each of the 8 named detail pages does one extra read for its tab (plus the admin check on
+  admin pages). Metadata streams alongside the page, so it isn't on the page's critical path; it
+  wasn't worth refactoring the pages to share their reads.

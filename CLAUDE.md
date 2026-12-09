@@ -111,6 +111,11 @@ lists, nothing from its "Out of scope".
 - Home page lists start short and grow with "Show more" (`?feed=` / `?received=` / `?given=`,
   `src/lib/home/feed.ts`).
 - Nav links use `NavLink` (`aria-current="page"`, `isActivePath()` in `src/lib/nav/active.ts`).
+- Tab titles: "Kudos – <Page>" (root `ROOT_TITLE`, `src/lib/meta/titles.ts`; home sets none, so it's
+  "Kudos"), admin "Kudos – Admin · <Page>" (the admin layout's `ADMIN_TITLE`; `/admin` itself spells
+  out "Admin · Analytics"). Every new page exports its own short `metadata.title` (never "Kudos");
+  an item's name only through `adminTitleFrom()` / `memberTitleFrom()` (`page-titles.ts`, the page's
+  own check first), public pages static. `test/tab-titles.test.ts` walks `src/app`.
 - Fulfillment goes through the `FulfillmentProvider` interface (`src/lib/fulfillment`);
   `manual` is the default. Tremendous (gift cards, `src/lib/fulfillment/tremendous`) moves a
   redemption only through the same `transition_redemption()` steps (spend once on `ordered`);
