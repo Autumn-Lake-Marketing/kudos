@@ -6,8 +6,11 @@
 -- SECURITY-PASS-TODOS.md.
 --
 --   1. A fixed search_path of public, pg_temp on the 28 SECURITY DEFINER functions the Supabase
---      advisor lists as executable by authenticated (they had ''). Every body names its schema, so
---      no lookup changes; pg_catalog is still searched first and pg_temp is now explicitly last.
+--      advisor lists as executable by authenticated (they had ''). Every body names the schema of
+--      its own tables and functions and pg_catalog is still searched first, so they resolve as
+--      before; pg_temp is now explicitly last. The one difference from '': a built-in function or
+--      operator call also sees overloads in public, so only a lookalike planted there with a closer
+--      matching signature could change one, and planting it takes DDL rights on public.
 --   2. Grants, with explicit signatures:
 --      - kudos_cancel_redemption(uuid): service role only. It acted for my_person_id() under the
 --        member's own session; the web cancel now calls kudos_cancel_redemption_for() through the

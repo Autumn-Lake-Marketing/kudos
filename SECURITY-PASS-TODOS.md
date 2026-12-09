@@ -59,11 +59,23 @@ index. Touch only Kudos objects (the project is shared). Ticked after every step
       order check now expects this file last). `test/db/slack-approvals.test.ts`: a note on why
       its member-session cancel checks still run there (it re-applies the 20261119 files), title
       only, no check changed
-- [ ] 6. lint, typecheck, test, build, `test:built` locally; `vercel.json`; push; ONE PR; CI green.
+- [x] 6. lint, typecheck, test, build, `test:built` locally; `vercel.json`; push; ONE PR; CI green.
+      PR: https://github.com/Autumn-Lake-Marketing/kudos/pull/26 (into `feat/kudos-phase1`); CI
+      green on `b4a2909` (lint, typecheck, `npm test` with the CI Postgres suite, build,
+      `test:built`).
       Local: lint clean, typecheck clean, `npm test` 2520 passed / 48 skipped (the CI-Postgres suite
       and the 2 built-app tests), build ok, `test:built` 2 passed. `vercel.json`
       `deploymentEnabled["feat/kudos-security-pass"] = false` (+ a docs check)
-- [ ] 7. Review stack (council, up to 5 rounds); verdict in the PR; stop at ready to merge
+- [x] 7. Review stack (council, up to 5 rounds); verdict in the PR; stop at ready to merge.
+      **Passed in round 1** (target 9): Opus 5.5 high (Main Claude) 9/10, GPT-6.1 Sol high
+      (Codex) 10/10, Grok 4.7 xhigh fast (Cursor) 9/10; Gemini 4 Neon skipped (forced skip by the
+      picker). No blocker or should. Opus nits: F1 (the migration comment said "no lookup
+      changes"; function and operator calls also see `public` overloads) fixed, comment-only; F2
+      (a mixed-case `people.email` can't cancel from the web) declined: emails are stored
+      lowercase and checkout already matches the same way; F3 (the `src` scan for
+      `rpc("kudos_cancel_redemption")`) declined: it's the only check that would catch a
+      member-session call coming back before production (the PGlite suite proves the database
+      refuses, not that the app stopped asking)
 
 ## Inventory (step 1)
 
@@ -143,9 +155,11 @@ with a member's token gets the same answer as the app.
   they only say whether the caller was invited, and INVOKER would add nested RLS to every survey
   row read for no security gain. "If unsure, keep."
 - **search_path:** all 28 already had a fixed `search_path = ''` (the advisor lists 0 mutable).
-  As asked, the migration sets `public, pg_temp`. Every body schema-qualifies its own objects, so
-  name lookup is unchanged; `pg_catalog` is still searched first and `pg_temp` is now explicitly
-  last. Planting a look-alike in `public` would take DDL, which PostgREST never runs for
+  As asked, the migration sets `public, pg_temp`. Every body schema-qualifies its own tables and
+  functions and `pg_catalog` is still searched first, so they resolve as before; `pg_temp` is now
+  explicitly last. The one difference from `''` (review round 1, Opus F1): a built-in function or
+  operator call also sees overloads in `public`, so a look-alike planted there with a closer
+  matching signature could win. Planting one takes DDL on `public`, which PostgREST never runs for
   `authenticated` or `anon` (and since Postgres 15 `PUBLIC` has no `CREATE` on `public`).
 - **Migration name:** `20261209000100_kudos_security_pass.sql` (today, after
   `20261201000300_kudos_celebrations_export.sql`, the 38th file).
