@@ -120,6 +120,35 @@ describe("auth guards in Postgres (PGlite)", () => {
       }
     });
 
+    it("by email only a row no Slack user is linked to: a row of another Slack user with that email is not theirs", async () => {
+      await actAsSuperuser(db);
+      const p = await one<{ id: string }>(
+        "insert into public.people (slack_user_id, email, display_name, is_active, slack_team_id) values ('U0OWNSIT', 'reused.address@example.com', 'Holder', true, 'T0KUDOS') returning id",
+      );
+      try {
+        // Slack verified this address for a different Slack user (U0NEWCOMER) than the row's.
+        await actAs(db, "reused.address@example.com", { slackUserId: "U0NEWCOMER", synced: false, teamId: "T0KUDOS" });
+        expect(await one(who)).toEqual({ e: null, a: false, m: false });
+        expect((await db.query("select id from public.people limit 1")).rows).toHaveLength(0);
+        // The row's own Slack user is that teammate.
+        await actAs(db, "reused.address@example.com", { slackUserId: "U0OWNSIT", synced: false, teamId: "T0KUDOS" });
+        expect(await one(who)).toEqual({ e: "reused.address@example.com", a: false, m: true });
+      } finally {
+        await actAsSuperuser(db);
+        await db.query("delete from public.people where id = $1", [p.id]);
+      }
+    });
+
+    it("email_verified must be the JSON true Supabase writes (a string \"true\" doesn't count, as on the website)", async () => {
+      const id = await actAs(db, member);
+      expect(await one(who)).toEqual({ e: member, a: false, m: true });
+      await actAsSuperuser(db);
+      await db.query(`update auth.identities set identity_data = jsonb_set(identity_data, '{email_verified}', '"true"') where user_id = $1`, [id]);
+      await db.query("select set_config('request.jwt.claim.sub', $1, false)", [id]);
+      await db.exec("set role authenticated");
+      expect(await one(who)).toEqual({ e: null, a: false, m: false });
+    });
+
     it("the team is read from the identity Supabase Auth wrote, never from the user's own metadata", async () => {
       await actAsSuperuser(db);
       await db.query("update public.people set slack_team_id = 'T0KUDOS' where email = $1", [member]);

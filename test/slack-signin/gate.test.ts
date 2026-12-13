@@ -134,10 +134,22 @@ describe("kudosGate", () => {
     expect(kudosGate(input({ people: [person({ slackUserId: null })] }))).toMatchObject({ ok: true, person: { id: "p-maya" } });
     // Neither matches: someone else's row never lets anyone in.
     expect(kudosGate(input({ people: [person({ id: "p-dan", slackUserId: "U0DAN", email: "dan.levi@example.com" })] }))).toEqual({ ok: false, reason: "not_on_team" });
-    // The Slack-id row counts first; a left row by Slack id falls back to an active one by email.
-    const both = [person({ id: "p-email", slackUserId: "U0OLD" }), person({ id: "p-slack", email: null })];
+    // The Slack-id row counts first, even next to an unlinked row with the same email.
+    const both = [person({ id: "p-email", slackUserId: null }), person({ id: "p-slack", email: "maya.old@example.com" })];
     expect(kudosGate(input({ people: both }))).toMatchObject({ ok: true, person: { id: "p-slack" } });
-    expect(kudosGate(input({ people: [person({ id: "p-slack", email: null, isActive: false }), person({ id: "p-email", slackUserId: "U0OLD" })] }))).toMatchObject({ ok: true, person: { id: "p-email" } });
+  });
+
+  it("by email only a row no Slack user is linked to yet: never another Slack user's row with the same (stale) email", () => {
+    // Someone else's Slack id on the row with this email: not theirs to take over.
+    expect(kudosGate(input({ people: [person({ id: "p-other", slackUserId: "U0OTHER" })] }))).toEqual({ ok: false, reason: "not_on_team" });
+    // Their own Slack-id row left; an active row of someone else's with the email doesn't stand in.
+    expect(kudosGate(input({ people: [person({ id: "p-slack", isActive: false }), person({ id: "p-other", slackUserId: "U0OTHER" })] }))).toEqual({ ok: false, reason: "not_on_team" });
+    expect(kudosGate(input({ people: [person({ id: "p-unlinked", slackUserId: null })] }))).toMatchObject({ ok: true, person: { id: "p-unlinked" } });
+  });
+
+  it("a counted row needs an email (as auth_email(), which answers with it)", () => {
+    expect(isCountedTeammate(person({ email: null }), TEAM)).toBe(false);
+    expect(kudosGate(input({ people: [person({ email: null })] }))).toEqual({ ok: false, reason: "not_on_team" });
   });
 
   it("a row the Slack sync hasn't given a workspace doesn't count yet (as auth_email() in Postgres)", () => {

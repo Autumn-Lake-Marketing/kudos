@@ -224,7 +224,8 @@
     `is_super_admin_user()`, `my_person_id()` and every policy built on them) answers only for a
     Slack sign-in by a counted teammate: a `slack_oidc` identity whose Slack-verified email is the
     account's confirmed email, and an active, non-guest, non-bot `people` row saved with that
-    sign-in's workspace (`slack_team_id`), by Slack user id, else email; it returns that row's
+    sign-in's workspace (`slack_team_id`), by Slack user id, else by email for a row no Slack user
+    is linked to; it returns that row's
     email. Owners need the row too. Google and every other sign-in get null. Same signature,
     definer rights, search path and grants; no rows; safe to run twice. Goes out together with the
     code that signs in with Slack, after one Slack user sync. Decisions: `SLACK-SIGNIN-TODOS.md`.

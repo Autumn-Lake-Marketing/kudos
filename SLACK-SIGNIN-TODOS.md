@@ -57,8 +57,9 @@ rounds, auth / security change). Ticked after every step.
       `supabase/config.toml` (`[auth.external.slack_oidc]`), `supabase/README.md`, `slack/manifest.yml`
       (`redirect_urls` + user scopes `openid`, `email`, `profile`), CLAUDE.md. Test:
       `test/slack-signin/docs.test.ts`
-- [ ] 6. Tests, local checks (lint, typecheck, test, build, test:built), `vercel.json`, push, ONE PR,
-      CI green.
+- [x] 6. Tests, local checks (lint, typecheck, test, build, test:built), `vercel.json`, push, ONE PR,
+      CI green: PR #27 (https://github.com/Autumn-Lake-Marketing/kudos/pull/27) into
+      `feat/kudos-phase1`, CI green at `acd1f81` and `a014f55`.
       Tests (all new under `test/slack-signin/` unless named): `gate.test.ts` (18, the pure rule:
       identity parsing, never `user_metadata`, each refusal and its order, owners on the team too,
       Slack id before email); `session.test.ts` (41, the real session, guards, callback,
@@ -79,7 +80,12 @@ rounds, auth / security change). Ticked after every step.
       `npm test` (2635 passed, 57 skipped; with `--maxWorkers=4`, the default 8 timed out PGlite
       suites on this VM; they pass alone and the new `auth_email()` adds no measurable time), build,
       `test:built` (11) all green. `vercel.json`: `"feat/kudos-slack-signin": false`
-- [ ] 7. Review stack (up to 5 rounds), verdict and scores in the PR
+- [ ] 7. Review stack (up to 5 rounds), verdict and scores in the PR.
+      Round 1 (Opus 8, Codex 6, Grok 7; Neon skipped): `auth_email()` enforces the whole gate
+      (owners, bots, workspace), Slack-id match through the row's email, a Slack failure never signs
+      out, local sign-out, admin downloads 403, grants as before. Round 2 (Opus 8, Codex 8, Grok 9):
+      email match only for a row no Slack user is linked to, a counted row needs an email,
+      `email_verified` must be the JSON true, sign-in scopes out of the install manifest
 
 ## What's there today (read in step 1)
 - `src/app/login/actions.ts` `signInWithGoogle()`: `signInWithOAuth({ provider: "google" })`,
@@ -169,7 +175,9 @@ rounds, auth / security change). Ticked after every step.
 8. **SQL enforces the same gate** (review round 1: a session can call PostgREST directly, and a
    code exchanged outside our callback never meets the website gate): `auth_email()` returns the
    email of the counted row (active, not a guest or bot, `slack_team_id` = the sign-in's team, both
-   set) matched by Slack user id, else email, or null. Postgres can't read `KUDOS_SLACK_TEAM_ID`,
+   set) matched by Slack user id, else by email for a row no Slack user is linked to (review round 2:
+   never another Slack user's row with a stale email), or null; `email_verified` must be the JSON
+   true. Postgres can't read `KUDOS_SLACK_TEAM_ID`,
    so the team is checked against the directory (outsiders are saved inactive guests by the sync);
    the website checks the configured workspace on top.
 9. **No `team` hint on the Slack authorize URL** (simplest): someone in several workspaces who picks
@@ -181,6 +189,10 @@ rounds, auth / security change). Ticked after every step.
 11. **Route handlers answer for themselves**: the proxy never redirects `/api/*` or the admin
     downloads (`isRouteHandlerPath()`), so a signed-out download gets 403, not a sign-in page; a
     test walks every `route.ts`.
-12. **Deploy order**: the migration and the code go out together. Old code + new SQL: Google
+12. **Sign-in scopes stay out of the install** (review round 2): the manifest lists Sign in with
+    Slack's redirect URL only; `openid`, `email`, `profile` are requested by Supabase at sign-in,
+    not as User Token Scopes, because Slack wants Sign in with Slack scopes in a separate OAuth
+    flow from other scopes ("Install to Workspace" stays bot-only).
+13. **Deploy order**: the migration and the code go out together. Old code + new SQL: Google
     sessions see no data. New code + old SQL: everyone is refused (fails closed). Staging with open
     access is unaffected either way (the stand-in reads through the service role).

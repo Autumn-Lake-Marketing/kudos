@@ -81,19 +81,20 @@ export interface GateInput {
 }
 
 /**
- * A teammate who counts: active, not a guest, not a bot, and saved by the Slack sync with our
- * workspace (a row the sync hasn't given one yet doesn't count; auth_email() has the same rule).
+ * A teammate who counts: active, not a guest, not a bot, with an email, and saved by the Slack
+ * sync with our workspace (a row the sync hasn't given one yet doesn't count; auth_email() has the
+ * same rule).
  */
 export function isCountedTeammate(person: Person, workspaceTeamId: string): boolean {
-  return person.isActive && !person.isGuest && !person.isBot && person.slackTeamId === workspaceTeamId;
+  return person.isActive && !person.isGuest && !person.isBot && person.email !== null && person.slackTeamId === workspaceTeamId;
 }
 
 /**
  * Who may use the Kudos website: a Slack sign-in (1) whose email Slack verified and Supabase
  * confirmed, and is the account's email, (2) to Kudos' own workspace (refused when that isn't
  * set up), (3) by an active, non-guest, non-bot teammate the Slack sync saved with that workspace,
- * matched by their Slack user id, else their email. Everything else is refused, owners on the
- * allowlist included.
+ * matched by their Slack user id, else by email for a row no Slack user is linked to yet.
+ * Everything else is refused, owners on the allowlist included.
  */
 export function kudosGate(input: GateInput): GateDecision {
   const refuse = (reason: GateRefusal): GateDecision => ({ ok: false, reason });
@@ -109,9 +110,10 @@ export function kudosGate(input: GateInput): GateDecision {
   if (!signIn) return refuse("wrong_workspace");
 
   const counted = input.people.filter((p) => isCountedTeammate(p, team));
+  // By Slack user id; by email only a row no Slack user is linked to yet (never someone else's).
   const person =
     counted.find((p) => p.slackUserId !== null && p.slackUserId === signIn.slackUserId) ??
-    counted.find((p) => p.email !== null && normalizeEmail(p.email) === email);
+    counted.find((p) => p.slackUserId === null && p.email !== null && normalizeEmail(p.email) === email);
   if (!person) return refuse("not_on_team");
   return { ok: true, signIn, person };
 }

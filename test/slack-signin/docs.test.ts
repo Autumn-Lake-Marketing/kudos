@@ -82,10 +82,12 @@ describe("Sign in with Slack is documented", () => {
     expect(setup).toContain("`YOUR-PROJECT-REF`");
   });
 
-  it("the Slack manifest has Sign in with Slack's redirect URL and user scopes", () => {
+  it("the Slack manifest has Sign in with Slack's redirect URL, and no sign-in scopes in the bot's install", () => {
     const manifest = read("slack/manifest.yml");
     expect(manifest).toMatch(/oauth_config:\n(?:\s+#.*\n)*\s+redirect_urls:\n\s+- https:\/\/YOUR-PROJECT-REF\.supabase\.co\/auth\/v1\/callback\n/);
-    expect(manifest).toMatch(/scopes:\n\s+user:\n\s+- openid\b.*\n\s+- email\b.*\n\s+- profile\b/);
+    // Slack wants openid / email / profile in their own OAuth flow (Supabase asks at sign-in).
+    expect(manifest).not.toMatch(/^\s+user:\s*$/m);
+    expect(manifest).not.toMatch(/^\s+- (openid|email|profile)\b/m);
     expect(manifest).not.toMatch(/google/i);
   });
 

@@ -49,14 +49,11 @@ features:
       description: Recognize the author of this message
 oauth_config:
   # Sign in with Slack (the website): Supabase Auth's Slack (OIDC) provider sends people to Slack
-  # and Slack sends them back to Supabase here.
+  # and Slack sends them back to Supabase here. It asks for openid, email and profile at sign-in;
+  # they aren't install scopes (Slack wants them in a separate OAuth flow from the bot's).
   redirect_urls:
     - https://YOUR-PROJECT-REF.supabase.co/auth/v1/callback
   scopes:
-    user:
-      - openid # Sign in with Slack (the website)
-      - email # the email Kudos matches to the team directory
-      - profile # name and picture on the sign-in
     bot:
       - commands # the /kudos commands and the message shortcut
       - chat:write # post kudos cards, recaps, celebrations and DMs

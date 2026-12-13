@@ -149,9 +149,12 @@ provider on in [step 5](#5-create-the-slack-app-from-the-manifest). Not ready fo
 5. Back in the Slack app settings, open **Event Subscriptions**. If the Request URL shows a
    warning, click **Retry**: it should turn green ("Verified") now that the app is deployed.
 6. **Turn on Sign in with Slack** (see [Sign in with Slack](#sign-in-with-slack) for the details):
-   - In the Slack app, **OAuth & Permissions** should list the redirect URL
-     `https://<your-project-ref>.supabase.co/auth/v1/callback` and the **User Token Scopes**
-     `openid`, `email` and `profile` (the manifest adds them; add them by hand if they're missing).
+   - In the Slack app, **OAuth & Permissions → Redirect URLs** should list
+     `https://<your-project-ref>.supabase.co/auth/v1/callback` (the manifest adds it; add it by
+     hand if it's missing). Sign in with Slack asks for the scopes `openid`, `email` and `profile`
+     when someone signs in (Supabase requests them). Don't add them as the app's User Token Scopes:
+     Slack wants them in a separate OAuth flow from the bot's install, so **Install to Workspace**
+     stays bot-only.
    - Copy **Basic Information → App Credentials → Client ID** and **Client Secret**.
    - In Supabase, **Authentication → Sign In / Providers → Slack (OIDC)**: switch it on, paste the
      Client ID and Client Secret, and save. (They stay in Supabase; nothing goes in Vercel.)
@@ -307,7 +310,8 @@ on every page and action:
    is set up, nobody gets in ("Sign-in isn't set up yet"); if Slack doesn't answer, the page fails
    and nobody is signed out.
 4. **On the team.** An active teammate in the directory, saved by the Slack sync with that
-   workspace (matched by Slack user id, else email): not a guest, not a bot, not someone who left.
+   workspace (matched by Slack user id, else by email for a row no Slack user is linked to yet):
+   not a guest, not a bot, not someone who left.
    Owners too. A row the sync hasn't given a workspace yet (one from before it saved them) gets in
    after the next **Admin → People → Sync Slack users now**.
 
@@ -326,7 +330,8 @@ Setting it up ([staging steps 3 and 5](#3-sign-in-addresses-supabase)):
 
 | Where | What |
 | --- | --- |
-| Slack app → OAuth & Permissions | Redirect URL `https://<project-ref>.supabase.co/auth/v1/callback`; User Token Scopes `openid`, `email`, `profile` (in the manifest) |
+| Slack app → OAuth & Permissions | Redirect URL `https://<project-ref>.supabase.co/auth/v1/callback` (in the manifest) |
+| At sign-in | Supabase asks Slack for the scopes `openid`, `email`, `profile` (not install scopes: keep them out of User Token Scopes) |
 | Slack app → Basic Information → App Credentials | Client ID and Client Secret, for Supabase |
 | Supabase → Authentication → Sign In / Providers → Slack (OIDC) | On, with that Client ID and Client Secret |
 | Supabase → Authentication → URL Configuration | Redirect URLs include `<site>/auth/callback` |
@@ -1718,10 +1723,10 @@ Staging runs with open access, which doesn't sign anyone in, so steps 1 to 5 cha
 sees:
 
 1. **Slack app:** at <https://api.slack.com/apps> → Kudos → **OAuth & Permissions**, add the
-   redirect URL `https://<staging-project-ref>.supabase.co/auth/v1/callback` and the **User Token
-   Scopes** `openid`, `email` and `profile` (or paste the updated manifest with your addresses
-   filled in, as in [Update the Slack app](#update-the-slack-app-avi)). If Slack asks you to
-   reinstall the app, do.
+   redirect URL `https://<staging-project-ref>.supabase.co/auth/v1/callback` (or paste the updated
+   manifest with your addresses filled in, as in [Update the Slack app](#update-the-slack-app-avi)).
+   Sign in with Slack asks for `openid`, `email` and `profile` at sign-in; don't add them as User
+   Token Scopes (Slack wants them in a separate flow from the bot's install).
 2. **Supabase:** **Authentication → Sign In / Providers → Slack (OIDC)**: on, with the Slack app's
    **Client ID** and **Client Secret** (Basic Information → App Credentials). **Authentication →
    URL Configuration → Redirect URLs** must include `https://<staging address>/auth/callback` (it

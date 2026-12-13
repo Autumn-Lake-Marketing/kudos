@@ -92,7 +92,10 @@ export interface SignInOptions {
   confirmed?: boolean;
   /** How they signed in (default Slack). Any other provider gets that identity and no Slack one. */
   provider?: string;
-  /** Slack's user id (default: one made up for this account; auth_email() doesn't compare it). */
+  /**
+   * Slack's user id (default: the directory row's for that email, else one made up). Signing in
+   * again with the same Slack user moves that identity to the new account, as Supabase relinks it.
+   */
   slackUserId?: string;
   /** The workspace Slack says they signed in to (default: the teammate's saved one, else TEST_TEAM_ID). */
   teamId?: string | null;
@@ -147,10 +150,11 @@ export function signInStatements(id: string, email: string, options: SignInOptio
           'custom_claims', jsonb_build_object('${TEAM_CLAIM}', ids.team_id)),
         '${SLACK_OIDC}'
       from (
-        select coalesce($5::text, 'U' || replace($1::uuid::text, '-', '')) as slack_id,
+        select coalesce($5::text, (select p.slack_user_id from public.people p where p.email is not null and lower(p.email) = lower($2::text)), 'U' || replace($1::uuid::text, '-', '')) as slack_id,
           case when $7::boolean then $6::text
                else coalesce((select p.slack_team_id from public.people p where lower(p.email) = lower($2::text)), '${TEST_TEAM_ID}') end as team_id
-      ) ids`,
+      ) ids
+      on conflict (provider_id, provider) do update set user_id = excluded.user_id, identity_data = excluded.identity_data`,
     values: [id, email, options.identityEmail ?? email, options.emailVerified ?? true, options.slackUserId ?? null, options.teamId ?? null, options.teamId !== undefined],
   };
   return [user, ...synced, identity];

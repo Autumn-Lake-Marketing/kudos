@@ -155,7 +155,8 @@ lists, nothing from its "Out of scope".
   Supabase wrote, never `user_metadata`; `slackSignInsOf()`), Slack-verified email = the confirmed
   account email, the workspace (`KUDOS_SLACK_TEAM_ID`, else `auth.test`, else refuse; a Slack
   failure throws, never signs out; `signInWorkspaceTeamId()`), an active, non-guest, non-bot
-  teammate saved with that workspace (`people.slack_team_id`), by Slack id or email (read through
+  teammate with an email saved with that workspace (`people.slack_team_id`), by Slack id, else by email
+  for a row no Slack user is linked to (read through
   the user's own RLS client, `rosterCandidates()`), owners included; the session's email is that
   row's. `getSessionState()`
   (signed out / refused / ok, once per request) and `getSessionUser()` (ok only, or the open-access
