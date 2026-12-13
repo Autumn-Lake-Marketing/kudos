@@ -14,7 +14,7 @@ const ctx = vi.hoisted(() => ({
   slack: null as unknown as FakeSlackClient,
 }));
 
-vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user }));
+vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
 vi.mock("@/lib/data", () => ({
   getAdminDeps: async () => ({ store: ctx.store, slack: ctx.slack }),
   getUserStore: async () => ctx.store,
@@ -37,11 +37,11 @@ const { saveRedemptionSettingsAction } = await import("@/app/admin/points-action
 const { default: SettingsPage } = await import("@/app/admin/settings/page");
 const { approvalPlan, handleNewRequest, AUTO_APPROVE_OFF_REASON } = await import("@/lib/redemptions/approvals");
 
-const OWNER: SessionUser = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true, signInMethod: "google" };
+const OWNER: SessionUser = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true, signInMethod: "slack" };
 const MAYA_EMAIL = "maya.cohen@example.com";
 const DANIEL_EMAIL = "daniel.levi@example.com";
 const NOA_EMAIL = "noa.shapiro@example.com";
-const as = (email: string): SessionUser => ({ id: `u-${email}`, email, emailVerified: true, signInMethod: "google" });
+const as = (email: string): SessionUser => ({ id: `u-${email}`, email, emailVerified: true, signInMethod: "slack" });
 const person = (email: string) => ctx.store.people.find((p) => p.email === email)!;
 const form = (fields: Record<string, string>) => {
   const fd = new FormData();

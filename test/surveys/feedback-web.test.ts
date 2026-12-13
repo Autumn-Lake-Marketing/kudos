@@ -16,7 +16,7 @@ import { answerField } from "@/lib/surveys/form";
 import type { SurveyInput } from "@/lib/surveys/rules";
 
 const ctx = vi.hoisted(() => ({ user: null as SessionUser | null, store: null as unknown as MemoryStore, slack: null as unknown as FakeSlackClient, deferred: [] as (() => Promise<void>)[] }));
-vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user }));
+vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
 vi.mock("@/lib/data", () => ({
   getAdminDeps: async () => ({ store: ctx.store, slack: ctx.slack }),
   getUserStore: async () => ctx.store,
@@ -40,7 +40,7 @@ const { default: AnswerPage } = await import("@/app/feedback/surveys/[roundId]/p
 const { submitSurveyAction } = await import("@/app/feedback/surveys/actions");
 
 const SECRET = "a private thought about the team";
-const as = (email: string): SessionUser => ({ id: `u-${email}`, email, emailVerified: true, signInMethod: "google" });
+const as = (email: string): SessionUser => ({ id: `u-${email}`, email, emailVerified: true, signInMethod: "slack" });
 const MAYA = "maya.cohen@example.com";
 const NOA = "noa.shapiro@example.com";
 const person = (email: string) => ctx.store.people.find((p) => p.email === email)!;

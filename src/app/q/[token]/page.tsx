@@ -24,7 +24,7 @@ export const metadata: Metadata = {
  * /q/<token>: a QR code's public page, outside the member layout (no sidebar), in the brand's
  * colours and logo. Any token that isn't an active code (unknown, rotated, switched off, or QR
  * pages not set up) gets the same generic page, unbranded, with nothing else read. Internal codes
- * need Google sign-in first and send a kudos from the signed-in teammate; external codes take a
+ * need Slack sign-in first and send a kudos from the signed-in teammate; external codes take a
  * visitor's name, optional organization and email, and always go to a moderator.
  */
 export default async function QrPage({ params }: { params: Promise<{ token: string }> }) {

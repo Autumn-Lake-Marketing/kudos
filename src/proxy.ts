@@ -1,9 +1,16 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { isPublicPath, isRouteHandlerPath } from "@/lib/auth/public-paths";
+import { isDemoMode } from "@/lib/demo";
+import { isOpenAccess } from "@/lib/open-access";
 
 /**
- * Keeps the Supabase auth cookie fresh on page requests (Server Components can't write
- * cookies). Authorization itself happens server-side in each page / action / route.
+ * Keeps the Supabase auth cookie fresh on page requests (Server Components can't write cookies),
+ * and sends a signed-out visitor of any page that isn't public (isPublicPath()) to
+ * /login?next=<where they were going>; route handlers answer for themselves
+ * (isRouteHandlerPath()). Authorization itself happens server-side in each page / action / route
+ * (the Kudos gate, roles); this is only the first stop. Demo mode and staging open access have no
+ * sign-in, so nobody is redirected there.
  */
 export async function proxy(request: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -22,8 +29,27 @@ export async function proxy(request: NextRequest) {
       },
     },
   });
-  await supabase.auth.getUser();
-  return response;
+  const { data } = await supabase.auth.getUser();
+  if (data.user || !needsSignIn(request)) return response;
+
+  const login = new URL("/login", request.nextUrl.origin);
+  login.searchParams.set("next", `${request.nextUrl.pathname}${request.nextUrl.search}`);
+  const redirect = NextResponse.redirect(login);
+  // Keep whatever the refresh above set or cleared (e.g. an expired session's cookies).
+  for (const cookie of response.cookies.getAll()) redirect.cookies.set(cookie);
+  return redirect;
+}
+
+/**
+ * A page visit (GET / HEAD) to a path that isn't public, with sign-in on. Server actions and other
+ * POSTs, and route handlers (admin downloads answer 403), go on to their own checks, which refuse
+ * a signed-out caller.
+ */
+function needsSignIn(request: NextRequest): boolean {
+  if (request.method !== "GET" && request.method !== "HEAD") return false;
+  const { pathname } = request.nextUrl;
+  if (isPublicPath(pathname) || isRouteHandlerPath(pathname)) return false;
+  return !isDemoMode() && !isOpenAccess();
 }
 
 export const config = {

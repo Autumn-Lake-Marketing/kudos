@@ -17,7 +17,7 @@ import type { SurveyInput } from "@/lib/surveys/rules";
 import { FakeSupabase } from "../fake-supabase";
 
 const ctx = vi.hoisted(() => ({ user: null as SessionUser | null, store: null as unknown as MemoryStore, slack: null as unknown as FakeSlackClient }));
-vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user }));
+vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
 vi.mock("@/lib/data", () => ({
   getAdminDeps: async () => ({ store: ctx.store, slack: ctx.slack }),
   getUserStore: async () => ctx.store,
@@ -39,7 +39,7 @@ vi.mock("next/navigation", () => ({
 const { default: SettingsPage } = await import("@/app/admin/settings/page");
 const { saveSurveySettingsAction } = await import("@/app/admin/actions");
 
-const as = (email: string): SessionUser => ({ id: `u-${email}`, email, emailVerified: true, signInMethod: "google" });
+const as = (email: string): SessionUser => ({ id: `u-${email}`, email, emailVerified: true, signInMethod: "slack" });
 const form = (fields: Record<string, string>) => {
   const fd = new FormData();
   for (const [k, v] of Object.entries(fields)) fd.append(k, v);

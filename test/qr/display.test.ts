@@ -14,7 +14,7 @@ import { newQrToken } from "@/lib/qr/token";
 import { buildFakeData } from "@/lib/seed/fake-data";
 
 const ctx = vi.hoisted(() => ({ user: null as SessionUser | null, store: null as unknown as MemoryStore }));
-vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user }));
+vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
 vi.mock("@/lib/data", () => ({ getUserStore: async () => ctx.store, getAdminDeps: async () => ({ store: ctx.store }), getPointsWriter: async () => ctx.store, getNotificationSlack: () => null }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/navigation", () => ({
@@ -31,7 +31,7 @@ const { default: AnalyticsPage } = await import("@/app/admin/page");
 const MAYA = "maya.cohen@example.com";
 const NOA = "noa.shapiro@example.com";
 const OMAR = "omar.haddad@example.com";
-const as = (email: string): SessionUser => ({ id: `u-${email}`, email, emailVerified: true, signInMethod: "google" });
+const as = (email: string): SessionUser => ({ id: `u-${email}`, email, emailVerified: true, signInMethod: "slack" });
 const person = (email: string) => ctx.store.people.find((p) => p.email === email)!;
 const html = async (page: Promise<React.ReactNode>) => renderToStaticMarkup(await page);
 let n = 0;

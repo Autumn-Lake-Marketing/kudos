@@ -15,7 +15,7 @@ const ctx = vi.hoisted(() => ({
   storeDown: false,
 }));
 
-vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user }));
+vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
 vi.mock("@/lib/data", () => ({
   getAdminDeps: async () => ({ store: ctx.store, slack: ctx.slack }),
   getUserStore: async () => {
@@ -46,9 +46,9 @@ const { default: PointsAdminPage } = await import("@/app/admin/points/page");
 const { default: HomePage } = await import("@/app/page");
 const { default: LeaderboardPage } = await import("@/app/leaderboard/page");
 
-const ADMIN: SessionUser = { id: "u-admin", email: ADMIN_EMAILS[0]!, emailVerified: true, signInMethod: "google" };
+const ADMIN: SessionUser = { id: "u-admin", email: ADMIN_EMAILS[0]!, emailVerified: true, signInMethod: "slack" };
 const MAYA_EMAIL = "maya.cohen@example.com";
-const MAYA: SessionUser = { id: "u-maya", email: MAYA_EMAIL, emailVerified: true, signInMethod: "google" };
+const MAYA: SessionUser = { id: "u-maya", email: MAYA_EMAIL, emailVerified: true, signInMethod: "slack" };
 const DANIEL_EMAIL = "daniel.levi@example.com";
 const html = async (page: Promise<React.ReactNode>) => renderToStaticMarkup(await page);
 const person = (email: string) => ctx.store.people.find((p) => p.email === email)!;
@@ -88,12 +88,12 @@ describe("setRoleAction to and from Super admin (Admin > People)", () => {
     expect(await ctx.store.getPersonGiving(person(MAYA_EMAIL).id)).toMatchObject({ role: "member", canGive: false, allowance: 40 });
   });
 
-  it("members, signed-out visitors, unverified and non-Google sign-ins are refused and nothing changes", async () => {
+  it("members, signed-out visitors, unverified and non-Slack sign-ins are refused and nothing changes", async () => {
     const callers: [SessionUser | null, RegExp][] = [
       [MAYA, /not_allowlisted/],
       [null, /signed_out/],
       [{ ...ADMIN, emailVerified: false }, /unverified_email/],
-      [{ ...ADMIN, signInMethod: "other" }, /not_google/],
+      [{ ...ADMIN, signInMethod: "other" }, /not_slack/],
     ];
     for (const [user, reason] of callers) {
       ctx.user = user;
@@ -142,7 +142,7 @@ describe("admin access through the flag (TypeScript guard, same rule as is_admin
     expect(await flag(DANIEL_EMAIL)).toBe(true);
   });
 
-  it("the flag gives nothing to someone who left, a guest, an unverified email or a non-Google sign-in", async () => {
+  it("the flag gives nothing to someone who left, a guest, an unverified email or a non-Slack sign-in", async () => {
     await ctx.store.setRole(person(MAYA_EMAIL).id, "super_admin");
     ctx.user = MAYA;
     for (const change of [{ isActive: false }, { isGuest: true }]) {
@@ -153,7 +153,7 @@ describe("admin access through the flag (TypeScript guard, same rule as is_admin
     ctx.user = { ...MAYA, emailVerified: false };
     await expect(assertAdmin()).rejects.toThrow(/unverified_email/);
     ctx.user = { ...MAYA, signInMethod: "other" };
-    await expect(assertAdmin()).rejects.toThrow(/not_google/);
+    await expect(assertAdmin()).rejects.toThrow(/not_slack/);
     // Another teammate's flag doesn't help.
     ctx.user = { ...MAYA, email: DANIEL_EMAIL };
     await expect(assertAdmin()).rejects.toThrow(/not_allowlisted/);

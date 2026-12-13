@@ -39,7 +39,7 @@ export function QrCodeFields({
         </label>
         <label className="field inline">
           <input type="radio" name="mode" value="internal" checked={mode === "internal"} onChange={() => setMode("internal")} />{" "}
-          <span>Teammates: they sign in with Google, and it&apos;s sent as a kudos from them (no points)</span>
+          <span>Teammates: they sign in with Slack, and it&apos;s sent as a kudos from them (no points)</span>
         </label>
         {mode === "internal" ? (
           <label className="field inline">

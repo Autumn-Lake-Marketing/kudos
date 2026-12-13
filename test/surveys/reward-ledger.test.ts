@@ -26,7 +26,7 @@ const ctx = vi.hoisted(() => ({
   slack: null as unknown as FakeSlackClient,
 }));
 
-vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user }));
+vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
 vi.mock("@/lib/data", () => ({
   getUserStore: async () => ctx.store,
   getPointsWriter: async () => ctx.store,
@@ -117,7 +117,7 @@ describe("rewards everywhere a balance shows", () => {
     const row = (await ctx.store.pointsBalances()).find((r) => r.personId === mayaId)!;
     expect(row.available).toBe(before.available + 70);
     expect(row.earned).toBe(before.earned + 70);
-    ctx.user = { id: "u-maya", email: MAYA, emailVerified: true, signInMethod: "google" };
+    ctx.user = { id: "u-maya", email: MAYA, emailVerified: true, signInMethod: "slack" };
     const home = renderToStaticMarkup(await HomePage({ searchParams: Promise.resolve({}) }));
     expect(home).toContain(row.available.toLocaleString("en-US"));
   });
@@ -135,7 +135,7 @@ describe("rewards everywhere a balance shows", () => {
   });
 
   it("Admin → Points shows it as \"Survey reward: <title>\" and counts it in the balances", async () => {
-    ctx.user = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true, signInMethod: "google" };
+    ctx.user = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true, signInMethod: "slack" };
     const html = renderToStaticMarkup(await PointsAdminPage({ searchParams: Promise.resolve({ tab: "balances" }) }));
     expect(html).toContain("Survey reward: December pulse");
     expect(html).toContain("<td>Reward</td>");
@@ -149,7 +149,7 @@ describe("rewards everywhere a balance shows", () => {
     const line = ledgerToCsv([reward], ctx.store.people, "Asia/Hebron", new Map([[reward.id, "Survey reward: December pulse"]])).split("\r\n")[1]!;
     expect(line).toMatch(/^[^,]+,[^,]+,reward,Maya Cohen,maya\.cohen@example\.com,70,,,,,,,survey,/);
     expect(line.endsWith(`,survey,${roundId},Survey reward: December pulse`)).toBe(true);
-    ctx.user = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true, signInMethod: "google" };
+    ctx.user = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true, signInMethod: "slack" };
     const csv = await (await exportLedger()).text();
     expect(csv).toContain(`,survey,${roundId},Survey reward: December pulse\r\n`);
     // Older entries get empty source columns.

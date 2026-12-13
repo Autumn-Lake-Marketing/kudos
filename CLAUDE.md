@@ -8,7 +8,7 @@ lists, nothing from its "Out of scope".
 ## Stack
 - Next.js (App Router) + TypeScript, deployed on Vercel (crons in `vercel.json`).
 - Supabase: Postgres with Row Level Security on every table, migrations in `supabase/migrations`,
-  fake seed in `supabase/seed.sql`. Google sign-in via Supabase Auth.
+  fake seed in `supabase/seed.sql`. Sign in with Slack via Supabase Auth (Slack (OIDC), `slack_oidc`).
 - Slack app via raw Events API / interactivity in Next route handlers (`src/app/api/slack/*`);
   manifest in `slack/manifest.yml`. Every Slack request is signature + timestamp verified.
 - Tests: Vitest (`npm test`). Checks: `npm run build`, `npm run lint`, `npm run typecheck`, `npm test`.
@@ -119,7 +119,7 @@ lists, nothing from its "Out of scope".
   `src/app/not-found.tsx` titles the tab through `metadata` only and never renders a `<title>` (Next's
   built-in 404 view did, so the page had two); an unknown `/admin/…` URL is a root 404, "Kudos – Page
   not found". Never import from `next/dist` (`test/next-internals.test.ts`); `npm run test:built`
-  checks the built app's 404s (CI runs it after the build).
+  checks the built app's 404s and the signed-out redirect to sign-in (CI runs it after the build).
 - Fulfillment goes through the `FulfillmentProvider` interface (`src/lib/fulfillment`);
   `manual` is the default. Tremendous (gift cards, `src/lib/fulfillment/tremendous`) moves a
   redemption only through the same `transition_redemption()` steps (spend once on `ordered`);
@@ -150,9 +150,26 @@ lists, nothing from its "Out of scope".
 - Slack guests and other workspaces (`team_id` ≠ `KUDOS_SLACK_TEAM_ID` / `auth.test`) are never
   added or active and can't give or receive kudos; profiles save through
   `upsert_person_from_slack()` (email links only a history-free placeholder).
-- Auth is Google-only in TS (`signInMethod`) and SQL (`auth_email()`); `safeNextPath()` refuses
-  control characters, whitespace and backslashes. On Vercel sign-in always uses
-  `NEXT_PUBLIC_SITE_URL`.
+- Auth is Sign in with Slack only (`signInWithSlack()`, `slack_oidc`), in TS and SQL. One pure gate,
+  `kudosGate()` (`src/lib/auth/slack-gate.ts`): a `slack_oidc` identity (read from the identity
+  Supabase wrote, never `user_metadata`; `slackSignInsOf()`), Slack-verified email = the confirmed
+  account email, the workspace (`KUDOS_SLACK_TEAM_ID`, else `auth.test`, else refuse; a Slack
+  failure throws, never signs out; `signInWorkspaceTeamId()`), an active, non-guest, non-bot
+  teammate with an email saved with that workspace (`people.slack_team_id`), by Slack id, else by email
+  for a row no Slack user is linked to (read through
+  the user's own RLS client, `rosterCandidates()`), owners included; the session's email is that
+  row's. `getSessionState()`
+  (signed out / refused / ok, once per request) and `getSessionUser()` (ok only, or the open-access
+  stand-in when signed out) in `session.ts`; the callback runs `gateSession()` and signs a refused
+  account out (`signOut({ scope: "local" })`); pages send a refused session to `/auth/refused`
+  (signs out only a refused one) → `/not-allowed`; members on admin pages →
+  `/not-allowed?reason=admin`; admin routes 403. SQL: `auth_email()`
+  (`20261213000100_kudos_slack_signin.sql`) is the same rule (it returns the counted row's email),
+  because a session can call PostgREST directly. `src/proxy.ts` sends signed-out GET page visits to
+  `/login?next=` except `isPublicPath()` (`/login`, `/auth/*`, `/not-allowed`, `/q/*`, `/api/qr/*`,
+  `/api/slack|cron|cards/*`, static) and `isRouteHandlerPath()` (`/api/*`, the admin downloads,
+  which answer 403); the server guards stay the source of truth. `safeNextPath()` refuses control characters,
+  whitespace and backslashes. On Vercel sign-in always uses `NEXT_PUBLIC_SITE_URL`.
 - Fulfillment: a request keeps the gift card product it was asked for
   (`redemptions.tremendous_product_id`); a completed vendor order stays with its vendor and its
   reference is never replaced; an uncertain lookup of a pending order never unlocks a refund (only

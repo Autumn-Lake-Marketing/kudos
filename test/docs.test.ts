@@ -294,13 +294,14 @@ describe("vercel.json crons", () => {
     // and challenges build's, then the QR recognition build's, then the celebrations and export
     // build's, then the security pass.)
     const all = readdirSync(path.join(root, "supabase", "migrations")).sort();
-    expect(all.slice(-files.length - 6, -6)).toEqual(files);
-    expect(all.at(-6)).toBe("20261126000100_kudos_gift_card_catalog.sql");
-    expect(all.at(-5)).toBe("20261130000100_kudos_surveys.sql");
-    expect(all.at(-4)).toBe("20261130000200_kudos_awards_challenges.sql");
-    expect(all.at(-3)).toBe("20261130000300_kudos_qr_recognition.sql");
-    expect(all.at(-2)).toBe("20261201000300_kudos_celebrations_export.sql");
-    expect(all.at(-1)).toBe("20261209000100_kudos_security_pass.sql");
+    expect(all.slice(-files.length - 7, -7)).toEqual(files);
+    expect(all.at(-7)).toBe("20261126000100_kudos_gift_card_catalog.sql");
+    expect(all.at(-6)).toBe("20261130000100_kudos_surveys.sql");
+    expect(all.at(-5)).toBe("20261130000200_kudos_awards_challenges.sql");
+    expect(all.at(-4)).toBe("20261130000300_kudos_qr_recognition.sql");
+    expect(all.at(-3)).toBe("20261201000300_kudos_celebrations_export.sql");
+    expect(all.at(-2)).toBe("20261209000100_kudos_security_pass.sql");
+    expect(all.at(-1)).toBe("20261213000100_kudos_slack_signin.sql");
     expect(read("CLAUDE.md")).toContain("premiumPoints()");
     expect(read("CLAUDE.md")).toContain("rateRuleText()");
   });

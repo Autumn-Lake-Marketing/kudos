@@ -14,7 +14,7 @@ import { FakeSlackClient } from "@/lib/slack/fake-client";
 import type { SurveyInput } from "@/lib/surveys/rules";
 
 const ctx = vi.hoisted(() => ({ user: null as SessionUser | null, store: null as unknown as MemoryStore, slack: null as unknown as FakeSlackClient }));
-vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user }));
+vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
 vi.mock("@/lib/data", () => ({
   getAdminDeps: async () => ({ store: ctx.store, slack: ctx.slack }),
   getUserStore: async () => ctx.store,
@@ -36,8 +36,8 @@ vi.mock("next/navigation", () => ({
 const { default: ResultsPage } = await import("@/app/admin/surveys/[id]/results/page");
 const { GET: exportGET } = await import("@/app/admin/surveys/[id]/export/route");
 
-const OWNER: SessionUser = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true, signInMethod: "google" };
-const MEMBER: SessionUser = { id: "u-noa", email: "noa.shapiro@example.com", emailVerified: true, signInMethod: "google" };
+const OWNER: SessionUser = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true, signInMethod: "slack" };
+const MEMBER: SessionUser = { id: "u-noa", email: "noa.shapiro@example.com", emailVerified: true, signInMethod: "slack" };
 const DAY = 86_400_000;
 const SECRET_TEXT = "the coffee machine needs fixing";
 

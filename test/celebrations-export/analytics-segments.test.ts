@@ -13,7 +13,7 @@ import { MemoryStore } from "@/lib/data/memory-store";
 import type { Person } from "@/lib/domain/types";
 
 const ctx = vi.hoisted(() => ({ user: null as SessionUser | null, store: null as unknown as MemoryStore }));
-vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user }));
+vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
 vi.mock("@/lib/data", () => ({ getUserStore: async () => ctx.store, getAdminDeps: async () => ({ store: ctx.store, slack: null }) }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/navigation", () => ({
@@ -25,7 +25,7 @@ vi.mock("next/navigation", () => ({
 const { default: AnalyticsPage } = await import("@/app/admin/page");
 const { deleteSegmentAction, saveSegmentAction } = await import("@/app/admin/segments-actions");
 
-const OWNER: SessionUser = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true, signInMethod: "google" };
+const OWNER: SessionUser = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true, signInMethod: "slack" };
 const person = (id: string, extra: Partial<Person> = {}): Person => ({ id, slackUserId: `U_${id}`, email: `${id}@example.com`, displayName: id, realName: null, avatarUrl: null, title: null, isActive: true, isBot: false, ...extra });
 const form = (fields: Record<string, string | string[]>) => {
   const fd = new FormData();
@@ -161,7 +161,7 @@ describe("segment editing", () => {
     const html = await page({});
     expect(html).toContain("Builders");
     expect(html).toContain("Engineering, Ops");
-    ctx.user = { id: "u-ann", email: "ann@example.com", emailVerified: true, signInMethod: "google" };
+    ctx.user = { id: "u-ann", email: "ann@example.com", emailVerified: true, signInMethod: "slack" };
     await expect(page({})).rejects.toThrow(/REDIRECT:\/not-allowed/);
     await expect(saveSegmentAction(null, form({ name: "Mine", groupIds: [eng] }))).rejects.toThrow();
     await expect(deleteSegmentAction(null, form({ segmentId: segment }))).rejects.toThrow();

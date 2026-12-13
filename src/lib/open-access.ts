@@ -7,14 +7,14 @@ import type { SessionUser } from "@/lib/auth/authorize";
  * data. Unlike demo mode it works on Vercel (kudos-staging is itself a Vercel *production*
  * deployment, so VERCEL_ENV can't tell staging apart). It needs an explicit opt-in:
  * KUDOS_OPEN_ACCESS=1 *and* KUDOS_ENVIRONMENT=staging. It is refused, loudly and fail-closed
- * (normal Google sign-in), when KUDOS_ENVIRONMENT is "production", when KUDOS_ENVIRONMENT is
+ * (normal Slack sign-in), when KUDOS_ENVIRONMENT is "production", when KUDOS_ENVIRONMENT is
  * unset on Vercel, or when NEXT_PUBLIC_SITE_URL's host is one of KUDOS_PRODUCTION_HOSTS.
  */
 export function isOpenAccess(): boolean {
   const decision = openAccessDecision();
   if (decision.refused && !warned) {
     warned = true;
-    console.error(`KUDOS_OPEN_ACCESS=1 is set but open access is OFF: ${decision.refused}. Everyone signs in with Google as usual.`);
+    console.error(`KUDOS_OPEN_ACCESS=1 is set but open access is OFF: ${decision.refused}. Everyone signs in with Slack as usual.`);
   }
   return decision.on;
 }

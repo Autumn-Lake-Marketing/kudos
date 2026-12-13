@@ -21,7 +21,7 @@ import { qrModeratorMessage, visitorCard, visitorDm } from "@/lib/slack/qr-messa
 import { KUDOS_CHANNEL, setup } from "../slack/fixtures";
 
 const ctx = vi.hoisted(() => ({ user: null as SessionUser | null, env: null as unknown as ReturnType<typeof setup>, deferred: [] as (() => Promise<void>)[] }));
-vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user }));
+vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
 vi.mock("@/lib/data", () => ({
   getUserStore: async () => ctx.env.store,
   getAdminDeps: async () => ({ store: ctx.env.store, slack: ctx.env.slack }),
@@ -43,7 +43,7 @@ const { moderateQrAction } = await import("@/app/admin/recognition/qr-inbox/acti
 
 let people: Map<string, Person>;
 const pid = (slackId: string) => people.get(slackId)!.id;
-const as = (email: string): SessionUser => ({ id: `u-${email}`, email, emailVerified: true, signInMethod: "google" });
+const as = (email: string): SessionUser => ({ id: `u-${email}`, email, emailVerified: true, signInMethod: "slack" });
 let keys = 0;
 const key = () => `moderation-key-${(keys += 1).toString().padStart(8, "0")}`;
 const html = async (page: Promise<React.ReactNode>) => renderToStaticMarkup(await page);

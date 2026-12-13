@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ADMIN_EMAILS, isAdminEmail } from "./allowlist";
-import { authorizeAdmin, signedInWithGoogle, type SessionUser } from "./authorize";
+import { authorizeAdmin, type SessionUser } from "./authorize";
 import { safeNextPath } from "./redirect";
 
 const user = (email: string | null, emailVerified = true): SessionUser => ({ id: "u1", email, emailVerified });
@@ -103,19 +103,11 @@ describe("safeNextPath", () => {
   });
 });
 
-describe("F21: Google sign-in only", () => {
+describe("Slack sign-in only", () => {
   const admin = { id: "u1", email: "avweinreb@autumnlakemarketing.com", emailVerified: true };
 
-  it("a session that didn't sign in with Google never passes the admin check", () => {
-    expect(authorizeAdmin({ ...admin, signInMethod: "other" })).toEqual({ ok: false, reason: "not_google" });
-    expect(authorizeAdmin({ ...admin, signInMethod: "google" }).ok).toBe(true);
-  });
-
-  it("signedInWithGoogle reads the provider, the linked providers and the identities", () => {
-    expect(signedInWithGoogle({ app_metadata: { provider: "google" } })).toBe(true);
-    expect(signedInWithGoogle({ app_metadata: { provider: "email", providers: ["email", "google"] } })).toBe(true);
-    expect(signedInWithGoogle({ app_metadata: { provider: "email" }, identities: [{ provider: "google" }] })).toBe(true);
-    expect(signedInWithGoogle({ app_metadata: { provider: "email", providers: ["email"] } })).toBe(false);
-    expect(signedInWithGoogle({})).toBe(false);
+  it("a session that didn't sign in with Slack never passes the admin check", () => {
+    expect(authorizeAdmin({ ...admin, signInMethod: "other" })).toEqual({ ok: false, reason: "not_slack" });
+    expect(authorizeAdmin({ ...admin, signInMethod: "slack", slackUserId: "U0OWNER" }).ok).toBe(true);
   });
 });

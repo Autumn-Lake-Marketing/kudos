@@ -14,7 +14,21 @@ vi.mock("@/lib/supabase/server", () => ({
   createUserSupabase: async () => ({
     auth: {
       getUser: async () => ({
-        data: { user: { id: "6f1c2a9e-1111-4b2b-9c3d-000000000001", email: ctx.adminEmail, email_confirmed_at: "2026-11-01T08:00:00Z", app_metadata: { provider: "google" } } },
+        data: {
+          user: {
+            id: "6f1c2a9e-1111-4b2b-9c3d-000000000001",
+            email: ctx.adminEmail,
+            email_confirmed_at: "2026-11-01T08:00:00Z",
+            app_metadata: { provider: "slack_oidc", providers: ["slack_oidc"] },
+            identities: [
+              {
+                id: "U0OWNER",
+                provider: "slack_oidc",
+                identity_data: { sub: "U0OWNER", email: ctx.adminEmail, email_verified: true, custom_claims: { "https://slack.com/team_id": "T0KUDOS" } },
+              },
+            ],
+          },
+        },
         error: null,
       }),
     },
@@ -50,6 +64,10 @@ function form(fields: Record<string, string>) {
 
 beforeEach(() => {
   ctx.store = MemoryStore.fromFakeData(buildFakeData(), new Date(), { kudosChannelId: "C0KUDOS" });
+  // The owner signs in with Slack: on the team, in our workspace (set here, since there's no bot token).
+  const teammate = ctx.store.people.find((p) => p.isActive && !p.isBot && !p.isGuest)!;
+  ctx.store.people.push({ ...teammate, id: "owner-person", email: ADMIN_EMAILS[0]!, slackUserId: "U0OWNER", displayName: "Owner", realName: "Owner", slackTeamId: "T0KUDOS" });
+  vi.stubEnv("KUDOS_SLACK_TEAM_ID", "T0KUDOS");
   vi.stubEnv("SLACK_BOT_TOKEN", "");
   vi.stubEnv("KUDOS_DEMO_MODE", "");
   vi.stubEnv("KUDOS_OPEN_ACCESS", "");

@@ -26,7 +26,7 @@ const ctx = vi.hoisted(() => ({
   headers: new Headers(),
   deferred: [] as (() => Promise<void>)[],
 }));
-vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user }));
+vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
 vi.mock("@/lib/data", () => ({
   getQrStore: () => ctx.store,
   getUserStore: async () => ctx.store,
@@ -55,7 +55,7 @@ const SITE = "https://kudos.example.com";
 const MAYA = "maya.cohen@example.com";
 const NOA = "noa.shapiro@example.com";
 const OMAR = "omar.haddad@example.com";
-const as = (email: string): SessionUser => ({ id: `u-${email}`, email, emailVerified: true, signInMethod: "google" });
+const as = (email: string): SessionUser => ({ id: `u-${email}`, email, emailVerified: true, signInMethod: "slack" });
 const person = (email: string) => ctx.store.people.find((p) => p.email === email)!;
 const html = async (page: Promise<React.ReactNode>) => renderToStaticMarkup(await page);
 const visit = (token: string) => html(QrPage({ params: Promise.resolve({ token }) }));
@@ -157,7 +157,7 @@ describe("/q/<token>: token resolution", () => {
     expect(page).not.toMatch(/@example\.com|U[A-Z0-9]{6}/);
   });
 
-  it("internal codes need Google sign-in (back to this page after), and a teammate", async () => {
+  it("internal codes need Slack sign-in (back to this page after), and a teammate", async () => {
     const code = await addCode({ mode: "internal", moderated: false });
     await expect(visit(code.token)).rejects.toThrow(`REDIRECT:/login?next=${encodeURIComponent(`/q/${code.token}`)}`);
     ctx.user = as("stranger@example.com");
@@ -399,9 +399,9 @@ describe("the teammate form (internal codes)", () => {
 
   it("needs sign-in; refuses yourself; a non-teammate is refused", async () => {
     const code = await addCode({ mode: "internal", moderated: false });
-    expect(await submit(code, teammateForm(code))).toEqual({ ok: false, message: "Please sign in with your work Google account to recognize a teammate." });
+    expect(await submit(code, teammateForm(code))).toEqual({ ok: false, message: "Please sign in with your work Slack account to recognize a teammate." });
     ctx.user = as("stranger@example.com");
-    expect((await submit(code, teammateForm(code)))?.message).toBe("This code is for teammates. Sign in with your work Google account.");
+    expect((await submit(code, teammateForm(code)))?.message).toBe("This code is for teammates. Sign in with your work Slack account.");
     ctx.user = as(MAYA);
     expect(await submit(code, teammateForm(code))).toEqual({ ok: false, message: "You can't recognize yourself. Pick a teammate instead." });
     expect(ctx.store.kudos.filter((k) => k.source === "qr")).toHaveLength(0);

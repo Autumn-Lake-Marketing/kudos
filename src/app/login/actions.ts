@@ -3,14 +3,16 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { safeNextPath } from "@/lib/auth/redirect";
+import { SLACK_PROVIDER } from "@/lib/auth/slack-gate";
 import { isDemoMode } from "@/lib/demo";
 import { isOpenAccess } from "@/lib/open-access";
 import { createUserSupabase } from "@/lib/supabase/server";
 
 /**
- * Where Google should send people back to. Deployed (on Vercel) it's always NEXT_PUBLIC_SITE_URL:
- * the request's Host / X-Forwarded-Host headers are never trusted there, and without the setting
- * sign-in fails with a clear message instead. Only local development falls back to the request.
+ * Where Slack (through Supabase Auth) should send people back to. Deployed (on Vercel) it's always
+ * NEXT_PUBLIC_SITE_URL: the request's Host / X-Forwarded-Host headers are never trusted there, and
+ * without the setting sign-in fails with a clear message instead. Only local development falls
+ * back to the request.
  */
 async function siteOrigin(): Promise<string> {
   const configured = process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/+$/, "");
@@ -22,7 +24,11 @@ async function siteOrigin(): Promise<string> {
   return `${proto}://${host}`;
 }
 
-export async function signInWithGoogle(formData: FormData) {
+/**
+ * Sign in with Slack: Supabase Auth's Slack (OIDC) provider, back through /auth/callback, which
+ * runs the Kudos gate (src/lib/auth/slack-gate.ts) before anyone gets in.
+ */
+export async function signInWithSlack(formData: FormData) {
   const next = safeNextPath(formData.get("next")?.toString());
   if (isDemoMode() || isOpenAccess()) redirect(next);
 
@@ -35,7 +41,7 @@ export async function signInWithGoogle(formData: FormData) {
   }
   const supabase = await createUserSupabase();
   const { data, error } = await supabase.auth.signInWithOAuth({
-    provider: "google",
+    provider: SLACK_PROVIDER,
     options: { redirectTo: `${origin}/auth/callback?next=${encodeURIComponent(next)}` },
   });
   if (error || !data.url) redirect("/login?error=oauth");

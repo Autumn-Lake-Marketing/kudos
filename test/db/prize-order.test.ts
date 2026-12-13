@@ -26,7 +26,7 @@ describe("prize order migration (static)", () => {
     // and the security pass (20261209…), none of which redefine the reorder function or its order rules.
     const later = MIGRATIONS.filter((m) => m.file > MIGRATION.file);
     expect(later[0]!.file).toBe("20261123000100_kudos_super_give.sql");
-    for (const m of later.slice(1)) expect(m.file).toMatch(/^2026(11(25|26|30)|12(01|09))\d{6}_kudos_\w+\.sql$/);
+    for (const m of later.slice(1)) expect(m.file).toMatch(/^2026(11(25|26|30)|12(01|09|13))\d{6}_kudos_\w+\.sql$/);
     for (const m of later) expect(stripComments(m.sql), m.file).not.toMatch(/function\s+public\.kudos_reorder_prizes/i);
   });
 

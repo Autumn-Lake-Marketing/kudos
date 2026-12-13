@@ -14,7 +14,7 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:built": "TEST_BUILT_APP=1 vitest run test/built-app-404.test.ts",
+    "test:built": "TEST_BUILT_APP=1 vitest run test/built-app-404.test.ts test/built-app-signin.test.ts",
     "seed:generate": "tsx scripts/generate-seed.ts",
     "seed:premium": "tsx scripts/generate-premium-seed.ts"
   },

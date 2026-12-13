@@ -20,7 +20,7 @@ import { buildFakeData } from "@/lib/seed/fake-data";
 import type { SurveyInput } from "@/lib/surveys/rules";
 
 const ctx = vi.hoisted(() => ({ user: null as SessionUser | null, store: null as unknown as MemoryStore }));
-vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user }));
+vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
 vi.mock("@/lib/data", () => ({ getUserStore: async () => ctx.store, getPointsWriter: async () => ctx.store, getAdminDeps: async () => ({ store: ctx.store, slack: null }) }));
 vi.mock("next/navigation", () => ({
   usePathname: () => null,
@@ -35,8 +35,8 @@ const { GET: ledgerGET } = await import("@/app/admin/export/ledger/route");
 const { GET: redemptionsGET } = await import("@/app/admin/export/redemptions/route");
 const { GET: spendGET } = await import("@/app/admin/export/spend/route");
 
-const OWNER: SessionUser = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true, signInMethod: "google" };
-const as = (email: string): SessionUser => ({ id: `u-${email}`, email, emailVerified: true, signInMethod: "google" });
+const OWNER: SessionUser = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true, signInMethod: "slack" };
+const as = (email: string): SessionUser => ({ id: `u-${email}`, email, emailVerified: true, signInMethod: "slack" });
 const MAYA = "maya.cohen@example.com";
 const NOA = "noa.shapiro@example.com";
 const DAN = "daniel.levi@example.com";

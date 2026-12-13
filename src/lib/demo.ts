@@ -1,6 +1,6 @@
 /**
  * Demo mode serves the fake seed data from memory with a mocked signed-in user, so the UI can
- * be previewed and screenshotted without Supabase or Google. It only works under `next dev`
+ * be previewed and screenshotted without Supabase or Slack sign-in. It only works under `next dev`
  * (NODE_ENV=development) and never on Vercel; production builds always use real auth.
  */
 export function isDemoMode(): boolean {

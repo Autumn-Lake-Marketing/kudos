@@ -33,8 +33,8 @@ describe("roles and giving mode migration (static)", () => {
     expect(MIGRATION.file).toMatch(/^\d{14}_kudos_roles_and_giving_mode\.sql$/);
     const files = MIGRATIONS.map((m) => m.file);
     expect(files.indexOf(MIGRATION.file)).toBeGreaterThan(files.indexOf("20261117000200_kudos_super_admins.sql"));
-    // Later builds add migrations after it (the Slack approvals ones, 20261119…; prize order, 20261122…; super give, 20261123…; round 1, 20261125…; the gift card catalog, 20261126…; surveys, 20261130…; celebrations and export, 20261201…; the security pass, 20261209…).
-    expect(files.filter((f) => f > MIGRATION.file).every((f) => /^2026(11(19|22|23|25|26|30)|12(01|09))\d{6}_kudos_\w+\.sql$/.test(f))).toBe(true);
+    // Later builds add migrations after it (the Slack approvals ones, 20261119…; prize order, 20261122…; super give, 20261123…; round 1, 20261125…; the gift card catalog, 20261126…; surveys, 20261130…; celebrations and export, 20261201…; the security pass, 20261209…; Slack sign-in, 20261213…).
+    expect(files.filter((f) => f > MIGRATION.file).every((f) => /^2026(11(19|22|23|25|26|30)|12(01|09|13))\d{6}_kudos_\w+\.sql$/.test(f))).toBe(true);
   });
 
   it("is safe to run twice: columns and checks are added only if missing", () => {
@@ -335,12 +335,13 @@ describe("roles and giving mode in Postgres (PGlite)", () => {
       }
     });
 
-    it("an owner is a super admin for permissions without a person row, but their giving follows their own row (no unlimited)", async () => {
+    it("an owner is a super admin for permissions, but their giving follows their own row (no unlimited)", async () => {
+      // Since Slack sign-in (20261213000100) an owner is signed in only as a teammate on the team:
+      // actAs() gives them that row (no role), the one they give from.
       await actAs(db, owner);
       expect(await isSuperAdmin()).toBe(true);
       await actAsSuperuser(db);
-      const avi = P(90);
-      await db.query("insert into public.people (id, email, display_name) values ($1, $2, 'Owner')", [avi, owner]);
+      const avi = (await db.query<{ id: string }>("select id from public.people where lower(email) = lower($1)", [owner])).rows[0]!.id;
       try {
         await give(avi, [ALICE], [50]);
         await give(avi, [ALICE], [50]);

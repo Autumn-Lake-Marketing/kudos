@@ -40,5 +40,6 @@ jobs:
         env:
           KUDOS_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
       - run: npm run build
-      # The real 404s on the build above: next start, then one <title> each (test/built-app-404.test.ts).
+      # The real 404s and the signed-out redirect to Sign in with Slack on the build above: next start
+      # (test/built-app-404.test.ts, test/built-app-signin.test.ts).
       - run: npm run test:built

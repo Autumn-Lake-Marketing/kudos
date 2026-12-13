@@ -17,7 +17,7 @@ const ctx = vi.hoisted(() => ({
   onRevalidate: () => {},
 }));
 
-vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user }));
+vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
 vi.mock("@/lib/data", () => ({
   getAdminDeps: async () => ({ store: ctx.store, slack: new FakeSlackClient() }),
   getUserStore: async () => ctx.store,
