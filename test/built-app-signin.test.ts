@@ -28,7 +28,7 @@ describe.skipIf(!BUILT_APP_ON)("Sign in with Slack on the built app", () => {
 
   afterAll(async () => app?.stop());
 
-  for (const path of ["/", "/rewards?tab=gift", "/admin", "/admin/people", "/admin/export", "/does-not-exist"]) {
+  for (const path of ["/", "/rewards?tab=gift", "/admin", "/admin/people", "/does-not-exist"]) {
     it(`signed out, ${path} goes to sign-in and back`, async () => {
       const res = await get(path);
       expect(res.status).toBe(307);
@@ -52,6 +52,14 @@ describe.skipIf(!BUILT_APP_ON)("Sign in with Slack on the built app", () => {
     expect(team.status).toBe(200);
     expect(await team.text()).toContain("You&#x27;re not on the Kudos team");
     expect(await (await get("/not-allowed?reason=admin")).text()).toContain("Admins only");
+  });
+
+  it("admin downloads answer a signed-out caller with 403 themselves (no sign-in page)", async () => {
+    for (const path of ["/admin/export", "/admin/export/ledger"]) {
+      const res = await get(path);
+      expect(res.status, path).toBe(403);
+      expect(res.headers.get("location"), path).toBeNull();
+    }
   });
 
   it("the machine-to-machine and visitor routes are never sent to sign-in", async () => {

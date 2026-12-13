@@ -153,17 +153,21 @@ lists, nothing from its "Out of scope".
 - Auth is Sign in with Slack only (`signInWithSlack()`, `slack_oidc`), in TS and SQL. One pure gate,
   `kudosGate()` (`src/lib/auth/slack-gate.ts`): a `slack_oidc` identity (read from the identity
   Supabase wrote, never `user_metadata`; `slackSignInsOf()`), Slack-verified email = the confirmed
-  account email, the workspace (`KUDOS_SLACK_TEAM_ID`, else `auth.test`, else refuse;
-  `signInWorkspaceTeamId()`), an active, non-guest, non-bot teammate by Slack id or email (read
-  through the user's own RLS client, `rosterCandidates()`), owners included. `getSessionState()`
+  account email, the workspace (`KUDOS_SLACK_TEAM_ID`, else `auth.test`, else refuse; a Slack
+  failure throws, never signs out; `signInWorkspaceTeamId()`), an active, non-guest, non-bot
+  teammate saved with that workspace (`people.slack_team_id`), by Slack id or email (read through
+  the user's own RLS client, `rosterCandidates()`), owners included; the session's email is that
+  row's. `getSessionState()`
   (signed out / refused / ok, once per request) and `getSessionUser()` (ok only, or the open-access
   stand-in when signed out) in `session.ts`; the callback runs `gateSession()` and signs a refused
-  account out; pages send a refused session to `/auth/refused` (signs out only a refused one) →
-  `/not-allowed`; members on admin pages → `/not-allowed?reason=admin`; admin routes 403. SQL:
-  `auth_email()` (`20261213000100_kudos_slack_signin.sql`) answers only for a Slack sign-in.
-  `src/proxy.ts` sends signed-out GET page visits to `/login?next=` except `isPublicPath()`
-  (`/login`, `/auth/*`, `/not-allowed`, `/q/*`, `/api/qr/*`, `/api/slack|cron|cards/*`, static);
-  the server guards stay the source of truth. `safeNextPath()` refuses control characters,
+  account out (`signOut({ scope: "local" })`); pages send a refused session to `/auth/refused`
+  (signs out only a refused one) → `/not-allowed`; members on admin pages →
+  `/not-allowed?reason=admin`; admin routes 403. SQL: `auth_email()`
+  (`20261213000100_kudos_slack_signin.sql`) is the same rule (it returns the counted row's email),
+  because a session can call PostgREST directly. `src/proxy.ts` sends signed-out GET page visits to
+  `/login?next=` except `isPublicPath()` (`/login`, `/auth/*`, `/not-allowed`, `/q/*`, `/api/qr/*`,
+  `/api/slack|cron|cards/*`, static) and `isRouteHandlerPath()` (`/api/*`, the admin downloads,
+  which answer 403); the server guards stay the source of truth. `safeNextPath()` refuses control characters,
   whitespace and backslashes. On Vercel sign-in always uses `NEXT_PUBLIC_SITE_URL`.
 - Fulfillment: a request keeps the gift card product it was asked for
   (`redemptions.tremendous_product_id`); a completed vendor order stays with its vendor and its

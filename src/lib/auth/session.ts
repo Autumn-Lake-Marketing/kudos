@@ -4,6 +4,7 @@ import { cache } from "react";
 import { isDemoMode, demoUserEmail } from "@/lib/demo";
 import { isOpenAccess, openAccessUser } from "@/lib/open-access";
 import { createUserSupabase } from "@/lib/supabase/server";
+import { normalizeEmail } from "./allowlist";
 import type { SessionUser } from "./authorize";
 import { rosterCandidates } from "./roster";
 import { kudosGate, slackSignInsOf, type GateRefusal } from "./slack-gate";
@@ -18,7 +19,9 @@ export type SessionState = { kind: "signed_out" } | { kind: "refused"; reason: G
 /**
  * The gate for a real Supabase user (verified with Supabase Auth, not just the cookie): their
  * Slack identity, Kudos' workspace and the directory (read with their own session). Also used by
- * the sign-in callback right after the code exchange.
+ * the sign-in callback right after the code exchange. The signed-in user's email is their
+ * directory row's (what auth_email() answers), so a teammate matched by Slack user id is found
+ * everywhere by it. Throws when the directory or Slack can't be read (nobody is signed out).
  */
 export async function gateSession(supabase: SupabaseClient, user: User): Promise<SessionState> {
   const signIns = slackSignInsOf(user);
@@ -29,7 +32,13 @@ export async function gateSession(supabase: SupabaseClient, user: User): Promise
   if (!decision.ok) return { kind: "refused", reason: decision.reason };
   return {
     kind: "ok",
-    user: { id: user.id, email, emailVerified: true, signInMethod: "slack", slackUserId: decision.signIn.slackUserId },
+    user: {
+      id: user.id,
+      email: decision.person.email ? normalizeEmail(decision.person.email) : email,
+      emailVerified: true,
+      signInMethod: "slack",
+      slackUserId: decision.signIn.slackUserId,
+    },
   };
 }
 

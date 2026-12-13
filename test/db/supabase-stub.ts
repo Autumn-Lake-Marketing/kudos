@@ -100,6 +100,12 @@ export interface SignInOptions {
   emailVerified?: boolean;
   /** The email on the Slack identity (default the account email). */
   identityEmail?: string;
+  /**
+   * Slack sign-ins only (default true): as after a Slack sync, the teammate's row knows its
+   * workspace (a missing slack_team_id becomes TEST_TEAM_ID), and an owner on the allowlist has a
+   * row on the team (the allowlist alone signs nobody in). False leaves the directory as it is.
+   */
+  synced?: boolean;
 }
 
 /**
@@ -116,6 +122,23 @@ export function signInStatements(id: string, email: string, options: SignInOptio
     const data = { sub: `${provider}-${id}`, email, email_verified: true };
     return [user, { text: "insert into auth.identities (provider_id, user_id, identity_data, provider) values ($1, $2, $3, $4)", values: [`${provider}-${id}`, id, JSON.stringify(data), provider] }];
   }
+  const synced =
+    options.synced === false
+      ? []
+      : [
+          {
+            text: `update public.people set slack_team_id = '${TEST_TEAM_ID}'
+              where email is not null and lower(email) = lower($1::text) and slack_team_id is null`,
+            values: [email],
+          },
+          {
+            text: `insert into public.people (email, display_name, is_active, is_bot, slack_team_id)
+              select lower($1::text), 'Owner', true, false, '${TEST_TEAM_ID}'
+              where lower($1::text) in (select a.email from public.admin_allowlist a)
+                and not exists (select 1 from public.people p where p.email is not null and lower(p.email) = lower($1::text))`,
+            values: [email],
+          },
+        ];
   // The team defaults to the one the directory saved for that email (else TEST_TEAM_ID).
   const identity = {
     text: `insert into auth.identities (provider_id, user_id, identity_data, provider)
@@ -130,5 +153,5 @@ export function signInStatements(id: string, email: string, options: SignInOptio
       ) ids`,
     values: [id, email, options.identityEmail ?? email, options.emailVerified ?? true, options.slackUserId ?? null, options.teamId ?? null, options.teamId !== undefined],
   };
-  return [user, identity];
+  return [user, ...synced, identity];
 }

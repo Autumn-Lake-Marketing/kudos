@@ -244,10 +244,13 @@ describe("awards and challenges in Postgres (PGlite)", () => {
       await expect(give(id, CARA, BOB)).rejects.toThrow(/You can't give the Culture Champion award/);
       // A delegated giver who left (inactive), a guest or a bot can't give.
       for (const who of [GONE, GUEST, BOT]) await expect(give(id, who, BOB)).rejects.toThrow(/Only teammates can give awards/);
-      // An owner with a person row (allowlisted email) can always give.
-      await su("insert into public.people (id, email, display_name) values ($1, $2, 'Owner')", [P(50), OWNER]);
-      expect((await give(id, P(50), BOB)).given).toBe(true);
-      await su("delete from public.people where id = $1", [P(50)]).catch(() => undefined);
+      // An owner with a person row (allowlisted email) can always give. Signing in as an owner
+      // (Slack, since 20261213000100) already gave them one; otherwise add it.
+      const ownerRow = async () => (await su<{ id: string }>("select id from public.people where lower(email) = lower($1)", [OWNER]))[0]?.id;
+      const added = !(await ownerRow());
+      if (added) await su("insert into public.people (id, email, display_name) values ($1, $2, 'Owner')", [P(50), OWNER]);
+      expect((await give(id, (await ownerRow())!, BOB)).given).toBe(true);
+      if (added) await su("delete from public.people where id = $1", [P(50)]).catch(() => undefined);
     });
 
     it("refuse giving to yourself, to guests, bots and people who left, and an empty message", async () => {

@@ -26,6 +26,8 @@ const ctx = vi.hoisted(() => ({
   /** Which Supabase client each SupabaseStore was made with ("user" / "service"). */
   storeClients: [] as string[],
   signOuts: 0,
+  /** The scope each sign-out asked for ("global" when none was given). */
+  signOutScopes: [] as string[],
   exchanged: [] as string[],
   exchangeFails: false,
 }));
@@ -39,8 +41,9 @@ vi.mock("@/lib/supabase/server", () => ({
         ctx.exchanged.push(code);
         return ctx.exchangeFails || !ctx.user ? { data: { user: null, session: null }, error: new Error("invalid grant") } : { data: { user: ctx.user, session: {} }, error: null };
       },
-      signOut: async () => {
+      signOut: async (options?: { scope?: string }) => {
         ctx.signOuts++;
+        ctx.signOutScopes.push(options?.scope ?? "global");
         ctx.user = null;
         return { error: null };
       },
@@ -130,6 +133,7 @@ beforeEach(async () => {
   ctx.user = null;
   ctx.storeClients = [];
   ctx.signOuts = 0;
+  ctx.signOutScopes = [];
   ctx.exchanged = [];
   ctx.exchangeFails = false;
   ctx.store = MemoryStore.fromFakeData(buildFakeData(), new Date(), { kudosChannelId: "C0KUDOS" });
@@ -163,6 +167,19 @@ describe("the session: only a Slack sign-in from our workspace, by a teammate on
     ctx.user = slackUser(MEMBER, "U0MEMBER");
     expect(await getSessionUser()).toEqual({ id: "acct-U0MEMBER", email: MEMBER, emailVerified: true, signInMethod: "slack", slackUserId: "U0MEMBER" });
     expect(ctx.storeClients).toEqual(["user"]);
+  });
+
+  it("matched by Slack user id, they're the directory's teammate: its email, even if Slack's is newer", async () => {
+    const row = ctx.store.people.find((p) => p.id === "p-member")!;
+    row.email = "member.old@example.com";
+    ctx.user = slackUser("member.new@example.com", "U0MEMBER");
+    expect(await getSessionUser()).toEqual({ id: "acct-U0MEMBER", email: "member.old@example.com", emailVerified: true, signInMethod: "slack", slackUserId: "U0MEMBER" });
+  });
+
+  it("a directory row the Slack sync hasn't given a workspace doesn't count yet", async () => {
+    ctx.store.people.find((p) => p.id === "p-member")!.slackTeamId = null;
+    ctx.user = slackUser(MEMBER, "U0MEMBER");
+    expect(await getSessionState()).toEqual({ kind: "refused", reason: "not_on_team" });
   });
 
   it("signed out is signed out", async () => {
@@ -248,20 +265,27 @@ describe("Kudos' workspace: KUDOS_SLACK_TEAM_ID, else the bot's own (auth.test),
     expect(await getSessionState()).toEqual({ kind: "refused", reason: "unknown_workspace" });
   });
 
-  it("Slack fails or says nothing: refused, and asked again next time (a failure isn't kept)", async () => {
+  it("Slack fails or says nothing: the request fails, nobody is signed out, and Slack is asked again next time", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.stubEnv("KUDOS_SLACK_TEAM_ID", "");
     vi.stubEnv("SLACK_BOT_TOKEN", "xoxb-test-retry");
     ctx.user = slackUser(MEMBER, "U0MEMBER");
-    let fetchMock = authTest(async () => new Response(JSON.stringify({ ok: false, error: "invalid_auth" }), { status: 200 }));
-    expect(await getSessionState()).toEqual({ kind: "refused", reason: "unknown_workspace" });
-    fetchMock = authTest(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
-    expect(await getSessionState()).toEqual({ kind: "refused", reason: "unknown_workspace" });
-    fetchMock = authTest(async () => {
+    authTest(async () => new Response(JSON.stringify({ ok: false, error: "invalid_auth" }), { status: 200 }));
+    await expect(getSessionState()).rejects.toThrow(/auth\.test/);
+    authTest(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    await expect(getSessionState()).rejects.toThrow(/no_team_id/);
+    authTest(async () => {
       throw new Error("network down");
     });
-    expect(await getSessionState()).toEqual({ kind: "refused", reason: "unknown_workspace" });
-    fetchMock = authTest(ok(TEAM));
+    await expect(getSessionState()).rejects.toThrow("network down");
+    // A page's trip to /auth/refused fails the same way: the teammate stays signed in.
+    await expect(refused(request("/auth/refused"))).rejects.toThrow("network down");
+    expect(ctx.signOuts).toBe(0);
+    // A fresh sign-in can't be checked: no session is kept, try again.
+    expect(location(await callback(request("/auth/callback?code=abc")))).toBe("https://kudos.example.com/login?error=check");
+    expect(ctx.signOutScopes).toEqual(["local"]);
+    ctx.user = slackUser(MEMBER, "U0MEMBER");
+    const fetchMock = authTest(ok(TEAM));
     expect((await getSessionState()).kind).toBe("ok");
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
@@ -274,6 +298,12 @@ describe("the sign-in callback runs the gate right away", () => {
     expect(location(res)).toBe("https://kudos.example.com/rewards?tab=gift");
     expect(ctx.exchanged).toEqual(["abc"]);
     expect(ctx.signOuts).toBe(0);
+  });
+
+  it("a refused account is signed out of this browser only (its other sessions are refused anyway)", async () => {
+    ctx.user = slackUser(MEMBER, "U0MEMBER", { team: "T0OTHER" });
+    await callback(request("/auth/callback?code=abc"));
+    expect(ctx.signOutScopes).toEqual(["local"]);
   });
 
   it.each([
@@ -316,6 +346,20 @@ describe("/auth/refused signs out only a session the gate refuses", () => {
     const res = await refused(request("/auth/refused"));
     expect(res.status).toBe(303);
     expect(location(res)).toBe("https://kudos.example.com/not-allowed");
+    expect(ctx.signOuts).toBe(1);
+  });
+
+  it("signs out this browser's session only", async () => {
+    ctx.user = googleUser(MEMBER);
+    await refused(request("/auth/refused"));
+    expect(ctx.signOutScopes).toEqual(["local"]);
+  });
+
+  it("with staging open access on, a refused session is signed out and goes home (as the stand-in)", async () => {
+    vi.stubEnv("KUDOS_OPEN_ACCESS", "1");
+    vi.stubEnv("KUDOS_ENVIRONMENT", "staging");
+    ctx.user = googleUser(OWNER);
+    expect(location(await refused(request("/auth/refused")))).toBe("https://kudos.example.com/");
     expect(ctx.signOuts).toBe(1);
   });
 

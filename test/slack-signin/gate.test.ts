@@ -140,10 +140,11 @@ describe("kudosGate", () => {
     expect(kudosGate(input({ people: [person({ id: "p-slack", email: null, isActive: false }), person({ id: "p-email", slackUserId: "U0OLD" })] }))).toMatchObject({ ok: true, person: { id: "p-email" } });
   });
 
-  it("a teammate saved with no workspace counts (rows from before the Slack sync saved it)", () => {
-    expect(isCountedTeammate(person({ slackTeamId: null }), TEAM)).toBe(true);
-    expect(isCountedTeammate(person({ slackTeamId: undefined }), TEAM)).toBe(true);
-    expect(kudosGate(input({ people: [person({ slackTeamId: null })] })).ok).toBe(true);
+  it("a row the Slack sync hasn't given a workspace doesn't count yet (as auth_email() in Postgres)", () => {
+    expect(isCountedTeammate(person(), TEAM)).toBe(true);
+    expect(isCountedTeammate(person({ slackTeamId: null }), TEAM)).toBe(false);
+    expect(isCountedTeammate(person({ slackTeamId: undefined }), TEAM)).toBe(false);
+    expect(kudosGate(input({ people: [person({ slackTeamId: null })] }))).toEqual({ ok: false, reason: "not_on_team" });
   });
 
   it("checks run in order: provider, email, workspace, team", () => {

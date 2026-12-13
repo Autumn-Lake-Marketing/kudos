@@ -31,3 +31,16 @@ export function isPublicPath(pathname: string): boolean {
   if (PUBLIC_FILES.has(pathname)) return true;
   return PUBLIC_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
 }
+
+/**
+ * Route handlers outside /api that answer a signed-out caller themselves (403, or 404 for the QR
+ * images) instead of being sent to sign-in: the admin downloads. Like everything under /api, the
+ * proxy passes them on. test/slack-signin/proxy.test.ts checks every route.ts in src/app is public
+ * or listed here.
+ */
+const ROUTE_HANDLERS = [/^\/admin\/export(\/[^/]+)?$/, /^\/admin\/surveys\/[^/]+\/export$/, /^\/admin\/recognition\/qr-codes\/[^/]+\/qr\.(png|svg)$/];
+
+/** Whether `pathname` is a route handler that checks its caller itself (never redirected to /login). */
+export function isRouteHandlerPath(pathname: string): boolean {
+  return pathname === "/api" || pathname.startsWith("/api/") || ROUTE_HANDLERS.some((pattern) => pattern.test(pathname));
+}

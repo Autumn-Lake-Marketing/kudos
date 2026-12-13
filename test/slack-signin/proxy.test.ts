@@ -1,6 +1,8 @@
+import { readdirSync, statSync } from "node:fs";
+import path from "node:path";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { isPublicPath } from "@/lib/auth/public-paths";
+import { isPublicPath, isRouteHandlerPath } from "@/lib/auth/public-paths";
 import { ROOT_TITLE } from "@/lib/meta/titles";
 
 /**
@@ -43,7 +45,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("signed-out page visits go to sign-in, back to where they were going", () => {
-  it.each(["/", "/rewards?tab=gift", "/leaderboard", "/me/celebrations", "/admin", "/admin/people", "/admin/export?range=6m", "/admin/recognition/qr-codes", "/does-not-exist"])(
+  it.each(["/", "/rewards?tab=gift", "/leaderboard", "/me/celebrations", "/admin", "/admin/people", "/admin/recognition/qr-codes", "/admin/surveys/abc/results", "/admin/exports", "/does-not-exist"])(
     "%s",
     async (path) => {
       const res = await visit(path);
@@ -57,6 +59,29 @@ describe("signed-out page visits go to sign-in, back to where they were going", 
     const res = await visit("/rewards", "HEAD");
     expect(res.headers.get("location")).toBe(loginFor("/rewards"));
     expect(res.headers.get("set-cookie")).toContain("sb-project-auth-token=");
+  });
+
+  it("route handlers answer for themselves (admin downloads say 403 to a signed-out caller), never a sign-in page", async () => {
+    for (const p of ["/admin/export", "/admin/export?range=6m", "/admin/export/ledger", "/admin/export/report", "/admin/surveys/abc/export", "/admin/recognition/qr-codes/abc/qr.png", "/admin/recognition/qr-codes/abc/qr.svg"]) {
+      expect(passes(await visit(p)), p).toBe(true);
+    }
+  });
+
+  it("every route.ts in src/app is public or answers for itself; no page is taken for one", () => {
+    const app = path.resolve(import.meta.dirname, "..", "..", "src", "app");
+    const walk = (dir: string): string[] =>
+      readdirSync(dir).flatMap((name) => {
+        const full = path.join(dir, name);
+        return statSync(full).isDirectory() ? walk(full) : [full];
+      });
+    const toPath = (file: string) =>
+      `/${path.relative(app, path.dirname(file)).split(path.sep).filter((s) => !/^\(.*\)$/.test(s)).map((s) => s.replace(/^\[.*\]$/, "abc")).join("/")}`;
+    const routes = walk(app).filter((f) => /\/route\.tsx?$/.test(f)).map(toPath);
+    expect(routes.length).toBeGreaterThanOrEqual(20);
+    for (const route of routes) expect(isPublicPath(route) || isRouteHandlerPath(route), route).toBe(true);
+    for (const page of walk(app).filter((f) => /\/page\.tsx$/.test(f)).map(toPath)) {
+      if (!isPublicPath(page)) expect(isRouteHandlerPath(page), page).toBe(false);
+    }
   });
 
   it("a signed-in visitor goes on to the page (whose own guard runs the Kudos gate and the roles)", async () => {

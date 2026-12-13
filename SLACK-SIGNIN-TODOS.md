@@ -150,8 +150,10 @@ rounds, auth / security change). Ticked after every step.
    never the service role in the sign-in path. The database's own `auth_email()` gate must pass too,
    so the website gate is never looser than RLS; without the migration everyone is refused (fails
    closed).
-3. **Counted** = active, not a guest, not a bot, and not from another workspace (a saved
-   `slack_team_id` that isn't the workspace). Owners (the allowlist) must be on the roster too.
+3. **Counted** = active, not a guest, not a bot, and saved by the Slack sync with exactly our
+   workspace (`slack_team_id`; a row without one doesn't count until the next sync). Owners (the
+   allowlist) must be on the roster too. The session's email is the counted row's (so a teammate
+   matched by Slack id is found everywhere by it, as in SQL). (Review round 1.)
 4. **Refused sessions are signed out by a route handler** (`GET /auth/refused`): Server Components
    can't clear cookies. It signs out only a session the gate refuses (a signed-in teammate who lands
    there is sent home), so a link to it can't sign anyone out.
@@ -164,12 +166,21 @@ rounds, auth / security change). Ticked after every step.
 7. **Proxy redirect only for GET / HEAD page visits** without a Supabase user; server actions and
    other POSTs reach their own checks (they refuse). No Supabase settings, demo mode or open access:
    the proxy doesn't redirect (as today).
-8. **SQL team check uses the directory**: Postgres can't read `KUDOS_SLACK_TEAM_ID`, so
-   `auth_email()` refuses a Slack sign-in whose team isn't the one saved on the teammate with that
-   email (`people.slack_team_id`, set by the Slack sync). The website gate checks the configured
-   workspace exactly.
+8. **SQL enforces the same gate** (review round 1: a session can call PostgREST directly, and a
+   code exchanged outside our callback never meets the website gate): `auth_email()` returns the
+   email of the counted row (active, not a guest or bot, `slack_team_id` = the sign-in's team, both
+   set) matched by Slack user id, else email, or null. Postgres can't read `KUDOS_SLACK_TEAM_ID`,
+   so the team is checked against the directory (outsiders are saved inactive guests by the sync);
+   the website checks the configured workspace on top.
 9. **No `team` hint on the Slack authorize URL** (simplest): someone in several workspaces who picks
    the wrong one gets the friendly page and can try again.
-10. **Deploy order**: the migration and the code go out together. Old code + new SQL: Google
+10. **A Slack failure never signs anyone out** (review round 1): with no `KUDOS_SLACK_TEAM_ID`, an
+    `auth.test` error throws (the page fails, the callback keeps no session and asks to try again);
+    only "no setting and no bot token" refuses. Refused sessions are signed out of this browser only
+    (`scope: "local"`); on staging with open access a refused visitor goes home as the stand-in.
+11. **Route handlers answer for themselves**: the proxy never redirects `/api/*` or the admin
+    downloads (`isRouteHandlerPath()`), so a signed-out download gets 403, not a sign-in page; a
+    test walks every `route.ts`.
+12. **Deploy order**: the migration and the code go out together. Old code + new SQL: Google
     sessions see no data. New code + old SQL: everyone is refused (fails closed). Staging with open
     access is unaffected either way (the stand-in reads through the service role).

@@ -304,9 +304,12 @@ on every page and action:
    account's email.
 3. **Our workspace.** The Slack workspace they signed in to is `KUDOS_SLACK_TEAM_ID`, or, when
    that's empty, the bot's own workspace (Slack's `auth.test` with `SLACK_BOT_TOKEN`). If neither
-   is known, nobody gets in ("Sign-in isn't set up yet").
-4. **On the team.** An active teammate in the directory (matched by Slack user id, else email):
-   not a guest, not a bot, not someone who left. Owners too.
+   is set up, nobody gets in ("Sign-in isn't set up yet"); if Slack doesn't answer, the page fails
+   and nobody is signed out.
+4. **On the team.** An active teammate in the directory, saved by the Slack sync with that
+   workspace (matched by Slack user id, else email): not a guest, not a bot, not someone who left.
+   Owners too. A row the sync hasn't given a workspace yet (one from before it saved them) gets in
+   after the next **Admin → People → Sync Slack users now**.
 
 Anyone who fails is signed out and sees **"You're not on the Kudos team"**. Teammates who aren't
 admins use everything but Admin: admin pages say "Admins only" and admin downloads answer 403.
@@ -315,8 +318,9 @@ pages for visitors (`/q/…`), Slack's and the scheduled jobs' endpoints and the
 work without one.
 
 The database checks the same for row level security (`auth_email()`: a Slack sign-in whose
-Slack-verified email is the account's, not from another workspace than the teammate's), so reads
-through someone's own session follow the same rule.
+Slack-verified email is the account's, by an active, non-guest, non-bot teammate saved with that
+workspace), so reads through someone's own session, even straight from the database API, follow
+the same rule.
 
 Setting it up ([staging steps 3 and 5](#3-sign-in-addresses-supabase)):
 
@@ -1710,7 +1714,7 @@ optional environment variable is worth setting, `KUDOS_SLACK_TEAM_ID`. The Slack
 redirect URL and three user scopes. `vercel.json` turns off automatic Vercel builds for
 `feat/kudos-slack-signin`. Plan and decisions: `SLACK-SIGNIN-TODOS.md`.
 
-Staging runs with open access, which doesn't sign anyone in, so steps 1 to 4 change nothing anyone
+Staging runs with open access, which doesn't sign anyone in, so steps 1 to 5 change nothing anyone
 sees:
 
 1. **Slack app:** at <https://api.slack.com/apps> → Kudos → **OAuth & Permissions**, add the
@@ -1724,15 +1728,18 @@ sees:
    already does if Google sign-in was set up).
 3. **Vercel:** add `KUDOS_SLACK_TEAM_ID`, the test workspace's id (starts with `T`). Without it Kudos
    asks Slack with the bot token.
-4. **Code and database together:** merge this branch into the Phase 1 branch so staging redeploys,
+4. **Sync once:** with open access still on, click **Admin → People → Sync Slack users now**, so
+   every teammate's row has its workspace (rows saved before Slack sync recorded it can't sign in
+   until then). Your own row must be there and active too: owners sign in as teammates.
+5. **Code and database together:** merge this branch into the Phase 1 branch so staging redeploys,
    then run `20261213000100_kudos_slack_signin.sql` in the staging Supabase **SQL Editor** (after the
    security pass file). With open access on, either order works (the stand-in reads through
    the service role). With sign-in on, each alone leaves signed-in people with nothing (old code +
    new file: Google sign-ins see no data; new code without it: everyone is refused), so do them back
    to back. Safe to run twice.
-5. **The switch:** to require Sign in with Slack, delete `KUDOS_OPEN_ACCESS` in Vercel and redeploy.
+6. **The switch:** to require Sign in with Slack, delete `KUDOS_OPEN_ACCESS` in Vercel and redeploy.
    That's the only step; adding it back turns open access on again.
-6. **Smoke test** (open access off):
+7. **Smoke test** (open access off):
    - Signed out, the site shows **Sign in with Slack** (tab: "Kudos – Sign in"); opening `/admin`
      signed out comes back to `/admin` after signing in.
    - Sign in with your own Slack account (not in the directory yet? open the Kudos app's Home tab in

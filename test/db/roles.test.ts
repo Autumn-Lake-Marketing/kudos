@@ -335,12 +335,13 @@ describe("roles and giving mode in Postgres (PGlite)", () => {
       }
     });
 
-    it("an owner is a super admin for permissions without a person row, but their giving follows their own row (no unlimited)", async () => {
+    it("an owner is a super admin for permissions, but their giving follows their own row (no unlimited)", async () => {
+      // Since Slack sign-in (20261213000100) an owner is signed in only as a teammate on the team:
+      // actAs() gives them that row (no role), the one they give from.
       await actAs(db, owner);
       expect(await isSuperAdmin()).toBe(true);
       await actAsSuperuser(db);
-      const avi = P(90);
-      await db.query("insert into public.people (id, email, display_name) values ($1, $2, 'Owner')", [avi, owner]);
+      const avi = (await db.query<{ id: string }>("select id from public.people where lower(email) = lower($1)", [owner])).rows[0]!.id;
       try {
         await give(avi, [ALICE], [50]);
         await give(avi, [ALICE], [50]);

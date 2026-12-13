@@ -60,11 +60,11 @@ export type GateRefusal =
   | "not_slack"
   /** Slack (or Supabase) hasn't verified the email, or the account's email isn't the Slack one. */
   | "unverified_email"
-  /** Kudos doesn't know its own workspace (no KUDOS_SLACK_TEAM_ID and auth.test didn't answer). */
+  /** Kudos doesn't know its own workspace (no KUDOS_SLACK_TEAM_ID and no bot token to ask Slack). */
   | "unknown_workspace"
   /** Signed in to another Slack workspace. */
   | "wrong_workspace"
-  /** Not an active, non-guest, non-bot teammate in the directory. */
+  /** Not an active, non-guest, non-bot teammate the Slack sync saved with our workspace. */
   | "not_on_team";
 
 export type GateDecision = { ok: true; signIn: SlackSignIn; person: Person } | { ok: false; reason: GateRefusal };
@@ -74,22 +74,26 @@ export interface GateInput {
   account: { email: string | null; emailConfirmed: boolean };
   /** slackSignInsOf(the account). */
   signIns: SlackSignIn[];
-  /** Kudos' workspace: KUDOS_SLACK_TEAM_ID, else the bot's own (auth.test); null when neither is known. */
+  /** Kudos' workspace: KUDOS_SLACK_TEAM_ID, else the bot's own (auth.test); null when neither is set up. */
   workspaceTeamId: string | null;
   /** Directory rows found for the sign-in (by Slack user id or email). Each is checked here again. */
   people: Person[];
 }
 
-/** A teammate who counts: active, not a guest, not a bot, and not saved as from another workspace. */
+/**
+ * A teammate who counts: active, not a guest, not a bot, and saved by the Slack sync with our
+ * workspace (a row the sync hasn't given one yet doesn't count; auth_email() has the same rule).
+ */
 export function isCountedTeammate(person: Person, workspaceTeamId: string): boolean {
-  return person.isActive && !person.isGuest && !person.isBot && (!person.slackTeamId || person.slackTeamId === workspaceTeamId);
+  return person.isActive && !person.isGuest && !person.isBot && person.slackTeamId === workspaceTeamId;
 }
 
 /**
  * Who may use the Kudos website: a Slack sign-in (1) whose email Slack verified and Supabase
  * confirmed, and is the account's email, (2) to Kudos' own workspace (refused when that isn't
- * known), (3) by an active, non-guest, non-bot teammate in the directory, matched by their Slack
- * user id, else their email. Everything else is refused, owners on the allowlist included.
+ * set up), (3) by an active, non-guest, non-bot teammate the Slack sync saved with that workspace,
+ * matched by their Slack user id, else their email. Everything else is refused, owners on the
+ * allowlist included.
  */
 export function kudosGate(input: GateInput): GateDecision {
   const refuse = (reason: GateRefusal): GateDecision => ({ ok: false, reason });

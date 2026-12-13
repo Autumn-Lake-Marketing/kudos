@@ -66,7 +66,7 @@ beforeEach(() => {
   ctx.store = MemoryStore.fromFakeData(buildFakeData(), new Date(), { kudosChannelId: "C0KUDOS" });
   // The owner signs in with Slack: on the team, in our workspace (set here, since there's no bot token).
   const teammate = ctx.store.people.find((p) => p.isActive && !p.isBot && !p.isGuest)!;
-  ctx.store.people.push({ ...teammate, id: "owner-person", email: ADMIN_EMAILS[0]!, slackUserId: "U0OWNER", displayName: "Owner", realName: "Owner" });
+  ctx.store.people.push({ ...teammate, id: "owner-person", email: ADMIN_EMAILS[0]!, slackUserId: "U0OWNER", displayName: "Owner", realName: "Owner", slackTeamId: "T0KUDOS" });
   vi.stubEnv("KUDOS_SLACK_TEAM_ID", "T0KUDOS");
   vi.stubEnv("SLACK_BOT_TOKEN", "");
   vi.stubEnv("KUDOS_DEMO_MODE", "");
