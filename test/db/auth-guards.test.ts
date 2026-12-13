@@ -149,6 +149,30 @@ describe("auth guards in Postgres (PGlite)", () => {
       expect(await one(who)).toEqual({ e: null, a: false, m: false });
     });
 
+    it("two Slack sign-ins on one account, each matching a counted row: the lowest people.id (as the website's gate)", async () => {
+      await actAsSuperuser(db);
+      await db.query(
+        `insert into public.people (id, slack_user_id, email, display_name, is_active, slack_team_id) values
+          ('20000000-0000-4000-8000-000000000002', 'U0AAA', 'a.row@example.com', 'A', true, 'T0KUDOS'),
+          ('20000000-0000-4000-8000-000000000001', 'U0BBB', 'b.row@example.com', 'B', true, 'T0KUDOS')`,
+      );
+      try {
+        const account = await actAs(db, "shared.address@example.com", { slackUserId: "U0AAA", synced: false, teamId: "T0KUDOS" });
+        await actAsSuperuser(db);
+        await db.query(
+          `insert into auth.identities (provider_id, user_id, identity_data, provider) values ('U0BBB', $1, $2, 'slack_oidc')`,
+          [account, JSON.stringify({ sub: "U0BBB", email: "shared.address@example.com", email_verified: true, custom_claims: { "https://slack.com/team_id": "T0KUDOS" } })],
+        );
+        await db.query("select set_config('request.jwt.claim.sub', $1, false)", [account]);
+        await db.exec("set role authenticated");
+        expect(await one(who)).toEqual({ e: "b.row@example.com", a: false, m: true });
+        expect(await one("select public.my_person_id() as id")).toEqual({ id: "20000000-0000-4000-8000-000000000001" });
+      } finally {
+        await actAsSuperuser(db);
+        await db.query("delete from public.people where id in ('20000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000002')");
+      }
+    });
+
     it("the team is read from the identity Supabase Auth wrote, never from the user's own metadata", async () => {
       await actAsSuperuser(db);
       await db.query("update public.people set slack_team_id = 'T0KUDOS' where email = $1", [member]);

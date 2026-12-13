@@ -113,6 +113,22 @@ describe("kudosGate", () => {
     }
   });
 
+  it("two sign-ins to our workspace each matching a counted row: the lowest people.id, as auth_email(), in either order", () => {
+    const a = signIn({ slackUserId: "U0AAA" });
+    const b = signIn({ slackUserId: "U0BBB" });
+    const people = [
+      person({ id: "20000000-0000-4000-8000-000000000002", slackUserId: "U0AAA", email: "a.row@example.com" }),
+      person({ id: "20000000-0000-4000-8000-000000000001", slackUserId: "U0BBB", email: "b.row@example.com" }),
+    ];
+    for (const signIns of [[a, b], [b, a]]) {
+      expect(kudosGate(input({ signIns, people })), signIns[0]!.slackUserId).toMatchObject({
+        ok: true,
+        signIn: { slackUserId: "U0BBB" },
+        person: { id: "20000000-0000-4000-8000-000000000001" },
+      });
+    }
+  });
+
   it("with two linked Slack sign-ins, the one from our workspace counts", () => {
     const decision = kudosGate(input({ signIns: [signIn({ teamId: "T0OTHER", slackUserId: "U0ELSE" }), signIn()] }));
     expect(decision).toMatchObject({ ok: true, signIn: { teamId: TEAM, slackUserId: "U0MAYA" } });

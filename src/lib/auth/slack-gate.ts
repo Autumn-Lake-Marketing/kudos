@@ -109,17 +109,15 @@ export function kudosGate(input: GateInput): GateDecision {
   const ours = verified.filter((s) => s.teamId === team);
   if (ours.length === 0) return refuse("wrong_workspace");
 
-  const counted = input.people.filter((p) => isCountedTeammate(p, team));
-  // By Slack user id, trying every sign-in to our workspace (an old Slack account linked to the
-  // same email may come first); by email only a row no Slack user is linked to yet (never someone
-  // else's). auth_email() looks at all of them the same way.
-  for (const signIn of ours) {
-    const person = counted.find((p) => p.slackUserId !== null && p.slackUserId === signIn.slackUserId);
-    if (person) return { ok: true, signIn, person };
-  }
-  const person = counted.find((p) => p.slackUserId === null && p.email !== null && normalizeEmail(p.email) === email);
-  if (!person) return refuse("not_on_team");
-  return { ok: true, signIn: ours[0]!, person };
+  // The same choice as auth_email(): a row by Slack user id (of any sign-in to our workspace: an old
+  // Slack account linked to the same email may come first), else by email a row no Slack user is
+  // linked to yet (never someone else's); among several, the lowest people.id.
+  const counted = input.people.filter((p) => isCountedTeammate(p, team)).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const bySlackId = counted.find((p) => p.slackUserId !== null && ours.some((s) => s.slackUserId === p.slackUserId));
+  if (bySlackId) return { ok: true, signIn: ours.find((s) => s.slackUserId === bySlackId.slackUserId)!, person: bySlackId };
+  const byEmail = counted.find((p) => p.slackUserId === null && p.email !== null && normalizeEmail(p.email) === email);
+  if (!byEmail) return refuse("not_on_team");
+  return { ok: true, signIn: ours[0]!, person: byEmail };
 }
 
 /** Where a refused session is sent once it's signed out. */

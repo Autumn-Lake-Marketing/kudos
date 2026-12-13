@@ -88,7 +88,9 @@ rounds, auth / security change). Ticked after every step.
       email match only for a row no Slack user is linked to, a counted row needs an email,
       `email_verified` must be the JSON true, sign-in scopes out of the install manifest. Round 3
       (Opus 9, Codex 8, Grok 9): every sign-in to our workspace is tried for a Slack-id match before
-      the email fallback (Codex F5), stale scope wording (Opus F7 / Grok F5)
+      the email fallback (Codex F5), stale scope wording (Opus F7 / Grok F5). Round 4 (Opus 9, Codex 8,
+      Grok 9): among several Slack-id matches the gate picks the lowest people.id, as auth_email()
+      (Codex F6 / Grok F6; both orders tested, and the same setup in Postgres)
 
 ## What's there today (read in step 1)
 - `src/app/login/actions.ts` `signInWithGoogle()`: `signInWithOAuth({ provider: "google" })`,
