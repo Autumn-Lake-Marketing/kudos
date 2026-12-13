@@ -105,6 +105,14 @@ describe("kudosGate", () => {
     expect(kudosGate(input({ signIns: [signIn({ teamId: TEAM.toLowerCase() })] }))).toEqual({ ok: false, reason: "wrong_workspace" });
   });
 
+  it("with two Slack sign-ins to our workspace (an old account first), the one on the team counts, in either order", () => {
+    const old = signIn({ slackUserId: "U0OLDACCOUNT" });
+    const current = signIn();
+    for (const signIns of [[old, current], [current, old]]) {
+      expect(kudosGate(input({ signIns })), signIns[0]!.slackUserId).toMatchObject({ ok: true, signIn: { slackUserId: "U0MAYA" }, person: { id: "p-maya" } });
+    }
+  });
+
   it("with two linked Slack sign-ins, the one from our workspace counts", () => {
     const decision = kudosGate(input({ signIns: [signIn({ teamId: "T0OTHER", slackUserId: "U0ELSE" }), signIn()] }));
     expect(decision).toMatchObject({ ok: true, signIn: { teamId: TEAM, slackUserId: "U0MAYA" } });

@@ -55,7 +55,8 @@ rounds, auth / security change). Ticked after every step.
       row), 5.6 (Slack (OIDC) provider), 6 (add yourself via the Home tab, then Sign in with Slack);
       open access; "Sign in with Slack for staging (Avi)" runbook; production and local notes),
       `supabase/config.toml` (`[auth.external.slack_oidc]`), `supabase/README.md`, `slack/manifest.yml`
-      (`redirect_urls` + user scopes `openid`, `email`, `profile`), CLAUDE.md. Test:
+      (`redirect_urls` only; the sign-in scopes are requested by Supabase at sign-in, see Decision
+      12), CLAUDE.md. Test:
       `test/slack-signin/docs.test.ts`
 - [x] 6. Tests, local checks (lint, typecheck, test, build, test:built), `vercel.json`, push, ONE PR,
       CI green: PR #27 (https://github.com/Autumn-Lake-Marketing/kudos/pull/27) into
@@ -85,7 +86,9 @@ rounds, auth / security change). Ticked after every step.
       (owners, bots, workspace), Slack-id match through the row's email, a Slack failure never signs
       out, local sign-out, admin downloads 403, grants as before. Round 2 (Opus 8, Codex 8, Grok 9):
       email match only for a row no Slack user is linked to, a counted row needs an email,
-      `email_verified` must be the JSON true, sign-in scopes out of the install manifest
+      `email_verified` must be the JSON true, sign-in scopes out of the install manifest. Round 3
+      (Opus 9, Codex 8, Grok 9): every sign-in to our workspace is tried for a Slack-id match before
+      the email fallback (Codex F5), stale scope wording (Opus F7 / Grok F5)
 
 ## What's there today (read in step 1)
 - `src/app/login/actions.ts` `signInWithGoogle()`: `signInWithOAuth({ provider: "google" })`,
@@ -110,8 +113,10 @@ rounds, auth / security change). Ticked after every step.
 ## Supabase's Slack (OIDC) provider (checked against the docs and the Auth source)
 - Provider string `slack_oidc`. Dashboard: Authentication → Sign In / Providers → **Slack (OIDC)**:
   on, the Slack app's Client ID + Client Secret. Slack app: OAuth & Permissions → Redirect URLs
-  `https://<project-ref>.supabase.co/auth/v1/callback`; User Token Scopes `openid`, `email`,
-  `profile` (the provider asks for exactly these). Supabase: URL Configuration → Redirect URLs must
+  `https://<project-ref>.supabase.co/auth/v1/callback`. The provider asks Slack for exactly
+  `openid`, `email`, `profile` at sign-in (Supabase's doc says to add them as User Token Scopes, but
+  Slack wants them in a separate flow from the bot install: Decision 12). Supabase: URL
+  Configuration → Redirect URLs must
   list `<site>/auth/callback`, or `redirectTo` is ignored.
 - Supabase Auth reads Slack's `openid.connect.userInfo`:
   `https://slack.com/user_id`, `https://slack.com/team_id`, `email`, `email_verified`, `name`,

@@ -1716,7 +1716,8 @@ each function is kept or locked: `SECURITY-PASS-TODOS.md`.
 The website now signs in with Slack instead of Google (see [Sign in with Slack](#sign-in-with-slack)).
 One migration, `20261213000100_kudos_slack_signin.sql`; no new tables and no rows changed. One
 optional environment variable is worth setting, `KUDOS_SLACK_TEAM_ID`. The Slack app gets a
-redirect URL and three user scopes. `vercel.json` turns off automatic Vercel builds for
+redirect URL (Supabase asks for the sign-in scopes `openid`, `email` and `profile` when someone
+signs in; they aren't install scopes). `vercel.json` turns off automatic Vercel builds for
 `feat/kudos-slack-signin`. Plan and decisions: `SLACK-SIGNIN-TODOS.md`.
 
 Staging runs with open access, which doesn't sign anyone in, so steps 1 to 5 change nothing anyone
