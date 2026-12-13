@@ -1,0 +1,112 @@
+# Kudos: Sign in with Slack (no Google): progress
+
+Branch `feat/kudos-slack-signin` off `origin/feat/kudos-phase1` @ `9b40df1` (worktree
+`/workspace/kudos-app-feat-kudos-slack-signin-wt`). ONE PR into `feat/kudos-phase1`, never `main`;
+`vercel.json` `git.deploymentEnabled["feat/kudos-slack-signin"] = false`. No merge, deploy, live
+database or Slack writes; the migration is a repo file only. Ends with the review stack (up to 5
+rounds, auth / security change). Ticked after every step.
+
+## Steps
+- [x] 1. Read the auth code and the Slack (OIDC) provider docs; this plan
+- [ ] 2. Google → Slack: `signInWithOAuth({ provider: "slack_oidc" })`, "Sign in with Slack", only
+      Slack sessions count, Google gone from the UI and env docs
+- [ ] 3. Workspace + roster gate (one pure function), used by the session and the guards; refused
+      sessions signed out, "You're not on the Kudos team" (`/not-allowed`)
+- [ ] 4. Roles and the signed-out redirect (proxy + guards), public paths, "Kudos – Sign in"
+- [ ] 5. Staging open access unchanged; `.env.example` + README setup
+- [ ] 6. Tests, local checks (lint, typecheck, test, build, test:built), `vercel.json`, push, ONE PR,
+      CI green
+- [ ] 7. Review stack (up to 5 rounds), verdict and scores in the PR
+
+## What's there today (read in step 1)
+- `src/app/login/actions.ts` `signInWithGoogle()`: `signInWithOAuth({ provider: "google" })`,
+  `redirectTo` = `siteOrigin()` + `/auth/callback?next=…` (`NEXT_PUBLIC_SITE_URL`; on Vercel never
+  the request's Host). Demo / open access skip it.
+- `src/app/auth/callback/route.ts`: `exchangeCodeForSession(code)`, then `safeNextPath(next)`.
+- `src/lib/auth/session.ts` `getSessionUser()`: `auth.getUser()` (checked with Supabase Auth),
+  `signInMethod` "google" / "other" from `signedInWithGoogle()` (app_metadata provider(s) or a
+  Google identity); no session + open access = the stand-in.
+- `src/lib/auth/authorize.ts` `authorizeAdmin()`: verified email, `signInMethod !== "other"`
+  (`not_google`), owner (allowlist) or the role. `guards.ts`: `requireUserPage()` (signed out →
+  `/login?next=`, "other" → `/not-allowed`), `requireAdminPage()`, `assertAdmin()`,
+  `assertSuperAdmin()`; the role via `roleForEmail()` through the caller's own RLS store.
+- SQL: `auth_email()` (`20261116000700_auth_guards.sql`) = the confirmed email of a Google sign-in
+  (app_metadata provider / providers); `is_admin()`, `is_member()`, `is_super_admin_user()`,
+  `my_person_id()` and every policy key on it.
+- `src/proxy.ts`: refreshes the auth cookie only (skips `_next/*`, `favicon.ico`, `api/slack`,
+  `api/cron`, `api/cards`).
+- Staging open access (`src/lib/open-access.ts`): `KUDOS_OPEN_ACCESS=1` + `KUDOS_ENVIRONMENT=staging`,
+  refused for production / unset on Vercel / a `KUDOS_PRODUCTION_HOSTS` site URL.
+
+## Supabase's Slack (OIDC) provider (checked against the docs and the Auth source)
+- Provider string `slack_oidc`. Dashboard: Authentication → Sign In / Providers → **Slack (OIDC)**:
+  on, the Slack app's Client ID + Client Secret. Slack app: OAuth & Permissions → Redirect URLs
+  `https://<project-ref>.supabase.co/auth/v1/callback`; User Token Scopes `openid`, `email`,
+  `profile` (the provider asks for exactly these). Supabase: URL Configuration → Redirect URLs must
+  list `<site>/auth/callback`, or `redirectTo` is ignored.
+- Supabase Auth reads Slack's `openid.connect.userInfo`:
+  `https://slack.com/user_id`, `https://slack.com/team_id`, `email`, `email_verified`, `name`,
+  `picture`.
+- What we read (server-set, from `auth.getUser()`; never `user_metadata`, which the user can edit
+  with `updateUser`):
+  - **Slack user id**: the `slack_oidc` identity's `id` (= its `provider_id`, also
+    `identity_data.sub` / `identity_data.provider_id`).
+  - **Team id**: `identity_data.custom_claims["https://slack.com/team_id"]`.
+  - **Email verified**: `identity_data.email_verified` (Slack's own claim, always written) AND the
+    account's `email_confirmed_at`; the identity's `identity_data.email` must be the account email.
+  - Supabase refuses an unverified Slack email itself (`provider_email_needs_verification`) unless
+    the project auto-confirms, so the two checks agree.
+
+## Plan
+- Pure gate `src/lib/auth/slack-gate.ts`: `slackSignInOf(user)` (the Slack identity, or null) and
+  `kudosGate({ signIn, account, workspaceTeamId, candidates })` →
+  `{ ok, person }` or `{ ok: false, reason }` with reasons `not_slack`, `unverified_email`,
+  `unknown_workspace`, `wrong_workspace`, `not_on_team`.
+- Workspace: `KUDOS_SLACK_TEAM_ID`, else `auth.test` with `SLACK_BOT_TOKEN` (one cached client per
+  server instance; a success is kept, a failure isn't), else unknown = refuse.
+- `getSessionState()` (per request): signed out / refused (reason) / ok (user). `getSessionUser()`
+  returns only an ok user (or the open-access stand-in when signed out), so every existing caller
+  fails closed on a refused session.
+- Guards: signed out → `/login?next=`; refused → `/auth/refused` (signs out a refused session, then
+  `/not-allowed`); a member on an admin page → `/not-allowed?reason=admin`; admin actions and routes
+  throw `NotAdminError` (routes answer 403).
+- Callback: exchange, run the gate, refused → sign out → `/not-allowed`.
+- Proxy: a signed-out GET / HEAD page visit → `/login?next=<path>` except the public paths.
+- SQL: one migration, `auth_email()` answers only for a Slack sign-in (verified Slack email = the
+  account email; not from another workspace than the teammate's saved one).
+
+## Decisions
+1. **A Slack session** = the Supabase account has a `slack_oidc` identity and every check runs on
+   that identity's server-set data. An account with no Slack identity (Google, email, phone,
+   anonymous, SSO) is refused (`not_slack`) and signed out. Supabase links a new Slack sign-in to an
+   existing account with the same verified email (e.g. someone's old Google sign-in); that account
+   counts through its Slack identity only, and its email must equal the Slack email (an email changed
+   later doesn't count). Supabase tokens don't say which provider made a session, so "the account's
+   Slack identity" is the strictest check that keeps existing accounts working.
+2. **Roster lookup through the signed-in user's own RLS client** (by Slack user id, then email),
+   never the service role in the sign-in path. The database's own `auth_email()` gate must pass too,
+   so the website gate is never looser than RLS; without the migration everyone is refused (fails
+   closed).
+3. **Counted** = active, not a guest, not a bot, and not from another workspace (a saved
+   `slack_team_id` that isn't the workspace). Owners (the allowlist) must be on the roster too.
+4. **Refused sessions are signed out by a route handler** (`GET /auth/refused`): Server Components
+   can't clear cookies. It signs out only a session the gate refuses (a signed-in teammate who lands
+   there is sent home), so a link to it can't sign anyone out.
+5. **`/not-allowed`** says "You're not on the Kudos team" (with "Sign in with Slack" to try another
+   account); a member sent away from admin gets `/not-allowed?reason=admin` ("Admins only") and stays
+   signed in. Its tab title stays static ("Not allowed").
+6. **The goal's `/qr/*`** is `/q/<token>` and `/api/qr/<token>/people` in this app; both stay
+   public (their own checks: Turnstile, the signed form token, rate limits; internal codes still ask
+   for a teammate's sign-in).
+7. **Proxy redirect only for GET / HEAD page visits** without a Supabase user; server actions and
+   other POSTs reach their own checks (they refuse). No Supabase settings, demo mode or open access:
+   the proxy doesn't redirect (as today).
+8. **SQL team check uses the directory**: Postgres can't read `KUDOS_SLACK_TEAM_ID`, so
+   `auth_email()` refuses a Slack sign-in whose team isn't the one saved on the teammate with that
+   email (`people.slack_team_id`, set by the Slack sync). The website gate checks the configured
+   workspace exactly.
+9. **No `team` hint on the Slack authorize URL** (simplest): someone in several workspaces who picks
+   the wrong one gets the friendly page and can try again.
+10. **Deploy order**: the migration and the code go out together. Old code + new SQL: Google
+    sessions see no data. New code + old SQL: everyone is refused (fails closed). Staging with open
+    access is unaffected either way (the stand-in reads through the service role).
