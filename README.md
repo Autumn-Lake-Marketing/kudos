@@ -1836,7 +1836,9 @@ npm run build && npm run lint && npm run typecheck && npm test
   `postgres:16` service.
 - **The built app's 404s:** after `npm run build`, `npm run test:built` starts `next start` (with a
   clean environment, nothing outside is called) and checks that unknown URLs answer 404 with exactly
-  one tab title, "Kudos – Page not found". `npm test` skips it; CI runs it after its build.
+  one tab title, "Kudos – Page not found". It also starts it with Supabase settings that point
+  nowhere and checks that a signed-out visit goes to **Sign in with Slack** and back
+  (`test/built-app-signin.test.ts`). `npm test` skips both; CI runs them after its build.
 - **Seed:** `npm run seed:generate` regenerates `supabase/seed.sql` from
   `src/lib/seed/fake-data.ts` (a test fails if they drift).
 - **Tests** cover the recap and Kudos MVP, week and timezone edges, celebrations (including

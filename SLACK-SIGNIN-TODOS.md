@@ -58,7 +58,27 @@ rounds, auth / security change). Ticked after every step.
       (`redirect_urls` + user scopes `openid`, `email`, `profile`), CLAUDE.md. Test:
       `test/slack-signin/docs.test.ts`
 - [ ] 6. Tests, local checks (lint, typecheck, test, build, test:built), `vercel.json`, push, ONE PR,
-      CI green
+      CI green.
+      Tests (all new under `test/slack-signin/` unless named): `gate.test.ts` (18, the pure rule:
+      identity parsing, never `user_metadata`, each refusal and its order, owners on the team too,
+      Slack id before email); `session.test.ts` (41, the real session, guards, callback,
+      `/auth/refused`, an admin export route and the admin layout on a fake Supabase client:
+      signed out, Google / email sign-ins, unverified, wrong or missing workspace, not on the team,
+      left, guest, bot, the workspace setting / `auth.test` once / failures not kept / unknown;
+      callback signs refused people out, never redirects off the site; `/auth/refused` signs out
+      only a refused session; member → "Admins only" page + 403 routes, admin and owner let in,
+      an owner's Google sign-in refused; open access on staging, refused in production, never for a
+      refused session); `proxy.test.ts` (35); `docs.test.ts` (8); `test/built-app-signin.test.ts`
+      (9, `npm run test:built` on the real build: signed-out redirects with `next`, the sign-in tab
+      "Kudos – Sign in", public routes); `test/db/auth-guards.test.ts` (Postgres: Google no longer
+      counts, Slack does, unverified / unconfirmed / other email / other workspace / spoofed
+      metadata refused, linked Google identity harmless, grants). Updated: `open-access.test.ts`,
+      `admin-without-slack.test.ts`, `authorize.test.ts`, `guards.test.ts`, 56 session mocks (+
+      `getSessionState`), `signInMethod: "slack"`, QR copy. Mutation-checked: dropping the team
+      check fails 10, the roster check 6, the callback sign-out 5. Local: lint, typecheck,
+      `npm test` (2635 passed, 57 skipped; with `--maxWorkers=4`, the default 8 timed out PGlite
+      suites on this VM; they pass alone and the new `auth_email()` adds no measurable time), build,
+      `test:built` (11) all green. `vercel.json`: `"feat/kudos-slack-signin": false`
 - [ ] 7. Review stack (up to 5 rounds), verdict and scores in the PR
 
 ## What's there today (read in step 1)
