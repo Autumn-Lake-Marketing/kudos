@@ -34,7 +34,17 @@ rounds, auth / security change). Ticked after every step.
       Supabase stub, `actAs()` signs in the way the database's `auth_email()` counts (Slack now,
       Google for suites that stop at an older migration); the older suites' migration-order checks
       expect the new file last
-- [ ] 4. Roles and the signed-out redirect (proxy + guards), public paths, "Kudos – Sign in"
+- [x] 4. Roles and the signed-out redirect: `src/proxy.ts` now sends a signed-out GET / HEAD page
+      visit to `/login?next=<path + query>` (the refreshed or cleared cookie rides along) unless
+      `isPublicPath()` (`src/lib/auth/public-paths.ts`, whole segments only): `/login`, `/auth/*`,
+      `/not-allowed`, `/q/*`, `/api/qr/*`, `/api/slack/*`, `/api/cron/*`, `/api/cards/*`, `/_next/*`,
+      `/icon.svg`, `/favicon.ico`, `/robots.txt`, `/kudos-types/*`, `/prize-placeholders/*`. No
+      redirect with open access on, in demo mode, without Supabase settings, or for POSTs (server
+      actions check themselves). Roles unchanged and still decided by the server guards: admin pages
+      `requireAdminPage()` (member → `/not-allowed?reason=admin`), admin actions `assertAdmin()` /
+      `assertSuperAdmin()`, admin routes 403 (`NotAdminError`; the QR image routes 404 as before).
+      The sign-in tab is "Kudos – Sign in" (`metadata.title` "Sign in" + `ROOT_TITLE`). Test:
+      `test/slack-signin/proxy.test.ts` (35)
 - [ ] 5. Staging open access unchanged; `.env.example` + README setup
 - [ ] 6. Tests, local checks (lint, typecheck, test, build, test:built), `vercel.json`, push, ONE PR,
       CI green
