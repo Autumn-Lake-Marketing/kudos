@@ -5,7 +5,7 @@ import { KUDOS_ROLES, ROLE_LABELS } from "@/lib/points/giving";
 
 /**
  * What "OK" agrees to when changing someone's role from `current` to `role`. Kudos admin needs
- * their email in the directory (it's matched to their Google sign-in), so without one it says so.
+ * their email in the directory (it's matched to their Slack sign-in), so without one it says so.
  */
 export function roleConfirm(name: string, role: KudosRole, current: KudosRole, isMe: boolean, hasEmail = true): string {
   const noAdmin = " They have no email in the directory, so they won't get Kudos admin.";

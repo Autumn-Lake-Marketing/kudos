@@ -17,8 +17,8 @@ export const QR_TEXT = {
   tryLater: "Sorry, we couldn't send that right now. Please try again later.",
   tooFast: "That was quick! Wait a few seconds, then send it again.",
   expired: "This form expired. Reload the page and try again.",
-  signIn: "Please sign in with your work Google account to recognize a teammate.",
-  notTeammate: "This code is for teammates. Sign in with your work Google account.",
+  signIn: "Please sign in with your work Slack account to recognize a teammate.",
+  notTeammate: "This code is for teammates. Sign in with your work Slack account.",
 } as const;
 
 export interface ResolvedQr {
@@ -48,7 +48,7 @@ export async function resolveQrCode(token: string): Promise<ResolvedQr | null> {
   return { code, store, key };
 }
 
-/** The signed-in teammate (internal codes), matched by their verified Google email, or why not. */
+/** The signed-in teammate (internal codes), matched by their verified Slack email, or why not. */
 export async function qrTeammate(): Promise<{ ok: true; person: Person } | { ok: false; reason: "signed_out" | "not_teammate" }> {
   const user = await getSessionUser();
   if (!user?.email || !user.emailVerified || user.signInMethod === "other") return { ok: false, reason: "signed_out" };

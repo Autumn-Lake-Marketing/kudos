@@ -15,7 +15,7 @@ const ctx = vi.hoisted(() => ({
   slack: null as unknown as FakeSlackClient,
 }));
 
-vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user }));
+vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
 vi.mock("@/lib/data", () => ({
   getAdminDeps: async () => ({ store: ctx.store, slack: ctx.slack }),
   getUserStore: async () => ctx.store,
@@ -40,9 +40,9 @@ const { default: AdminPrizesPage } = await import("@/app/admin/prizes/page");
 const { default: EditPrizePage } = await import("@/app/admin/prizes/[id]/page");
 const { default: NewPrizePage } = await import("@/app/admin/prizes/new/page");
 
-const OWNER: SessionUser = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true, signInMethod: "google" };
+const OWNER: SessionUser = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true, signInMethod: "slack" };
 const MAYA_EMAIL = "maya.cohen@example.com";
-const MAYA: SessionUser = { id: "u-maya", email: MAYA_EMAIL, emailVerified: true, signInMethod: "google" };
+const MAYA: SessionUser = { id: "u-maya", email: MAYA_EMAIL, emailVerified: true, signInMethod: "slack" };
 
 const maya = () => ctx.store.people.find((p) => p.email === MAYA_EMAIL)!;
 const activeIds = async () => (await ctx.store.listPrizes({ includeHidden: true })).filter((p) => !p.isArchived).map((p) => p.id);

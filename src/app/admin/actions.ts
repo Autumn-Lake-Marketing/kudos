@@ -136,7 +136,7 @@ export async function setRoleAction(_prev: ActionResult, formData: FormData): Pr
   revalidatePath("/admin/points");
   revalidatePath("/admin/settings");
   revalidatePath("/", "layout");
-  // Admin access matches their email to their Google sign-in.
+  // Admin access matches their email to their Slack sign-in.
   const noAdmin = " They have no email in the directory, so no admin access.";
   if (role === "super_admin") {
     return { ok: true, message: hasEmail ? `${name} is now a super admin: unlimited points to give, and admin access.` : `${name} is now a super admin: unlimited points to give.${noAdmin}` };

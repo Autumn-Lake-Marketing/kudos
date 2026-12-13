@@ -897,7 +897,7 @@ export interface ChallengeClaim {
 // QR code recognition
 // ---------------------------------------------------------------------------
 
-/** internal: teammates, signed in with Google (a kudos, source "qr"). external: visitors (always moderated). */
+/** internal: teammates, signed in with Slack (a kudos, source "qr"). external: visitors (always moderated). */
 export type QrMode = "internal" | "external";
 /** Who a code may recognize: every counted teammate, the members of some groups, or some people. */
 export type QrScope = "everyone" | "groups" | "people";

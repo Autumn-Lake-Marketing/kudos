@@ -45,11 +45,12 @@ describe("awards and challenges migration (static)", () => {
 
   it("is the one new migration, after the surveys one and every other (only the QR recognition, celebrations and export, and security pass builds' follow it)", () => {
     expect(MIGRATION).toBeDefined();
-    expect(MIGRATIONS.at(-4)!.file).toBe(FILE);
-    expect(MIGRATIONS.at(-5)!.file).toBe("20261130000100_kudos_surveys.sql");
-    expect(MIGRATIONS.at(-3)!.file).toBe("20261130000300_kudos_qr_recognition.sql");
-    expect(MIGRATIONS.at(-2)!.file).toBe("20261201000300_kudos_celebrations_export.sql");
-    expect(MIGRATIONS.at(-1)!.file).toBe("20261209000100_kudos_security_pass.sql");
+    expect(MIGRATIONS.at(-5)!.file).toBe(FILE);
+    expect(MIGRATIONS.at(-6)!.file).toBe("20261130000100_kudos_surveys.sql");
+    expect(MIGRATIONS.at(-4)!.file).toBe("20261130000300_kudos_qr_recognition.sql");
+    expect(MIGRATIONS.at(-3)!.file).toBe("20261201000300_kudos_celebrations_export.sql");
+    expect(MIGRATIONS.at(-2)!.file).toBe("20261209000100_kudos_security_pass.sql");
+    expect(MIGRATIONS.at(-1)!.file).toBe("20261213000100_kudos_slack_signin.sql");
   });
 
   it("creates only kudos_* tables, functions, indexes, policies and triggers", () => {
@@ -569,7 +570,7 @@ describe("awards and challenges in Postgres (PGlite)", () => {
       await expect(db.query("select * from public.kudos_challenge_admin_messages")).rejects.toThrow(/permission denied/);
     });
 
-    it("outsiders read no challenges: a Google account with no person row, a guest, someone who left", async () => {
+    it("outsiders read no challenges: a signed-in account with no person row, a guest, someone who left", async () => {
       const everyone = await saveChallenge({ title: "Open to all" });
       await status(everyone, "live");
       await su("update public.people set email = 'guest.award@example.com' where id = $1", [GUEST]);

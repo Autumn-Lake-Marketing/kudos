@@ -12,7 +12,7 @@ import { buildFakeData } from "@/lib/seed/fake-data";
 import { premiumShelfRows } from "@/lib/seed/premium-shelf";
 
 const ctx = vi.hoisted(() => ({ user: null as SessionUser | null, store: null as unknown as MemoryStore }));
-vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user }));
+vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
 vi.mock("@/lib/data", () => ({
   getAdminDeps: async () => ({ store: ctx.store, slack: null }),
   getUserStore: async () => ctx.store,
@@ -161,7 +161,7 @@ describe("Rewards with sort and grouping (member GET)", () => {
     ctx.store = MemoryStore.fromFakeData(buildFakeData(), NOW, { kudosChannelId: "C0KUDOS" });
     const shelf = premiumShelfRows({ now: NOW, published: ["jbl-charge-6", "jbl-flip-7", "jbl-go-4", "yeti-rambler-20-oz-tumbler", "ember-mug-2-10-oz"] });
     ctx.store.prizes.push(...shelf.prizes);
-    ctx.user = { id: "u-maya", email: "maya.cohen@example.com", emailVerified: true, signInMethod: "google" };
+    ctx.user = { id: "u-maya", email: "maya.cohen@example.com", emailVerified: true, signInMethod: "slack" };
   });
 
   afterEach(() => {

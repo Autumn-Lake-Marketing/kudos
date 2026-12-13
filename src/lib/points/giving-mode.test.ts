@@ -195,7 +195,7 @@ describe("MemoryStore mirrors the giving mode of create_kudos_with_points()", ()
 });
 
 describe("admin access by role (TypeScript, same rule as is_admin() / is_super_admin_user())", () => {
-  const user = (email: string): SessionUser => ({ id: "u", email, emailVerified: true, signInMethod: "google" });
+  const user = (email: string): SessionUser => ({ id: "u", email, emailVerified: true, signInMethod: "slack" });
 
   it("owners are owners; role admin and super admin are admins; members aren't", () => {
     expect(authorizeAdmin(user(ADMIN_EMAILS[0]!))).toMatchObject({ ok: true, user: { access: "owner" } });
@@ -207,7 +207,7 @@ describe("admin access by role (TypeScript, same rule as is_admin() / is_super_a
     expect(authorizeAdmin(user("mo@example.com"))).toEqual({ ok: false, reason: "not_allowlisted" });
     // The other checks come first, role or not.
     expect(authorizeAdmin({ ...user("bo@example.com"), emailVerified: false }, { role: "super_admin" })).toEqual({ ok: false, reason: "unverified_email" });
-    expect(authorizeAdmin({ ...user("bo@example.com"), signInMethod: "other" }, { role: "super_admin" })).toEqual({ ok: false, reason: "not_google" });
+    expect(authorizeAdmin({ ...user("bo@example.com"), signInMethod: "other" }, { role: "super_admin" })).toEqual({ ok: false, reason: "not_slack" });
   });
 
   it("only owners and super admins manage giving", () => {

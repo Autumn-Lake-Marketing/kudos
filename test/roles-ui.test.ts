@@ -19,7 +19,7 @@ const ctx = vi.hoisted(() => ({
   slack: null as unknown as FakeSlackClient,
 }));
 
-vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user }));
+vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
 vi.mock("@/lib/data", () => ({
   getAdminDeps: async () => ({ store: ctx.store, slack: ctx.slack }),
   getUserStore: async () => ctx.store,
@@ -45,10 +45,10 @@ const { default: AdminLayout } = await import("@/app/admin/layout");
 const pointsActions = await import("@/app/admin/points-actions");
 const actions = await import("@/app/admin/actions");
 
-const OWNER: SessionUser = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true, signInMethod: "google" };
+const OWNER: SessionUser = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true, signInMethod: "slack" };
 const DANIEL_EMAIL = "daniel.levi@example.com";
 const MAYA_EMAIL = "maya.cohen@example.com";
-const as = (email: string): SessionUser => ({ id: `u-${email}`, email, emailVerified: true, signInMethod: "google" });
+const as = (email: string): SessionUser => ({ id: `u-${email}`, email, emailVerified: true, signInMethod: "slack" });
 const person = (email: string) => ctx.store.people.find((p) => p.email === email)!;
 const giveRole = (email: string, role: KudosRole) => ctx.store.setRole(person(email).id, role);
 const html = async (page: Promise<React.ReactNode>) => renderToStaticMarkup(await page);

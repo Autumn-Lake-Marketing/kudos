@@ -20,7 +20,7 @@ import { FakeSupabase } from "./fake-supabase";
 
 const ctx = vi.hoisted(() => ({ user: null as SessionUser | null, store: null as unknown as MemoryStore }));
 
-vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user }));
+vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
 vi.mock("@/lib/data", () => ({
   getAdminDeps: async () => ({ store: ctx.store, slack: null }),
   getUserStore: async () => ctx.store,
@@ -44,8 +44,8 @@ const { removePrizeImageAction, savePrizeAction } = await import("@/app/admin/po
 const { default: EditPrizePage } = await import("@/app/admin/prizes/[id]/page");
 const { default: GiftShelfPage } = await import("@/app/admin/rewards/gift-shelf/page");
 
-const OWNER: SessionUser = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true, signInMethod: "google" };
-const as = (email: string): SessionUser => ({ id: `u-${email}`, email, emailVerified: true, signInMethod: "google" });
+const OWNER: SessionUser = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true, signInMethod: "slack" };
+const as = (email: string): SessionUser => ({ id: `u-${email}`, email, emailVerified: true, signInMethod: "slack" });
 const MAYA = "maya.cohen@example.com";
 const DANIEL = "daniel.levi@example.com";
 const person = (email: string) => ctx.store.people.find((p) => p.email === email)!;

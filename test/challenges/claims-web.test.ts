@@ -18,7 +18,7 @@ import { buildFakeData } from "@/lib/seed/fake-data";
 import { FakeSlackClient } from "@/lib/slack/fake-client";
 
 const ctx = vi.hoisted(() => ({ user: null as SessionUser | null, store: null as unknown as MemoryStore, slack: null as unknown as FakeSlackClient, deferred: [] as (() => Promise<void>)[] }));
-vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user }));
+vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
 vi.mock("@/lib/data", () => ({
   getAdminDeps: async () => ({ store: ctx.store, slack: ctx.slack }),
   getUserStore: async () => ctx.store,
@@ -48,7 +48,7 @@ const OWNER = ADMIN_EMAILS[0]!;
 const DANIEL = "daniel.levi@example.com"; // admin
 const MAYA = "maya.cohen@example.com";
 const NOA = "noa.shapiro@example.com";
-const as = (email: string): SessionUser => ({ id: `u-${email}`, email, emailVerified: true, signInMethod: "google" });
+const as = (email: string): SessionUser => ({ id: `u-${email}`, email, emailVerified: true, signInMethod: "slack" });
 const person = (email: string) => ctx.store.people.find((p) => p.email === email)!;
 const giveRole = (email: string, role: KudosRole) => ctx.store.setRole(person(email).id, role);
 const html = async (page: Promise<React.ReactNode>) => renderToStaticMarkup(await page);
@@ -184,7 +184,7 @@ describe("Admin > Recognition > Challenge claims", () => {
     await runAfter();
     expect(ctx.store.ledger.filter((e) => e.source === "challenge")).toMatchObject([{ personId: person(NOA).id, amount: 25, sourceId: claim.id }]);
     expect(ctx.slack.posted.find((p) => p.channel === person(NOA).slackUserId)?.text).toMatch(/was approved/);
-    ctx.user = { id: "u-owner", email: OWNER, emailVerified: true, signInMethod: "google" };
+    ctx.user = { id: "u-owner", email: OWNER, emailVerified: true, signInMethod: "slack" };
     ctx.store.people.push({ ...person(MAYA), id: "owner-person", email: OWNER, slackUserId: "U0OWNER", displayName: "Owner", realName: "Owner Person" });
     expect(await reviewClaimAction(null, form({ claimId: claim.id, decision: "reject", note: "No" }))).toEqual({ ok: false, message: "Already approved by Daniel Levi. Nothing changed." });
     expect(ctx.store.ledger.filter((e) => e.source === "challenge")).toHaveLength(1);

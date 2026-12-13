@@ -15,7 +15,7 @@ import { FakeSlackClient } from "@/lib/slack/fake-client";
 import { CHALLENGE_CLAIM_ACTION_ID } from "@/lib/slack/ids";
 
 const ctx = vi.hoisted(() => ({ user: null as SessionUser | null, store: null as unknown as MemoryStore, slack: null as unknown as FakeSlackClient, deferred: [] as (() => Promise<void>)[] }));
-vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user }));
+vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
 vi.mock("@/lib/data", () => ({
   getAdminDeps: async () => ({ store: ctx.store, slack: ctx.slack }),
   getUserStore: async () => ctx.store,
@@ -43,7 +43,7 @@ const DANIEL = "daniel.levi@example.com"; // admin
 const MAYA = "maya.cohen@example.com"; // super admin
 const NOA = "noa.shapiro@example.com";
 const TZ = "Asia/Hebron";
-const as = (email: string): SessionUser => ({ id: `u-${email}`, email, emailVerified: true, signInMethod: "google" });
+const as = (email: string): SessionUser => ({ id: `u-${email}`, email, emailVerified: true, signInMethod: "slack" });
 const person = (email: string) => ctx.store.people.find((p) => p.email === email)!;
 const giveRole = (email: string, role: KudosRole) => ctx.store.setRole(person(email).id, role);
 const html = async (page: Promise<React.ReactNode>) => renderToStaticMarkup(await page);

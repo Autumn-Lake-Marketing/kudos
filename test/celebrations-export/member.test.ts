@@ -15,7 +15,7 @@ import { setup } from "../slack/fixtures";
 
 const ctx = vi.hoisted(() => ({ user: null as SessionUser | null, store: null as unknown as MemoryStore }));
 
-vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user }));
+vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
 vi.mock("@/lib/data", async () => {
   const member = await import("@/lib/celebrations/member");
   return {
@@ -35,7 +35,7 @@ vi.mock("next/navigation", () => ({
 const { default: MyCelebrationsPage } = await import("@/app/me/celebrations/page");
 const { clearMyBirthdayAction, saveMyBirthdayAction, saveMyCelebrationPrefsAction } = await import("@/app/me/celebrations/actions");
 
-const as = (email: string): SessionUser => ({ id: `u-${email}`, email, emailVerified: true, signInMethod: "google" });
+const as = (email: string): SessionUser => ({ id: `u-${email}`, email, emailVerified: true, signInMethod: "slack" });
 const MAYA = "maya.cohen@example.com";
 const NOA = "noa.shapiro@example.com";
 const person = (email: string) => ctx.store.people.find((p) => p.email === email)!;

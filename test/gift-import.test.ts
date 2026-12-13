@@ -15,7 +15,7 @@ import { buildFakeData } from "@/lib/seed/fake-data";
 import { premiumShelfRows, SHELF_PLACEHOLDER_IMAGE } from "@/lib/seed/premium-shelf";
 
 const ctx = vi.hoisted(() => ({ user: null as SessionUser | null, store: null as unknown as MemoryStore }));
-vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user }));
+vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
 vi.mock("@/lib/data", () => ({
   getAdminDeps: async () => ({ store: ctx.store, slack: null }),
   getUserStore: async () => ctx.store,
@@ -37,8 +37,8 @@ const { checkGiftImportAction, importGiftPhotosAction } = await import("@/app/ad
 const { default: ImportPage } = await import("@/app/admin/rewards/gift-shelf/import/page");
 const { default: GiftShelfPage } = await import("@/app/admin/rewards/gift-shelf/page");
 
-const OWNER: SessionUser = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true, signInMethod: "google" };
-const as = (email: string): SessionUser => ({ id: `u-${email}`, email, emailVerified: true, signInMethod: "google" });
+const OWNER: SessionUser = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true, signInMethod: "slack" };
+const as = (email: string): SessionUser => ({ id: `u-${email}`, email, emailVerified: true, signInMethod: "slack" });
 const DANIEL = "daniel.levi@example.com";
 const MAYA = "maya.cohen@example.com";
 const giveRole = (email: string, role: KudosRole) => ctx.store.setRole(ctx.store.people.find((p) => p.email === email)!.id, role);

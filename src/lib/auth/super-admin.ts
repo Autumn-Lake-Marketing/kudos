@@ -3,7 +3,7 @@ import type { KudosRole } from "@/lib/domain/types";
 import { countedRole } from "@/lib/points/giving";
 
 /**
- * The Kudos role of `email` (already verified: a confirmed Google sign-in): their person row's
+ * The Kudos role of `email` (already verified: a Slack sign-in that passed the Kudos gate): their person row's
  * role while they're an active teammate who isn't a guest or a bot, otherwise "member". The same
  * rule as is_admin() / is_super_admin_user() in Postgres. Reads through the caller's own store,
  * so RLS lets a member see only their own person row and giving row, which is all this needs.

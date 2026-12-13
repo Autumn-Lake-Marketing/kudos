@@ -8,7 +8,7 @@ import { MemoryStore } from "@/lib/data/memory-store";
 import { buildFakeData } from "@/lib/seed/fake-data";
 
 const ctx = vi.hoisted(() => ({ user: null as SessionUser | null, store: null as unknown as MemoryStore }));
-vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user }));
+vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
 vi.mock("@/lib/data", () => ({ getUserStore: async () => ctx.store }));
 vi.mock("next/navigation", () => ({
   usePathname: () => null,
@@ -23,7 +23,7 @@ const person = (email: string) => ctx.store.people.find((p) => p.email === email
 
 beforeEach(() => {
   ctx.store = MemoryStore.fromFakeData(buildFakeData(), new Date(), { kudosChannelId: "C0KUDOS" });
-  ctx.user = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true, signInMethod: "google" };
+  ctx.user = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true, signInMethod: "slack" };
 });
 
 describe("recognitionCounts()", () => {

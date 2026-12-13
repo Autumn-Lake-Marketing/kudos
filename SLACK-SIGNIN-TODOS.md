@@ -8,10 +8,32 @@ rounds, auth / security change). Ticked after every step.
 
 ## Steps
 - [x] 1. Read the auth code and the Slack (OIDC) provider docs; this plan
-- [ ] 2. Google → Slack: `signInWithOAuth({ provider: "slack_oidc" })`, "Sign in with Slack", only
-      Slack sessions count, Google gone from the UI and env docs
-- [ ] 3. Workspace + roster gate (one pure function), used by the session and the guards; refused
-      sessions signed out, "You're not on the Kudos team" (`/not-allowed`)
+- [x] 2. Google → Slack (committed with step 3, they share `session.ts`): `signInWithSlack()`
+      (`src/app/login/actions.ts`) calls `signInWithOAuth({ provider: "slack_oidc" })` through the
+      same `siteOrigin()` / `/auth/callback?next=` (`NEXT_PUBLIC_SITE_URL` on Vercel); the button
+      says "Sign in with Slack". `SessionUser.signInMethod` is `"slack" | "other"` (+ `slackUserId`),
+      `authorizeAdmin()` refuses `"other"` as `not_slack`; `signedInWithGoogle()` is gone. Google is
+      gone from the UI copy (QR teammate prompts, the poster, the QR code form, comments); env docs
+      in step 5
+- [x] 3. The gate: `kudosGate()` (`src/lib/auth/slack-gate.ts`, pure) on `slackSignInsOf(user)` (the
+      `slack_oidc` identities: `identity.id`, `identity_data.custom_claims["https://slack.com/team_id"]`,
+      `identity_data.email` / `email_verified`; never `user_metadata`), the workspace
+      (`signInWorkspaceTeamId()`, `src/lib/auth/workspace.ts`: `KUDOS_SLACK_TEAM_ID`, else
+      `auth.test` once per server instance with a 5 s timeout, else null = refuse) and the directory
+      rows for the sign-in (`rosterCandidates()`, `src/lib/auth/roster.ts`, the user's own RLS
+      client). `getSessionState()` (`session.ts`, React `cache()` per request): `signed_out` /
+      `refused` (reason) / `ok`; `getSessionUser()` returns only an ok user (or the open-access
+      stand-in when signed out). Guards: refused → `/auth/refused` (new GET route: signs out only a
+      refused session, then `/not-allowed`; a teammate is sent home), members on admin pages →
+      `/not-allowed?reason=admin`. The callback runs `gateSession()` right after the code exchange
+      and signs a refused account out. `/not-allowed`: "You're not on the Kudos team" (default),
+      "Admins only" (`?reason=admin`), "Sign-in isn't set up yet" (`?reason=setup`, unknown
+      workspace). SQL: `20261213000100_kudos_slack_signin.sql` replaces `auth_email()` (Slack
+      identity, Slack-verified email = the confirmed account email, team not contradicted by the
+      teammate's `people.slack_team_id`; same grants). Test helpers: `auth.identities` in the
+      Supabase stub, `actAs()` signs in the way the database's `auth_email()` counts (Slack now,
+      Google for suites that stop at an older migration); the older suites' migration-order checks
+      expect the new file last
 - [ ] 4. Roles and the signed-out redirect (proxy + guards), public paths, "Kudos – Sign in"
 - [ ] 5. Staging open access unchanged; `.env.example` + README setup
 - [ ] 6. Tests, local checks (lint, typecheck, test, build, test:built), `vercel.json`, push, ONE PR,

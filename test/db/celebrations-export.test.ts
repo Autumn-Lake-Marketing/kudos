@@ -43,9 +43,10 @@ describe("celebrations and export migration (static)", () => {
 
   it("is the one new migration, after the QR recognition one and every other (only the security pass build's follows it)", () => {
     expect(MIGRATION).toBeDefined();
-    expect(MIGRATIONS.at(-2)!.file).toBe(FILE);
-    expect(MIGRATIONS.at(-3)!.file).toBe("20261130000300_kudos_qr_recognition.sql");
-    expect(MIGRATIONS.at(-1)!.file).toBe("20261209000100_kudos_security_pass.sql");
+    expect(MIGRATIONS.at(-3)!.file).toBe(FILE);
+    expect(MIGRATIONS.at(-4)!.file).toBe("20261130000300_kudos_qr_recognition.sql");
+    expect(MIGRATIONS.at(-2)!.file).toBe("20261209000100_kudos_security_pass.sql");
+    expect(MIGRATIONS.at(-1)!.file).toBe("20261213000100_kudos_slack_signin.sql");
   });
 
   it("creates only kudos_* tables, functions, indexes, policies, triggers and constraints", () => {

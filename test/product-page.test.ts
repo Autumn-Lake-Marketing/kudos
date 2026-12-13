@@ -14,7 +14,7 @@ import { premiumShelfRows, STARTER_SHELF } from "@/lib/seed/premium-shelf";
 
 const ctx = vi.hoisted(() => ({ user: null as SessionUser | null, store: null as unknown as MemoryStore }));
 
-vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user }));
+vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
 vi.mock("@/lib/data", () => ({
   getAdminDeps: async () => ({ store: ctx.store, slack: null }),
   getUserStore: async () => ctx.store,
@@ -40,7 +40,7 @@ const { default: RewardPage } = await import("@/app/rewards/[id]/page");
 const { default: OldPrizePage } = await import("@/app/prizes/[id]/page");
 const { default: RewardsPage } = await import("@/app/rewards/page");
 
-const MAYA: SessionUser = { id: "u-maya", email: "maya.cohen@example.com", emailVerified: true, signInMethod: "google" };
+const MAYA: SessionUser = { id: "u-maya", email: "maya.cohen@example.com", emailVerified: true, signInMethod: "slack" };
 const NOW = new Date("2026-11-29T10:00:00Z");
 const JBL = "premium-jbl-charge-6";
 const STANLEY = "premium-stanley-quencher-h2-0-flowstate-40-oz";

@@ -83,11 +83,12 @@ const KUDOS_TABLE = /^(kudos|kudos_\w+|points_ledger)$/;
 describe("security pass migration (static)", () => {
   const sql = stripComments(MIGRATION?.sql ?? "");
 
-  it("is the one new migration, the last, right after the celebrations and export one", () => {
+  it("is the one new migration, right after the celebrations and export one (then only the Slack sign-in one)", () => {
     expect(MIGRATION).toBeDefined();
-    expect(MIGRATIONS.at(-1)!.file).toBe(FILE);
-    expect(MIGRATIONS.at(-2)!.file).toBe("20261201000300_kudos_celebrations_export.sql");
-    expect(MIGRATIONS).toHaveLength(39);
+    expect(MIGRATIONS.at(-2)!.file).toBe(FILE);
+    expect(MIGRATIONS.at(-3)!.file).toBe("20261201000300_kudos_celebrations_export.sql");
+    expect(MIGRATIONS.at(-1)!.file).toBe("20261213000100_kudos_slack_signin.sql");
+    expect(MIGRATIONS).toHaveLength(40);
   });
 
   it("changes no rows and no function bodies, and drops nothing", () => {

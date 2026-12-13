@@ -14,27 +14,104 @@ describe("auth guards in Postgres (PGlite)", () => {
   }, 60_000);
   afterAll(async () => db?.close());
 
-  describe("F21: only a Google sign-in counts", () => {
+  describe("Slack sign-in: only a Slack sign-in from our workspace counts (20261213000100)", () => {
+    const who = "select public.auth_email() as e, public.is_admin() as a, public.is_member() as m";
+
     it("an allowlisted email signed up another way is neither admin nor member", async () => {
       await actAs(db, admin, { provider: "email" });
-      expect(await one("select public.auth_email() as e, public.is_admin() as a, public.is_member() as m")).toEqual({ e: null, a: false, m: false });
+      expect(await one(who)).toEqual({ e: null, a: false, m: false });
       expect((await db.query("select id from public.people limit 1")).rows).toHaveLength(0);
     });
 
-    it("the same email signed in with Google is", async () => {
-      await actAs(db, admin);
-      expect(await one("select public.auth_email() as e, public.is_admin() as a")).toEqual({ e: admin, a: true });
+    it("a Google sign-in no longer counts, for an owner or a teammate", async () => {
+      await actAs(db, admin, { provider: "google" });
+      expect(await one(who)).toEqual({ e: null, a: false, m: false });
+      await actAs(db, member, { provider: "google" });
+      expect(await one(who)).toEqual({ e: null, a: false, m: false });
+      expect((await db.query("select id from public.people limit 1")).rows).toHaveLength(0);
     });
 
-    it("a Google identity linked to an email account counts", async () => {
+    it("a Slack sign-in does: an owner is admin, a teammate is a member", async () => {
+      await actAs(db, admin);
+      expect(await one(who)).toEqual({ e: admin, a: true, m: true });
+      await actAs(db, member);
+      expect(await one(who)).toEqual({ e: member, a: false, m: true });
+      expect((await db.query("select id from public.people")).rows.length).toBeGreaterThan(0);
+    });
+
+    it("an email Slack didn't verify, an unconfirmed account, or a Slack email that isn't the account's doesn't", async () => {
+      await actAs(db, member, { emailVerified: false });
+      expect(await one(who)).toEqual({ e: null, a: false, m: false });
+      await actAs(db, member, { confirmed: false });
+      expect(await one(who)).toEqual({ e: null, a: false, m: false });
+      await actAs(db, member, { identityEmail: "someone.else@example.com" });
+      expect(await one(who)).toEqual({ e: null, a: false, m: false });
+      // Case doesn't matter.
+      await actAs(db, member, { identityEmail: member.toUpperCase() });
+      expect(await one(who)).toEqual({ e: member, a: false, m: true });
+    });
+
+    it("a sign-in from another workspace than the teammate's saved one doesn't; the right one does", async () => {
       await actAsSuperuser(db);
-      await db.query(
-        "insert into auth.users (id, email, email_confirmed_at, raw_app_meta_data) values ('99999999-0000-4000-8000-00000000aaaa', $1, now(), '{\"provider\":\"email\",\"providers\":[\"email\",\"google\"]}')",
-        [member],
-      );
-      await db.query("select set_config('request.jwt.claim.sub', '99999999-0000-4000-8000-00000000aaaa', false)");
+      await db.query("update public.people set slack_team_id = 'T0KUDOS' where email = $1", [member]);
+      try {
+        await actAs(db, member, { teamId: "T0OTHER" });
+        expect(await one(who)).toEqual({ e: null, a: false, m: false });
+        await actAs(db, member, { teamId: null });
+        expect(await one(who)).toEqual({ e: null, a: false, m: false });
+        await actAs(db, member, { teamId: "T0KUDOS" });
+        expect(await one(who)).toEqual({ e: member, a: false, m: true });
+      } finally {
+        await actAsSuperuser(db);
+        await db.query("update public.people set slack_team_id = null where email = $1", [member]);
+      }
+    });
+
+    it("the team is read from the identity Supabase Auth wrote, never from the user's own metadata", async () => {
+      await actAsSuperuser(db);
+      await db.query("update public.people set slack_team_id = 'T0KUDOS' where email = $1", [member]);
+      try {
+        const id = await actAs(db, member, { teamId: "T0OTHER" });
+        await actAsSuperuser(db);
+        await db.query(
+          `update auth.users set raw_user_meta_data = '{"custom_claims":{"https://slack.com/team_id":"T0KUDOS"},"email_verified":true}'::jsonb where id = $1`,
+          [id],
+        );
+        await db.query("select set_config('request.jwt.claim.sub', $1, false)", [id]);
+        await db.exec("set role authenticated");
+        expect(await one(who)).toEqual({ e: null, a: false, m: false });
+      } finally {
+        await actAsSuperuser(db);
+        await db.query("update public.people set slack_team_id = null where email = $1", [member]);
+      }
+    });
+
+    it("a Google identity linked next to the Slack one doesn't get in the way (Supabase links the same verified email)", async () => {
+      const id = await actAs(db, member);
+      await actAsSuperuser(db);
+      await db.query("update auth.users set raw_app_meta_data = '{\"provider\":\"google\",\"providers\":[\"google\",\"slack_oidc\"]}'::jsonb where id = $1", [id]);
+      await db.query("insert into auth.identities (provider_id, user_id, identity_data, provider) values ($1, $2, $3, 'google')", [
+        `g-${id}`,
+        id,
+        JSON.stringify({ sub: `g-${id}`, email: member, email_verified: true }),
+      ]);
+      await db.query("select set_config('request.jwt.claim.sub', $1, false)", [id]);
       await db.exec("set role authenticated");
-      expect(await one("select public.is_member() as m")).toEqual({ m: true });
+      expect(await one(who)).toEqual({ e: member, a: false, m: true });
+    });
+
+    it("keeps its definer rights, fixed search path and grants (never anon)", async () => {
+      await actAsSuperuser(db);
+      const fn = await one<{ definer: boolean; config: string[] | null; anon: boolean; authed: boolean; service: boolean }>(
+        `select p.prosecdef as definer, p.proconfig as config,
+           has_function_privilege('anon', p.oid, 'execute') as anon,
+           has_function_privilege('authenticated', p.oid, 'execute') as authed,
+           has_function_privilege('service_role', p.oid, 'execute') as service
+         from pg_proc p where p.oid = 'public.auth_email()'::regprocedure`,
+      );
+      expect(fn).toEqual({ definer: true, config: ['search_path=""'], anon: false, authed: true, service: true });
+      await actAsAnon(db);
+      await expect(db.query("select public.auth_email()")).rejects.toThrow(/permission denied/);
     });
   });
 

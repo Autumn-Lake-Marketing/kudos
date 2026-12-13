@@ -1,5 +1,6 @@
 import type pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { signInStatements } from "../db/supabase-stub";
 import { createTestDatabase, SKIP_MESSAGE, TEST_DATABASE_URL, type TestDatabase } from "./harness";
 
 const P = (n: number) => `8c000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
@@ -36,12 +37,12 @@ describe.skipIf(!TEST_DATABASE_URL)("celebrations and the export log (Postgres, 
     (await db.service<{ r: Grant }>("select public.kudos_grant_celebration_reward($1, $2, $3, $4) as r", [personId, kind, YEAR, points])).rows[0]!.r;
   const count = async (text: string, params: unknown[] = []) => (await db.service<{ n: number }>(text, params)).rows[0]!.n;
 
-  /** A connection signed in as `email` (Google), like a PostgREST request with that user's JWT. */
+  /** A connection signed in as `email` (Slack), like a PostgREST request with that user's JWT. */
   async function signedIn(email: string): Promise<pg.PoolClient> {
     const client = await db.pool.connect();
     const id = `99999999-0000-4000-8000-${(users += 1).toString().padStart(12, "0")}`;
     await client.query("reset role");
-    await client.query("insert into auth.users (id, email, email_confirmed_at, raw_app_meta_data) values ($1, $2, now(), $3)", [id, email, JSON.stringify({ provider: "google", providers: ["google"] })]);
+    for (const statement of signInStatements(id, email)) await client.query(statement.text, statement.values);
     await client.query("select set_config('request.jwt.claim.sub', $1, false)", [id]);
     await client.query("set role authenticated");
     return client;

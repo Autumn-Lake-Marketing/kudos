@@ -27,7 +27,7 @@ export default async function QrPosterPage({ params }: { params: Promise<{ id: s
   const base = `/admin/recognition/qr-codes/${code.id}`;
   const how =
     code.mode === "internal"
-      ? "Point your phone's camera at the code, sign in with your work Google account, pick a teammate and say thanks."
+      ? "Point your phone's camera at the code, sign in with your work Slack account, pick a teammate and say thanks."
       : "Point your phone's camera at the code. No app or sign-in needed: pick who helped you and tell us what they did.";
   return (
     <main>

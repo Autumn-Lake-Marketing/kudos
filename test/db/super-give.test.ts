@@ -30,7 +30,7 @@ describe("super give migration (static)", () => {
     // surveys (20261130…), celebrations and export (20261201…) and the security pass (20261209…) come after it, and none of them replaces create_kudos_with_points().
     const later = MIGRATIONS.filter((m) => m.file > MIGRATION.file);
     for (const m of later) {
-      expect(m.file).toMatch(/^2026(11(25|26|30)|12(01|09))\d{6}_kudos_\w+\.sql$/);
+      expect(m.file).toMatch(/^2026(11(25|26|30)|12(01|09|13))\d{6}_kudos_\w+\.sql$/);
       expect(stripComments(m.sql), m.file).not.toMatch(/function\s+public\.create_kudos_with_points/i);
     }
   });
