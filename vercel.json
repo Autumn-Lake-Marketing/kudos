@@ -34,7 +34,8 @@
       "feat/kudos-celebrations-export": false,
       "feat/kudos-tab-titles": false,
       "feat/kudos-404-title": false,
-      "feat/kudos-security-pass": false
+      "feat/kudos-security-pass": false,
+      "feat/kudos-slack-signin": false
     }
   }
 }

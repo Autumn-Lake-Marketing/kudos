@@ -17,7 +17,7 @@ dashboard.
   **Kudos MVP** (most kudos received; ties go to whoever was thanked by more
   different people).
 - **Celebrations:** birthdays and work anniversaries, posted each morning.
-- **Web app:** anyone on the team signs in with Google to see kudos they received and gave
+- **Web app:** anyone on the team signs in with Slack to see kudos they received and gave
   beside the team feed. Each list starts short (the latest 8 in the feed, 3 of yours) and
   grows with **Show more**; on a phone it's one column, your cards first.
 - **Admin dashboard:** message templates, people (Slack sync, birthdays, start dates, CSV import),
@@ -54,8 +54,8 @@ dashboard.
 
 Staging is a full copy of Kudos with **fake data** and a **test Slack workspace**, so you
 can try everything safely. Plan for about an hour. You'll need accounts on
-[Supabase](https://supabase.com), [Vercel](https://vercel.com), [Google Cloud](https://console.cloud.google.com)
-and [Slack](https://slack.com) (a free workspace is fine).
+[Supabase](https://supabase.com), [Vercel](https://vercel.com) and [Slack](https://slack.com) (a
+free workspace is fine).
 
 ### 1. Create a test Slack workspace
 
@@ -93,25 +93,22 @@ if you want to try giving kudos to someone else.
    > later, all together and in filename order, when Avi decides to try Phase 2 on staging. See
    > [Trying Phase 2 on staging (later)](#trying-phase-2-on-staging-later).
 
-### 3. Turn on Google sign-in
+### 3. Sign-in addresses (Supabase)
 
-Not ready for Google yet? You can skip this step for now and use
-[open access](#staging-without-sign-in-open-access) instead.
+The website signs people in with **Slack** ("Sign in with Slack", Supabase's **Slack (OIDC)**
+provider). The Slack app comes in step 5, so this step only sets the addresses; you turn the
+provider on in [step 5](#5-create-the-slack-app-from-the-manifest). Not ready for sign-in yet? Use
+[open access](#staging-without-sign-in-open-access) for now.
 
-1. In [Google Cloud Console](https://console.cloud.google.com/apis/credentials), create (or pick)
-   a project, then **Create credentials → OAuth client ID → Web application**.
-2. Under **Authorized redirect URIs** add your Supabase callback:
-   `https://<your-project-ref>.supabase.co/auth/v1/callback` (Supabase shows this exact URL
-   on the Google provider page).
-3. Copy the **Client ID** and **Client secret**.
-4. In Supabase go to **Authentication → Sign In / Providers → Google**, switch it on, and
-   paste the Client ID and secret.
-5. In the same area, turn **off** email sign-ups (Kudos only uses Google).
-6. Go to **Authentication → URL Configuration**:
+1. In Supabase go to **Authentication → URL Configuration**:
    - **Site URL:** your staging address, e.g. `https://kudos-staging.vercel.app`
-   - **Redirect URLs:** add `https://kudos-staging.vercel.app/auth/callback`
+   - **Redirect URLs:** add `https://kudos-staging.vercel.app/auth/callback` (your site's address
+     followed by `/auth/callback`; Supabase ignores any other return address)
 
    (You'll know the exact Vercel address after step 4; come back and fill it in.)
+2. If no other app uses this Supabase project, turn **off** email sign-ups and any other provider
+   (Google and so on) under **Authentication → Sign In / Providers**. Kudos only ever lets in a
+   Slack sign-in either way, so leave them alone on a project other apps share.
 
 ### 4. Put the app on Vercel
 
@@ -128,6 +125,7 @@ Not ready for Google yet? You can skip this step for now and use
    | `SLACK_SIGNING_SECRET` | From the Slack app (step 5) |
    | `SLACK_BOT_TOKEN` | From the Slack app, starts with `xoxb-` (step 5) |
    | `CRON_SECRET` | Any long random text, e.g. the output of `openssl rand -hex 32` |
+   | `KUDOS_SLACK_TEAM_ID` | Recommended. Your Slack workspace's id (starts with `T`, step 5). Sign in with Slack only lets in people from this workspace; without it Kudos asks Slack with the bot token, and if neither works nobody can sign in |
    | `KUDOS_TIMEZONE` | Optional. Defaults to `Asia/Hebron` |
    | `KUDOS_OPEN_ACCESS` | Optional, staging only. `1` turns off sign-in (see [open access](#staging-without-sign-in-open-access)) |
    | `KUDOS_OPEN_ACCESS_EMAIL` | Optional, staging only. Who open-access visitors count as |
@@ -140,7 +138,8 @@ Not ready for Google yet? You can skip this step for now and use
 
 1. Open [`slack/manifest.yml`](slack/manifest.yml) and replace every
    `https://YOUR-APP.vercel.app` with your staging address (there are six: four commands,
-   events and interactivity).
+   events and interactivity), and `YOUR-PROJECT-REF` with your Supabase project's ref (the part
+   before `.supabase.co` in the Project URL; Sign in with Slack's redirect URL).
 2. Go to <https://api.slack.com/apps> → **Create New App → From a manifest**, pick your
    **test** workspace, and paste the edited manifest. Click **Create**.
 3. Click **Install to Workspace** and allow it.
@@ -149,12 +148,25 @@ Not ready for Google yet? You can skip this step for now and use
    - **OAuth & Permissions → Bot User OAuth Token** → `SLACK_BOT_TOKEN`
 5. Back in the Slack app settings, open **Event Subscriptions**. If the Request URL shows a
    warning, click **Retry**: it should turn green ("Verified") now that the app is deployed.
+6. **Turn on Sign in with Slack** (see [Sign in with Slack](#sign-in-with-slack) for the details):
+   - In the Slack app, **OAuth & Permissions** should list the redirect URL
+     `https://<your-project-ref>.supabase.co/auth/v1/callback` and the **User Token Scopes**
+     `openid`, `email` and `profile` (the manifest adds them; add them by hand if they're missing).
+   - Copy **Basic Information → App Credentials → Client ID** and **Client Secret**.
+   - In Supabase, **Authentication → Sign In / Providers → Slack (OIDC)**: switch it on, paste the
+     Client ID and Client Secret, and save. (They stay in Supabase; nothing goes in Vercel.)
+   - Optional but recommended: put your workspace's id in Vercel as `KUDOS_SLACK_TEAM_ID` and
+     redeploy (in Slack, the workspace's URL in a browser, `https://app.slack.com/client/T…/…`,
+     shows it; it starts with `T`).
 
 ### 6. First sign-in and settings
 
-1. Open your staging address and click **Sign in with Google** using one of the admin emails
-   (`avweinreb@autumnlakemarketing.com`, `avweinreb@gmail.com` or `avi@autumnlakemarketing.com`).
-   With open access on, there's no sign-in: you land straight on the home page.
+1. Kudos only lets in people in its team directory, so add yourself first: in Slack, open the
+   **Kudos** app's **Home** tab (or type `/kudos`), which adds you. Then open your staging address
+   and click **Sign in with Slack** with your Slack account in the test workspace whose email is
+   one of the admin emails (`avweinreb@autumnlakemarketing.com`, `avweinreb@gmail.com` or
+   `avi@autumnlakemarketing.com`). With open access on, there's no sign-in: you land straight on
+   the home page.
 2. Click **Admin → Settings**, choose **#kudos** as the kudos channel (and, if you want, a
    separate celebrations channel), and save.
 3. Click **Admin → People → Sync Slack users now** to pull in your test workspace's members.
@@ -175,7 +187,7 @@ Not ready for Google yet? You can skip this step for now and use
 
 ### Staging without sign-in (open access)
 
-Until Google sign-in is set up (step 3), you can let staging skip sign-in completely:
+Until Sign in with Slack is set up (step 5), you can let staging skip sign-in completely:
 
 1. In Vercel, open the project → **Settings → Environment Variables** and add
    `KUDOS_OPEN_ACCESS` with the value `1` **and** `KUDOS_ENVIRONMENT` with the value `staging`.
@@ -185,7 +197,7 @@ Until Google sign-in is set up (step 3), you can let staging skip sign-in comple
    it out, it's `avweinreb@autumnlakemarketing.com`, which is already an admin.
 3. Redeploy.
 
-Open access is refused (everyone signs in with Google as usual, and the log says why once) when
+Open access is refused (everyone signs in with Slack as usual, and the log says why once) when
 `KUDOS_ENVIRONMENT` is `production`, when it isn't set on Vercel, or when the host in
 `NEXT_PUBLIC_SITE_URL` is listed in `KUDOS_PRODUCTION_HOSTS` (comma-separated, e.g. the real
 site's domain). So switching it on by mistake on the real site does nothing.
@@ -193,13 +205,14 @@ site's domain). So switching it on by mistake on the real site does nothing.
 Now anyone who opens the staging address skips sign-in, is treated as that email, and can
 use **Admin**. The pages show the real staging data from Supabase (not the fake demo data),
 and a yellow strip at the top of every page says "Staging: open access, no login". The
-sign-in page just sends you to the home page. If someone does have a real Google sign-in,
-Kudos uses that instead.
+sign-in page just sends you to the home page. If someone does have a real Slack sign-in, Kudos
+uses that instead (and a sign-in Kudos refuses is signed out, not swapped for the stand-in).
 
 **Never turn this on for production** (the guard above refuses it, but don't rely on that). Anyone with the link gets full admin access,
 including changing settings and posting to Slack from Test mode. To go back to normal
-Google sign-in, delete `KUDOS_OPEN_ACCESS` (or set it to anything other than `1`) and
-redeploy.
+Sign in with Slack, delete `KUDOS_OPEN_ACCESS` (or set it to anything other than `1`) and
+redeploy. That's the only switch: once step 5's Sign in with Slack is set up and the Slack sign-in
+migration is applied, nothing else changes.
 
 ---
 
@@ -280,14 +293,51 @@ Each job posts at most once per week or day, even if Vercel retries. Birthdays o
 celebrated on Feb 28 in other years. Admins can turn either job off in Settings (the weekly reminder
 under Admin → Recognition → Celebrations).
 
+## Sign in with Slack
+
+The website only lets in teammates, through **Sign in with Slack** (Supabase Auth's **Slack
+(OIDC)** provider). Google and every other way to sign in are refused. Kudos checks on the server,
+on every page and action:
+
+1. **A Slack sign-in.** Any other kind of sign-in is refused.
+2. **A verified email.** Slack says the email is verified, Supabase has it confirmed, and it's the
+   account's email.
+3. **Our workspace.** The Slack workspace they signed in to is `KUDOS_SLACK_TEAM_ID`, or, when
+   that's empty, the bot's own workspace (Slack's `auth.test` with `SLACK_BOT_TOKEN`). If neither
+   is known, nobody gets in ("Sign-in isn't set up yet").
+4. **On the team.** An active teammate in the directory (matched by Slack user id, else email):
+   not a guest, not a bot, not someone who left. Owners too.
+
+Anyone who fails is signed out and sees **"You're not on the Kudos team"**. Teammates who aren't
+admins use everything but Admin: admin pages say "Admins only" and admin downloads answer 403.
+Without a sign-in, any page sends you to **Sign in with Slack** and back to it afterwards; the QR
+pages for visitors (`/q/…`), Slack's and the scheduled jobs' endpoints and the kudos card pictures
+work without one.
+
+The database checks the same for row level security (`auth_email()`: a Slack sign-in whose
+Slack-verified email is the account's, not from another workspace than the teammate's), so reads
+through someone's own session follow the same rule.
+
+Setting it up ([staging steps 3 and 5](#3-sign-in-addresses-supabase)):
+
+| Where | What |
+| --- | --- |
+| Slack app → OAuth & Permissions | Redirect URL `https://<project-ref>.supabase.co/auth/v1/callback`; User Token Scopes `openid`, `email`, `profile` (in the manifest) |
+| Slack app → Basic Information → App Credentials | Client ID and Client Secret, for Supabase |
+| Supabase → Authentication → Sign In / Providers → Slack (OIDC) | On, with that Client ID and Client Secret |
+| Supabase → Authentication → URL Configuration | Redirect URLs include `<site>/auth/callback` |
+| Vercel | `NEXT_PUBLIC_SITE_URL` (required), `KUDOS_SLACK_TEAM_ID` (recommended), `SLACK_BOT_TOKEN` (already there) |
+| Database | `20261213000100_kudos_slack_signin.sql` |
+
 ## Admins
 
 Admin access is limited to the three emails above (the **owners**), plus anyone given the
 [Admin or Super admin role](#roles-member-admin-super-admin). The owners list lives in one place,
 [`src/lib/auth/allowlist.ts`](src/lib/auth/allowlist.ts), and the database gets the same list
 from a migration (a test checks they match). To change owners, edit both in one pull request.
-Everyone else who signs in with Google and is in the team directory (synced from Slack) sees
-their own kudos and the team feed.
+Everyone else who signs in with Slack and is in the team directory (synced from Slack) sees
+their own kudos and the team feed. Owners sign in the same way (see
+[Sign in with Slack](#sign-in-with-slack)): their email must also be on the team.
 
 ### Roles: Member, Admin, Super admin
 
@@ -311,7 +361,7 @@ Regular admins don't see what only super admins can do: no role picker or role l
 (the badges, birthdays and start dates stay), only the **Balances** tab in Points (no Give points
 or Who can give), and in Settings no Point giving, limit fields, Prize requests (approval mode)
 or Reset allowances. There are no "only super admins" notes either. A role counts only for an active teammate who isn't a guest or a bot,
-signed in with Google under the same email; guests, bots and people who left can only be
+signed in with Slack under the same email; guests, bots and people who left can only be
 members. The role is `people_giving_settings.role`; the database checks the same rules
 (`is_admin()`, `is_super_admin_user()`, row level security and a settings trigger), so the
 server actions and the database both refuse a regular admin.
@@ -342,7 +392,7 @@ to undo, yourself included). A super admin:
   Slack request still saves once. Their points go into the ledger like anyone's.
 - **Has admin access** to the website, like the allowlist, and is one of the only people who can
   change limits, roles and the giving mode (the role counts only while they're an active
-  teammate, not a guest or a bot, signed in with Google under the same email).
+  teammate, not a guest or a bot, signed in with Slack under the same email).
 - Sees **"Unlimited points to give"** in the Slack form and in `/kudos-balance`, and **Left to
   give: Unlimited** on the home page. Admin → People shows a **Super admin** badge; their row in
   Admin → Points → Who can give has no allowance fields (it says "Unlimited points to give");
@@ -785,9 +835,10 @@ Nothing here has been applied or deployed. `vercel.json` turns off automatic Ver
 1. **Environment first (required).** In Vercel → kudos-staging → Settings → Environment
    Variables:
    - `KUDOS_ENVIRONMENT` = `staging`. **Without it, open access turns off** after this deploys
-     and everyone has to sign in with Google.
-   - `NEXT_PUBLIC_SITE_URL` must be set (it already is if Google sign-in was set up): on Vercel,
-     sign-in now always uses it and never the request's address.
+     and everyone has to sign in (with Google back then; Slack since
+     [Sign in with Slack](#sign-in-with-slack-for-staging-avi)).
+   - `NEXT_PUBLIC_SITE_URL` must be set: on Vercel, sign-in now always uses it and never the
+     request's address.
    - Optional: `KUDOS_GIFT_CODE_KEY` (see "Gift card codes are encrypted" below),
      `KUDOS_SLACK_TEAM_ID` (the workspace id; empty = the bot's own workspace), and
      `KUDOS_PRODUCTION_HOSTS` (the real site's domain, so open access can never run there).
@@ -807,8 +858,8 @@ Nothing here has been applied or deployed. `vercel.json` turns off automatic Ver
       saving a Slack profile can't collide or take over someone else's history.
    6. `20261116000600_vendor_orders.sql`: a vendor's order reference is never replaced, and two
       clicks at once send one order.
-   7. `20261116000700_auth_guards.sql`: Google sign-ins only, and the points settings only for
-      members.
+   7. `20261116000700_auth_guards.sql`: Google sign-ins only (replaced by Slack sign-ins in
+      `20261213000100_kudos_slack_signin.sql`), and the points settings only for members.
    8. `20261116000800_gift_code_encryption.sql`: room for encrypted gift card codes.
 3. **Then the code:** merge this branch into the Phase 1 branch so staging redeploys with it.
 4. **Then sync Slack once (required):** **Admin → People → Sync Slack users now**. Rows saved
@@ -906,7 +957,7 @@ for `feat/kudos-giving-mode`.
      "left to give", and `/kudos @someone +10 thanks` goes without points and says why.
    - As the **admin**: the form offers points up to their allowance; past it, it's refused. As the
      **super admin**: "Unlimited points to give".
-   - Sign in as the admin (a Google account with their email): Admin → Settings and Admin →
+   - Sign in as the admin (a Slack account with their email): Admin → Settings and Admin →
      Points show the limits read-only with "Only super admins can change point limits.", and
      Admin → People has no role picker.
    - Switch back to **Everyone point giving**: everything is as before.
@@ -1453,7 +1504,7 @@ colours with the logo in the middle, readable with up to 30% of it covered), **P
 working at once). A WebP logo shows everywhere except the PNG download, which shows the name's first
 letter in its place.
 
-- **Teammates** (internal codes): they sign in with their work Google account and it's sent as a
+- **Teammates** (internal codes): they sign in with their work Slack account and it's sent as a
   kudos from them (no points; the usual rules: active teammates only, never yourself). It's posted
   in the kudos channel at once, or, if the code says so, after an admin approves it.
 - **Visitors** (external codes): no sign-in. Their name, an optional organization, an optional email
@@ -1651,6 +1702,47 @@ each function is kept or locked: `SECURITY-PASS-TODOS.md`.
    function" warnings stay on purpose: each of those functions checks who's calling before it does
    anything, and the app calls them with the teammate's or admin's own sign-in.
 
+## Sign in with Slack for staging (Avi)
+
+The website now signs in with Slack instead of Google (see [Sign in with Slack](#sign-in-with-slack)).
+One migration, `20261213000100_kudos_slack_signin.sql`; no new tables and no rows changed. One
+optional environment variable is worth setting, `KUDOS_SLACK_TEAM_ID`. The Slack app gets a
+redirect URL and three user scopes. `vercel.json` turns off automatic Vercel builds for
+`feat/kudos-slack-signin`. Plan and decisions: `SLACK-SIGNIN-TODOS.md`.
+
+Staging runs with open access, which doesn't sign anyone in, so steps 1 to 4 change nothing anyone
+sees:
+
+1. **Slack app:** at <https://api.slack.com/apps> → Kudos → **OAuth & Permissions**, add the
+   redirect URL `https://<staging-project-ref>.supabase.co/auth/v1/callback` and the **User Token
+   Scopes** `openid`, `email` and `profile` (or paste the updated manifest with your addresses
+   filled in, as in [Update the Slack app](#update-the-slack-app-avi)). If Slack asks you to
+   reinstall the app, do.
+2. **Supabase:** **Authentication → Sign In / Providers → Slack (OIDC)**: on, with the Slack app's
+   **Client ID** and **Client Secret** (Basic Information → App Credentials). **Authentication →
+   URL Configuration → Redirect URLs** must include `https://<staging address>/auth/callback` (it
+   already does if Google sign-in was set up).
+3. **Vercel:** add `KUDOS_SLACK_TEAM_ID`, the test workspace's id (starts with `T`). Without it Kudos
+   asks Slack with the bot token.
+4. **Code and database together:** merge this branch into the Phase 1 branch so staging redeploys,
+   then run `20261213000100_kudos_slack_signin.sql` in the staging Supabase **SQL Editor** (after the
+   security pass file). With open access on, either order works (the stand-in reads through
+   the service role). With sign-in on, each alone leaves signed-in people with nothing (old code +
+   new file: Google sign-ins see no data; new code without it: everyone is refused), so do them back
+   to back. Safe to run twice.
+5. **The switch:** to require Sign in with Slack, delete `KUDOS_OPEN_ACCESS` in Vercel and redeploy.
+   That's the only step; adding it back turns open access on again.
+6. **Smoke test** (open access off):
+   - Signed out, the site shows **Sign in with Slack** (tab: "Kudos – Sign in"); opening `/admin`
+     signed out comes back to `/admin` after signing in.
+   - Sign in with your own Slack account (not in the directory yet? open the Kudos app's Home tab in
+     Slack first): Home, Rewards and Admin open.
+   - Sign in as a test teammate who isn't an admin: everything but Admin works; `/admin` says
+     "Admins only" and `/admin/export` answers 403.
+   - Sign in from another workspace, as a guest, or as someone deactivated in the test workspace
+     (after **Admin → People → Sync Slack users now**): "You're not on the Kudos team", signed out.
+   - The QR visitor pages (`/q/…`), Slack commands and the scheduled jobs keep working.
+
 ## Update the Slack app (Avi)
 
 Typing `/ku` in Slack should list every Kudos command, so the manifest now registers four:
@@ -1663,7 +1755,8 @@ needed, and `vercel.json` turns off automatic Vercel builds for `feat/kudos-cmd-
    older code doesn't know the new commands, so update Slack after the deploy.)
 2. Open [`slack/manifest.yml`](slack/manifest.yml) and replace every
    `https://YOUR-APP.vercel.app` with **your current staging address**, the one the app already
-   uses (six places, all the same).
+   uses (six places, all the same), and `YOUR-PROJECT-REF` with the staging Supabase project's ref
+   (Sign in with Slack's redirect URL).
 3. Go to <https://api.slack.com/apps>, open the **Kudos** app, click **App Manifest** in the
    sidebar, replace what's there with the edited manifest and click **Save Changes**. If Slack
    asks you to verify the request URL, click **Verify** (it turns green with the app deployed).
@@ -1706,7 +1799,11 @@ empty until you turn on Tremendous (see
 Same steps as staging, with **new** projects: a separate Supabase project (run the migrations
 but **not** `seed.sql`), a separate Vercel project or environment, and the Slack app installed
 to the real workspace (create a second app from the same manifest with the production URLs).
-Don't set `KUDOS_OPEN_ACCESS` on production: everyone must sign in with Google. Set
+Don't set `KUDOS_OPEN_ACCESS` on production: everyone must sign in with Slack. Set
+`KUDOS_SLACK_TEAM_ID` to the real workspace's id, turn on Sign in with Slack on the production
+Supabase project with the production Slack app's Client ID and Secret (redirect URL
+`https://<production-project-ref>.supabase.co/auth/v1/callback`, Supabase redirect URL
+`<production site>/auth/callback`). Set
 `KUDOS_ENVIRONMENT=production` and list the production domain in `KUDOS_PRODUCTION_HOSTS` (on
 staging too), so open access is refused there even if the flag is set by mistake. Set
 `NEXT_PUBLIC_SITE_URL` and a `KUDOS_GIFT_CODE_KEY` of its own.
@@ -1728,8 +1825,10 @@ npm run build && npm run lint && npm run typecheck && npm test
   never on Vercel or in production builds. (Open access, above, is the staging option: it
   works on Vercel and uses the real Supabase data.)
 - **Local Supabase** (needs Docker): `npx supabase start` then `npx supabase db reset` applies
-  the migrations and the seed. Google sign-in locally needs `SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID`
-  and `SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET`. See [`supabase/README.md`](supabase/README.md).
+  the migrations and the seed. Sign in with Slack locally needs a Slack app whose redirect URLs
+  include `http://127.0.0.1:54321/auth/v1/callback`, with its Client ID and Secret in
+  `SUPABASE_AUTH_EXTERNAL_SLACK_OIDC_CLIENT_ID` and `SUPABASE_AUTH_EXTERNAL_SLACK_OIDC_SECRET`. See
+  [`supabase/README.md`](supabase/README.md).
 - **Concurrency tests** (`test/db-pg`) need a real, multi-connection Postgres: set
   `KUDOS_TEST_DATABASE_URL` to a throwaway server (e.g.
   `postgres://postgres:postgres@localhost:5432/postgres`); each run makes its own database,

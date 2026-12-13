@@ -218,7 +218,7 @@ web3 = 30
 # secret = ""
 
 [auth.email]
-# Kudos only uses Google sign-in, so email/password sign-ups are off.
+# Kudos only uses Sign in with Slack, so email/password sign-ups are off.
 enable_signup = false
 # If enabled, a user will be required to confirm any email change on both the old, and new email
 # addresses. If disabled, only the new email is required to confirm.
@@ -319,17 +319,18 @@ max_frequency = "5s"
 
 # Use an external OAuth provider. The full list of providers are: `apple`, `azure`, `bitbucket`,
 # `discord`, `facebook`, `github`, `gitlab`, `google`, `keycloak`, `linkedin_oidc`, `notion`, `twitch`,
-# `twitter`, `x`, `slack`, `spotify`, `workos`, `zoom`.
-# Kudos signs people in with Google only.
-[auth.external.google]
+# `twitter`, `x`, `slack`, `slack_oidc`, `spotify`, `workos`, `zoom`.
+# Kudos signs people in with Slack only (Sign in with Slack: the Slack (OIDC) provider, which asks
+# Slack for openid, email and profile). The Slack app's redirect URLs must include this project's
+# /auth/v1/callback.
+[auth.external.slack_oidc]
 enabled = true
-client_id = "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID)"
+client_id = "env(SUPABASE_AUTH_EXTERNAL_SLACK_OIDC_CLIENT_ID)"
 # DO NOT commit your OAuth provider secret to git. Use environment variable substitution instead:
-secret = "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET)"
+secret = "env(SUPABASE_AUTH_EXTERNAL_SLACK_OIDC_SECRET)"
 redirect_uri = ""
 url = ""
-# Required for local sign in with Google auth.
-skip_nonce_check = true
+skip_nonce_check = false
 
 [auth.external.apple]
 enabled = false

@@ -1,7 +1,8 @@
 # Slack app manifest for Kudos.
 # Create the app at https://api.slack.com/apps -> "Create New App" -> "From a manifest",
 # pick your TEST workspace, paste this file, then replace every
-# https://YOUR-APP.vercel.app with your staging URL (Vercel project domain).
+# https://YOUR-APP.vercel.app with your staging URL (Vercel project domain) and
+# YOUR-PROJECT-REF with the Supabase project's ref (Sign in with Slack's redirect URL).
 display_information:
   name: Kudos
   description: Thank and recognize your teammates.
@@ -47,14 +48,22 @@ features:
       callback_id: give_kudos_message
       description: Recognize the author of this message
 oauth_config:
+  # Sign in with Slack (the website): Supabase Auth's Slack (OIDC) provider sends people to Slack
+  # and Slack sends them back to Supabase here.
+  redirect_urls:
+    - https://YOUR-PROJECT-REF.supabase.co/auth/v1/callback
   scopes:
+    user:
+      - openid # Sign in with Slack (the website)
+      - email # the email Kudos matches to the team directory
+      - profile # name and picture on the sign-in
     bot:
       - commands # the /kudos commands and the message shortcut
       - chat:write # post kudos cards, recaps, celebrations and DMs
       - chat:write.public # post in public channels without being invited first
       - im:write # open DMs to recipients
       - users:read # Slack user sync
-      - users:read.email # match Slack users to Google sign-ins by email
+      - users:read.email # match Slack users to their sign-ins by email
       - channels:read # list public channels in admin channel settings
 settings:
   event_subscriptions:

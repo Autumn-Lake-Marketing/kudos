@@ -45,7 +45,18 @@ rounds, auth / security change). Ticked after every step.
       `assertSuperAdmin()`, admin routes 403 (`NotAdminError`; the QR image routes 404 as before).
       The sign-in tab is "Kudos – Sign in" (`metadata.title` "Sign in" + `ROOT_TITLE`). Test:
       `test/slack-signin/proxy.test.ts` (35)
-- [ ] 5. Staging open access unchanged; `.env.example` + README setup
+- [x] 5. Staging open access unchanged (`openAccessDecision()` untouched: opt-in, refused with
+      `KUDOS_ENVIRONMENT=production`, unset on Vercel or a `KUDOS_PRODUCTION_HOSTS` site; the stand-in
+      only for a visitor with no real session; the proxy doesn't redirect while it's on). Removing
+      `KUDOS_OPEN_ACCESS` is the only switch once Slack sign-in is set up. Docs: `.env.example`
+      (Google keys → `SUPABASE_AUTH_EXTERNAL_SLACK_OIDC_CLIENT_ID` / `_SECRET` for the local CLI,
+      `KUDOS_SLACK_TEAM_ID` recommended, where the Client ID / Secret go), README ("Sign in with
+      Slack" section with the setup table; staging steps 3 (addresses), 4 (`KUDOS_SLACK_TEAM_ID`
+      row), 5.6 (Slack (OIDC) provider), 6 (add yourself via the Home tab, then Sign in with Slack);
+      open access; "Sign in with Slack for staging (Avi)" runbook; production and local notes),
+      `supabase/config.toml` (`[auth.external.slack_oidc]`), `supabase/README.md`, `slack/manifest.yml`
+      (`redirect_urls` + user scopes `openid`, `email`, `profile`), CLAUDE.md. Test:
+      `test/slack-signin/docs.test.ts`
 - [ ] 6. Tests, local checks (lint, typecheck, test, build, test:built), `vercel.json`, push, ONE PR,
       CI green
 - [ ] 7. Review stack (up to 5 rounds), verdict and scores in the PR
