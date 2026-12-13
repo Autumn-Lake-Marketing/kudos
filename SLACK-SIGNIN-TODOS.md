@@ -81,7 +81,8 @@ rounds, auth / security change). Ticked after every step.
       `npm test` (2635 passed, 57 skipped; with `--maxWorkers=4`, the default 8 timed out PGlite
       suites on this VM; they pass alone and the new `auth_email()` adds no measurable time), build,
       `test:built` (11) all green. `vercel.json`: `"feat/kudos-slack-signin": false`
-- [ ] 7. Review stack (up to 5 rounds), verdict and scores in the PR.
+- [x] 7. Review stack (up to 5 rounds), verdict and scores in the PR: **passed in round 5** (Opus 9,
+      Codex 9, Grok 10; Gemini Neon force-skipped every round), recorded in PR #27's description.
       Round 1 (Opus 8, Codex 6, Grok 7; Neon skipped): `auth_email()` enforces the whole gate
       (owners, bots, workspace), Slack-id match through the row's email, a Slack failure never signs
       out, local sign-out, admin downloads 403, grants as before. Round 2 (Opus 8, Codex 8, Grok 9):
@@ -90,7 +91,9 @@ rounds, auth / security change). Ticked after every step.
       (Opus 9, Codex 8, Grok 9): every sign-in to our workspace is tried for a Slack-id match before
       the email fallback (Codex F5), stale scope wording (Opus F7 / Grok F5). Round 4 (Opus 9, Codex 8,
       Grok 9): among several Slack-id matches the gate picks the lowest people.id, as auth_email()
-      (Codex F6 / Grok F6; both orders tested, and the same setup in Postgres)
+      (Codex F6 / Grok F6; both orders tested, and the same setup in Postgres). Round 5 (Opus 9,
+      Codex 9, Grok 10): no new findings; Opus F8 / F9 (the email fallback is dead in practice and
+      returns the first sign-in) kept as written, harmless and agreed
 
 ## What's there today (read in step 1)
 - `src/app/login/actions.ts` `signInWithGoogle()`: `signInWithOAuth({ provider: "google" })`,
