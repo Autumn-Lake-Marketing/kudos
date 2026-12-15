@@ -23,8 +23,11 @@ export const SLACK_APPROVAL_TABLES = ["redemption_admin_messages"];
 /** Round 1: the premium gift shelf's admin-only data (no grant to anon at all). */
 export const PREMIUM_ADMIN_TABLES = ["direct_gifts", "gift_orders", "prize_price_checks", "prize_price_reviews", "prize_sourcing"];
 
-/** Round 1: kudos cards (members read them, admins write). */
-export const KUDOS_TYPE_TABLES = ["kudos_types"];
+/**
+ * Round 1: kudos cards (members read them, admins write). Kudos types and GIFs: their messages and
+ * curated GIFs (members read, admins write), the bot posts' GIFs and the GIF settings (admins).
+ */
+export const KUDOS_TYPE_TABLES = ["kudos_announcement_gifs", "kudos_gif_settings", "kudos_type_gifs", "kudos_type_messages", "kudos_types"];
 
 /** Surveys: config, rounds, invites and completions (admins; members their own), responses and answers (no direct reads of anonymous ones). */
 export const SURVEY_TABLES = [

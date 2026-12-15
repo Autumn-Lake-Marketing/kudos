@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { DEFAULT_KUDOS_TYPES } from "@/lib/domain/default-types";
 import { BUILTIN_KUDOS_TYPES } from "@/lib/kudos/types";
 import { readMigrations, stripComments } from "./migrations";
 import { actAs, actAsAnon, actAsSuperuser, createDatabase } from "./pglite";
@@ -54,16 +55,17 @@ describe("kudos types (PGlite)", () => {
     await db?.close();
   });
 
+  // The ten built-in cards, plus the five types the kudos types and GIFs migration adds (20261216…).
   it("loads the built-in cards once; rerunning adds nothing", async () => {
     await actAsSuperuser(db);
-    expect((await db.query("select * from public.kudos_types")).rows).toHaveLength(BUILTIN_KUDOS_TYPES.length);
+    expect((await db.query("select * from public.kudos_types")).rows).toHaveLength(DEFAULT_KUDOS_TYPES.length);
     await db.exec(MIGRATION.sql);
-    expect((await db.query("select * from public.kudos_types")).rows).toHaveLength(BUILTIN_KUDOS_TYPES.length);
+    expect((await db.query("select * from public.kudos_types")).rows).toHaveLength(DEFAULT_KUDOS_TYPES.length);
   });
 
   it("members read the cards but can't add or change them; admins can; anon gets nothing", async () => {
     await actAs(db, "maya.cohen@example.com");
-    expect((await db.query("select * from public.kudos_types")).rows).toHaveLength(BUILTIN_KUDOS_TYPES.length);
+    expect((await db.query("select * from public.kudos_types")).rows).toHaveLength(DEFAULT_KUDOS_TYPES.length);
     await expect(db.query("insert into public.kudos_types (title, color) values ('Sneaky', '#000000')")).rejects.toThrow(/row-level security/);
     expect((await db.query("update public.kudos_types set title = 'Hacked'")).affectedRows).toBe(0);
     await expect(db.query("delete from public.kudos_types")).rejects.toThrow(/permission denied/);
