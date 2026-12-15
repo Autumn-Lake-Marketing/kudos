@@ -7,6 +7,7 @@ import { MemoryStore } from "@/lib/data/memory-store";
 import type { Prize } from "@/lib/domain/types";
 import { buildFakeData } from "@/lib/seed/fake-data";
 import { FakeSlackClient } from "@/lib/slack/fake-client";
+import { storePageHtml } from "./store-pages";
 
 const ctx = vi.hoisted(() => ({
   user: null as SessionUser | null,
@@ -39,7 +40,6 @@ vi.mock("next/navigation", () => ({
 const { requestRedemptionAction, cancelRedemptionAction } = await import("@/app/prizes/actions");
 const adminActions = await import("@/app/admin/points-actions");
 const { default: RedemptionPage } = await import("@/app/redemptions/[id]/page");
-const { default: ShopPage } = await import("@/app/prizes/page");
 const { default: FulfillmentPage } = await import("@/app/admin/redemptions/page");
 const { handleInteraction } = await import("@/lib/slack/handlers");
 const { CANCEL_ACTION_ID } = await import("@/lib/slack/ids");
@@ -137,7 +137,8 @@ describe("stock", () => {
     const b = await checkout();
     expect(ctx.store.prizes.find((p) => p.id === tee.id)!.stock).toBe(0);
     ctx.user = as(MAYA_EMAIL);
-    const shop = renderToStaticMarkup(await ShopPage({ searchParams: Promise.resolve({}) }));
+    // The grid of every reward (All rewards, where the old /prizes grid went).
+    const shop = await storePageHtml();
     const card = shop.slice(shop.indexOf("Kudos tee (hand-delivered)") - 600, shop.indexOf("Kudos tee (hand-delivered)") + 600);
     expect(card).toContain("Out of stock");
     expect(redeemablePrizes(await ctx.store.listPrizes()).map((p) => p.id)).not.toContain(tee.id);

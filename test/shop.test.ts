@@ -6,6 +6,7 @@ import type { SessionUser } from "@/lib/auth/authorize";
 import { MemoryStore } from "@/lib/data/memory-store";
 import { buildFakeData } from "@/lib/seed/fake-data";
 import { FakeSlackClient } from "@/lib/slack/fake-client";
+import { storePageHtml } from "./store-pages";
 
 const ctx = vi.hoisted(() => ({
   user: null as SessionUser | null,
@@ -172,14 +173,20 @@ describe("shop pages", () => {
     expect(page).toContain('href="/prizes"');
   });
 
-  it("the grid shows every category, the balance and affordability; filters narrow it", async () => {
-    const all = await html(PrizesPage({ searchParams: sp() }));
+  it("the store home shows every category and the balance; the grid shows affordability; filters narrow it", async () => {
+    // Since the Rewards store, /prizes is the store's home (category tiles and the balance) and the
+    // grid of every reward is All rewards (/rewards/all).
+    const home = await html(PrizesPage({ searchParams: sp() }));
+    for (const label of ["Gift cards", "Apparel", "Experiences", "Give back"]) expect(home).toContain(`<h3>${label}</h3>`);
+    expect(home).toMatch(/Your balance<\/span> <span class="store-balance-value"><strong>[\d,]+<\/strong> points/);
+    const all = await storePageHtml();
     for (const label of ["Gift cards", "Apparel", "Experiences", "Give back"]) expect(all).toContain(label);
-    expect(all).toContain("points to spend");
     expect(all).toContain("Coffee gift card");
     expect(all).toContain("Example");
     expect(all).toMatch(/You can redeem this|more points to go/);
-    const experiences = await html(PrizesPage({ searchParams: sp({ category: "experiences", max: "100" }) }));
+    // An old link with a category lands on that category's page, keeping the filter.
+    await expect(PrizesPage({ searchParams: sp({ category: "experiences", max: "100" }) })).rejects.toThrow("REDIRECT:/rewards/experiences?max=100");
+    const experiences = await storePageHtml({ category: "experiences", max: "100" });
     expect(experiences).toContain("Pick the next team playlist");
     expect(experiences).not.toContain("Team lunch on us");
     expect(experiences).not.toContain("Coffee gift card");

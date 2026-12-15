@@ -13,6 +13,7 @@ import { balanceOf } from "@/lib/points/math";
 import { isSaleActive } from "@/lib/points/premium";
 import { MAX_IMAGES_PER_PRIZE } from "@/lib/points/prize-photos";
 import { getShopContext } from "@/lib/shop/context";
+import { categoryPath } from "@/lib/shop/storefront";
 
 const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
@@ -78,7 +79,7 @@ export async function PrizeDetailView({
       <main className="page">
         <nav className="breadcrumb" aria-label="Breadcrumb">
           <Link href="/rewards">Rewards</Link> <span aria-hidden="true">/</span>{" "}
-          <Link href={`/rewards?category=${prize.category}`}>{CATEGORY_LABELS[prize.category]}</Link>
+          <Link href={categoryPath(prize.category)}>{CATEGORY_LABELS[prize.category]}</Link>
         </nav>
 
         <div className="prize-detail">

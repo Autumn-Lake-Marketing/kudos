@@ -8,6 +8,7 @@ import { parsePrizeForm } from "@/lib/points/prize-form";
 import { buildFakeData } from "@/lib/seed/fake-data";
 import { FakeSlackClient } from "@/lib/slack/fake-client";
 import { redeemablePrizes, redeemModal } from "@/lib/slack/redeem";
+import { storePageHtml } from "./store-pages";
 
 const ctx = vi.hoisted(() => ({
   user: null as SessionUser | null,
@@ -35,7 +36,6 @@ vi.mock("next/navigation", () => ({
 }));
 
 const { reorderPrizesAction, duplicatePrizeAction } = await import("@/app/admin/points-actions");
-const { default: ShopPage } = await import("@/app/prizes/page");
 const { default: AdminPrizesPage } = await import("@/app/admin/prizes/page");
 const { default: EditPrizePage } = await import("@/app/admin/prizes/[id]/page");
 const { default: NewPrizePage } = await import("@/app/admin/prizes/new/page");
@@ -106,8 +106,8 @@ describe("reorderPrizesAction", () => {
     const again = [...ids.slice(1), ids[0]!];
     expect(await reorderPrizesAction(again)).toEqual({ ok: true, message: "Saved" });
 
-    // The shop grid: published prizes in that order.
-    const shop = renderToStaticMarkup(await ShopPage({ searchParams: Promise.resolve({}) }));
+    // The shop grid (All rewards): published prizes in that order.
+    const shop = await storePageHtml();
     const shown = (await ctx.store.listPrizes()).map((p) => p.name);
     const positions = shown.map((n) => shop.indexOf(n.replace(/&/g, "&amp;").replace(/'/g, "&#x27;")));
     expect(positions.every((p) => p > -1)).toBe(true);
