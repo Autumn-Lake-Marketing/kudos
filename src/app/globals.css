@@ -4571,3 +4571,9 @@ th {
   border-color: var(--brand);
   background: var(--brand-wash);
 }
+.gif-manager {
+  margin-top: 1.5rem;
+}
+.kudos-gif img {
+  border: 1px solid var(--hairline);
+}

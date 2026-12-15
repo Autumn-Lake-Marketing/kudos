@@ -159,16 +159,6 @@ interface PersonRow {
   slack_team_id?: string | null;
 }
 
-interface ValueRow {
-  id: string;
-  name: string;
-  emoji: string;
-  description: string;
-  template_text?: string;
-  sort_order: number;
-  is_active: boolean;
-}
-
 interface KudosRow {
   id: string;
   giver_id: string;
