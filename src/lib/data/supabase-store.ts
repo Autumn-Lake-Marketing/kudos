@@ -94,6 +94,7 @@ import {
   type CatalogGiftCardPatch,
   type PrizeImageInput,
   type PrizeInput,
+  type PrizeFlags,
   type PrizeQuery,
   type ProviderAttemptInput,
   type LowBalanceCheck,
@@ -571,6 +572,8 @@ interface PrizeRow {
   stock_hidden?: boolean | null;
   /** Missing before the gift card catalog migration. */
   gift_card_group?: string | null;
+  /** Missing before the Rewards store migration (20261215000100). */
+  is_featured?: boolean | null;
   prize_denominations?: DenominationRow[];
   prize_variants?: VariantRow[];
   prize_images?: ImageRow[];
@@ -927,6 +930,7 @@ function toPrize(r: PrizeRow): Prize {
     saleEndsAt: date(r.sale_ends_at ?? null),
     stockHidden: r.stock_hidden === true,
     giftCardGroup: r.gift_card_group ?? null,
+    isFeatured: r.is_featured === true,
   };
 }
 
@@ -2111,6 +2115,8 @@ export class SupabaseStore implements KudosStore {
   }
 
   async getPrize(id: string) {
+    // Prize ids are UUIDs: anything else (an unknown /rewards/<word>) is no prize, not a database error.
+    if (!UUID.test(id)) return null;
     const res = await this.db.from("prizes").select(PRIZE_SELECT).eq("id", id).maybeSingle();
     if (res.error) throw new Error(`get prize: ${res.error.message}`);
     return res.data ? toPrize(res.data as PrizeRow) : null;
@@ -2163,10 +2169,11 @@ export class SupabaseStore implements KudosStore {
     return (await this.getPrize(prizeId))!;
   }
 
-  async setPrizeFlags(id: string, flags: { isPublished?: boolean; isArchived?: boolean }) {
+  async setPrizeFlags(id: string, flags: PrizeFlags) {
     const patch: Record<string, boolean> = {};
     if (flags.isPublished !== undefined) patch.is_published = flags.isPublished;
     if (flags.isArchived !== undefined) patch.is_archived = flags.isArchived;
+    if (flags.isFeatured !== undefined) patch.is_featured = flags.isFeatured;
     check(await this.db.from("prizes").update(patch).eq("id", id).select("id").single(), "update prize");
   }
 

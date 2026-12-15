@@ -18,6 +18,7 @@ import { amountProblem, denominationProblem, fillRange, isGiftCardProduct, range
 import { normalizeProductId, TREMENDOUS_ID } from "@/lib/fulfillment/tremendous/config";
 import { bulkResultMessage, parseBulkAmount } from "@/lib/points/bulk";
 import { formatDenomination, parseTrackingUrl } from "@/lib/points/catalogue";
+import { STORE_PATHS } from "@/lib/shop/storefront";
 import { GIVING_MODE_HELP, GIVING_MODE_LABELS, isAllowancePeriod, isGivingMode, ONLY_SUPER_ADMINS_LIMITS_TEXT } from "@/lib/points/giving";
 import { parsePointOptions } from "@/lib/points/math";
 import {
@@ -59,6 +60,8 @@ function errorMessage(error: unknown): string {
 
 function revalidateShop() {
   for (const path of ["/admin/prizes", "/admin/redemptions", "/admin/points", "/admin/rewards/gift-shelf", "/prizes", "/rewards", "/redemptions", "/"]) revalidatePath(path);
+  // The store's own pages (each category, All rewards, Featured and new).
+  for (const path of STORE_PATHS) revalidatePath(path);
 }
 
 /** One prize's pages: its admin page, its Gift shelf page and its product page. */
@@ -250,6 +253,9 @@ const FLAG_CHANGES = {
   archive: { isArchived: true },
   // Restored prizes come back as drafts, so nothing reappears in the shop by surprise.
   unarchive: { isArchived: false, isPublished: false },
+  // The Rewards home's Featured and new row (it shows only what the shop shows).
+  feature: { isFeatured: true },
+  unfeature: { isFeatured: false },
 } as const;
 
 /** The most prizes one reorder may send (well past any real catalogue). */
@@ -277,7 +283,7 @@ export async function reorderPrizesAction(ids: unknown): Promise<ActionResult> {
   return { ok: true, message: "Saved" };
 }
 
-/** Publish / unpublish / archive (hides it from the shop, keeps its history) / unarchive. */
+/** Publish / unpublish / archive (hides it from the shop, keeps its history) / unarchive / feature / unfeature. */
 export async function setPrizeFlagsAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
   await assertAdmin();
   const change = text(formData, "change") as keyof typeof FLAG_CHANGES;
@@ -290,7 +296,14 @@ export async function setPrizeFlagsAction(_prev: ActionResult, formData: FormDat
   }
   revalidateShop();
   revalidatePrize(text(formData, "id"));
-  const done = { publish: "Published.", unpublish: "Unpublished.", archive: "Archived.", unarchive: "Restored (still unpublished until you publish it)." };
+  const done = {
+    publish: "Published.",
+    unpublish: "Unpublished.",
+    archive: "Archived.",
+    unarchive: "Restored (still unpublished until you publish it).",
+    feature: "Featured: it shows first in Featured and new on the Rewards home.",
+    unfeature: "No longer featured.",
+  };
   return { ok: true, message: done[change] };
 }
 

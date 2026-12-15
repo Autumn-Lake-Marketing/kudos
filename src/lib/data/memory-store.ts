@@ -91,6 +91,7 @@ import {
   type CatalogGiftCardPatch,
   type PrizeImageInput,
   type PrizeInput,
+  type PrizeFlags,
   type PrizeQuery,
   type ProviderAttemptInput,
   type LowBalanceCheck,
@@ -993,11 +994,12 @@ export class MemoryStore implements KudosStore {
       .forEach((p, i) => (p.sortOrder = ids.length + i));
   }
 
-  async setPrizeFlags(id: string, flags: { isPublished?: boolean; isArchived?: boolean }) {
+  async setPrizeFlags(id: string, flags: PrizeFlags) {
     const prize = this.prizes.find((p) => p.id === id);
     if (!prize) throw new Error("Prize not found");
     if (flags.isPublished !== undefined) prize.isPublished = flags.isPublished;
     if (flags.isArchived !== undefined) prize.isArchived = flags.isArchived;
+    if (flags.isFeatured !== undefined) prize.isFeatured = flags.isFeatured;
   }
 
   /** Mirrors kudos_sync_gift_card(): gift cards that aren't archived; a picture added only while there's none. */

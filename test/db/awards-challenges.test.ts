@@ -43,14 +43,16 @@ const MIGRATION = MIGRATIONS.find((m) => m.file === FILE)!;
 describe("awards and challenges migration (static)", () => {
   const sql = stripComments(MIGRATION?.sql ?? "");
 
-  it("is the one new migration, after the surveys one and every other (only the QR recognition, celebrations and export, and security pass builds' follow it)", () => {
+  it("is the one new migration, after the surveys one and every other (only the QR recognition, celebrations and export, security pass, Slack sign-in and Rewards store builds' follow it)", () => {
     expect(MIGRATION).toBeDefined();
-    expect(MIGRATIONS.at(-5)!.file).toBe(FILE);
-    expect(MIGRATIONS.at(-6)!.file).toBe("20261130000100_kudos_surveys.sql");
-    expect(MIGRATIONS.at(-4)!.file).toBe("20261130000300_kudos_qr_recognition.sql");
-    expect(MIGRATIONS.at(-3)!.file).toBe("20261201000300_kudos_celebrations_export.sql");
-    expect(MIGRATIONS.at(-2)!.file).toBe("20261209000100_kudos_security_pass.sql");
-    expect(MIGRATIONS.at(-1)!.file).toBe("20261213000100_kudos_slack_signin.sql");
+    expect(MIGRATIONS.at(-6)!.file).toBe(FILE);
+    expect(MIGRATIONS.at(-7)!.file).toBe("20261130000100_kudos_surveys.sql");
+    expect(MIGRATIONS.at(-5)!.file).toBe("20261130000300_kudos_qr_recognition.sql");
+    expect(MIGRATIONS.at(-4)!.file).toBe("20261201000300_kudos_celebrations_export.sql");
+    expect(MIGRATIONS.at(-3)!.file).toBe("20261209000100_kudos_security_pass.sql");
+    expect(MIGRATIONS.at(-2)!.file).toBe("20261213000100_kudos_slack_signin.sql");
+    // Then the Rewards store build's featured flag (one column on public.prizes).
+    expect(MIGRATIONS.at(-1)!.file).toBe("20261215000100_kudos_rewards_featured.sql");
   });
 
   it("creates only kudos_* tables, functions, indexes, policies and triggers", () => {

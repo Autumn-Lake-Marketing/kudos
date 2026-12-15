@@ -60,6 +60,7 @@ export default async function EditPrizePage({
       <div className="toolbar">
         <h1>{prize.name}</h1>
         <span className="pill">{TYPE_LABELS[prize.type]}</span>
+        {prize.isFeatured && !prize.isArchived ? <span className="pill featured">Featured</span> : null}
         {prize.isArchived ? (
           <span className="status-badge status-declined">Archived</span>
         ) : !prize.isPublished ? (
@@ -79,6 +80,12 @@ export default async function EditPrizePage({
           <ActionForm action={duplicatePrizeAction} submitLabel="Duplicate" variant="secondary" className="inline-action">
             <input type="hidden" name="id" value={prize.id} />
           </ActionForm>
+          {!prize.isArchived ? (
+            <ActionForm action={setPrizeFlagsAction} submitLabel={prize.isFeatured ? "Unfeature" : "Feature"} variant="secondary" className="inline-action">
+              <input type="hidden" name="id" value={prize.id} />
+              <input type="hidden" name="change" value={prize.isFeatured ? "unfeature" : "feature"} />
+            </ActionForm>
+          ) : null}
           <ActionForm action={setPrizeFlagsAction} submitLabel={prize.isArchived ? "Restore" : "Archive"} variant="secondary" className="inline-action">
             <input type="hidden" name="id" value={prize.id} />
             <input type="hidden" name="change" value={prize.isArchived ? "unarchive" : "archive"} />

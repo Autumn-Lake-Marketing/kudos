@@ -1,0 +1,54 @@
+# Kudos: the Rewards store: progress
+
+Branch `feat/kudos-rewards-store` off `origin/feat/kudos-phase1` @ `7f5d8f3` (worktree
+`/workspace/kudos-app-feat-kudos-rewards-store-wt`). ONE PR into `feat/kudos-phase1`, never
+`main`. One new migration, a repo file only (never applied anywhere from here); no deploys, live
+database or Slack calls; `vercel.json` `git.deploymentEnabled["feat/kudos-rewards-store"] = false`.
+Ticked after every step.
+
+Why (Avi, Dec 15): Rewards is one grid behind category pills, and the cards are uneven (premium
+gift photos have mixed shapes, `.prize-card-media` is 4:3 with `object-fit: cover`). He wants a
+real store: a page to choose a category from, some featured and new items, and every item in its
+own same-size boxed card. Calm, premium, our own wording and art.
+
+## Steps
+- [x] 1. Read the shop, catalogue, store, admin and test files; this plan
+- [x] 2. Migration `20261215000100_kudos_rewards_featured.sql` (`prizes.is_featured boolean not null default false`, add if not exists; nothing else); `Prize.isFeatured`, read by both stores (`r.is_featured === true`, so a database without the column reads every reward as unfeatured), `setPrizeFlags()` takes `isFeatured`; Admin > Prizes (list and a prize's page): Feature / Unfeature through `setPrizeFlagsAction` (`assertAdmin()`, the admin's RLS store, revalidates the shop and every store page) and a Featured pill. `test/db/rewards-featured.test.ts` (8): the last migration, only the column; boolean / not null / default false, old rows unfeatured; runs twice and keeps choices; a member can't set it, an admin (role) can; members read it only on shop rewards, visitors nothing; `save_prize()` keeps it on an edit and a new reward starts unfeatured; the catalog sync never touches it. The suites that pin the last migration now expect this one after Slack sign-in (positions shifted by one, 40 → 41 files). `SupabaseStore.getPrize()` answers null for a non-UUID id without a query (an unknown `/rewards/<word>` is a 404, not a database error); `test/catalog-sync-store.test.ts` reads UUID ids
+- [ ] 3. Pure helpers in `src/lib/shop/storefront.ts` (slugs, links, old links, new / featured, tiles, balance text) + unit tests
+- [ ] 4. Uniform `RewardCard`, the category pages (toolbar, subcategory chips, brand sections, breadcrumb), All rewards, Featured and new; old `?category=` links redirect
+- [ ] 5. Rewards home (`/rewards` and `/prizes`): header with the balance and its dollar value, category tiles, New gift cards and Featured and new rows, My redemptions; the item page's breadcrumb links to the category page
+- [ ] 6. Styles (`.store-*` only): premium, responsive, no layout shift; checked at desktop and phone widths
+- [ ] 7. Tests for the pages; existing shop tests moved to the new pages deliberately (never weakened); lint, typecheck, test, build, `test:built`
+- [ ] 8. `vercel.json`; push; ONE PR into `feat/kudos-phase1` with screenshots; CI green; self-review
+
+## Routes
+| URL | What | Tab |
+| --- | --- | --- |
+| `/rewards`, `/prizes` | Rewards home: balance, category tiles, New gift cards, Featured and new, search | Kudos – Rewards |
+| `/rewards/gift-cards` | Gift cards (subcategory chips `?group=`) | Kudos – Gift cards |
+| `/rewards/premium-gifts` | Premium gifts | Kudos – Premium gifts |
+| `/rewards/apparel` | Apparel | Kudos – Apparel |
+| `/rewards/experiences` | Experiences | Kudos – Experiences |
+| `/rewards/give-back` | Give back | Kudos – Give back |
+| `/rewards/all` | Every category with the toolbar (home search lands here) | Kudos – All rewards |
+| `/rewards/featured` | Featured and new, all of them | Kudos – Featured and new |
+| `/rewards/[id]` | The item page (unchanged but the breadcrumb) | the item's name |
+| `/rewards/history`, `/redemptions` | My redemptions (unchanged) | |
+| `/rewards?category=…`, `/prizes?category=…` | 307 to the category page, keeping `q`, `group`, `min`, `max`, `stock`, `sort`, `view` | |
+| `/rewards?q=…` (filters, no category) | 307 to `/rewards/all` with them | |
+
+## Files
+- `supabase/migrations/20261215000100_kudos_rewards_featured.sql` (new)
+- `src/lib/domain/types.ts`: `Prize.isFeatured?` (two lines at the end of `Prize`; see Decisions)
+- `src/lib/data/supabase-store.ts`, `memory-store.ts`, `store.ts`: read `is_featured`; `setPrizeFlags()` takes `isFeatured`; `getPrize()` answers null for a non-UUID id (Supabase)
+- `src/app/admin/points-actions.ts` (`feature` / `unfeature`), `src/app/admin/prizes/page.tsx` (button + "Featured" pill)
+- `src/lib/shop/storefront.ts` (new, pure), `src/lib/points/catalogue.ts` (the "Newest" sort)
+- `src/components/shop/RewardCard.tsx`, `StoreHome.tsx`, `StoreCategoryView.tsx`, `StoreParts.tsx` (new); `ShopView.tsx` removed
+- `src/app/rewards/{gift-cards,premium-gifts,apparel,experiences,give-back,all,featured}/page.tsx` (new); `src/app/rewards/page.tsx`, `src/app/prizes/page.tsx`
+- `src/components/shop/PrizeDetailView.tsx` (breadcrumb)
+- `src/app/globals.css` (a `.store-*` block at the end)
+- `src/lib/demo-deps.ts` (demo mode: a few featured and new items)
+- Tests: `test/storefront.test.ts`, `test/rewards-store.test.ts`, `test/db/rewards-featured.test.ts` (new); the shop tests that rendered the old grid
+
+## Decisions
+(filled in as they're made)

@@ -56,6 +56,7 @@ export default async function AdminPrizesPage() {
           <strong>{p.name}</strong>
         </Link>
         {p.isExample ? <span className="pill warn">Example</span> : null}
+        {p.isFeatured && !p.isArchived ? <span className="pill featured">Featured</span> : null}
         <p className="muted small">
           {TYPE_LABELS[p.type]} · {CATEGORY_LABELS[p.category]} · {p.type === "gift_card" || p.type === "apparel" ? "from " : ""}
           {(minCost(p, config.dollarsPerPoint) ?? 0).toLocaleString("en-US")} pts · {stockSummary(p)}
@@ -73,6 +74,12 @@ export default async function AdminPrizesPage() {
           <ActionForm action={setPrizeFlagsAction} submitLabel={p.isPublished ? "Unpublish" : "Publish"} variant="secondary" className="inline-action">
             <input type="hidden" name="id" value={p.id} />
             <input type="hidden" name="change" value={p.isPublished ? "unpublish" : "publish"} />
+          </ActionForm>
+        ) : null}
+        {!p.isArchived ? (
+          <ActionForm action={setPrizeFlagsAction} submitLabel={p.isFeatured ? "Unfeature" : "Feature"} variant="secondary" className="inline-action">
+            <input type="hidden" name="id" value={p.id} />
+            <input type="hidden" name="change" value={p.isFeatured ? "unfeature" : "feature"} />
           </ActionForm>
         ) : null}
         <ActionForm action={setPrizeFlagsAction} submitLabel={p.isArchived ? "Restore" : "Archive"} variant="secondary" className="inline-action">
@@ -103,7 +110,8 @@ export default async function AdminPrizesPage() {
       </div>
       <p className="muted">
         Published prizes show in the shop. Archiving hides a prize but keeps its history (past requests still show it).
-        Seeded <span className="pill warn">Example</span> prizes are there to edit or archive.
+        Seeded <span className="pill warn">Example</span> prizes are there to edit or archive.{" "}
+        <span className="pill featured">Featured</span> prizes show first in Featured and new on the Rewards home (when they&apos;re in the shop).
       </p>
       {canManageGiving(user) ? (
         <section className="card">
