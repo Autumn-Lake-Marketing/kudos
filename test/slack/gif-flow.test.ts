@@ -468,3 +468,17 @@ describe("the kudos post and DM with a GIF", () => {
     expect(kudosCard({ ...input, card: { ...card, title: "<!channel> win" } }).text).not.toContain("<!channel>");
   });
 });
+
+describe("the form shows exactly the GIFs its metadata keeps", () => {
+  it("GIFs too long for private_metadata aren't offered (the radio never points past what's kept)", async () => {
+    const { kudosModal } = await import("@/lib/slack/views");
+    const long = (i: number) => `https://static.klipy.com/${String(i).repeat(1)}${"a".repeat(960)}.gif`;
+    const metadata: KudosModalMetadata = { source: "modal", typeId: TEAMWORK, msgIx: 0, gr: 1, g: [0, 1, 2].map((i) => ({ p: "k" as const, i: `id-${i}`, u: long(i), a: "A".repeat(200) })) };
+    const view = kudosModal(metadata, { types: [{ id: TEAMWORK, title: "Teamwork", emoji: "🤝", messageCount: 3 }], typeId: TEAMWORK, gifs: { service: "klipy", findForMessage: true } }) as unknown as View;
+    const kept = metadataOf(view).g!;
+    expect(view.private_metadata.length).toBeLessThan(3000);
+    expect(kept.length).toBeLessThan(3);
+    expect(images(view)).toHaveLength(kept.length);
+    expect(block(view, "gif_choice_1")!.element!.options!.map((o) => o.value)).toEqual([...kept.map((_, i) => String(i)), "none"]);
+  });
+});

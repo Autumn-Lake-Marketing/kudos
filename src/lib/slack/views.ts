@@ -80,24 +80,27 @@ export function compactGif(c: GifCandidate): CompactGif {
 export const MAX_METADATA = 3000;
 
 /**
- * The metadata as JSON, always under Slack's 3,000 characters: GIF previews go first, then long
- * alt text is cut, then GIFs from the end (they're only offered when they fit).
+ * The metadata cut to fit Slack's 3,000 characters: GIF previews go first, then long alt text is
+ * cut, then GIFs from the end. The form shows exactly the GIFs that are left (the choice is an
+ * index into them).
  */
-export function metadataJson(metadata: KudosModalMetadata): string {
+export function fitMetadata(metadata: KudosModalMetadata): KudosModalMetadata {
   const limit = MAX_METADATA - 100;
-  let json = JSON.stringify(metadata);
-  if (json.length <= limit || !metadata.g?.length) return json;
-  let gifs = metadata.g.map(({ v: _preview, ...g }) => g);
-  json = JSON.stringify({ ...metadata, g: gifs });
-  if (json.length > limit) {
-    gifs = gifs.map((g) => (g.a && g.a.length > 40 ? { ...g, a: capText(g.a, 40) } : g));
-    json = JSON.stringify({ ...metadata, g: gifs });
+  const size = (m: KudosModalMetadata) => JSON.stringify(m).length;
+  if (size(metadata) <= limit || !metadata.g?.length) return metadata;
+  let fitted: KudosModalMetadata = { ...metadata, g: metadata.g.map(({ v: _preview, ...g }) => g) };
+  if (size(fitted) > limit) fitted = { ...fitted, g: fitted.g!.map((g) => (g.a && g.a.length > 40 ? { ...g, a: capText(g.a, 40) } : g)) };
+  while (size(fitted) > limit && fitted.g?.length) {
+    const g = fitted.g.slice(0, -1);
+    fitted = { ...fitted, g: g.length ? g : undefined };
+    if (!g.length) delete fitted.g;
   }
-  while (json.length > limit && gifs.length > 0) {
-    gifs = gifs.slice(0, -1);
-    json = JSON.stringify({ ...metadata, g: gifs.length ? gifs : undefined });
-  }
-  return json;
+  return fitted;
+}
+
+/** The metadata as JSON, always under Slack's 3,000 characters (fitMetadata()). */
+export function metadataJson(metadata: KudosModalMetadata): string {
+  return JSON.stringify(fitMetadata(metadata));
 }
 
 export interface KudosModalInitial {
@@ -368,10 +371,12 @@ function gifBlocks(metadata: KudosModalMetadata, controls: GifControls | null | 
 const clipAlt = (text: string) => capText(text, 2000);
 
 export function kudosModal(
-  metadata: KudosModalMetadata,
+  wanted: KudosModalMetadata,
   initial: KudosModalInitial = {},
   points: ModalPoints | null = null,
 ): Block {
+  // What fits in private_metadata is what the form shows (a GIF that didn't fit isn't offered).
+  const metadata = fitMetadata(wanted);
   const recipients: Record<string, unknown> = {
     type: "multi_users_select",
     action_id: "value",
@@ -414,7 +419,7 @@ export function kudosModal(
     title: plain("Give kudos"),
     submit: plain("Send kudos"),
     close: plain("Cancel"),
-    private_metadata: metadataJson(metadata),
+    private_metadata: JSON.stringify(metadata),
     blocks,
   };
 }
