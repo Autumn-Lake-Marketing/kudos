@@ -301,7 +301,7 @@ export async function setPrizeFlagsAction(_prev: ActionResult, formData: FormDat
     unpublish: "Unpublished.",
     archive: "Archived.",
     unarchive: "Restored (still unpublished until you publish it).",
-    feature: "Featured: it shows first in Featured and new on the Rewards home.",
+    feature: "Featured: it leads Featured and new on the Rewards home while it's in the shop.",
     unfeature: "No longer featured.",
   };
   return { ok: true, message: done[change] };

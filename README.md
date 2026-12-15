@@ -1768,13 +1768,14 @@ sees:
   see a category with nothing in it; admins see it marked **Empty**.
 - **Category pages**: `/rewards/gift-cards`, `/rewards/premium-gifts`, `/rewards/apparel`,
   `/rewards/experiences`, `/rewards/give-back`, plus **All rewards** (`/rewards/all`, where the
-  search lands) and **Featured and new** (`/rewards/featured`). Each has a breadcrumb back to
-  Rewards and one toolbar: search, points from / to, in stock only, sort, group by brand (the same
-  filters and addresses as before; Gift cards keeps its subcategory row). Every reward is the same
+  search lands) and **Featured and new** (`/rewards/featured`, every featured and new reward). Each
+  has a breadcrumb back to Rewards; the five category pages and All rewards also have one toolbar:
+  search, points from / to, in stock only, sort, group by brand (the same filters and addresses as
+  before; Gift cards keeps its subcategory row). Every reward is the same
   boxed card: a square picture box (photos and logos of any shape sit whole in it, never
   cropped), the name (two lines), the brand, the points and whether you can redeem it.
 - **New** means added in the last 30 days (`prizes.created_at`); a gift card brand is new while its
-  first card is. **Featured** is up to you: **Admin → Prizes → Feature** (on the list or a prize's
+  first card in the shop is (archived and hidden cards aren't counted: members can't read them). **Featured** is up to you: **Admin → Prizes → Feature** (on the list or a prize's
   page; **Unfeature** to undo). Featured rewards lead Featured and new (in your Admin → Prizes
   order), then the new ones, newest first; their cards carry a small Featured or New badge. Only
   what's in the shop (published, not archived or hidden) shows. "Featured" in **Sort by** is still

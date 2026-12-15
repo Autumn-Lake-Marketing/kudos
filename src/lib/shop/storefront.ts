@@ -91,7 +91,8 @@ const giftCardBrand = (p: Prize) => (p.type === "gift_card" ? p.brand?.replace(/
 /**
  * When each reward counts as added: its own created_at, but a gift card's is its brand's earliest
  * card (so a brand is new only while its first card is, and a new amount or a second card of an
- * old brand isn't). Brands match ignoring case and extra spaces.
+ * old brand isn't). Brands match ignoring case and extra spaces. Only the cards given count: the
+ * pages pass what the shop shows (a member's session can't read archived or hidden cards).
  */
 function addedTimes(prizes: readonly Prize[]): Map<string, number> {
   const firstOfBrand = new Map<string, number>();

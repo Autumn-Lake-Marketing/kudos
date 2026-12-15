@@ -66,11 +66,6 @@ function showRound1(store: MemoryStore) {
     .catch(ignore);
 }
 
-/**
- * Demo surveys (fake people only): an anonymous monthly pulse with two closed rounds that have
- * enough answers to show results, and an open custom survey everyone was asked to answer, so the
- * survey pages have something in them. Answers are made up from the person's place in the list.
- */
 /** A plain gift card drawing for the demo's fake cards (our own art: a colored card and its name). */
 function demoCardArt(brand: string, color: string): string {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200"><rect width="320" height="200" rx="18" fill="${color}"/><rect y="138" width="320" height="14" fill="#ffffff" fill-opacity="0.18"/><circle cx="276" cy="44" r="14" fill="#ffffff" fill-opacity="0.85"/><text x="28" y="98" font-family="system-ui, sans-serif" font-size="30" font-weight="700" fill="#ffffff">${brand}</text><text x="28" y="124" font-family="system-ui, sans-serif" font-size="15" fill="#ffffff" fill-opacity="0.8">GIFT CARD</text></svg>`;
@@ -123,6 +118,11 @@ function showRewardsStore(store: MemoryStore) {
   });
 }
 
+/**
+ * Demo surveys (fake people only): an anonymous monthly pulse with two closed rounds that have
+ * enough answers to show results, and an open custom survey everyone was asked to answer, so the
+ * survey pages have something in them. Answers are made up from the person's place in the list.
+ */
 async function showSurveys(store: MemoryStore) {
   const people = store.people.filter(isCountedTeammate);
   if (people.length < 4) return;

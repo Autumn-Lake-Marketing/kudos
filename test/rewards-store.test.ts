@@ -361,7 +361,7 @@ describe("the admins' Feature switch", () => {
   it("an admin features a reward (it leads Featured and new with its badge) and unfeatures it", async () => {
     const lunch = byName("Team lunch on us");
     ctx.user = OWNER;
-    expect(await actions.setPrizeFlagsAction(null, form({ id: lunch.id, change: "feature" }))).toEqual({ ok: true, message: "Featured: it shows first in Featured and new on the Rewards home." });
+    expect(await actions.setPrizeFlagsAction(null, form({ id: lunch.id, change: "feature" }))).toEqual({ ok: true, message: "Featured: it leads Featured and new on the Rewards home while it's in the shop." });
     const admin = renderToStaticMarkup(await AdminPrizesPage());
     expect(admin).toMatch(/Team lunch on us<\/strong><\/a><span class="pill warn">Example<\/span><span class="pill featured">Featured<\/span>/);
     expect(admin).toContain('<input type="hidden" name="change" value="unfeature"/>');
