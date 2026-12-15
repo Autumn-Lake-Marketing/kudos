@@ -437,6 +437,8 @@ export interface Prize {
   stockHidden?: boolean;
   /** Gift cards: the Rewards subcategory (a Tremendous subcategory like "food_and_drink", set by the catalog sync). */
   giftCardGroup?: string | null;
+  /** Admin > Prizes "Feature": first in the Rewards home's Featured and new row (prizes.is_featured; missing = not featured). */
+  isFeatured?: boolean;
 }
 
 // ---------------------------------------------------------------------------

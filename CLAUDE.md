@@ -295,11 +295,20 @@ lists, nothing from its "Out of scope".
   `assertSuperAdmin()`, one gift per request, `src/lib/premium/photo-import.ts`) matches
   `prize_sourcing.seed_key`, premium gifts only, skips gifts with uploaded photos unless Replace.
   Photos are never committed.
+- Rewards store (`src/lib/shop/storefront.ts`, pure): `/rewards` and `/prizes` are the home
+  (`StoreHome`: balance with `balanceText()`, tiles from `categoryTiles()` (members: non-empty only;
+  admins all, "Empty"), `homeRows()`: New gift cards + Featured and new, 4 each, each reward once);
+  categories are static folders `/rewards/<slug>` (`CATEGORY_SLUGS`, hyphens) beside `[id]`, plus
+  `/rewards/all` and `/rewards/featured` (`StoreCategoryView` / `StoreFeaturedView`, every card is
+  `RewardCard`; links through `storeHref()`); old `?category=` links redirect via `legacyShopHref()`.
+  New = `newPrizeIds()` (30 days, a gift card by its brand's first card); `prizes.is_featured`
+  (`Prize.isFeatured`) is set only by `setPrizeFlagsAction` feature / unfeature (`assertAdmin()`).
+  `?sort=featured` stays the admins' drag order. Styles are `.store-*` only.
 - Product page: `/rewards/[id]` (`PrizeDetailView`; `/prizes/[id]` is a 308 to it; checkout stays at
   `/prizes/[id]/checkout`). Reads only `prizes` / `prize_images`. Descriptions are plain text
   (`parseDescription()` / `formatDescription()` in `src/lib/points/description.ts`: blank-line
   paragraphs, `- ` highlights, 2000 chars). Rewards `?sort=` (`parseShopSort()`, `sortPrizes()`)
-  and `?view=brand` (`groupByBrand()`), carried by `shopHref()` in `catalogue.ts`.
+  and `?view=brand` (`groupByBrand()`), carried by `shopHref()` in `catalogue.ts` (`storeHref()` on the store's category pages).
 - The starter shelf's `description` is the member copy; `seed_description` is what the applied seed
   migration was generated with (`renderPremiumShelfSql()` uses it, so the file never changes).
 - Navigation: the left sidebar (`Header` → `Sidebar`), items in `src/lib/nav/sidebar.ts`

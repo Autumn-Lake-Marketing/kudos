@@ -83,12 +83,14 @@ const KUDOS_TABLE = /^(kudos|kudos_\w+|points_ledger)$/;
 describe("security pass migration (static)", () => {
   const sql = stripComments(MIGRATION?.sql ?? "");
 
-  it("is the one new migration, right after the celebrations and export one (then only the Slack sign-in one)", () => {
+  it("is the one new migration, right after the celebrations and export one (then only the Slack sign-in and Rewards store ones)", () => {
     expect(MIGRATION).toBeDefined();
-    expect(MIGRATIONS.at(-2)!.file).toBe(FILE);
-    expect(MIGRATIONS.at(-3)!.file).toBe("20261201000300_kudos_celebrations_export.sql");
-    expect(MIGRATIONS.at(-1)!.file).toBe("20261213000100_kudos_slack_signin.sql");
-    expect(MIGRATIONS).toHaveLength(40);
+    expect(MIGRATIONS.at(-3)!.file).toBe(FILE);
+    expect(MIGRATIONS.at(-4)!.file).toBe("20261201000300_kudos_celebrations_export.sql");
+    expect(MIGRATIONS.at(-2)!.file).toBe("20261213000100_kudos_slack_signin.sql");
+    // Then the Rewards store build's featured flag (one column on public.prizes).
+    expect(MIGRATIONS.at(-1)!.file).toBe("20261215000100_kudos_rewards_featured.sql");
+    expect(MIGRATIONS).toHaveLength(41);
   });
 
   it("changes no rows and no function bodies, and drops nothing", () => {

@@ -11,6 +11,7 @@ import { MemoryStore } from "@/lib/data/memory-store";
 import { formatDescription, MAX_DESCRIPTION_LENGTH, parseDescription } from "@/lib/points/description";
 import { buildFakeData } from "@/lib/seed/fake-data";
 import { premiumShelfRows, STARTER_SHELF } from "@/lib/seed/premium-shelf";
+import { storePageHtml } from "./store-pages";
 
 const ctx = vi.hoisted(() => ({ user: null as SessionUser | null, store: null as unknown as MemoryStore }));
 
@@ -192,10 +193,12 @@ describe("/rewards/[id] as a member", () => {
     });
   }
 
-  it("the grid's cards link to /rewards/{id}", async () => {
-    const html = renderToStaticMarkup(await RewardsPage({ searchParams: Promise.resolve({}) }));
-    expect(html).toContain(`href="/rewards/${JBL}"`);
-    expect(html).not.toMatch(/href="\/prizes\/[^"/]+"/);
+  it("the grid's cards link to /rewards/{id} (the store home's rows, Premium gifts and All rewards)", async () => {
+    const home = renderToStaticMarkup(await RewardsPage({ searchParams: Promise.resolve({}) }));
+    for (const html of [home, await storePageHtml({ category: "premium_gifts" }), await storePageHtml()]) {
+      expect(html).toContain(`href="/rewards/${JBL}"`);
+      expect(html).not.toMatch(/href="\/prizes\/[^"/]+"/);
+    }
   });
 
   it("a draft, stock-hidden or archived gift, or an unknown id, is a 404", async () => {

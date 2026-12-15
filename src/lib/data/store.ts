@@ -219,6 +219,14 @@ export interface PrizeQuery {
   includeHidden?: boolean;
 }
 
+/** Admin > Prizes switches (setPrizeFlags(); admins, through RLS). Left out = unchanged. */
+export interface PrizeFlags {
+  isPublished?: boolean;
+  isArchived?: boolean;
+  /** The Rewards home's Featured and new row (prizes.is_featured). */
+  isFeatured?: boolean;
+}
+
 export interface DenominationInput {
   /** The row the form loaded this from (rows are matched by amount). */
   id?: string;
@@ -863,7 +871,7 @@ export interface KudosStore {
    * photos can be uploaded under it first).
    */
   savePrize(id: string | null, input: PrizeInput, options?: SavePrizeOptions): Promise<Prize>;
-  setPrizeFlags(id: string, flags: { isPublished?: boolean; isArchived?: boolean }): Promise<void>;
+  setPrizeFlags(id: string, flags: PrizeFlags): Promise<void>;
   /**
    * Admin > Prizes drag and drop: saves the whole order at once (kudos_reorder_prizes(), admins
    * only, through RLS). `ids` must be exactly the prizes that aren't archived, each once, in their

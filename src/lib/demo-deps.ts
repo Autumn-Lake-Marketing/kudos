@@ -66,6 +66,58 @@ function showRound1(store: MemoryStore) {
     .catch(ignore);
 }
 
+/** A plain gift card drawing for the demo's fake cards (our own art: a colored card and its name). */
+function demoCardArt(brand: string, color: string): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200"><rect width="320" height="200" rx="18" fill="${color}"/><rect y="138" width="320" height="14" fill="#ffffff" fill-opacity="0.18"/><circle cx="276" cy="44" r="14" fill="#ffffff" fill-opacity="0.85"/><text x="28" y="98" font-family="system-ui, sans-serif" font-size="30" font-weight="700" fill="#ffffff">${brand}</text><text x="28" y="124" font-family="system-ui, sans-serif" font-size="15" fill="#ffffff" fill-opacity="0.8">GIFT CARD</text></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
+/**
+ * The Rewards store's home rows: two featured rewards, and the coffee card plus a few fake gift
+ * cards added this month (so they're new), each with a subcategory. Fake brands, our own drawings.
+ */
+function showRewardsStore(store: MemoryStore) {
+  const daysAgo = (days: number) => new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+  for (const name of ["Team lunch on us", "Ember Mug 2, 10 oz"]) {
+    const prize = store.prizes.find((p) => p.name === name);
+    if (prize) prize.isFeatured = true;
+  }
+  const coffee = store.prizes.find((p) => p.name === "Coffee gift card");
+  if (coffee) {
+    coffee.createdAt = daysAgo(6);
+    coffee.giftCardGroup = "food_and_drink";
+  }
+  const cards: [brand: string, color: string, group: string][] = [
+    ["Example Books", "#2f5d8a", "entertainment"],
+    ["Example Cinema", "#8a2f4f", "entertainment"],
+    ["Example Grocer", "#2f7a4f", "food_and_drink"],
+    ["Example Travel", "#5b45c9", "travel"],
+    ["Example Outdoors", "#7a5a2f", "fashion"],
+  ];
+  cards.forEach(([brand, color, group], i) => {
+    const id = `demo-gift-card-${i + 1}`;
+    store.prizes.push({
+      id,
+      type: "gift_card",
+      category: "gift_cards",
+      name: `${brand} gift card`,
+      description: "A digital gift card, sent to you by email code. Demo data.",
+      brand,
+      pointCost: null,
+      stock: null,
+      isPublished: true,
+      isArchived: false,
+      isExample: false,
+      sortOrder: 100 + i,
+      denominations: [25, 50, 100].map((dollars, j) => ({ id: `${id}-${dollars}`, prizeId: id, valueCents: dollars * 100, pointCost: dollars * 10, isActive: true, sortOrder: j, tremendousProductId: null })),
+      variants: [],
+      images: [{ id: `${id}-image`, prizeId: id, storagePath: null, url: demoCardArt(brand, color), alt: `${brand} gift card`, sortOrder: 0 }],
+      createdAt: daysAgo(i + 1),
+      giftCardGroup: group,
+    });
+  });
+}
+
 /**
  * Demo surveys (fake people only): an anonymous monthly pulse with two closed rounds that have
  * enough answers to show results, and an open custom survey everyone was asked to answer, so the
@@ -245,6 +297,7 @@ export function demoDeps(): { store: MemoryStore; slack: FakeSlackClient } {
     for (const s of shelf.sourcing) store.sourcing.set(s.prizeId, s);
     store.priceChecks.push(...shelf.checks);
     showRound1(store);
+    showRewardsStore(store);
     void showSurveys(store).catch((error: unknown) => console.error("demo surveys seed failed", error instanceof Error ? error.message : typeof error));
     void showAwardsAndChallenges(store)
       .catch((error: unknown) => console.error("demo awards seed failed", error instanceof Error ? error.message : typeof error))

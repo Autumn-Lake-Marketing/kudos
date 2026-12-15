@@ -2,7 +2,6 @@
  * Rewards "Sort by" (?sort=) and "Group by brand" (?view=brand): the pure helpers and the member
  * page (every tab, links keep the choice, empty states). MemoryStore with fake data only.
  */
-import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionUser } from "@/lib/auth/authorize";
 import { MemoryStore } from "@/lib/data/memory-store";
@@ -10,6 +9,7 @@ import type { Prize } from "@/lib/domain/types";
 import { adminOrder, giftCardOrder, groupByBrand, MORE_BRANDS_LABEL, NO_FILTERS, parseShopFilters, parseShopSort, shopHref, sortPrizes } from "@/lib/points/catalogue";
 import { buildFakeData } from "@/lib/seed/fake-data";
 import { premiumShelfRows } from "@/lib/seed/premium-shelf";
+import { storePageHtml } from "./store-pages";
 
 const ctx = vi.hoisted(() => ({ user: null as SessionUser | null, store: null as unknown as MemoryStore }));
 vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
@@ -152,7 +152,8 @@ describe("shopHref", () => {
 });
 
 describe("Rewards with sort and grouping (member GET)", () => {
-  const html = async (q: Record<string, string> = {}) => renderToStaticMarkup(await RewardsPage({ searchParams: Promise.resolve(q) }));
+  /** The page an old /rewards?… link lands on: All rewards, or the category's page (test/store-pages.ts). */
+  const html = (q: Record<string, string> = {}) => storePageHtml(q);
 
   beforeEach(() => {
     // The page reads the clock (a sale counts while it's on); the shelf's sale ends 2026-12-01, so
@@ -171,7 +172,7 @@ describe("Rewards with sort and grouping (member GET)", () => {
   it("shows the Sort by select and the Group by brand checkbox in the filter form, with the current choice", async () => {
     const page = await html({ sort: "name", view: "brand" });
     expect(page).toContain('<select name="sort">');
-    for (const label of ["Featured", "Points: low to high", "Points: high to low", "Brand (A to Z)", "Name (A to Z)"]) expect(page).toContain(label);
+    for (const label of ["Featured", "Points: low to high", "Points: high to low", "Brand (A to Z)", "Name (A to Z)", "Newest first"]) expect(page).toContain(label);
     expect(page).toContain('<option value="name" selected="">Name (A to Z)</option>');
     expect(page).toMatch(/<input type="checkbox" name="view" checked="" value="brand"\/> Group by brand/);
   });
@@ -197,10 +198,21 @@ describe("Rewards with sort and grouping (member GET)", () => {
     expect(cards).toContain('class="brand-heading"');
   });
 
-  it("category and subcategory chips and Clear filters keep the sort and grouping", async () => {
+  it("subcategory chips and Clear filters keep the sort and grouping (the category is in the path now)", async () => {
+    // Category pills became the home's tiles (plain links to each category's page); an old link
+    // with a category and choices keeps them (the redirect, below).
     const page = await html({ sort: "points_desc", view: "brand", q: "jbl" });
-    expect(page).toContain('href="/rewards?category=premium_gifts&amp;q=jbl&amp;sort=points_desc&amp;view=brand"'.replace("category=premium_gifts&amp;q=jbl", "q=jbl&amp;category=premium_gifts"));
-    expect(page).toContain('href="/rewards?sort=points_desc&amp;view=brand"');
+    expect(page).toContain('href="/rewards/all?sort=points_desc&amp;view=brand"');
+    await expect(RewardsPage({ searchParams: Promise.resolve({ category: "premium_gifts", q: "jbl", sort: "points_desc", view: "brand" }) })).rejects.toThrow(
+      "REDIRECT:/rewards/premium-gifts?q=jbl&sort=points_desc&view=brand",
+    );
+    ctx.store.prizes.find((p) => p.name === "Coffee gift card")!.giftCardGroup = "food_and_drink";
+    const cards = await html({ category: "gift_cards", sort: "points_desc", view: "brand", q: "coffee" });
+    expect(cards).toContain('href="/rewards/gift-cards?q=coffee&amp;group=food_and_drink&amp;sort=points_desc&amp;view=brand"');
+    expect(cards).toContain('href="/rewards/gift-cards?q=coffee&amp;sort=points_desc&amp;view=brand"');
+    expect(cards).toContain('href="/rewards/gift-cards?sort=points_desc&amp;view=brand"');
+    const food = await html({ category: "gift_cards", group: "food_and_drink", sort: "points_desc", view: "brand", q: "coffee" });
+    expect(food).toContain('href="/rewards/gift-cards?group=food_and_drink&amp;sort=points_desc&amp;view=brand"');
   });
 
   it("empty states still work with a sort and grouping", async () => {

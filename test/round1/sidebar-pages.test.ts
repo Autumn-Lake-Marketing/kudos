@@ -6,6 +6,7 @@ import { MemoryStore } from "@/lib/data/memory-store";
 import { adminNav, memberNav } from "@/lib/nav/sidebar";
 import { buildFakeData } from "@/lib/seed/fake-data";
 import { premiumShelfRows } from "@/lib/seed/premium-shelf";
+import { storePageHtml } from "../store-pages";
 
 // Round 1 step 10: the member pages behind the sidebar (Rewards with search and history,
 // Feedback), the admin Approvals page and the old / grouping URLs.
@@ -50,22 +51,32 @@ beforeEach(() => {
 
 describe("member pages", () => {
   it("Rewards lists gift cards and premium gifts, with search", async () => {
-    const all = await html(RewardsPage({ searchParams: Promise.resolve({}) }));
-    expect(all).toContain("<h1>Rewards</h1>");
+    // The store home: a search over everything (it lands on All rewards) and a tile per category.
+    const home = await html(RewardsPage({ searchParams: Promise.resolve({}) }));
+    expect(home).toContain("<h1>Rewards</h1>");
+    expect(home).toContain("JBL Charge 6");
+    expect(home).toMatch(/<form class="store-search"[^>]* action="\/rewards\/all" method="get">/);
+    expect(home).toContain('name="q"');
+    const all = await storePageHtml();
     expect(all).toContain("JBL Charge 6");
+    expect(all).toContain("Coffee gift card");
     expect(all).toContain('name="q"');
-    const found = await html(RewardsPage({ searchParams: Promise.resolve({ q: "tumbler yeti" }) }));
+    // An old search link goes to All rewards with the same words.
+    await expect(RewardsPage({ searchParams: Promise.resolve({ q: "tumbler yeti" }) })).rejects.toThrow("REDIRECT:/rewards/all?q=tumbler+yeti");
+    const found = await storePageHtml({ q: "tumbler yeti" });
     expect(found).toContain("YETI Rambler");
     expect(found).not.toContain("JBL Charge 6");
-    const none = await html(RewardsPage({ searchParams: Promise.resolve({ q: "submarine" }) }));
+    const none = await storePageHtml({ q: "submarine" });
     expect(none).toContain("Nothing matches “submarine”");
     // Links inside the page stay on /rewards.
-    expect(all).toContain('href="/rewards?category=premium_gifts"');
+    expect(home).toContain('href="/rewards/premium-gifts"');
   });
 
   it("My redemptions lives under Rewards; the old /prizes and /redemptions pages still work", async () => {
     expect(await html(RewardsHistoryPage())).toContain("My redemptions");
-    expect(await html(PrizesPage({ searchParams: Promise.resolve({}) }))).toContain("JBL Charge 6");
+    const old = await html(PrizesPage({ searchParams: Promise.resolve({}) }));
+    expect(old).toContain("JBL Charge 6");
+    expect(old).toContain('href="/rewards/premium-gifts"');
     expect(await html(RedemptionsPage())).toContain("My redemptions");
   });
 

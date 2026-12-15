@@ -16,6 +16,7 @@ import { buildFakeData } from "@/lib/seed/fake-data";
 import { FakeSlackClient } from "@/lib/slack/fake-client";
 import { redeemablePrizes, redeemModal } from "@/lib/slack/redeem";
 import { FakeTremendous, TREMENDOUS_ON } from "./fake-tremendous";
+import { storePageHtml } from "./store-pages";
 
 const ctx = vi.hoisted(() => ({ user: null as SessionUser | null, store: null as unknown as MemoryStore, slack: null as unknown as FakeSlackClient }));
 
@@ -43,7 +44,9 @@ const { default: PrizePage } = await import("@/app/rewards/[id]/page");
 const { default: EditPrizePage } = await import("@/app/admin/prizes/[id]/page");
 
 const MAYA = "maya.cohen@example.com";
-const html = async (q: Record<string, string> = {}) => renderToStaticMarkup(await RewardsPage({ searchParams: Promise.resolve(q) }));
+/** The grid an old /rewards?… link lands on: All rewards, or the category's page (test/store-pages.ts). */
+const html = (q: Record<string, string> = {}) => storePageHtml(q);
+const home = async () => renderToStaticMarkup(await RewardsPage({ searchParams: Promise.resolve({}) }));
 const SECRETS = ["Secret Supplier Co", "https://shop.example.com/secret-tumbler", "Buy the blue one", "Admin-only note"];
 let fake: FakeTremendous;
 
@@ -108,11 +111,23 @@ describe("Rewards (member GET) after the catalog sync", () => {
     for (const c of cards) expect(all.indexOf(`<h2>${c}</h2>`), c).toBeGreaterThan(all.indexOf("<h2>Travel tumbler</h2>"));
   });
 
+  it("the store home: freshly synced cards fill New gift cards (with the New badge) and the Gift cards tile counts them", async () => {
+    const page = await home();
+    const row = page.slice(page.indexOf('id="store-new-gift-cards"'));
+    expect(page).toContain('id="store-new-gift-cards"');
+    expect(row).toContain('href="/rewards/gift-cards?sort=newest"');
+    expect((row.split("</section>")[0]!.match(/class="store-card"/g) ?? []).length).toBeGreaterThan(0);
+    expect(row.split("</section>")[0]).toContain('<span class="prize-tag new">New</span>');
+    const visibleCards = (await ctx.store.listPrizes()).filter((p) => p.category === "gift_cards").length;
+    expect(page).toMatch(new RegExp(`<h3>Gift cards</h3><span class="store-tile-count">${visibleCards} items</span>`));
+    for (const secret of ["FAKECOFFEE1", "testflight", "Tremendous"]) expect(page).not.toContain(secret);
+  });
+
   it("Gift cards has a subcategory filter (Food and drink, Fashion, …) that narrows the grid", async () => {
     const cards = await html({ category: "gift_cards" });
     expect(cards).toContain('aria-label="Gift card types"');
     for (const label of ["All gift cards", "Entertainment", "Fashion", "Food and drink", "Prepaid cards"]) expect(cards).toContain(label);
-    expect(cards).toContain('href="/rewards?category=gift_cards&amp;group=food_and_drink"');
+    expect(cards).toContain('href="/rewards/gift-cards?group=food_and_drink"');
     const food = await html({ category: "gift_cards", group: "food_and_drink" });
     expect(food).toContain("Example Coffee eGift");
     expect(food).not.toContain("Example Books Card");

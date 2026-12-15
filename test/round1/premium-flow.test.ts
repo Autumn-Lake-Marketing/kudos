@@ -7,6 +7,7 @@ import type { Prize } from "@/lib/domain/types";
 import { buildFakeData } from "@/lib/seed/fake-data";
 import { premiumShelfRows } from "@/lib/seed/premium-shelf";
 import { FakeSlackClient } from "@/lib/slack/fake-client";
+import { storePageHtml } from "../store-pages";
 
 // Round 1 step 5: the member's premium gift checkout (address, sale price on the server), the Gift
 // shelf (buying details, points, sale, price checks, reviews, markup) and the Order queue (order
@@ -96,7 +97,11 @@ beforeEach(() => {
 
 describe("the member's shop: premium gifts", () => {
   it("shows the sale badge with the regular points struck through, and no buying details", async () => {
-    const page = await html(PrizesPage({ searchParams: Promise.resolve({}) }));
+    // The store home's rows and the Premium gifts page (the shop's grid) alike.
+    const home = await html(PrizesPage({ searchParams: Promise.resolve({}) }));
+    expect(home).toContain("JBL Charge 6");
+    expect(home).toContain('class="prize-tag sale"');
+    const page = await storePageHtml({ category: "premium_gifts" });
     expect(page).toContain("JBL Charge 6");
     expect(page).toContain('class="prize-tag sale"');
     expect(page).toMatch(/<s[^>]*>1,695<\/s>\s*<strong>1,500<\/strong>/);
@@ -110,7 +115,9 @@ describe("the member's shop: premium gifts", () => {
 
   it("a stock-hidden gift is out of the shop and refused at checkout", async () => {
     await ctx.store.recordPriceCheck({ prizeId: gift("jbl-charge-6").id, observedCents: null, regularCents: null, stockStatus: "out_of_stock", onSale: false, source: null, checkedBy: "admin", actor: "x", note: null });
-    expect(await html(PrizesPage({ searchParams: Promise.resolve({}) }))).not.toContain("JBL Charge 6");
+    for (const page of [await html(PrizesPage({ searchParams: Promise.resolve({}) })), await storePageHtml({ category: "premium_gifts" }), await storePageHtml()]) {
+      expect(page).not.toContain("JBL Charge 6");
+    }
     const result = await checkout(gift("jbl-charge-6"));
     expect(result).toMatchObject({ ok: false, message: "That gift is out of stock right now." });
   });

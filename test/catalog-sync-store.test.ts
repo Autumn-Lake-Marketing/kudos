@@ -104,9 +104,15 @@ describe("SupabaseStore: catalog sync writes", () => {
 
   it("reads the subcategory back on the prize", async () => {
     const { db, store } = supabase();
-    row(db, "card").gift_card_group = "fashion";
-    expect((await store.getPrize("card"))!.giftCardGroup).toBe("fashion");
-    expect((await store.getPrize("fixed"))!.giftCardGroup).toBeNull();
+    // getPrize() looks up prize ids, which are UUIDs (since the Rewards store, anything else is no
+    // prize, without a query: /rewards/<unknown word> is a 404, not a database error).
+    const CARD = "93000000-0000-4000-8000-000000000001";
+    const FIXED = "93000000-0000-4000-8000-000000000002";
+    db.table("prizes").push(prizeRow(CARD, { gift_card_group: "fashion" }), prizeRow(FIXED, { amount_mode: "fixed", amount_min_cents: null, amount_max_cents: null }));
+    expect((await store.getPrize(CARD))!.giftCardGroup).toBe("fashion");
+    expect((await store.getPrize(FIXED))!.giftCardGroup).toBeNull();
+    expect(row(db, "card")).toBeDefined();
+    expect(await store.getPrize("card")).toBeNull();
   });
 });
 
