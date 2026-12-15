@@ -150,8 +150,11 @@ export interface ShopFilters {
 
 export const NO_FILTERS: ShopFilters = { category: null, group: null, minPoints: null, maxPoints: null, inStockOnly: false, query: null, sort: "featured", byBrand: false };
 
-/** Rewards' "Sort by" (?sort=). Featured is the admins' order (the Gift cards tab: A to Z). */
-export const SHOP_SORTS = ["featured", "points_asc", "points_desc", "brand", "name"] as const;
+/**
+ * Rewards' "Sort by" (?sort=). Featured is the admins' order (the Gift cards tab: A to Z), not the
+ * admins' Featured flag (that's the store home's Featured and new row). Newest: last added first.
+ */
+export const SHOP_SORTS = ["featured", "points_asc", "points_desc", "brand", "name", "newest"] as const;
 export type ShopSort = (typeof SHOP_SORTS)[number];
 export const SHOP_SORT_LABELS: Readonly<Record<ShopSort, string>> = {
   featured: "Featured",
@@ -159,6 +162,7 @@ export const SHOP_SORT_LABELS: Readonly<Record<ShopSort, string>> = {
   points_desc: "Points: high to low",
   brand: "Brand (A to Z)",
   name: "Name (A to Z)",
+  newest: "Newest first",
 };
 /** The "Group by brand" section for brands with one item (and items without a brand). */
 export const MORE_BRANDS_LABEL = "More brands";
@@ -172,6 +176,7 @@ export function parseShopSort(value: string | string[] | undefined | null): Shop
 const byText = (a: string, b: string) => a.localeCompare(b, "en", { sensitivity: "base" });
 const brandKey = (p: Pick<Prize, "brand">) => p.brand?.replace(/\s+/g, " ").trim() || null;
 const byName = (a: Prize, b: Prize) => byText(a.name, b.name) || a.id.localeCompare(b.id);
+const added = (p: Prize) => (p.createdAt instanceof Date && !Number.isNaN(p.createdAt.getTime()) ? p.createdAt.getTime() : 0);
 /** Brand A to Z (no brand last), then name. */
 function byBrandThenName(a: Prize, b: Prize): number {
   const x = brandKey(a);
@@ -183,13 +188,15 @@ function byBrandThenName(a: Prize, b: Prize): number {
 /**
  * Rewards in the chosen order. featured: `featured` (adminOrder, or giftCardOrder on the Gift
  * cards tab); points: the cheapest option that can be redeemed (minCost(), so sale points count),
- * ties by name; brand: brand A to Z (no brand last), then name; name: A to Z, any case.
+ * ties by name; brand: brand A to Z (no brand last), then name; name: A to Z, any case; newest: the
+ * last added first (created_at), ties by name.
  */
 export function sortPrizes(prizes: readonly Prize[], sort: ShopSort, dollarsPerPoint = 0, now: Date = new Date(), featured: (a: Prize, b: Prize) => number = adminOrder): Prize[] {
   const list = [...prizes];
   if (sort === "featured") return list.sort(featured);
   if (sort === "name") return list.sort(byName);
   if (sort === "brand") return list.sort(byBrandThenName);
+  if (sort === "newest") return list.sort((a, b) => added(b) - added(a) || byName(a, b));
   const dir = sort === "points_asc" ? 1 : -1;
   // A reward with no options (no price) goes last either way.
   const cost = new Map(list.map((p) => [p.id, minCost(p, dollarsPerPoint, now) ?? dir * Number.MAX_SAFE_INTEGER]));
