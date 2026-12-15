@@ -154,3 +154,11 @@ describe("the home feed with kudos types and GIFs", () => {
     }
   });
 });
+
+describe("the home page never shows dollars (money rules: only gift card redemptions do)", () => {
+  it("a member's home: balance, lists and cards in points only", async () => {
+    ctx.store.settings.pointsEnabled = true;
+    ctx.store.settings.dollarsPerPoint = 0.1;
+    expect(await home()).not.toMatch(/\$\s?\d/);
+  });
+});

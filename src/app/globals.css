@@ -4558,3 +4558,16 @@ th {
     grid-column: 1;
   }
 }
+.points-field {
+  display: grid;
+  gap: 0.35rem;
+}
+.points-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.points-chips .button[aria-pressed="true"] {
+  border-color: var(--brand);
+  background: var(--brand-wash);
+}

@@ -117,3 +117,21 @@ export function pointsTotalText(input: { perPerson: number; people: number; unli
   const left = input.remaining - total;
   return left >= 0 ? `${sum}. You'll have ${left.toLocaleString("en-US")} left.` : `${sum}, more than the ${pointsPhrase(Math.max(0, input.remaining))} you have left.`;
 }
+
+/**
+ * The web PointsField's caption. A super admin with a point value set: "50 points = $5.00 (10
+ * points = $1)." for one person, the total line with dollars for several. Everyone else, points
+ * only: "3 people × 50 points = 150 points" (nothing to add for one person). No amount, or taking
+ * points away: points only, or nothing.
+ */
+export function pointsFieldCaption(input: { amount: number | null; people: number; showDollars: boolean; dollarsPerPoint: number }): string | null {
+  const { amount, people } = input;
+  if (amount === null || amount === 0 || !Number.isSafeInteger(amount)) return null;
+  const cents = input.showDollars && amount > 0 ? centsForPoints(amount * Math.max(1, people), input.dollarsPerPoint) : null;
+  const rate = rateRuleText(input.dollarsPerPoint);
+  if (people >= 2) {
+    const sum = `${people} people × ${pointsPhrase(Math.abs(amount))} = ${pointsPhrase(Math.abs(amount) * people)}`;
+    return cents !== null && rate ? `${sum} = ${moneyText(cents)} (${rate}).` : sum;
+  }
+  return cents !== null && rate ? `${pointsPhrase(amount)} = ${moneyText(cents)} (${rate}).` : null;
+}
