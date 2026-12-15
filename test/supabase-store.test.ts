@@ -265,3 +265,30 @@ describe("roles in the Supabase store (super admins, from the roles migration on
     expect((await store.getPersonGiving("p-4"))?.role).toBe("member");
   });
 });
+
+describe("the admin layout build's tables (request notifications)", () => {
+  it("notification settings: the defaults with no row, saved with an upsert on person_id, read back", async () => {
+    const { store, db } = storeWith(() => {});
+    expect(await store.getNotificationPrefs("p-1")).toEqual({ personId: "p-1", requestSlack: true, requestEmail: true, updatedAt: null });
+    const saved = await store.saveNotificationPrefs({ personId: "p-1", requestSlack: false, requestEmail: true });
+    expect(saved).toMatchObject({ personId: "p-1", requestSlack: false, requestEmail: true });
+    expect(saved.updatedAt).toBeInstanceOf(Date);
+    const upsert = db.calls.find((c) => c.table === "kudos_notification_prefs" && c.action === "upsert")!;
+    expect(upsert.options).toEqual({ onConflict: "person_id" });
+    expect(upsert.payload).toMatchObject({ person_id: "p-1", request_slack: false, request_email: true });
+    await store.saveNotificationPrefs({ personId: "p-1", requestSlack: true, requestEmail: false });
+    expect(await store.listNotificationPrefs()).toEqual([expect.objectContaining({ personId: "p-1", requestSlack: true, requestEmail: false })]);
+  });
+
+  it("a reminder is claimed once per request and stage (insert … on conflict do nothing), and can be given back", async () => {
+    const { store, db } = storeWith(() => {});
+    expect(await store.claimRequestReminder("r-1", "requested")).toBe(true);
+    expect(await store.claimRequestReminder("r-1", "requested")).toBe(false);
+    expect(await store.claimRequestReminder("r-1", "approved")).toBe(true);
+    const claim = db.calls.find((c) => c.table === "kudos_request_reminders" && c.action === "upsert")!;
+    expect(claim.options).toEqual({ onConflict: "redemption_id,stage", ignoreDuplicates: true });
+    await store.releaseRequestReminder("r-1", "requested");
+    expect(await store.claimRequestReminder("r-1", "requested")).toBe(true);
+    expect(db.table("kudos_request_reminders").map((r) => r.stage).sort()).toEqual(["approved", "requested"]);
+  });
+});

@@ -119,16 +119,19 @@ afterEach(() => {
 });
 
 describe("the store home", () => {
-  it("shows Rewards, the balance with its dollar value, My redemptions and a search that lands on All rewards", async () => {
+  it("shows Rewards, the balance in points only (never its dollar value), My redemptions and a search that lands on All rewards", async () => {
     const page = await home();
     const maya = ctx.store.people.find((p) => p.email === MAYA.email)!;
     const available = balanceOf(ctx.store.ledger, maya.id).available;
     const config = await ctx.store.getPointsConfig();
     expect(config.dollarsPerPoint).toBeGreaterThan(0);
     expect(page).toContain("<h1>Rewards</h1>");
-    expect(page).toContain(
-      `<span class="store-balance-value"><strong>${available.toLocaleString("en-US")}</strong> points<span class="store-balance-usd"> · ${formatUsd(dollarsFor(available, config.dollarsPerPoint))}</span></span>`,
-    );
+    // Avi's rule (the admin layout build): the store's balance shows points only, even with a point value.
+    const balance = page.match(/<p class="store-balance">[\s\S]*?<\/p>/)![0];
+    expect(balance).toBe(`<p class="store-balance"><span class="store-balance-label">Your balance</span> <span class="store-balance-value"><strong>${available.toLocaleString("en-US")}</strong> points</span></p>`);
+    expect(balance).not.toContain("$");
+    expect(page).not.toContain("store-balance-usd");
+    expect(page).not.toContain(formatUsd(dollarsFor(available, config.dollarsPerPoint)));
     expect(page).toMatch(/<a class="button secondary small" href="\/rewards\/history">My redemptions<\/a>/);
     expect(page).toMatch(/<form class="store-search" role="search" aria-label="Search all rewards" action="\/rewards\/all" method="get">/);
     expect(page).toContain('<label class="visually-hidden" for="store-search">Search all rewards</label>');
@@ -136,6 +139,18 @@ describe("the store home", () => {
     expect(page).not.toContain('aria-label="Categories"');
     expect(page).not.toContain('class="store-toolbar"');
     expect(page).not.toContain('name="min"');
+  });
+
+  it("the category pages' balance is points only too; gift cards keep their dollar amounts", async () => {
+    for (const category of ["gift_cards", "premium_gifts"] as const) {
+      const page = await storePageHtml({ category });
+      const balance = page.match(/<p class="store-balance compact">[\s\S]*?<\/p>/)?.[0];
+      expect(balance, category).toMatch(/<strong>[\d,]+<\/strong> points<\/span><\/p>$/);
+      expect(balance, category).not.toContain("$");
+    }
+    // A gift card's own page still says what it's worth (the redeem flow is unchanged).
+    const card = ctx.store.prizes.find((p) => p.type === "gift_card" && p.isPublished && !p.isArchived)!;
+    expect(await renderHtml(RewardPage({ params: Promise.resolve({ id: card.id }), searchParams: Promise.resolve({}) }))).toMatch(/\$\d/);
   });
 
   it("without a point value the balance is just the points", async () => {

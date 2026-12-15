@@ -374,7 +374,8 @@ describe("vercel.json crons", () => {
     expect(existsSync(path.join(root, "supabase", "migrations", file))).toBe(true);
     expect(read("README.md")).toContain("## Turning on roles and admin-only point giving for staging (Avi)");
     expect(read("README.md")).toContain(file);
-    expect(read("README.md")).toContain("### Roles: Member, Admin, Super admin");
+    // The admin layout build added Rewards manager (between Member and Admin).
+    expect(read("README.md")).toContain("### Roles: Member, Rewards manager, Admin, Super admin");
     expect(read("README.md")).toContain("**Admin-only point giving**");
     expect(read("README.md")).toContain("**Everyone point giving**");
     expect(read("supabase/README.md")).toContain(file);

@@ -8,11 +8,12 @@ import { requestsBadge } from "@/lib/nav/badge";
 import type { NavGroup, NavItem } from "@/lib/nav/sidebar";
 import { afterToggle, groupIsOpen, sidebarCookieString } from "@/lib/nav/sidebar-memory";
 
-function matches(pathname: string | null, item: NavItem): boolean {
-  return isActivePath(pathname, item.href, item.exact) || (item.also ?? []).some((p) => isActivePath(pathname, p));
-}
-
 const pathOf = (href: string) => href.split(/[?#]/)[0]!;
+
+/** By the link's path (Requests links to /admin/redemptions?status=needs-action), or an `also` path. */
+function matches(pathname: string | null, item: NavItem): boolean {
+  return isActivePath(pathname, pathOf(item.href), item.exact) || (item.also ?? []).some((p) => isActivePath(pathname, p));
+}
 
 /**
  * The one item to light: the most specific match (so /admin/rewards/orders lights Order queue

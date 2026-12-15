@@ -1887,8 +1887,10 @@ export class SupabaseStore implements KudosStore {
   }
 
   async getNotificationPrefs(personId: string) {
-    const row = check(await this.db.from("kudos_notification_prefs").select("*").eq("person_id", personId).maybeSingle(), "get notification prefs") as NotificationPrefsRow | null;
-    return row ? toNotificationPrefs(row) : { personId, requestSlack: true, requestEmail: true, updatedAt: null };
+    const res = await this.db.from("kudos_notification_prefs").select("*").eq("person_id", personId).maybeSingle();
+    if (res.error) throw new Error(`get notification prefs: ${res.error.message}`);
+    // No row: nothing saved, both on.
+    return res.data ? toNotificationPrefs(res.data as NotificationPrefsRow) : { personId, requestSlack: true, requestEmail: true, updatedAt: null };
   }
 
   async saveNotificationPrefs(input: { personId: string; requestSlack: boolean; requestEmail: boolean }) {

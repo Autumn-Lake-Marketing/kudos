@@ -11,16 +11,17 @@ export function StoreBreadcrumb({ current }: { current: string }) {
   );
 }
 
-/** Their balance and what it's worth: "1,250 points · $125.00". */
-export function StoreBalance({ points, dollarsPerPoint, compact = false }: { points: number; dollarsPerPoint: number; compact?: boolean }) {
-  const parts = balanceParts(points, dollarsPerPoint);
-  const [count, ...unit] = parts.points.split(" ");
+/**
+ * Their balance, in points only ("1,250 points"): the store's header never shows what points are
+ * worth in dollars (Avi's rule; gift cards keep their dollar amounts on their own cards and pages).
+ */
+export function StoreBalance({ points, compact = false }: { points: number; compact?: boolean }) {
+  const [count, ...unit] = balanceParts(points, 0).points.split(" ");
   return (
     <p className={compact ? "store-balance compact" : "store-balance"}>
       <span className="store-balance-label">Your balance</span>{" "}
       <span className="store-balance-value">
         <strong>{count}</strong> {unit.join(" ")}
-        {parts.dollars ? <span className="store-balance-usd"> · {parts.dollars}</span> : null}
       </span>
     </p>
   );

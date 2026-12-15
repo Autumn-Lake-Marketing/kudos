@@ -61,7 +61,7 @@ export async function StoreCategoryView({ category, searchParams }: { category: 
             <h1>{label}</h1>
             <p className="muted">{itemCount(total)}</p>
           </div>
-          {available !== null ? <StoreBalance points={available} dollarsPerPoint={config.dollarsPerPoint} compact /> : null}
+          {available !== null ? <StoreBalance points={available} compact /> : null}
         </div>
         {!me ? <NoTeammateNotice /> : null}
 
@@ -191,7 +191,7 @@ export async function StoreFeaturedView() {
             <h1>{FEATURED_LABEL}</h1>
             <p className="muted">Picked by your admins, and everything added in the last 30 days.</p>
           </div>
-          {available !== null ? <StoreBalance points={available} dollarsPerPoint={config.dollarsPerPoint} compact /> : null}
+          {available !== null ? <StoreBalance points={available} compact /> : null}
         </div>
         {!me ? <NoTeammateNotice /> : null}
         {shown.length === 0 ? (

@@ -207,7 +207,33 @@ lists, nothing from its "Out of scope".
   a GIF problem never blocks a kudos (posts fall back without it; the giver is told). Settings →
   GIFs: `kudos_gif_settings` (the kill switch, Match my message, the bot posts' switches;
   `announcementGif()` picks one from `kudos_announcement_gifs`, never the last one used).
-- Roles: `people_giving_settings.role` (`member` / `admin` / `super_admin`; it replaced the
+- Rewards manager (`rewards_manager`, migration `20261217000100_kudos_rewards_manager.sql`): handles
+  requests and the Order queue only, gives like a member (`hasAdminRole()` stays admin / super
+  admin). `authorizeFulfilment()` / `fulfilmentAccess()` / `requireFulfilmentPage()` /
+  `assertFulfilment()` (admins or a counted rewards manager) ONLY on `/admin/overview`,
+  `/admin/redemptions`, `/admin/redemptions/[id]`, `/admin/approvals`, `/admin/rewards/orders`,
+  their actions (`transitionRedemptionAction`, `checkVendorOrderAction`, `sendGiftCardLinkAction`,
+  `redeemRedemptionAction`, `recordOrderAction`, `shipOrderAction`, `deliveredOrderAction`,
+  `saveRequestNotificationsAction`) and `GET /admin/export/redemptions`; everything else keeps
+  `requireAdminPage()` / `assertAdmin()` (`test/admin-layout/rewards-manager-access.test.ts` walks
+  every admin page and action). The admin layout lets them through only on `isFulfilmentPath()`
+  (the path from `src/proxy.ts`'s `x-kudos-path`; none = admins only). Those pages read settings and
+  the ledger with the service role after the check (RLS: `can_fulfil_rewards()` reads only on
+  redemptions, prize_sourcing, gift_orders, direct_gifts and the prize tables, never settings).
+  Request DMs and Slack Approve / Decline / Mark redeemed: `listRequestHandlers()` /
+  `requestHandlerBySlackId()` (`isRequestHandler()`); challenge claims, QR notes and the low
+  balance alert stay on `listRedemptionAdmins()` / `isRedemptionAdmin()`.
+- Request notifications (`notifyRequestHandlers()`): handlers minus the requester minus who turned
+  that channel off (`kudos_notification_prefs`, no row = on; `requestRecipients()`), Slack DM with an
+  "Open the request" link button (`kudos_home_link_request`) and email through Resend
+  (`src/lib/email`: `mailerFromEnv()`, off unless `KUDOS_EMAIL_MODE=send` + `RESEND_API_KEY` +
+  `KUDOS_EMAIL_FROM`; "log" logs the subject only; tests mock fetch; never codes, costs or buy
+  links; one recipient per email, an idempotency key). Reminders: hourly
+  `/api/cron/request-reminders` (`runRequestReminders()`, `src/lib/redemptions/reminders.ts`): after
+  `KUDOS_REQUEST_REMINDER_HOURS` (24) in a needs-action stage, once per request and stage
+  (`claimRequestReminder()`, given back only when it reached nobody and something failed), never on
+  Fri / Sat in `KUDOS_TIMEZONE`.
+- Roles: `people_giving_settings.role` (`member` / `rewards_manager` / `admin` / `super_admin`; it replaced the
   PR #10 `is_super_admin` flag in `20261117000300_kudos_roles_and_giving_mode.sql`), set in
   Admin > People by `setRoleAction` (`assertSuperAdmin()`). A role counts only for an active,
   non-guest, non-bot teammate (`countedRole()` / `countedGiving()` in `src/lib/points/giving.ts`;
@@ -255,9 +281,9 @@ lists, nothing from its "Out of scope".
   `requested` is approved or declined only through `kudos_act_on_redemption()` (row lock; a second
   click gets `acted: false` + who acted), from Slack buttons and the site alike. Every admin
   message about a request is saved in `redemption_admin_messages` and redrawn with
-  `refreshAdminMessages()` after any change. Who gets them and who may click: `listRedemptionAdmins()`
-  / `redemptionAdminBySlackId()` (owners, or a counted admin / super admin role with an email;
-  never members, guests or bots), checked before any write. Slack clicks are acked at once and
+  `refreshAdminMessages()` after any change. Who gets them and who may click: `listRequestHandlers()`
+  / `requestHandlerBySlackId()` (owners, or a counted rewards manager / admin / super admin role
+  with an email; never members, guests or bots), checked before any write. Slack clicks are acked at once and
   handled in `defer()`; replies go through `response_url`.
 - Approval modes: `settings.redemption_approval_mode` (`manual` / `auto_notify` / `auto_silent`;
   `approvalPlan()`), changed only by super admins and owners (`saveRedemptionSettingsAction`,
@@ -319,7 +345,7 @@ lists, nothing from its "Out of scope".
   `prize_sourcing.seed_key`, premium gifts only, skips gifts with uploaded photos unless Replace.
   Photos are never committed.
 - Rewards store (`src/lib/shop/storefront.ts`, pure): `/rewards` and `/prizes` are the home
-  (`StoreHome`: balance with `balanceText()`, tiles from `categoryTiles()` (members: non-empty only;
+  (`StoreHome`: the balance in points only (`StoreBalance`, never dollars; gift cards keep their dollar amounts), tiles from `categoryTiles()` (members: non-empty only;
   admins all, "Empty"), `homeRows()`: New gift cards + Featured and new, 4 each, each reward once);
   categories are static folders `/rewards/<slug>` (`CATEGORY_SLUGS`, hyphens) beside `[id]`, plus
   `/rewards/all` and `/rewards/featured` (`StoreCategoryView` / `StoreFeaturedView`, every card is
