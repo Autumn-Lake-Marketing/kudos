@@ -1151,7 +1151,7 @@ order, with **Open admin**. It's drawn each time you open it.
 
 ### Admin sidebar
 
-Every page has a left sidebar: **Home**, **Rewards** (the shop with search, and My redemptions),
+Every page has a left sidebar: **Home**, **Rewards** (the store: categories, search, and My redemptions),
 **Feedback** (surveys to answer, awards and what you've received and given) and **Challenges**.
 Admins also get the **Admin** section: Analytics; Recognition (Kudos types, Spot awards, Challenges,
 Challenge claims); Feedback (Surveys); Rewards (Overview, Gift shelf, Order
@@ -1271,10 +1271,10 @@ the All view (premium gifts first) and a subcategory after a card was hidden.
   highlights, and **Redeem**. Members only ever see what's in `prizes` / `prize_images`: no cost,
   buy link, supplier, price check or markup. A description is plain text: paragraphs split on a
   blank line, lines starting with `- ` become the highlights list.
-- **Sort and group.** Every Rewards tab has **Sort by** (Featured = your order, Points low to high
-  / high to low with sale points, Brand, Name) and **Group by brand** (a heading per brand with two
-  or more items; one-of-a-kind brands go under "More brands"). Category, subcategory, search and
-  Clear filters links keep the choice.
+- **Sort and group.** Every Rewards category page has **Sort by** (Featured = your order, Points
+  low to high / high to low with sale points, Brand, Name, and since the Rewards store Newest
+  first) and **Group by brand** (a heading per brand with two or more items; one-of-a-kind brands
+  go under "More brands"). Subcategory, search and Clear filters links keep the choice.
 - **Import photos** (Admin → Rewards → Gift shelf → **Import photos**, super admins and owners
   only): pick a folder laid out like the gift photo folder (`descriptions.json` plus
   `<slug>/01.jpg…`), **Check folder** first, then **Import**. Each gift is one request, matched by
@@ -1755,6 +1755,58 @@ sees:
    - Sign in from another workspace, as a guest, or as someone deactivated in the test workspace
      (after **Admin → People → Sync Slack users now**): "You're not on the Kudos team", signed out.
    - The QR visitor pages (`/q/…`), Slack commands and the scheduled jobs keep working.
+
+## The Rewards store
+
+**Rewards** (`/rewards`, and `/prizes` for older links) is a store front:
+
+- **The home**: "Rewards", your balance and what it's worth ("1,250 points · $125.00" at the
+  Settings point value, 10 points = $1), **My redemptions**, a search over everything, a large tile
+  per category (Gift cards, Premium gifts, Apparel, Experiences, Give back) with its own pictures
+  and count, then two rows: **New gift cards** and **Featured and new**, each with **See all**. A
+  row with nothing in it isn't shown, and a reward never shows twice on the home. Members don't
+  see a category with nothing in it; admins see it marked **Empty**.
+- **Category pages**: `/rewards/gift-cards`, `/rewards/premium-gifts`, `/rewards/apparel`,
+  `/rewards/experiences`, `/rewards/give-back`, plus **All rewards** (`/rewards/all`, where the
+  search lands) and **Featured and new** (`/rewards/featured`). Each has a breadcrumb back to
+  Rewards and one toolbar: search, points from / to, in stock only, sort, group by brand (the same
+  filters and addresses as before; Gift cards keeps its subcategory row). Every reward is the same
+  boxed card: a square picture box (photos and logos of any shape sit whole in it, never
+  cropped), the name (two lines), the brand, the points and whether you can redeem it.
+- **New** means added in the last 30 days (`prizes.created_at`); a gift card brand is new while its
+  first card is. **Featured** is up to you: **Admin → Prizes → Feature** (on the list or a prize's
+  page; **Unfeature** to undo). Featured rewards lead Featured and new (in your Admin → Prizes
+  order), then the new ones, newest first; their cards carry a small Featured or New badge. Only
+  what's in the shop (published, not archived or hidden) shows. "Featured" in **Sort by** is still
+  your drag-and-drop order, not this switch.
+- **Old links** (`/rewards?category=gift_cards&q=…`, `/prizes?category=…`, Slack's, bookmarks) go
+  to the category's page with the same search, filters, sort and grouping.
+
+## Turning on the Rewards store for staging (Avi)
+
+One migration, `20261215000100_kudos_rewards_featured.sql`: one column on `prizes` (`is_featured`,
+off for every reward). No new environment variables, no Slack app change, no policy changes.
+`vercel.json` turns off automatic Vercel builds for `feat/kudos-rewards-store`. Plan and decisions:
+`REWARDS-STORE-TODOS.md`.
+
+1. **The code:** merge this branch into the Phase 1 branch so staging redeploys. It works before
+   the database file: every reward reads as not featured, and **Feature** says it couldn't update
+   until step 2.
+2. **The database:** in the staging Supabase **SQL Editor**, run
+   `20261215000100_kudos_rewards_featured.sql` (after the Slack sign-in file). Safe to run twice.
+   Running it before the code is safe too (old code ignores the column).
+3. **Smoke test:** as a member, open **Rewards**: your balance with its dollar value, a tile for
+   Gift cards and Premium gifts (empty categories aren't shown), New gift cards (if cards were
+   synced in the last 30 days). Open **Gift cards**: same-size cards, the subcategory row, search,
+   sort and Group by brand work; `/rewards?category=premium_gifts` lands on Premium gifts. As an
+   admin, **Admin → Prizes → Feature** two rewards: they lead **Featured and new** on the Rewards
+   home with a Featured badge, and every category shows as a tile (the empty ones marked Empty).
+
+Screenshots (demo mode: the fake catalogue, generic stand-in pictures and five fake gift cards;
+the member Maya and the fake super admin Tamar) are in
+[`docs/screenshots/rewards-store/`](docs/screenshots/rewards-store/): the home (desktop, phone and
+dark), Gift cards (desktop and phone), Premium gifts, Gift cards grouped by brand, Featured and new,
+and Admin → Prizes with Feature / Unfeature.
 
 ## Update the Slack app (Avi)
 
