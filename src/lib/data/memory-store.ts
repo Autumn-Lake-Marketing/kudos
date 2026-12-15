@@ -968,6 +968,8 @@ export class MemoryStore implements KudosStore {
       amountMaxCents: input.amountMaxCents !== undefined ? input.amountMaxCents : (existing?.amountMaxCents ?? null),
       tremendousProductId: input.tremendousProductId !== undefined ? input.tremendousProductId : (existing?.tremendousProductId ?? null),
       questions: input.questions ?? existing?.questions ?? [],
+      // save_prize() never sets it: an edit keeps it, a new prize (or a copy) starts unfeatured.
+      isFeatured: existing?.isFeatured ?? false,
     };
     // The table check (prizes_amount_mode_check).
     if (prize.amountMode === "any") {

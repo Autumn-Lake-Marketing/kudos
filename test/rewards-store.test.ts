@@ -13,6 +13,7 @@ import { MemoryStore } from "@/lib/data/memory-store";
 import type { Prize } from "@/lib/domain/types";
 import { ROOT_TITLE } from "@/lib/meta/titles";
 import { CATEGORIES, CATEGORY_LABELS } from "@/lib/points/catalogue";
+import { duplicatePrizeInput, prizeInputOf } from "@/lib/points/prize-form";
 import { balanceOf, dollarsFor, formatUsd } from "@/lib/points/math";
 import { buildFakeData } from "@/lib/seed/fake-data";
 import { premiumShelfRows } from "@/lib/seed/premium-shelf";
@@ -373,6 +374,16 @@ describe("the admins' Feature switch", () => {
     expect(byName("Team lunch on us").isFeatured).toBe(false);
     ctx.user = MAYA;
     expect(await home()).not.toContain('id="store-featured"');
+  });
+
+  it("saving a reward keeps its Featured switch; a copy starts unfeatured (as save_prize())", async () => {
+    const lunch = byName("Team lunch on us");
+    lunch.isFeatured = true;
+    const saved = await ctx.store.savePrize(lunch.id, { ...prizeInputOf(lunch), name: "Team lunch on us, renamed" });
+    expect(saved.isFeatured).toBe(true);
+    expect(byName("Team lunch on us, renamed").isFeatured).toBe(true);
+    const copy = await ctx.store.savePrize(null, duplicatePrizeInput(lunch));
+    expect(copy.isFeatured).toBe(false);
   });
 
   it("archived rewards have no Feature button; the rest have Feature or Unfeature", async () => {
