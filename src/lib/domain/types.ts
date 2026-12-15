@@ -16,23 +16,6 @@ export interface Person {
   slackTeamId?: string | null;
 }
 
-/**
- * A message template (once a "company value"): a button in Slack's "Give kudos" form that fills
- * in the message, which the giver can then edit. Stored in `public."values"`.
- */
-export interface MessageTemplate {
-  id: string;
-  /** The label: the button's text (1–40 characters in the app). */
-  name: string;
-  emoji: string;
-  /** Left over from values (no longer shown or edited); the backfill used it as starter text. */
-  description: string;
-  /** What clicking the button puts in the message box (1–1000 characters in the app). */
-  templateText: string;
-  sortOrder: number;
-  isActive: boolean;
-}
-
 /** Where a kudos came from: Slack (slash command, the form, a message shortcut) or a QR code's page. */
 export type KudosSource = "slash_command" | "modal" | "message_shortcut" | "qr";
 

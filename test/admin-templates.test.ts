@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
 import { MemoryStore } from "@/lib/data/memory-store";
-import { DEFAULT_TEMPLATES } from "@/lib/domain/default-templates";
 import { buildFakeData } from "@/lib/seed/fake-data";
 import { FakeSlackClient } from "@/lib/slack/fake-client";
 
@@ -26,21 +25,12 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
-const actions = await import("@/app/admin/actions");
 const { default: TemplatesPage } = await import("@/app/admin/templates/page");
 const { default: OldValuesPage } = await import("@/app/admin/values/page");
 const { default: AnalyticsPage } = await import("@/app/admin/page");
 const { GET: exportCsv } = await import("@/app/admin/export/route");
 
 const ADMIN: SessionUser = { id: "u-admin", email: ADMIN_EMAILS[0]!, emailVerified: true };
-const form = (fields: Record<string, string>) => {
-  const fd = new FormData();
-  for (const [k, v] of Object.entries(fields)) fd.set(k, v);
-  return fd;
-};
-const good = { name: "Curiosity", emoji: "🔎", templateText: "Thanks for asking why about ___.", sortOrder: "6", isActive: true };
-/** The same as the admin form posts it (a checked box sends "on"). */
-const goodForm = { ...good, isActive: "on" };
 /** Visible text only (no tags or attributes). */
 const visible = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/<!-- -->/g, "");
 
@@ -56,7 +46,7 @@ describe("Admin > Message templates page (retired: templates are kudos types now
   });
 });
 
-describe("Admin > Analytics: Templates used", () => {
+describe("Admin > Analytics: Kudos types used (was Templates used)", () => {
   const NOW = new Date("2026-11-15T10:00:00Z");
   beforeEach(() => {
     vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
@@ -65,26 +55,34 @@ describe("Admin > Analytics: Templates used", () => {
   afterEach(() => vi.useRealTimers());
   const page = async () => visible(renderToStaticMarkup(await AnalyticsPage({ searchParams: Promise.resolve({ range: "12m" }) })));
 
-  it("counts kudos per template and 'Written from scratch'", async () => {
+  it("counts kudos per type (old kudos through the template their type replaced) and 'No type'", async () => {
+    // The fake history: older kudos have an old template, the last four weeks a kudos type.
+    expect(ctx.store.kudos.some((k) => k.templateId && !k.typeId)).toBe(true);
+    expect(ctx.store.kudos.some((k) => k.typeId && !k.templateId)).toBe(true);
     const text = await page();
-    expect(text).toContain("Templates used");
-    expect(text).toContain("Written from scratch");
+    expect(text).toContain("Kudos types used");
+    expect(text).toContain("No type");
     expect(text).toContain("Teamwork");
-    expect(text).not.toMatch(/By value|No value picked/);
+    expect(text).not.toMatch(/Templates used|Written from scratch|By value|No value picked/);
   });
 
-  it("is hidden when no kudos in the range used a template", async () => {
-    for (const k of ctx.store.kudos) k.templateId = null;
+  it("is hidden when no kudos in the range has a type", async () => {
+    for (const k of ctx.store.kudos) {
+      k.templateId = null;
+      k.typeId = null;
+    }
     const text = await page();
-    expect(text).not.toContain("Templates used");
-    expect(text).not.toContain("Written from scratch");
+    expect(text).not.toContain("Kudos types used");
+    expect(text).not.toContain("No type");
     expect(text).toContain("Participation");
   });
 
-  it("the CSV has a template column with the label", async () => {
+  it("the CSV's template column is now type (same place), with the type's title", async () => {
     const csv = await (await exportCsv(new Request("http://localhost/admin/export?range=12m"))).text();
     const [header, ...rows] = csv.trim().split("\r\n");
-    expect(header).toBe("created_at_utc,local_date,giver,giver_email,recipients,recipient_emails,template,message,source");
+    expect(header).toBe("created_at_utc,local_date,giver,giver_email,recipients,recipient_emails,type,message,source");
     expect(rows.some((r) => r.includes(",Teamwork,"))).toBe(true);
+    // A picture card too (recent fake kudos use some).
+    expect(rows.some((r) => [",Above and beyond,", ",Team spirit,", ",Helping hand,"].some((title) => r.includes(title)))).toBe(true);
   });
 });

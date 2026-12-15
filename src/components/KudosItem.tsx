@@ -1,6 +1,7 @@
 import type { Award, AwardGrant, Kudos, KudosType, Person, VisitorRecognition } from "@/lib/domain/types";
 import { webEmoji } from "@/lib/awards/web";
 import type { FeedEntry } from "@/lib/home/feed";
+import { feedGifSrc, publicGifEnv } from "@/lib/gifs/hosts";
 import { cardModel } from "@/lib/kudos/card";
 import { KudosCard } from "./KudosCard";
 import { timeAgo } from "@/lib/format";
@@ -48,10 +49,27 @@ function names(list: Person[]): string {
   return n.length <= 1 ? (n[0] ?? "") : `${n.slice(0, -1).join(", ")} and ${n[n.length - 1]}`;
 }
 
+/**
+ * The GIF the giver picked, under the card: a plain picture from its saved https URL (only on the
+ * GIF host allowlist), lazy, no referrer, with "Powered by KLIPY" for a KLIPY GIF.
+ */
+export function KudosGif({ gif }: { gif: Kudos["gif"] }) {
+  const src = gif ? feedGifSrc(gif.url, publicGifEnv()) : null;
+  if (!gif || !src) return null;
+  return (
+    <figure className="kudos-gif">
+      {/* eslint-disable-next-line @next/next/no-img-element -- an allowlisted GIF host; next/image would re-host it. */}
+      <img src={src} alt={gif.alt?.trim() || "GIF"} loading="lazy" referrerPolicy="no-referrer" />
+      {gif.provider === "klipy" ? <figcaption className="muted small">Powered by KLIPY</figcaption> : null}
+      {gif.provider === "giphy" ? <figcaption className="muted small">Powered by GIPHY</figcaption> : null}
+    </figure>
+  );
+}
+
 export function KudosItem({ kudos, ctx, id }: { kudos: Kudos; ctx: KudosContext; id?: string }) {
   const giver = ctx.peopleById.get(kudos.giverId) ?? unknownPerson;
   const recipients = kudos.recipientIds.map((personId) => ctx.peopleById.get(personId) ?? unknownPerson);
-  // No template label: the message speaks for itself. A kudos card shows above it (same as Slack).
+  // No type label: the message speaks for itself. A kudos card (and its GIF) shows above it, as in Slack.
   const found = kudos.typeId ? ctx.cards?.get(kudos.typeId) : undefined;
   const card = found ? cardModel(kudos, found.type, found.imageUrl, ctx.peopleBySlackId) : null;
   const message = mrkdwnToPlainText(kudos.message, ctx.peopleBySlackId);
@@ -65,6 +83,7 @@ export function KudosItem({ kudos, ctx, id }: { kudos: Kudos; ctx: KudosContext;
         {card ? (
           <KudosCard title={card.title} color={card.color} headline={card.headline} imageUrl={card.imageUrl} />
         ) : null}
+        <KudosGif gif={kudos.gif} />
         {/* The card's headline is the first line: the text below only when there's more to read. */}
         {card && message.trim() === card.headline ? null : <p className="kudos-message">{message}</p>}
         <p className="kudos-meta">

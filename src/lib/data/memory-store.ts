@@ -1,13 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { isAdminEmail } from "@/lib/auth/allowlist";
 import { DEFAULT_DOLLARS_PER_POINT, DEFAULT_MONTHLY_ALLOWANCE, DEFAULT_POINT_OPTIONS } from "@/lib/config";
-import { DEFAULT_TEMPLATES } from "@/lib/domain/default-templates";
 import { builtinKudosTypes } from "@/lib/kudos/types";
 import { defaultGifSettings } from "@/lib/gifs/settings";
 import type {
   CelebrationDate,
   CelebrationKind,
-  MessageTemplate,
   Kudos,
   KudosRole,
   LedgerEntry,
@@ -110,7 +108,6 @@ import {
   type SavePrizeOptions,
   type SavedKudos,
   type SlackPersonInput,
-  type TemplateInput,
   type GiftOrderInput,
   type PriceCheckInput,
   type PriceCheckResult,
@@ -196,11 +193,6 @@ function newId(): string {
 
 const clone = <T>(value: T): T => structuredClone(value);
 
-/** Like the Supabase store: trimmed ends (the text keeps its line breaks). */
-function trimTemplate(input: TemplateInput): TemplateInput {
-  return { ...input, name: input.name.trim(), emoji: input.emoji.trim(), templateText: input.templateText.trim() };
-}
-
 /** Postgres char_length(): characters (code points), not UTF-16 units. */
 const charLength = (text: string) => [...text].length;
 const ago = (now: Date, minutes: number | undefined) => (minutes === undefined ? null : new Date(now.getTime() - minutes * 60_000));
@@ -212,7 +204,6 @@ const ago = (now: Date, minutes: number | undefined) => (minutes === undefined ?
  */
 export class MemoryStore implements KudosStore {
   people: Person[] = [];
-  values: MessageTemplate[] = DEFAULT_TEMPLATES.map((v) => ({ ...v }));
   kudos: Kudos[] = [];
   celebrations: CelebrationDate[] = [];
   settings: Settings = { ...DEFAULT_SETTINGS, pointOptions: [...DEFAULT_SETTINGS.pointOptions] };
@@ -303,7 +294,7 @@ export class MemoryStore implements KudosStore {
   now: () => Date = () => new Date();
 
   constructor(
-    init: Partial<Pick<MemoryStore, "people" | "values" | "kudos" | "celebrations" | "settings" | "ledger" | "prizes" | "redemptions">> = {},
+    init: Partial<Pick<MemoryStore, "people" | "kudos" | "celebrations" | "settings" | "ledger" | "prizes" | "redemptions">> = {},
   ) {
     Object.assign(this, init);
   }
@@ -318,6 +309,7 @@ export class MemoryStore implements KudosStore {
         giverId: k.giverId,
         recipientIds: [...k.recipientIds],
         templateId: k.templateId,
+        typeId: k.typeKey ? `kudos-type-${k.typeKey}` : null,
         message: k.message,
         source: k.source,
         contextPermalink: null,
@@ -382,47 +374,7 @@ export class MemoryStore implements KudosStore {
     return { person: { ...person }, created: true };
   }
 
-  async listTemplates(options: { includeInactive?: boolean } = {}) {
-    return this.values
-      .filter((v) => options.includeInactive || v.isActive)
-      .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name))
-      .map((v) => ({ ...v }));
-  }
 
-  async createTemplate(input: TemplateInput) {
-    this.assertTemplate(input);
-    const template: MessageTemplate = { id: newId(), description: "", ...trimTemplate(input) };
-    this.values.push(template);
-    return { ...template };
-  }
-
-  async updateTemplate(id: string, input: TemplateInput) {
-    const template = this.values.find((v) => v.id === id);
-    if (!template) throw new Error("Template not found");
-    this.assertTemplate(input, id);
-    Object.assign(template, trimTemplate(input));
-    return { ...template };
-  }
-
-  async deleteTemplate(id: string) {
-    const index = this.values.findIndex((v) => v.id === id);
-    if (index < 0) throw new Error("That template was already deleted.");
-    this.values.splice(index, 1);
-    // Like the foreign key (on delete set null): kudos stay, without the link.
-    for (const k of this.kudos) if (k.templateId === id) k.templateId = null;
-  }
-
-  /** Mirrors the table: unique label (any case), 1–80 characters, text up to 1,000. */
-  private assertTemplate(input: TemplateInput, exceptId?: string) {
-    const name = input.name.trim();
-    if (charLength(name) < 1 || charLength(name) > 80) throw new Error('new row for relation "values" violates check constraint "values_name_check"');
-    if (charLength(input.templateText.trim()) > 1000) {
-      throw new Error('new row for relation "values" violates check constraint "values_template_text_length"');
-    }
-    if (this.values.some((v) => v.id !== exceptId && v.name.toLowerCase() === name.toLowerCase())) {
-      throw new Error(`A template named "${name}" already exists`);
-    }
-  }
 
   async insertKudos(input: NewKudos): Promise<SavedKudos> {
     const repeat = this.repeatOf(input);

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { DEFAULT_TEMPLATES } from "@/lib/domain/default-templates";
+import { LEGACY_TEMPLATES as DEFAULT_TEMPLATES } from "@/lib/domain/legacy-templates";
 import { readMigrations } from "../db/migrations";
 import { createTestDatabase, SKIP_MESSAGE, TEST_DATABASE_URL, type TestDatabase } from "./harness";
 

@@ -96,9 +96,19 @@ describe("kudos types, messages and GIFs migration (PGlite)", () => {
 
   beforeAll(async () => {
     db = await createDatabase({ seed: true });
-    // An existing database (the seed's kudos, an admin's card emoji), then this migration.
-    upgraded = await createDatabase({ seed: true, before: FILE });
-    await upgraded.exec("update public.kudos_types set is_active = true where builtin_key = 'big-win'");
+    // An existing database (kudos from templates, with a card, plain ones), then this migration.
+    // (The fake seed itself needs this migration first: it adds a curated GIF.)
+    upgraded = await createDatabase({ before: FILE });
+    await upgraded.query("insert into public.people (id, email, display_name) values ($1, 'maya.cohen@example.com', 'Maya'), ($2, 'daniel.levi@example.com', 'Daniel')", [MAYA, DANIEL]);
+    for (let i = 0; i < 45; i += 1) {
+      const valueId = i % 3 === 0 ? null : `00000000-0000-4000-8000-00000000000${(i % 5) + 1}`;
+      const typeKey = i % 4 === 0 ? "big-win" : null;
+      await upgraded.query(
+        `insert into public.kudos (giver_id, value_id, type_id, message, source, slack_channel_id, slack_message_ts, slack_request_key)
+         values ($1, $2, (select id from public.kudos_types where builtin_key = $3), $4, 'modal', 'C0KUDOS', $5, $6)`,
+        [i % 2 ? MAYA : DANIEL, valueId, typeKey, `Thanks ${i}!`, `1700000000.${String(i).padStart(6, "0")}`, `V-old-${i}`],
+      );
+    }
     oldKudos = (await upgraded.query(`select ${KUDOS_COLUMNS} from public.kudos order by id`)).rows as Record<string, unknown>[];
     await upgraded.exec(MIGRATION.sql);
   }, 60_000);
@@ -141,10 +151,13 @@ describe("kudos types, messages and GIFs migration (PGlite)", () => {
     expect((await db.query<{ body: string }>("select body from public.kudos_type_messages where type_id = $1", [bigWin])).rows.map((r) => r.body)).toEqual(["Our own words."]);
   });
 
-  it("starts with no curated GIFs and one GIF settings row, everything on", async () => {
+  it("starts with no curated GIFs (the fake seed adds our one placeholder) and one GIF settings row, everything on", async () => {
+    await actAsSuperuser(upgraded);
+    expect(await count(upgraded, "select count(*)::int as n from public.kudos_type_gifs")).toBe(0);
+    expect(await count(upgraded, "select count(*)::int as n from public.kudos_announcement_gifs")).toBe(0);
     await actAsSuperuser(db);
-    expect(await count(db, "select count(*)::int as n from public.kudos_type_gifs")).toBe(0);
-    expect(await count(db, "select count(*)::int as n from public.kudos_announcement_gifs")).toBe(0);
+    expect((await db.query("select t.builtin_key, g.image_url from public.kudos_type_gifs g join public.kudos_types t on t.id = g.type_id")).rows).toEqual([{ builtin_key: "teamwork", image_url: "/kudos-gifs/confetti.gif" }]);
+    expect(await count(db, "select count(*)::int as n from public.kudos_announcement_gifs")).toBe(1);
     const settings = (await db.query("select * from public.kudos_gif_settings")).rows as Record<string, unknown>[];
     expect(settings).toHaveLength(1);
     expect(settings[0]).toMatchObject({
@@ -198,6 +211,7 @@ describe("kudos types, messages and GIFs migration (PGlite)", () => {
 
   it("RLS: members read types, messages and curated GIFs but write none; admins write; GIF settings and announcement GIFs are admins only; anon gets nothing", async () => {
     await actAsSuperuser(db);
+    await db.exec("delete from public.kudos_type_gifs; delete from public.kudos_announcement_gifs");
     const teamwork = await typeId("teamwork");
     await db.query("insert into public.kudos_type_gifs (type_id, image_path, alt) values ($1, 'gifs/one.gif', 'High five')", [teamwork]);
     await db.query("insert into public.kudos_announcement_gifs (image_path, alt) values ('gifs/party.gif', 'Party')");

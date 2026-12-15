@@ -2,7 +2,6 @@ import type {
   AllowancePeriod,
   CelebrationDate,
   CelebrationKind,
-  MessageTemplate,
   Kudos,
   KudosSource,
   LedgerEntry,
@@ -128,9 +127,6 @@ export interface KudosCounts {
 
 /** The settings columns that say a cron already posted (week start / day, as YYYY-MM-DD). */
 export type RunMarker = "lastRecapWeekStart" | "lastCelebrationsDate" | "lastSurveysDate" | "lastChallengesDate" | "lastQrDate" | "lastKudosReminderWeekStart";
-
-/** What the admin "Message templates" page saves (the legacy description is left as it is). */
-export type TemplateInput = Pick<MessageTemplate, "name" | "emoji" | "templateText" | "sortOrder" | "isActive">;
 
 // ---------------------------------------------------------------------------
 // Phase 2: points, prizes and redemptions
@@ -773,13 +769,6 @@ export interface KudosStore {
    * only updates someone already there (person null when there's no one).
    */
   upsertPersonFromSlack(input: SlackPersonInput, options?: { create?: boolean }): Promise<{ person: Person | null; created: boolean }>;
-
-  /** Message templates in sort order (active ones unless `includeInactive`). */
-  listTemplates(options?: { includeInactive?: boolean }): Promise<MessageTemplate[]>;
-  createTemplate(input: TemplateInput): Promise<MessageTemplate>;
-  updateTemplate(id: string, input: TemplateInput): Promise<MessageTemplate>;
-  /** Removes a template. Kudos sent from it stay; they just lose the link (value_id is set null). */
-  deleteTemplate(id: string): Promise<void>;
 
   /** Saves the kudos and its recipients atomically (once per Slack request key). */
   insertKudos(input: NewKudos): Promise<SavedKudos>;

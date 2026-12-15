@@ -5,7 +5,6 @@ import type {
   AllowancePeriod,
   CelebrationDate,
   CelebrationKind,
-  MessageTemplate,
   FulfillmentProviderId,
   Kudos,
   KudosSource,
@@ -114,7 +113,6 @@ import {
   type SavePrizeOptions,
   type SavedKudos,
   type SlackPersonInput,
-  type TemplateInput,
   type GiftOrderInput,
   type PriceCheckInput,
   type PriceCheckResult,
@@ -1465,23 +1463,6 @@ function personColumns(p: SlackPersonInput) {
   };
 }
 
-function toTemplate(r: ValueRow): MessageTemplate {
-  return {
-    id: r.id,
-    name: r.name,
-    emoji: r.emoji,
-    description: r.description,
-    templateText: r.template_text ?? "",
-    sortOrder: r.sort_order,
-    isActive: r.is_active,
-  };
-}
-
-/** The template text keeps its line breaks; only the ends are trimmed. */
-function templateColumns(v: TemplateInput) {
-  return { name: v.name.trim(), emoji: v.emoji.trim(), template_text: v.templateText.trim(), sort_order: v.sortOrder, is_active: v.isActive };
-}
-
 function toKudos(r: KudosRow): Kudos {
   return {
     id: r.id,
@@ -1662,29 +1643,7 @@ export class SupabaseStore implements KudosStore {
     return { person: saved.person ? toPerson(saved.person) : null, created: saved.created };
   }
 
-  async listTemplates(options: { includeInactive?: boolean } = {}) {
-    const rows = await allRows<ValueRow>("list templates", () => {
-      const q = this.db.from("values").select("*").order("sort_order").order("name").order("id");
-      return options.includeInactive ? q : q.eq("is_active", true);
-    });
-    return rows.map(toTemplate);
-  }
 
-  async createTemplate(input: TemplateInput) {
-    return toTemplate(check(await this.db.from("values").insert(templateColumns(input)).select("*").single(), "create template") as ValueRow);
-  }
-
-  async updateTemplate(id: string, input: TemplateInput) {
-    return toTemplate(
-      check(await this.db.from("values").update(templateColumns(input)).eq("id", id).select("*").single(), "update template") as ValueRow,
-    );
-  }
-
-  async deleteTemplate(id: string) {
-    // RLS: only admins delete; kudos.value_id is set null by the foreign key.
-    const rows = check(await this.db.from("values").delete().eq("id", id).select("id"), "delete template") as { id: string }[];
-    if (rows.length === 0) throw new Error("That template was already deleted.");
-  }
 
   /** Slack saves go through create_kudos_once(): one kudos per request key, and whether this call made it. */
   private async saveOnce(input: NewKudos & { slackRequestKey: string }, points: number[] | null, timeZone: string | null): Promise<SavedKudos> {

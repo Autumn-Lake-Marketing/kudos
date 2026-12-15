@@ -430,7 +430,7 @@ describe("the export log", () => {
 describe("the old export URLs still work", () => {
   it("kudos, ledger, redemptions and spend CSVs for admins (403 for members)", async () => {
     for (const [route, header] of [
-      [() => kudosGET(new Request("https://kudos.example.com/admin/export?range=3m")), "created_at_utc,local_date,giver,giver_email,recipients,recipient_emails,template,message,source"],
+      [() => kudosGET(new Request("https://kudos.example.com/admin/export?range=3m")), "created_at_utc,local_date,giver,giver_email,recipients,recipient_emails,type,message,source"],
       [() => ledgerGET(), "created_at_utc,local_date,kind,person,person_email,amount,giver,giver_email,kudos_id,redemption_id,reason,created_by,source,source_id,source_label"],
       [() => redemptionsGET(), "requested_at_utc,local_date,status,person,person_email,prize,option,points,estimated_usd"],
       [() => spendGET(), "month,ordered_on,kind,gift"],

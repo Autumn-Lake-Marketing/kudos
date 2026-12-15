@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_TEMPLATES } from "@/lib/domain/default-templates";
+import { LEGACY_TEMPLATES } from "@/lib/domain/legacy-templates";
 import type { Kudos, Person } from "@/lib/domain/types";
-import { anyTemplateUsed, kudosByPerson, kudosByTemplate, kudosPerWeek, lastWeeks, participation } from "./analytics";
+import { builtinKudosTypes } from "@/lib/kudos/types";
+import { anyTypeUsed, kudosByPerson, kudosByType, kudosPerWeek, lastWeeks, participation } from "./analytics";
 import { csvCell, kudosToCsv } from "./export";
 
 const person = (id: string, extra: Partial<Person> = {}): Person => ({
@@ -17,11 +18,12 @@ const person = (id: string, extra: Partial<Person> = {}): Person => ({
   ...extra,
 });
 const people = [person("ann"), person("ben"), person("cat"), person("dov", { isActive: false })];
-const k = (giverId: string, recipientIds: string[], createdAt: string, templateId: string | null = null, message = "thanks"): Kudos => ({
+const k = (giverId: string, recipientIds: string[], createdAt: string, templateId: string | null = null, message = "thanks", typeId: string | null = null): Kudos => ({
   id: `${giverId}-${createdAt}`,
   giverId,
   recipientIds,
   templateId,
+  typeId,
   message,
   source: "modal",
   contextPermalink: null,
@@ -29,7 +31,10 @@ const k = (giverId: string, recipientIds: string[], createdAt: string, templateI
   slackMessageTs: null,
   createdAt: new Date(createdAt),
 });
-const teamwork = DEFAULT_TEMPLATES[0]!;
+/** An old kudos's template (kudos.value_id) and the types that replaced the templates. */
+const oldTeamwork = LEGACY_TEMPLATES[0]!;
+const types = builtinKudosTypes();
+const type = (key: string) => types.find((t) => t.builtinKey === key)!;
 
 describe("analytics", () => {
   it("builds consecutive local weeks ending with the current one", () => {
@@ -43,22 +48,34 @@ describe("analytics", () => {
     expect(counts.map((c) => c.count)).toEqual([1, 2]);
   });
 
-  it("counts by template, including templates nobody used and kudos written from scratch", () => {
-    const rows = kudosByTemplate([k("ann", ["ben"], "2026-11-10T10:00:00Z", teamwork.id), k("ann", ["ben"], "2026-11-10T11:00:00Z")], [...DEFAULT_TEMPLATES]);
-    expect(rows[0]).toEqual({ template: teamwork, count: 1 });
-    expect(rows.find((r) => r.template === null)).toEqual({ template: null, count: 1 });
-    expect(rows).toHaveLength(6);
-    expect(anyTemplateUsed(rows)).toBe(true);
+  it("Kudos types used: by the kudos's type, an old kudos's template through legacy_value_id, else No type; only types used", () => {
+    const rows = kudosByType(
+      [
+        k("ann", ["ben"], "2026-11-10T10:00:00Z", null, "x", type("big-win").id),
+        k("ann", ["ben"], "2026-11-10T11:00:00Z", null, "x", type("big-win").id),
+        // Sent before kudos types, from the old Teamwork template: counts for the Teamwork type.
+        k("ann", ["ben"], "2026-11-10T12:00:00Z", oldTeamwork.id),
+        k("ann", ["ben"], "2026-11-10T13:00:00Z", null, "x", type("teamwork").id),
+        k("ann", ["ben"], "2026-11-10T14:00:00Z"),
+        // A template no type replaces, or a type deleted since: No type.
+        k("ann", ["ben"], "2026-11-10T15:00:00Z", "00000000-0000-4000-8000-0000000000aa"),
+        k("ann", ["ben"], "2026-11-10T16:00:00Z", null, "x", "kudos-type-gone"),
+      ],
+      types,
+    );
+    expect(rows.map((r) => [r.type?.title ?? null, r.count])).toEqual([
+      ["Teamwork", 2],
+      ["Big win", 2],
+      [null, 3],
+    ]);
+    expect(anyTypeUsed(rows)).toBe(true);
   });
 
-  it("a turned-off template shows only if it was used; no template used at all hides the card", () => {
-    const off = { ...DEFAULT_TEMPLATES[1]!, isActive: false };
-    const templates = [DEFAULT_TEMPLATES[0]!, off];
-    expect(kudosByTemplate([k("ann", ["ben"], "2026-11-10T10:00:00Z", off.id)], templates).map((r) => r.template?.name)).toEqual(["Compassion", "Teamwork"]);
-    const scratch = kudosByTemplate([k("ann", ["ben"], "2026-11-10T10:00:00Z")], templates);
-    expect(scratch.map((r) => [r.template?.name ?? null, r.count])).toEqual([[null, 1], ["Teamwork", 0]]);
-    expect(anyTemplateUsed(scratch)).toBe(false);
-    expect(anyTemplateUsed(kudosByTemplate([], templates))).toBe(false);
+  it("no type used at all hides the card", () => {
+    const rows = kudosByType([k("ann", ["ben"], "2026-11-10T10:00:00Z")], types);
+    expect(rows).toEqual([{ type: null, count: 1 }]);
+    expect(anyTypeUsed(rows)).toBe(false);
+    expect(anyTypeUsed(kudosByType([], types))).toBe(false);
   });
 
   it("counts by person", () => {
@@ -85,15 +102,18 @@ describe("CSV export", () => {
     expect(csvCell(null)).toBe("");
   });
 
-  it("exports one row per kudos with names, emails, template label and plain-text message", () => {
+  it("exports one row per kudos with names, emails, the kudos type (an old template's replacement too) and plain-text message", () => {
     const csv = kudosToCsv(
-      [k("ann", ["ben", "cat"], "2026-11-07T22:30:00Z", teamwork.id, "great &amp; fast, =1+1")],
+      [k("ann", ["ben", "cat"], "2026-11-07T22:30:00Z", oldTeamwork.id, "great &amp; fast, =1+1"), k("ann", ["ben"], "2026-11-08T22:30:00Z", null, "x", type("big-win").id), k("ann", ["ben"], "2026-11-09T22:30:00Z")],
       people,
-      [...DEFAULT_TEMPLATES],
+      types,
       "Asia/Hebron",
     );
-    const [header, row] = csv.trim().split("\r\n");
-    expect(header).toBe("created_at_utc,local_date,giver,giver_email,recipients,recipient_emails,template,message,source");
+    const [header, row, second, third] = csv.trim().split("\r\n");
+    // The "template" column became "type", in the same place.
+    expect(header).toBe("created_at_utc,local_date,giver,giver_email,recipients,recipient_emails,type,message,source");
+    expect(second).toContain(",Big win,");
+    expect(third).toBe("2026-11-09T22:30:00.000Z,2026-11-10,ann Example,ann@example.com,ben Example,ben@example.com,,thanks,modal");
     expect(row).toBe(
       '2026-11-07T22:30:00.000Z,2026-11-08,ann Example,ann@example.com,ben Example; cat Example,ben@example.com; cat@example.com,Teamwork,"great & fast, =1+1",modal',
     );

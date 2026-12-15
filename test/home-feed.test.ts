@@ -137,3 +137,20 @@ describe("home page lists", () => {
     expect(count(page, "feed")).toBe(FEED_WINDOW.initial);
   });
 });
+
+describe("the home feed with kudos types and GIFs", () => {
+  it("a recent kudos shows its type's card and, under it, the GIF the giver picked (allowlisted https only)", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://abcd1234.supabase.co");
+    try {
+      const newest = [...ctx.store.kudos].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0]!;
+      newest.typeId = "kudos-type-teamwork";
+      newest.gif = { provider: "curated", id: "g1", url: "https://abcd1234.supabase.co/storage/v1/object/public/kudos-type-images/gifs/a.gif", previewUrl: null, alt: "Confetti falling" };
+      const page = await home();
+      expect(page).toContain('<img src="https://abcd1234.supabase.co/storage/v1/object/public/kudos-type-images/gifs/a.gif" alt="Confetti falling" loading="lazy" referrerPolicy="no-referrer"/>');
+      newest.gif = { ...newest.gif, url: "https://evil.example.com/a.gif" };
+      expect(await home()).not.toContain("evil.example.com");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});

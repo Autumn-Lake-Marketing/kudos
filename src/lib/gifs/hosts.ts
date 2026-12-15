@@ -69,3 +69,18 @@ export function absoluteGifUrl(url: string | null, env: GifEnv): string | null {
   }
   return url;
 }
+
+/** The public part of the GIF environment (for pages: the Storage and site hosts only). */
+export function publicGifEnv(): GifEnv {
+  return { NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SITE_URL: process.env.NEXT_PUBLIC_SITE_URL };
+}
+
+/**
+ * Where the web feed loads a kudos's GIF from: only an https URL on the allowlist (null otherwise),
+ * and our own site's art as a path on this site.
+ */
+export function feedGifSrc(url: string | null | undefined, env: GifEnv): string | null {
+  if (!url || !isAllowedGifUrl(url, env)) return null;
+  const parsed = new URL(url);
+  return parsed.host.toLowerCase() === hostOf(env.NEXT_PUBLIC_SITE_URL) ? parsed.pathname : url;
+}

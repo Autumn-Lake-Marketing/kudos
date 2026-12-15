@@ -1,6 +1,6 @@
 import { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { DEFAULT_TEMPLATES } from "@/lib/domain/default-templates";
+import { LEGACY_TEMPLATES as DEFAULT_TEMPLATES } from "@/lib/domain/legacy-templates";
 import { readMigrations, stripComments } from "./migrations";
 import { actAs, actAsSuperuser, createDatabase } from "./pglite";
 import { SUPABASE_STUB } from "./supabase-stub";
