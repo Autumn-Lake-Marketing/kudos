@@ -1,10 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { RequestNotificationsCard } from "@/components/admin/RequestNotificationsCard";
 import { vendorFor } from "@/components/admin/RedemptionActions";
-import { requireAdminPage } from "@/lib/auth/guards";
+import { isAdminAccess } from "@/lib/auth/authorize";
+import { requireFulfilmentPage } from "@/lib/auth/guards";
 import { INBOX_ROWS, loadOverview, type InboxRow } from "@/lib/admin/overview";
 import { appTimezone } from "@/lib/config";
 import { getUserStore } from "@/lib/data";
+import type { NotificationPrefs } from "@/lib/domain/types";
+import { emailStatus } from "@/lib/email/mailer";
 import { formatDate } from "@/lib/format";
 import { REQUESTS_HREF } from "@/lib/nav/sidebar";
 import { needsAttention, primaryAction } from "@/lib/redemptions/queue";
@@ -38,12 +42,19 @@ function QueueCard({ id, title, count, href, waiting, link }: { id: string; titl
 /**
  * Admin → Overview: the Requests inbox first (how many need action, the oldest few, and how many
  * wait for approval), then the other queues (Order queue, Challenge claims, QR inbox) and quick
- * links. Every count is read on its own; a failed read shows 0 (loadOverview()).
+ * links. Every count is read on its own; a failed read shows 0 (loadOverview()). A rewards manager
+ * sees only the Requests inbox and the Order queue (the rest isn't read for them).
  */
 export default async function OverviewPage() {
-  await requireAdminPage("/admin/overview");
+  const user = await requireFulfilmentPage("/admin/overview");
+  const admin = isAdminAccess(user.access);
   const timeZone = appTimezone();
-  const data = await loadOverview(await getUserStore(), { full: true });
+  const store = await getUserStore();
+  const [data, me] = await Promise.all([loadOverview(store, { full: admin }), store.getPersonByEmail(user.email).catch(() => null)]);
+  // Their own settings (row level security: your own row); a failed read shows the defaults.
+  const prefs: Pick<NotificationPrefs, "requestSlack" | "requestEmail"> = me
+    ? await store.getNotificationPrefs(me.id).catch(() => ({ requestSlack: true, requestEmail: true }))
+    : { requestSlack: true, requestEmail: true };
 
   return (
     <main>
@@ -128,23 +139,27 @@ export default async function OverviewPage() {
         ) : null}
       </div>
 
-      <section className="card" aria-labelledby="links-title">
-        <h2 id="links-title">Quick links</h2>
-        <ul className="overview-links">
-          <li>
-            <Link href="/admin/people">People</Link>
-          </li>
-          <li>
-            <Link href="/admin/prizes">Rewards catalogue</Link>
-          </li>
-          <li>
-            <Link href="/admin">Analytics</Link>
-          </li>
-          <li>
-            <Link href="/admin/settings">Settings</Link>
-          </li>
-        </ul>
-      </section>
+      {me ? <RequestNotificationsCard prefs={prefs} emailStatus={emailStatus()} hasSlack={Boolean(me.slackUserId)} /> : null}
+
+      {admin ? (
+        <section className="card" aria-labelledby="links-title">
+          <h2 id="links-title">Quick links</h2>
+          <ul className="overview-links">
+            <li>
+              <Link href="/admin/people">People</Link>
+            </li>
+            <li>
+              <Link href="/admin/prizes">Rewards catalogue</Link>
+            </li>
+            <li>
+              <Link href="/admin">Analytics</Link>
+            </li>
+            <li>
+              <Link href="/admin/settings">Settings</Link>
+            </li>
+          </ul>
+        </section>
+      ) : null}
     </main>
   );
 }

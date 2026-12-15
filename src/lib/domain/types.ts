@@ -320,11 +320,30 @@ export type RedemptionApprovalMode = "manual" | "auto_notify" | "auto_silent";
 export type GivingMode = "everyone" | "admins_only";
 
 /**
- * A teammate's Kudos role (Admin > People, super admins only). member: the default. admin: Kudos
- * admin, and gives points in both giving modes within their allowance. super_admin: an admin with
- * unlimited giving, and the only role that changes limits, roles and the giving mode.
+ * A teammate's Kudos role (Admin > People, super admins only). member: the default.
+ * rewards_manager: handles reward requests and the Order queue (and gets their notifications),
+ * nothing else in Kudos admin; gives points like a member. admin: Kudos admin, and gives points in
+ * both giving modes within their allowance. super_admin: an admin with unlimited giving, and the
+ * only role that changes limits, roles and the giving mode.
  */
-export type KudosRole = "member" | "admin" | "super_admin";
+export type KudosRole = "member" | "rewards_manager" | "admin" | "super_admin";
+
+/**
+ * Someone's "new reward request" notifications (Admin → Overview → Request notifications), for the
+ * people who handle requests. No saved row = both on.
+ */
+export interface NotificationPrefs {
+  personId: string;
+  /** A Slack DM for each new request (and its reminder). */
+  requestSlack: boolean;
+  /** An email for each new request (and its reminder), when email is set up. */
+  requestEmail: boolean;
+  /** Null when nothing is saved (the defaults). */
+  updatedAt: Date | null;
+}
+
+/** A request's stage a reminder is sent for (once each): the status it has waited in. */
+export type RequestReminderStage = "requested" | "approved" | "ordered" | "shipped";
 
 /** The points settings every signed-in teammate may read (the rest of Settings is admin-only). */
 export type PointsConfig = Pick<
@@ -344,7 +363,8 @@ export interface PersonGiving {
   /**
    * Their role (set by super admins in Admin > People; missing = member). A super admin gives any
    * number of points, with no allowance or reset period (their switch and amount are kept for if
-   * the role changes back). Admin and super admin get Kudos admin. Only counts for an active
+   * the role changes back). Admin and super admin get Kudos admin; a rewards manager only Requests
+   * and the Order queue. Only counts for an active
    * teammate who isn't a guest or a bot (countedRole()).
    */
   role?: KudosRole;

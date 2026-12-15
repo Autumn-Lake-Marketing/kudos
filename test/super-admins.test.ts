@@ -104,7 +104,7 @@ describe("setRoleAction to and from Super admin (Admin > People)", () => {
   });
 
   it("refuses a bad or missing value, an unknown person, and making a guest, bot or someone who left a super admin", async () => {
-    expect(await actions.setRoleAction(null, form({ personId: person(MAYA_EMAIL).id }))).toMatchObject({ ok: false, message: "Choose a role: Member, Admin or Super admin." });
+    expect(await actions.setRoleAction(null, form({ personId: person(MAYA_EMAIL).id }))).toMatchObject({ ok: false, message: "Choose a role: Member, Rewards manager, Admin or Super admin." });
     expect(await actions.setRoleAction(null, form({ personId: person(MAYA_EMAIL).id, role: "toggle" }))).toMatchObject({ ok: false });
     expect(await actions.setRoleAction(null, form({ role: "super_admin" }))).toMatchObject({ ok: false, message: "Missing person." });
     expect(await actions.setRoleAction(null, form({ personId: "nobody", role: "super_admin" }))).toMatchObject({ ok: false, message: "That person isn't in the directory anymore." });
@@ -208,7 +208,7 @@ describe("Admin > People", () => {
     expect(maya).toContain("Save role");
     const daniel = rowFor(page, "Daniel Levi");
     expect(daniel).not.toContain("pill super-admin");
-    expect(daniel).toMatch(/<select name="role"><option value="member" selected="">Member<\/option><option value="admin">Admin<\/option><option value="super_admin">Super admin<\/option><\/select>/);
+    expect(daniel).toMatch(/<select name="role"><option value="member" selected="">Member<\/option><option value="rewards_manager">Rewards manager<\/option><option value="admin">Admin<\/option><option value="super_admin">Super admin<\/option><\/select>/);
   });
 
   it("offers no role picker for someone who left; one who still has a role can be made a member and it says it has no effect", async () => {

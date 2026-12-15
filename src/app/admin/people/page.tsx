@@ -87,6 +87,7 @@ export default async function PeoplePage() {
                     <strong>{p.realName ?? p.displayName}</strong>
                     {roles.get(p.id) === "super_admin" ? <span className="pill super-admin">Super admin</span> : null}
                     {roles.get(p.id) === "admin" ? <span className="pill admin">Admin</span> : null}
+                    {roles.get(p.id) === "rewards_manager" ? <span className="pill rewards-manager">Rewards manager</span> : null}
                     {p.isActive ? null : <span className="pill">Inactive</span>}
                     <p className="muted small">
                       {p.email ?? "no email"} · {p.slackUserId ? `Slack ${p.slackUserId}` : "not linked to Slack"}

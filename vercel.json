@@ -7,7 +7,8 @@
     { "path": "/api/cron/surveys", "schedule": "0 6 * * *" },
     { "path": "/api/cron/challenges", "schedule": "30 5 * * *" },
     { "path": "/api/cron/qr-recognition", "schedule": "45 5 * * *" },
-    { "path": "/api/cron/kudos-reminder", "schedule": "0 9 * * *" }
+    { "path": "/api/cron/kudos-reminder", "schedule": "0 9 * * *" },
+    { "path": "/api/cron/request-reminders", "schedule": "0 * * * *" }
   ],
   "git": {
     "deploymentEnabled": {
@@ -37,7 +38,8 @@
       "feat/kudos-security-pass": false,
       "feat/kudos-slack-signin": false,
       "feat/kudos-rewards-store": false,
-      "feat/kudos-types-gifs": false
+      "feat/kudos-types-gifs": false,
+      "feat/kudos-admin-layout": false
     }
   }
 }

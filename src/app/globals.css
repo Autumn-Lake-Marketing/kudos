@@ -582,6 +582,12 @@ input[type="file"] {
   border: 1px solid var(--brand);
 }
 
+/* Admin > People: someone who handles reward requests and the Order queue (rewards manager role). */
+.pill.rewards-manager {
+  background: var(--good-wash);
+  border: 1px solid var(--good);
+}
+
 /* Admin > Settings: the two-option point giving toggle. */
 .mode-toggle {
   display: grid;

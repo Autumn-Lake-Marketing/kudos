@@ -51,6 +51,8 @@ import type {
   CelebrationDue,
   ExportLogEntry,
   MyCelebrations,
+  NotificationPrefs,
+  RequestReminderStage,
 } from "@/lib/domain/types";
 import { defaultPrefs, isValidBirthday } from "@/lib/celebrations/prefs";
 import { qrCodeProblem, type QrCodeInput } from "@/lib/qr/codes";
@@ -66,7 +68,7 @@ import { checkSurveyAnswers, defaultCloseDays, isCountedTeammate, numberRange, r
 import { activePointCost, DEFAULT_PREMIUM_MARKUP, DEFAULT_PRICE_REVIEW_THRESHOLD_PCT, hidesFromShop, premiumPoints } from "@/lib/points/premium";
 import { formatDenomination, variantLabel } from "@/lib/points/catalogue";
 import { openGiftCode, sealGiftCode } from "@/lib/points/gift-codes";
-import { allowanceWindow, countedGiving, countedRole, effectiveGiving, isKudosRole, periodPhrase } from "@/lib/points/giving";
+import { allowanceWindow, countedGiving, countedRole, effectiveGiving, hasAdminRole, isKudosRole, periodPhrase } from "@/lib/points/giving";
 import { allowanceUsed, balanceOf, leaderboard, MAX_POINTS_PER_PERSON, OVER_MAX_POINTS_TEXT } from "@/lib/points/math";
 import { AMOUNT_FORMAT_MESSAGE, amountLabel, amountProblem, checkAnswers, isAnyAmount, pointsForAmount, questionsOf } from "@/lib/points/amounts";
 import { planTransition, redeemsInOneStep, STATUS_TIMESTAMP } from "@/lib/points/redemptions";
@@ -284,6 +286,10 @@ export class MemoryStore implements KudosStore {
   celebrationDays: CelebrationDay[] = [];
   /** Weekly reminder DMs by "weekStart:personId" (kudos_reminder_dms): the lease and when it was sent. */
   reminderDms = new Map<string, { claimedAt: Date; sentAt: Date | null }>();
+  /** kudos_notification_prefs (no row = both on). */
+  notificationPrefs = new Map<string, NotificationPrefs>();
+  /** kudos_request_reminders: `<redemption id>:<stage>`. */
+  requestReminders = new Set<string>();
   /** Saved Admin > Analytics segments (kudos_analytics_segments). */
   segments: AnalyticsSegment[] = [];
   /** Report downloads (kudos_export_log, append-only). */
@@ -594,6 +600,36 @@ export class MemoryStore implements KudosStore {
       .filter((d) => d.day >= query.since)
       .sort((a, b) => a.day.localeCompare(b.day))
       .map((d) => ({ ...d, due: d.due.map((x) => ({ ...x })) }));
+  }
+
+  async listNotificationPrefs() {
+    return [...this.notificationPrefs.values()].map((p) => ({ ...p }));
+  }
+
+  async getNotificationPrefs(personId: string) {
+    const saved = this.notificationPrefs.get(personId);
+    return saved ? { ...saved } : { personId, requestSlack: true, requestEmail: true, updatedAt: null };
+  }
+
+  async saveNotificationPrefs(input: { personId: string; requestSlack: boolean; requestEmail: boolean }) {
+    // The foreign key on kudos_notification_prefs.person_id.
+    if (!this.people.some((p) => p.id === input.personId)) throw new Error("save notification prefs: person not found");
+    const row: NotificationPrefs = { personId: input.personId, requestSlack: input.requestSlack, requestEmail: input.requestEmail, updatedAt: this.now() };
+    this.notificationPrefs.set(input.personId, row);
+    return { ...row };
+  }
+
+  /** Mirrors the kudos_request_reminders primary key: one claim per request and stage. */
+  async claimRequestReminder(redemptionId: string, stage: RequestReminderStage) {
+    if (!this.redemptions.some((r) => r.id === redemptionId)) throw new Error("claim request reminder: redemption not found");
+    const key = `${redemptionId}:${stage}`;
+    if (this.requestReminders.has(key)) return false;
+    this.requestReminders.add(key);
+    return true;
+  }
+
+  async releaseRequestReminder(redemptionId: string, stage: RequestReminderStage) {
+    this.requestReminders.delete(`${redemptionId}:${stage}`);
   }
 
   async listReminderDms(weekStart: string) {
@@ -2379,7 +2415,7 @@ export class MemoryStore implements KudosStore {
     const p = this.people.find((x) => x.id === personId);
     if (!isCountedPerson(p)) return false;
     if (p!.email && isAdminEmail(p!.email)) return true;
-    return countedRole(p, this.giving.get(personId)) !== "member";
+    return hasAdminRole(countedRole(p, this.giving.get(personId)));
   }
 
   /** Mirrors kudos_give_award(): every check first, then the grant and the reward, with no await in between. */

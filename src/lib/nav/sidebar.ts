@@ -4,13 +4,14 @@
  * Requests (with the needs-action badge) and the Admin section: Overview, then five plain groups
  * (People, Recognition, Rewards & points, Reports, Settings) that each collapse and stay collapsed
  * (sidebar-memory.ts). Items marked superOnly are left out for regular admins (and the pages and
- * actions refuse them on the server anyway). Members never get Requests or the Admin section.
+ * actions refuse them on the server anyway). A rewards manager gets Requests and Overview in the
+ * main list and no Admin section. Members never get Requests or the Admin section.
  *
  * Pages folded out of the sidebar stay where they are and light their parent through `also`:
  * Approvals → Requests, Challenge claims → Challenges, QR inbox → QR codes, Branding / Test mode /
  * Point giving → Settings (linked from the Settings page's "More settings").
  */
-import type { AdminAccess } from "@/lib/auth/authorize";
+import type { FulfilmentAccess } from "@/lib/auth/authorize";
 import type { PointsConfig } from "@/lib/domain/types";
 import type { AdminGroupId } from "./sidebar-memory";
 
@@ -40,8 +41,8 @@ export interface NavGroup {
   items: NavItem[];
 }
 
-/** Who the sidebar is for: an admin (and how), or nobody extra (a member). */
-export type NavAccess = AdminAccess | null;
+/** Who the sidebar is for: an admin (and how), a rewards manager, or nobody extra (a member). */
+export type NavAccess = FulfilmentAccess | null;
 
 /** Admin → Requests (the redemption queue), opened on what needs doing. */
 export const REQUESTS_HREF = "/admin/redemptions?status=needs-action";
@@ -58,10 +59,14 @@ export function memberNav(points: Pick<PointsConfig, "pointsEnabled"> | null): N
   ];
 }
 
-/** The main list's extra items for someone who handles requests: Requests (with its badge). Members: none. */
+/**
+ * The main list's extra items for someone who handles requests: Requests (with its badge), and
+ * for a rewards manager (who has no Admin section) Overview too. Members: none.
+ */
 export function requestsNav(access: NavAccess): NavItem[] {
   if (!access) return [];
-  return [{ href: REQUESTS_HREF, label: "Requests", badge: "requests", also: ["/admin/approvals"], shortcut: true }];
+  const requests: NavItem = { href: REQUESTS_HREF, label: "Requests", badge: "requests", also: ["/admin/approvals"], shortcut: true };
+  return access === "rewards_manager" ? [requests, { href: "/admin/overview", label: "Overview" }] : [requests];
 }
 
 const ADMIN_NAV: NavGroup[] = [
@@ -105,9 +110,9 @@ const ADMIN_NAV: NavGroup[] = [
 
 const isSuper = (access: NavAccess) => access === "owner" || access === "super_admin";
 
-/** The Admin section for this admin (null: not an admin, so no section at all). */
+/** The Admin section for this admin (null or a rewards manager: no section at all). */
 export function adminNav(access: NavAccess): NavGroup[] {
-  if (!access) return [];
+  if (!access || access === "rewards_manager") return [];
   return ADMIN_NAV.map((g) => ({ ...g, items: g.items.filter((i) => isSuper(access) || !i.superOnly) })).filter((g) => g.items.length > 0);
 }
 
@@ -119,6 +124,6 @@ const MORE_SETTINGS: NavItem[] = [
 
 /** Settings → "More settings": the settings pages that aren't in the sidebar (Point giving: owners and super admins). */
 export function moreSettings(access: NavAccess): NavItem[] {
-  if (!access) return [];
+  if (!access || access === "rewards_manager") return [];
   return MORE_SETTINGS.filter((i) => isSuper(access) || !i.superOnly);
 }

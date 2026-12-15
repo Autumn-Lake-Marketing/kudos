@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ActionForm } from "@/components/ActionForm";
-import { requireAdminPage } from "@/lib/auth/guards";
+import { requireFulfilmentPage } from "@/lib/auth/guards";
 import { appTimezone } from "@/lib/config";
 import { getUserStore } from "@/lib/data";
 import { formatDate } from "@/lib/format";
@@ -19,7 +19,8 @@ export const metadata: Metadata = { title: "Approvals" };
  * Slack's buttons; decline (with a note) and everything else are on the request's page.
  */
 export default async function ApprovalsPage() {
-  await requireAdminPage("/admin/approvals");
+  // Admins and rewards managers.
+  await requireFulfilmentPage("/admin/approvals");
   const store = await getUserStore();
   const [waiting, people, prizes] = await Promise.all([store.listRedemptions({ statuses: ["requested"] }), store.listPeople(), store.listPrizes({ includeHidden: true })]);
   const rows = waiting.filter((r) => inFilter(r, "requested")).sort((a, b) => a.requestedAt.getTime() - b.requestedAt.getTime());

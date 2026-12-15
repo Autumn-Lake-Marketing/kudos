@@ -182,7 +182,8 @@ describe("admin notice on new requests", () => {
     expect(dm.text).toBe(":inbox_tray: New prize request from <@U0ALICE>: Team T-shirt (M · Navy) for 200 points.");
     const blocks = JSON.stringify(dm.blocks);
     expect(blocks).toContain("Ships to Sampletown, Example Country");
-    expect(blocks).toContain(`<${SITE}/admin/redemptions/${r.id}|Open the request>`);
+    // "Open the request" is a link button (since the admin layout build).
+    expect(blocks).toContain(`{"type":"button","text":{"type":"plain_text","text":"Open the request","emoji":true},"action_id":"kudos_home_link_request","url":"${SITE}/admin/redemptions/${r.id}"}`);
     // Approve / Decline (return points) while it waits, and the message is remembered for updates.
     expect(blocks).toContain('"action_id":"kudos_redemption_approve"');
     expect(blocks).toContain('"action_id":"kudos_redemption_decline"');

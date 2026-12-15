@@ -5,8 +5,9 @@
  *
  * Slack is answered at once (an empty 200); the work runs right after (defer) and any reply is an
  * ephemeral message through the click's response_url. Who clicked comes from the verified
- * payload's user id only: an admin button checks they're a redemption admin before anything is
- * written (anyone else is told so and nothing changes), and a cancel must come from the
+ * payload's user id only: an admin button checks they handle requests (an owner, admin, super
+ * admin or rewards manager: requestHandlerBySlackId()) before anything is written (anyone else is
+ * told so and nothing changes), and a cancel must come from the
  * requester (the database checks it again). The database's row lock decides between two clicks.
  */
 import { PointsRuleError } from "@/lib/data/store";
@@ -17,11 +18,11 @@ import {
   markRedeemedFromSlack,
   notCancelledText,
 } from "@/lib/redemptions/approvals";
-import { handledText, redemptionAdminBySlackId, statusDm } from "@/lib/redemptions/notify";
+import { handledText, requestHandlerBySlackId, statusDm } from "@/lib/redemptions/notify";
 import type { SlackHandlerDeps } from "./handlers";
 import { APPROVE_ACTION_ID, CANCEL_ACTION_ID, DECLINE_ACTION_ID, MARK_REDEEMED_ACTION_ID } from "./ids";
 
-export const ONLY_ADMINS_TEXT = "Only Kudos admins can do this.";
+export const ONLY_ADMINS_TEXT = "Only Kudos admins and rewards managers can do this.";
 export const ALREADY_REDEEMED_TEXT = "Already marked redeemed. Nothing changed.";
 const SOMETHING_WRONG_TEXT = "Sorry, something went wrong. Please try again, or use the request's page on the Kudos site.";
 
@@ -71,8 +72,9 @@ export function handleRedemptionButton(deps: SlackHandlerDeps, payload: ButtonPa
         return;
       }
 
-      // Admin buttons: only a redemption admin, checked before anything is written.
-      const admin = await redemptionAdminBySlackId(deps.store, userId);
+      // Admin buttons: only someone who handles requests (admins and rewards managers), checked
+      // before anything is written.
+      const admin = await requestHandlerBySlackId(deps.store, userId);
       if (!admin) return void (await reply(ONLY_ADMINS_TEXT));
       if (actionId === MARK_REDEEMED_ACTION_ID) {
         const done = await markRedeemedFromSlack(deps, { redemptionId, admin });

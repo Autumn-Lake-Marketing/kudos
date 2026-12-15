@@ -42,7 +42,7 @@ describe("labels (exact copy from the brief)", () => {
     expect(GIVING_MODES.map((m) => GIVING_MODE_LABELS[m])).toEqual(["Admin-only point giving", "Everyone point giving"]);
     expect(GIVING_MODE_HELP.admins_only).toBe("Only admins and super admins can give points. Everyone can still send kudos without points.");
     expect(GIVING_MODE_HELP.everyone).toBe("Everyone can give points within their limit.");
-    expect(Object.values(ROLE_LABELS)).toEqual(["Member", "Admin", "Super admin"]);
+    expect(Object.values(ROLE_LABELS)).toEqual(["Member", "Rewards manager", "Admin", "Super admin"]);
   });
 
   it("only known roles and modes are accepted", () => {

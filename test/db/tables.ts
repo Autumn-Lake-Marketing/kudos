@@ -75,8 +75,19 @@ export const CELEBRATION_EXPORT_TABLES = [
   "kudos_reminder_dms",
 ];
 
+/** Admin layout: request notification settings (your own row; admins read all) and the reminder log (service role only). */
+export const REQUEST_NOTIFICATION_TABLES = ["kudos_notification_prefs", "kudos_request_reminders"];
+
 /** Tables with no anon grant (reading them as anon is a permission error, not zero rows). */
-export const NO_ANON_TABLES = [...PREMIUM_ADMIN_TABLES, ...KUDOS_TYPE_TABLES, ...SURVEY_TABLES, ...AWARD_CHALLENGE_TABLES, ...QR_TABLES, ...CELEBRATION_EXPORT_TABLES];
+export const NO_ANON_TABLES = [
+  ...PREMIUM_ADMIN_TABLES,
+  ...KUDOS_TYPE_TABLES,
+  ...SURVEY_TABLES,
+  ...AWARD_CHALLENGE_TABLES,
+  ...QR_TABLES,
+  ...CELEBRATION_EXPORT_TABLES,
+  ...REQUEST_NOTIFICATION_TABLES,
+];
 
 export const ALL_TABLES = [
   ...PHASE1_TABLES,
@@ -90,4 +101,5 @@ export const ALL_TABLES = [
   ...AWARD_CHALLENGE_TABLES,
   ...QR_TABLES,
   ...CELEBRATION_EXPORT_TABLES,
+  ...REQUEST_NOTIFICATION_TABLES,
 ].sort();

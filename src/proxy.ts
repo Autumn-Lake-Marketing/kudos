@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { PATH_HEADER } from "@/lib/auth/fulfilment-paths";
 import { isPublicPath, isRouteHandlerPath } from "@/lib/auth/public-paths";
 import { isDemoMode } from "@/lib/demo";
 import { isOpenAccess } from "@/lib/open-access";
@@ -11,8 +12,13 @@ import { isOpenAccess } from "@/lib/open-access";
  * (isRouteHandlerPath()). Authorization itself happens server-side in each page / action / route
  * (the Kudos gate, roles); this is only the first stop. Demo mode and staging open access have no
  * sign-in, so nobody is redirected there.
+ *
+ * It also tells the server which path is being rendered (PATH_HEADER, always overwritten, so a
+ * visitor can't choose it): the admin layout lets a rewards manager through only on the request
+ * pages and the Order queue (isFulfilmentPath()); each page's own guard stays the real check.
  */
 export async function proxy(request: NextRequest) {
+  request.headers.set(PATH_HEADER, request.nextUrl.pathname);
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !key) return NextResponse.next({ request });

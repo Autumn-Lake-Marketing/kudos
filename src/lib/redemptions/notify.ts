@@ -3,11 +3,14 @@
  *
  * - the requester's DM on every status change ("We got your request" with a Cancel button while
  *   it waits; a declined or cancelled one offers "Redeem another reward");
- * - the admins' message for every new request: a DM to each redemption admin (owners, admins and
- *   super admins in Slack: listRedemptionAdmins()), and the fulfillment channel's notice when one
- *   is set, with Approve / Decline (return points) buttons while it waits. Every one of them is
- *   remembered (redemption_admin_messages) and redrawn with chat.update once someone acts, so all
- *   admins see who handled it and when (refreshAdminMessages()).
+ * - the message for every new request to everyone who handles requests (owners, admins, super
+ *   admins and rewards managers: listRequestHandlers()), except the requester and anyone who turned
+ *   that channel off (Admin → Overview → Request notifications): a Slack DM, and an email when
+ *   email is set up (src/lib/email); plus the fulfillment channel's notice when one is set. The Slack
+ *   ones have Approve / Decline (return points) while it waits and an "Open the request" link
+ *   button. Every Slack one is remembered (redemption_admin_messages) and redrawn with chat.update
+ *   once someone acts, so everyone sees who handled it and when (refreshAdminMessages()). The
+ *   hourly reminder (reminders.ts) sends the same, once per request and stage.
  *
  * Failures are collected, not thrown, so a Slack hiccup never undoes a saved redemption.
  * Gift-card codes appear only in the requester's own DM, never in admin messages or logs.
@@ -16,14 +19,16 @@ import { trackingText } from "@/lib/premium/queue";
 import { isAdminEmail } from "@/lib/auth/allowlist";
 import { appLink } from "@/lib/config";
 import type { KudosStore } from "@/lib/data/store";
-import type { Person, PersonGiving, Prize, Redemption, RedemptionStatus } from "@/lib/domain/types";
+import type { NotificationPrefs, Person, PersonGiving, Prize, Redemption, RedemptionStatus } from "@/lib/domain/types";
+import { isSendableAddress, type Mailer } from "@/lib/email/mailer";
+import { requestEmail } from "@/lib/email/request-email";
 import { answersText } from "@/lib/points/amounts";
 import { countedRole, hasAdminRole } from "@/lib/points/giving";
 import { formatUsd, pointsPhrase } from "@/lib/points/math";
 import { isOneStepRedemption, MANUAL_NOTE, redeemsInOneStep } from "@/lib/points/redemptions";
 import { clip } from "@/lib/slack/blockkit";
 import type { Block, SlackClient } from "@/lib/slack/client";
-import { APPROVE_ACTION_ID, CANCEL_ACTION_ID, DECLINE_ACTION_ID, MARK_REDEEMED_ACTION_ID, REDEEM_OPEN_ACTION_ID } from "@/lib/slack/ids";
+import { APPROVE_ACTION_ID, CANCEL_ACTION_ID, DECLINE_ACTION_ID, HOME_LINK_ACTION_ID, MARK_REDEEMED_ACTION_ID, REDEEM_OPEN_ACTION_ID } from "@/lib/slack/ids";
 import { escapeMrkdwn, mention } from "@/lib/slack/mrkdwn";
 
 export interface NotifyDeps {
@@ -224,6 +229,66 @@ export async function redemptionAdminBySlackId(store: KudosStore, slackUserId: s
   return isRedemptionAdmin(person, await store.getPersonGiving(person.id)) ? person : null;
 }
 
+/**
+ * Whether someone handles reward requests (gets their notifications and may approve, decline or
+ * mark one redeemed from Slack): a redemption admin, or an active teammate (not a guest or a bot)
+ * with an email whose counted role is rewards manager (as is_rewards_manager() needs for the site).
+ * Only for requests: challenge claims, QR notes and the low balance alert stay with
+ * isRedemptionAdmin().
+ */
+export function isRequestHandler(
+  person: Pick<Person, "isActive" | "isBot" | "isGuest" | "email"> | null | undefined,
+  giving: Pick<PersonGiving, "role"> | null | undefined,
+): boolean {
+  if (isRedemptionAdmin(person, giving)) return true;
+  if (!person || !person.isActive || person.isBot || person.isGuest) return false;
+  return Boolean(person.email?.trim()) && countedRole(person, giving) === "rewards_manager";
+}
+
+/** Everyone who handles requests (Slack-linked or not: email reaches people Slack doesn't). */
+export async function listRequestHandlers(store: KudosStore): Promise<Person[]> {
+  const [people, giving] = await Promise.all([store.listPeople(), store.listPersonGiving()]);
+  const byPerson = new Map(giving.map((g) => [g.personId, g]));
+  return people.filter((p) => isRequestHandler(p, byPerson.get(p.id)));
+}
+
+/** The request handler a (verified) Slack user id belongs to, or null for anyone else. */
+export async function requestHandlerBySlackId(store: KudosStore, slackUserId: string): Promise<Person | null> {
+  if (!slackUserId) return null;
+  const person = (await store.getPeopleBySlackIds([slackUserId]))[0];
+  if (!person) return null;
+  return isRequestHandler(person, await store.getPersonGiving(person.id)) ? person : null;
+}
+
+export interface RequestRecipients {
+  /** Slack DMs: Slack-linked handlers who left Slack on. */
+  slack: Person[];
+  /** Emails: handlers with a sendable email who left email on. */
+  email: Person[];
+}
+
+/**
+ * Who hears about a request (pure): the request's handlers minus its requester, then per channel
+ * minus whoever turned it off (no saved settings = both on).
+ */
+export function requestRecipients(handlers: readonly Person[], prefs: ReadonlyMap<string, Pick<NotificationPrefs, "requestSlack" | "requestEmail">>, requesterId: string): RequestRecipients {
+  const others = handlers.filter((p) => p.id !== requesterId);
+  return {
+    slack: others.filter((p) => p.slackUserId && prefs.get(p.id)?.requestSlack !== false),
+    email: others.filter((p) => isSendableAddress(p.email?.trim()) && prefs.get(p.id)?.requestEmail !== false),
+  };
+}
+
+/** Saved notification settings by person; a failed read is "everyone on" (a notice too many beats none). */
+async function prefsByPerson(store: KudosStore, errors: string[]): Promise<Map<string, NotificationPrefs>> {
+  try {
+    return new Map((await store.listNotificationPrefs()).map((p) => [p.personId, p]));
+  } catch (error) {
+    errors.push(`notification settings: ${error instanceof Error ? error.name : typeof error}`);
+    return new Map();
+  }
+}
+
 // ---------------------------------------------------------------------------
 // The admins' message about a request
 // ---------------------------------------------------------------------------
@@ -237,6 +302,8 @@ export interface AdminMessageContext {
   note?: string | null;
   /** The Tremendous funding balance in dollars (gift cards, Tremendous on); null = left out. */
   balanceUsd?: number | null;
+  /** A reminder: the hours it has waited (a line above the summary). */
+  reminderHours?: number | null;
 }
 
 /** "by @X", "automatically", "by the requester", or "" when nobody is recorded. */
@@ -288,7 +355,12 @@ export function adminStatusLines(r: Redemption, ctx: Pick<AdminMessageContext, "
 export function adminRequestMessage(r: Redemption, ctx: AdminMessageContext): { text: string; blocks: Block[] } {
   const who = ctx.requester ? mention(ctx.requester) : "someone";
   const headline = `:inbox_tray: *New prize request* from ${who}: ${itemName(r)} for ${pointsPhrase(r.points)}.`;
-  const blocks: Block[] = [{ type: "section", text: { type: "mrkdwn", text: headline } }];
+  const reminder =
+    typeof ctx.reminderHours === "number" && ctx.reminderHours > 0 ? `:alarm_clock: *Reminder:* this request has waited more than ${ctx.reminderHours} hours and still needs action.` : null;
+  const blocks: Block[] = [
+    ...(reminder ? [{ type: "section", text: { type: "mrkdwn", text: reminder } }] : []),
+    { type: "section", text: { type: "mrkdwn", text: headline } },
+  ];
 
   const details: string[] = [];
   const answers = answersText(r.answers);
@@ -302,30 +374,29 @@ export function adminRequestMessage(r: Redemption, ctx: AdminMessageContext): { 
   if (status.length > 0) blocks.push({ type: "section", block_id: "status", text: { type: "mrkdwn", text: status.join("\n") } });
 
   const oneStep = ctx.prize ? redeemsInOneStep(ctx.prize.type) : isOneStepRedemption(r);
+  const elements: Block[] = [];
   if (r.status === "requested") {
-    blocks.push({
-      type: "actions",
-      block_id: "admin_actions",
-      elements: [
-        button("Approve", APPROVE_ACTION_ID, r.id, "primary"),
-        button(
-          "Decline (return points)",
-          DECLINE_ACTION_ID,
-          r.id,
-          "danger",
-          confirmDialog("Decline this request?", `The ${pointsPhrase(r.points)} go back to them${r.stockReserved ? " and the item goes back in stock" : ""}.`, "Decline", "Not yet"),
-        ),
-      ],
-    });
+    elements.push(
+      button("Approve", APPROVE_ACTION_ID, r.id, "primary"),
+      button(
+        "Decline (return points)",
+        DECLINE_ACTION_ID,
+        r.id,
+        "danger",
+        confirmDialog("Decline this request?", `The ${pointsPhrase(r.points)} go back to them${r.stockReserved ? " and the item goes back in stock" : ""}.`, "Decline", "Not yet"),
+      ),
+    );
   } else if (r.status === "approved" && oneStep && r.provider === "manual") {
-    blocks.push({ type: "actions", block_id: "admin_actions", elements: [button("Mark redeemed", MARK_REDEEMED_ACTION_ID, r.id, "primary")] });
+    elements.push(button("Mark redeemed", MARK_REDEEMED_ACTION_ID, r.id, "primary"));
   }
-
-  const request = link(appLink(`/admin/redemptions/${r.id}`), "Open the request");
-  blocks.push({ type: "context", elements: [{ type: "mrkdwn", text: request ?? "Review it in Kudos admin → Redemptions" }] });
+  // "Open the request": a link button (Slack opens the page; the click is only acknowledged).
+  const request = appLink(`/admin/redemptions/${r.id}`);
+  if (request) elements.push({ type: "button", text: { type: "plain_text", text: "Open the request", emoji: true }, action_id: `${HOME_LINK_ACTION_ID}_request`, url: request });
+  if (elements.length > 0) blocks.push({ type: "actions", block_id: "admin_actions", elements });
+  if (!request) blocks.push({ type: "context", elements: [{ type: "mrkdwn", text: "Review it in Kudos admin → Requests" }] });
 
   const plainStatus = status.length > 0 ? ` ${status[0]!.replace(/<!date\^[^|]*\|([^>]*)>/g, "$1")}` : "";
-  return { text: `${headline}${plainStatus}`.replace(/\*/g, ""), blocks };
+  return { text: `${reminder ? "Reminder: " : ""}${headline}${plainStatus}`.replace(/\*/g, ""), blocks };
 }
 
 /** The first message admins get for a new request (kept for the older name). */
@@ -336,46 +407,99 @@ export function newRequestNotice(r: Redemption, requester: Person, note: string 
 export interface PostToAdminsOptions {
   note?: string | null;
   balanceUsd?: number | null;
+  /** A reminder (reminders.ts): the hours it has waited. */
+  reminderHours?: number | null;
+}
+
+/** Slack (may be missing: email still goes) and the mailer (null or missing: no email). */
+export interface RequestNoticeDeps {
+  store: KudosStore;
+  slack: SlackClient | null;
+  mailer?: Mailer | null;
+}
+
+export interface RequestNoticeResult extends NotifyResult {
+  /** Emails accepted by the mailer (log mode counts too). */
+  emailed: number;
 }
 
 /**
- * Tell the admins about a request: a DM to each redemption admin in Slack and, when set, the
- * fulfillment channel. Every message posted is remembered so refreshAdminMessages() can update it.
+ * Tell everyone who handles requests about one (a new request, or a reminder): a Slack DM to each
+ * handler who's linked to Slack and left Slack on, the fulfillment channel when set (new requests
+ * only), and an email to each who left email on (when there's a mailer). Never the requester.
+ * Every Slack message posted is remembered so refreshAdminMessages() can update it. Failures are
+ * collected (ids and error names), never thrown.
  */
-export async function notifyAdminsOfRequest(deps: NotifyDeps, r: Redemption, noteOrOptions: string | null | PostToAdminsOptions = null): Promise<NotifyResult> {
-  const options: PostToAdminsOptions = typeof noteOrOptions === "string" || noteOrOptions === null ? { note: noteOrOptions } : noteOrOptions;
-  const result: NotifyResult = { sent: 0, errors: [] };
-  const [settings, requester, admins, prize] = await Promise.all([
+export async function notifyRequestHandlers(deps: RequestNoticeDeps, r: Redemption, options: PostToAdminsOptions = {}): Promise<RequestNoticeResult> {
+  const result: RequestNoticeResult = { sent: 0, emailed: 0, errors: [] };
+  const [settings, requester, handlers, prize] = await Promise.all([
     deps.store.getSettings(),
     deps.store.getPerson(r.personId),
-    listRedemptionAdmins(deps.store),
+    listRequestHandlers(deps.store),
     deps.store.getPrize(r.prizeId),
   ]);
   if (!requester) return { ...result, errors: ["requester not found"] };
-  const message = adminRequestMessage(r, { requester, prize, note: options.note ?? null, balanceUsd: options.balanceUsd ?? null });
-  const targets = [...admins.map((p) => p.slackUserId!), ...(settings.fulfillmentChannelId ? [settings.fulfillmentChannelId] : [])];
-  if (targets.length === 0) result.errors.push("no fulfillment channel set and no admin is linked to Slack");
-  for (const channel of [...new Set(targets)]) {
-    try {
-      const posted = await deps.slack.postMessage({ channel, ...message });
-      result.sent += 1;
+  const recipients = requestRecipients(handlers, await prefsByPerson(deps.store, result.errors), r.personId);
+  const reminderHours = options.reminderHours ?? null;
+
+  if (deps.slack) {
+    const message = adminRequestMessage(r, { requester, prize, note: options.note ?? null, balanceUsd: options.balanceUsd ?? null, reminderHours });
+    const channel = !reminderHours && settings.fulfillmentChannelId ? [settings.fulfillmentChannelId] : [];
+    const targets = [...new Set([...recipients.slack.map((p) => p.slackUserId!), ...channel])];
+    if (targets.length === 0 && !reminderHours) result.errors.push("no fulfillment channel set and nobody who handles requests gets Slack DMs");
+    for (const target of targets) {
       try {
-        await deps.store.saveAdminMessage({ redemptionId: r.id, channel: posted.channel, ts: posted.ts });
+        const posted = await deps.slack.postMessage({ channel: target, ...message });
+        result.sent += 1;
+        try {
+          await deps.store.saveAdminMessage({ redemptionId: r.id, channel: posted.channel, ts: posted.ts });
+        } catch (error) {
+          result.errors.push(`remember ${target}: ${errorText(error)}`);
+        }
       } catch (error) {
-        result.errors.push(`remember ${channel}: ${errorText(error)}`);
+        result.errors.push(`post ${target}: ${errorText(error)}`);
       }
-    } catch (error) {
-      result.errors.push(`post ${channel}: ${errorText(error)}`);
     }
   }
+
+  if (deps.mailer) {
+    const email = requestEmail(r, { requester, reminderHours, note: options.note ?? null });
+    const kind = reminderHours ? `reminder-${r.status}` : "new";
+    for (const person of recipients.email) {
+      try {
+        await deps.mailer.send({ ...email, to: person.email!.trim(), idempotencyKey: `kudos-request-${kind}-${r.id}-${person.id}` });
+        result.emailed += 1;
+      } catch (error) {
+        // The person's id only: never the address.
+        result.errors.push(`email ${person.id}: ${error instanceof Error ? error.message : typeof error}`);
+      }
+    }
+  }
+
   // Someone may have acted while these were going out (an earlier admin's DM was already live):
   // redraw them all as it is now, so no message keeps buttons for a request that's been handled.
-  const now = await deps.store.getRedemption(r.id);
-  if (now && now.status !== r.status) {
-    const refreshed = await refreshAdminMessages(deps, r.id);
-    result.errors.push(...refreshed.errors);
+  if (deps.slack) {
+    const now = await deps.store.getRedemption(r.id);
+    if (now && now.status !== r.status) {
+      const refreshed = await refreshAdminMessages({ store: deps.store, slack: deps.slack }, r.id);
+      result.errors.push(...refreshed.errors);
+    }
   }
   return result;
+}
+
+/**
+ * Tell the request handlers about a new request in Slack (and by email with a mailer); see
+ * notifyRequestHandlers(). Kept for the older name and signature.
+ */
+export async function notifyAdminsOfRequest(
+  deps: NotifyDeps & { mailer?: Mailer | null },
+  r: Redemption,
+  noteOrOptions: string | null | PostToAdminsOptions = null,
+): Promise<NotifyResult> {
+  const options: PostToAdminsOptions = typeof noteOrOptions === "string" || noteOrOptions === null ? { note: noteOrOptions } : noteOrOptions;
+  const { sent, errors } = await notifyRequestHandlers(deps, r, options);
+  return { sent, errors };
 }
 
 /**

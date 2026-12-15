@@ -3,9 +3,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { RedemptionActions, RedemptionFacts, vendorFor } from "@/components/admin/RedemptionActions";
 import { StatusBadge, StatusTracker } from "@/components/shop/Status";
-import { requireAdminPage } from "@/lib/auth/guards";
+import { isAdminAccess } from "@/lib/auth/authorize";
+import { requireFulfilmentPage } from "@/lib/auth/guards";
 import { appTimezone } from "@/lib/config";
-import { getNotificationSlack, getUserStore } from "@/lib/data";
+import { getNotificationSlack, getPointsWriter, getUserStore } from "@/lib/data";
 import type { LedgerEntry, Redemption, RedemptionStatus } from "@/lib/domain/types";
 import { formatDateTime } from "@/lib/format";
 import { dollarsFor, formatUsd } from "@/lib/points/math";
@@ -45,17 +46,21 @@ function history(r: Redemption, ledger: LedgerEntry[]): HistoryItem[] {
 
 export default async function AdminRedemptionPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  await requireAdminPage(`/admin/redemptions/${id}`);
+  // Admins and rewards managers.
+  const user = await requireFulfilmentPage(`/admin/redemptions/${id}`);
   // Not a redemption id at all (Postgres would refuse it as a uuid): not found, not an error.
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) && !id.startsWith("mem-")) notFound();
   const store = await getUserStore();
   const r = await store.getRedemption(id);
   if (!r) notFound();
+  // Settings and the ledger are admin-only under row level security: a rewards manager's page reads
+  // the point value and this request's own points entries with the service role, after the check.
+  const writer = isAdminAccess(user.access) ? store : await getPointsWriter();
   const [people, prize, settings, ledger] = await Promise.all([
     store.listPeople(),
     store.getPrize(r.prizeId),
-    store.getSettings(),
-    store.listLedger({ personId: r.personId }),
+    writer.getSettings(),
+    writer.listLedger({ personId: r.personId }).then((entries) => entries.filter((e) => e.redemptionId === r.id)),
   ]);
   const person = people.find((p) => p.id === r.personId);
   const timeZone = appTimezone();
@@ -102,7 +107,7 @@ export default async function AdminRedemptionPage({ params }: { params: Promise<
           <p className="small muted">
             Fulfilled by {r.provider === "tremendous" ? "Tremendous" : r.provider === "manual" ? "hand (manual)" : r.provider}
             {r.providerStatus || !vendor ? "" : "; no vendor order yet"}.
-            {prize ? (
+            {prize && isAdminAccess(user.access) ? (
               <>
                 {" "}
                 <Link href={`/admin/prizes/${prize.id}`}>Edit the prize</Link>

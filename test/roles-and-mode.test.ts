@@ -126,7 +126,7 @@ describe("setRoleAction (the role picker in Admin > People)", () => {
       }
     }
     Object.assign(person(MAYA_EMAIL), { isActive: true, isGuest: false, isBot: false });
-    expect(await setRole(MAYA_EMAIL, "owner")).toMatchObject({ ok: false, message: "Choose a role: Member, Admin or Super admin." });
+    expect(await setRole(MAYA_EMAIL, "owner")).toMatchObject({ ok: false, message: "Choose a role: Member, Rewards manager, Admin or Super admin." });
     expect(ctx.store.giving.size).toBe(0);
   });
 

@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
-import { assertAdmin, assertSuperAdmin } from "@/lib/auth/guards";
+import { assertAdmin, assertFulfilment, assertSuperAdmin } from "@/lib/auth/guards";
 import { appTimezone } from "@/lib/config";
 import { getAdminDeps, getNotificationSlack, getPointsWriter } from "@/lib/data";
 import { PointsRuleError, type KudosStore } from "@/lib/data/store";
@@ -15,7 +15,8 @@ import type { ActionResult } from "../actions";
 
 // Admin > Rewards: the Gift shelf (buying details, points, sales, price checks and reviews) and the
 // Order queue (order number, what we paid, tracking). Every action starts with assertAdmin(), or
-// assertSuperAdmin() for the markup. The buying details and sales save through the admin's own
+// assertSuperAdmin() for the markup, or assertFulfilment() for the Order queue's three steps
+// (admins and rewards managers; sending or cancelling a direct gift stays admins only). The buying details and sales save through the admin's own
 // RLS-scoped store (admins-only policies); points, the regular cost, price checks, reviews and
 // orders go through the service-role functions, which lock the rows they change.
 
@@ -253,7 +254,8 @@ function alreadyOrderedText(order: { orderNumber: string; actualPaidCents: numbe
 
 /** Placed the order: the order number and what we paid. An approved request becomes ordered (its points are spent). */
 export async function recordOrderAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
-  const admin = await assertAdmin();
+  // Admins and rewards managers (the Order queue): requests and direct gifts alike.
+  const admin = await assertFulfilment();
   const id = text(formData, "id");
   const orderNumber = text(formData, "orderNumber");
   if (!orderNumber || orderNumber.length > 120) return { ok: false, message: "Enter the order number (up to 120 characters)." };
@@ -288,7 +290,8 @@ export async function recordOrderAction(_prev: ActionResult, formData: FormData)
 
 /** Shipped: a tracking link and/or a number with its carrier. The member gets a DM with them. */
 export async function shipOrderAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
-  const admin = await assertAdmin();
+  // Admins and rewards managers (the Order queue): requests and direct gifts alike.
+  const admin = await assertFulfilment();
   const id = text(formData, "id");
   const tracking = parseTrackingUrl(text(formData, "trackingUrl"));
   if (!tracking.ok) return tracking;
@@ -320,7 +323,8 @@ export async function shipOrderAction(_prev: ActionResult, formData: FormData): 
 
 /** Arrived. */
 export async function deliveredOrderAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
-  const admin = await assertAdmin();
+  // Admins and rewards managers (the Order queue): requests and direct gifts alike.
+  const admin = await assertFulfilment();
   const id = text(formData, "id");
   if (isDirect(formData)) {
     try {

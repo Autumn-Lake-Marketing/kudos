@@ -18,10 +18,11 @@ import { fulfil } from "@/lib/fulfillment/fulfil";
 import type { Env } from "@/lib/fulfillment/provider";
 import { providerEnv, providerFor } from "@/lib/fulfillment/registry";
 import { redeemsInOneStep } from "@/lib/points/redemptions";
+import { mailerFromEnv, type Mailer } from "@/lib/email/mailer";
 import type { SlackClient } from "@/lib/slack/client";
 import { checkLowBalance, fundingBalance } from "./balance";
 import { deliverGiftCardLink } from "./deliver";
-import { AUTO_APPROVER, notifyAdminsOfRequest, notifyRequester, refreshAdminMessages } from "./notify";
+import { AUTO_APPROVER, notifyRequester, notifyRequestHandlers, refreshAdminMessages } from "./notify";
 
 export { AUTO_APPROVER } from "./notify";
 
@@ -29,6 +30,8 @@ export interface ApprovalDeps {
   store: KudosStore;
   /** Null when Slack isn't set up (nothing is sent; the change still happens). */
   slack: SlackClient | null;
+  /** Request emails; missing = from the environment (mailerFromEnv(): off unless set up), null = none. */
+  mailer?: Mailer | null;
 }
 
 const errorName = (error: unknown) => (error instanceof Error ? error.name : typeof error);
@@ -136,10 +139,15 @@ export async function handleNewRequest(deps: ApprovalDeps, requested: Redemption
   const slack = deps.slack;
   // The balance line only goes on an admin message (read once it's posted, so after an order).
   const balance = async () => (prize.type === "gift_card" ? fundingBalance(env) : null);
+  // Everyone who handles requests: Slack DMs and, when email is set up, emails (either may be off).
+  const mailer = deps.mailer === undefined ? mailerFromEnv() : deps.mailer;
+  const tellHandlers = async (r: Redemption, note: string | null) => {
+    if (!slack && !mailer) return;
+    logErrors("new request notice errors", r.id, (await notifyRequestHandlers({ store: deps.store, slack, mailer }, r, { note, balanceUsd: await balance() })).errors);
+  };
   const waitForAdmin = async (r: Redemption, note: string | null) => {
-    if (!slack) return;
-    logErrors("request DM errors", r.id, (await notifyRequester({ store: deps.store, slack }, r, { cancellable: true })).errors);
-    logErrors("new request notice errors", r.id, (await notifyAdminsOfRequest({ store: deps.store, slack }, r, { note, balanceUsd: await balance() })).errors);
+    if (slack) logErrors("request DM errors", r.id, (await notifyRequester({ store: deps.store, slack }, r, { cancellable: true })).errors);
+    await tellHandlers(r, note);
   };
   if (!plan.auto) {
     await waitForAdmin(requested, plan.note);
@@ -157,9 +165,7 @@ export async function handleNewRequest(deps: ApprovalDeps, requested: Redemption
       return r;
     }
   }
-  if (slack && plan.adminMessage === "info") {
-    logErrors("new request notice errors", r.id, (await notifyAdminsOfRequest({ store: deps.store, slack }, r, { note: plan.note, balanceUsd: await balance() })).errors);
-  }
+  if (plan.adminMessage === "info") await tellHandlers(r, plan.note);
   return r;
 }
 
@@ -183,7 +189,7 @@ export type DecisionOutcome =
   | { kind: "done"; redemption: Redemption };
 
 /**
- * Approve or decline from Slack, for an admin already identified (redemptionAdminBySlackId()).
+ * Approve or decline from Slack, for someone already identified as handling requests (requestHandlerBySlackId()).
  * Approve: a gift card is ordered from Tremendous when it's on; anything else is approved and
  * waits for the admin to hand it over. Decline: the points (and any stock) go back, and the
  * requester's DM offers "Redeem another reward". Every admin message is redrawn either way.

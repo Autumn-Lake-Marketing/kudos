@@ -14,6 +14,14 @@ export function roleConfirm(name: string, role: KudosRole, current: KudosRole, i
       ? `Make ${name} a super admin? They can give any number of points (no allowance or reset period), use Kudos admin, and change point limits, roles and the giving mode.`
       : `Make ${name} a super admin? They can give any number of points (no allowance or reset period).${noAdmin}`;
   }
+  if (role === "rewards_manager") {
+    if (isMe) return "Make yourself a rewards manager? You'll keep only Requests and the Order queue (no other Kudos admin) unless your email is on the admin allowlist.";
+    const fromSuper = current === "super_admin" ? " They lose unlimited giving; their normal giving allowance applies again." : "";
+    const fromAdmin = current === "admin" || current === "super_admin" ? " They lose the rest of Kudos admin." : "";
+    return hasEmail
+      ? `Make ${name} a rewards manager? They can handle reward requests and the Order queue (approve, decline, order, ship) and get request notifications. They give points like a member.${fromAdmin}${fromSuper}`
+      : `Make ${name} a rewards manager? They give points like a member.${fromAdmin}${fromSuper} They have no email in the directory, so they won't get Requests or the Order queue.`;
+  }
   if (role === "admin") {
     if (isMe) return "Make yourself an admin? You'll no longer be able to change point limits, roles or the giving mode unless your email is on the admin allowlist.";
     const fromSuper = current === "super_admin" ? " They lose unlimited giving and can no longer change point limits, roles or the giving mode." : "";
@@ -23,12 +31,13 @@ export function roleConfirm(name: string, role: KudosRole, current: KudosRole, i
   }
   if (isMe) return "Make yourself a member? You'll lose admin access unless your email is on the admin allowlist.";
   const allowance = current === "super_admin" ? " Their normal giving allowance applies again." : "";
+  if (current === "rewards_manager") return `Make ${name} a member? They lose Requests and the Order queue unless their email is on the admin allowlist.`;
   return `Make ${name} a member?${allowance} They lose Kudos admin unless their email is on the admin allowlist.`;
 }
 
 /**
- * The role picker for one person (Admin > People, super admins and owners only): Member / Admin /
- * Super admin, then "Save role" and a confirm for a change. Only an active teammate (not a guest
+ * The role picker for one person (Admin > People, super admins and owners only): Member / Rewards
+ * manager / Admin / Super admin, then "Save role" and a confirm for a change. Only an active teammate (not a guest
  * or a bot) can be given a role; someone else who still has one can only be made a member.
  */
 export function RoleControl({ person, role, isMe }: { person: Person; role: KudosRole; isMe: boolean }) {

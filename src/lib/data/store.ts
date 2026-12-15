@@ -62,6 +62,8 @@ import type {
   ExportFormat,
   ExportLogEntry,
   MyCelebrations,
+  NotificationPrefs,
+  RequestReminderStage,
 } from "@/lib/domain/types";
 import type { AwardInput } from "@/lib/awards/rules";
 import type { QrCodeInput } from "@/lib/qr/codes";
@@ -966,6 +968,19 @@ export interface KudosStore {
   saveAdminMessage(message: RedemptionAdminMessage): Promise<void>;
   /** The Slack messages admins got about a request. */
   listAdminMessages(redemptionId: string): Promise<RedemptionAdminMessage[]>;
+  /** Everyone's saved request notification settings (no row = both on). */
+  listNotificationPrefs(): Promise<NotificationPrefs[]>;
+  /** One person's request notification settings (the defaults, both on, when nothing is saved). */
+  getNotificationPrefs(personId: string): Promise<NotificationPrefs>;
+  /**
+   * Saves one person's request notification settings (service role, for the signed-in person the
+   * server matched; never a person id from the browser).
+   */
+  saveNotificationPrefs(input: { personId: string; requestSlack: boolean; requestEmail: boolean }): Promise<NotificationPrefs>;
+  /** Claims a request's reminder for this stage (kudos_request_reminders): true once, false ever after. */
+  claimRequestReminder(redemptionId: string, stage: RequestReminderStage): Promise<boolean>;
+  /** Gives a claimed reminder back when it reached nobody, so a later run tries again. */
+  releaseRequestReminder(redemptionId: string, stage: RequestReminderStage): Promise<void>;
   /** Records a Tremendous balance reading against the low-balance threshold (kudos_low_balance_check()). */
   checkLowBalance(balance: number): Promise<LowBalanceReading>;
   /** Re-arms the alert only if it's still the claim made at `claimedAt` (nobody could be told). */
