@@ -143,7 +143,7 @@ describe("MemoryStore mirrors the super admin rules of create_kudos_with_points(
     return s;
   }
   const kudos = (s: MemoryStore, giverId: string, points: number[], recipientIds = ["ana", "bo"].slice(0, points.length)) =>
-    s.insertKudosWithPoints({ giverId, recipientIds, points, templateId: null, message: "thanks", source: "slash_command", contextPermalink: null, timeZone: TZ });
+    s.insertKudosWithPoints({ giverId, recipientIds, points, message: "thanks", source: "slash_command", contextPermalink: null, timeZone: TZ });
   const givenBy = (s: MemoryStore, giverId: string) => s.ledger.filter((e) => e.kind === "give" && e.giverId === giverId).reduce((n, e) => n + e.amount, 0);
 
   it("a super admin gives past any allowance, with giving off for them or everyone; it's all in the ledger", async () => {

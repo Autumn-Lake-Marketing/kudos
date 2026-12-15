@@ -87,10 +87,10 @@ export interface SlackPersonInput {
   slackTeamId?: string | null;
 }
 
+/** A new kudos (kudos.value_id, the old templates' link, is never written). */
 export interface NewKudos {
   giverId: string;
   recipientIds: string[];
-  templateId: string | null;
   message: string;
   source: KudosSource;
   contextPermalink: string | null;

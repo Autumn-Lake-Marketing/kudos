@@ -125,12 +125,13 @@ describe("the form: super admins get a typed amount and the gift card line; memb
       expect(block(view, "points_custom"), role).toBeUndefined();
       expect(block(view, "points_value"), role).toBeUndefined();
       expect(block(view, "points")!.element!.options!.map((o) => o.text.text), role).toEqual(["No points", "+10 points", "+25 points", "+50 points"]);
-      expect(blocksOf(view).some((b) => b.dispatch_action), role).toBe(false);
+      // Only the Kudos type dropdown redraws the form (its message and card); nothing about points does.
+      expect(blocksOf(view).filter((b) => b.dispatch_action).map((b) => b.block_id), role).toEqual(["card_type"]);
     }
   });
 
   it("the line has the chosen or typed amount × the number of people", () => {
-    const view = (initial: Parameters<typeof kudosModal>[2]) => kudosModal([], { source: "modal" }, initial, superPoints);
+    const view = (initial: Parameters<typeof kudosModal>[1]) => kudosModal({ source: "modal" }, initial, superPoints);
     expect(lineOf(view({ recipientSlackIds: ["U0ALICE"], points: 50 }))).toBe("1 person × 50 points = 50 points = $5.00 in gift cards (10 points = $1).");
     expect(lineOf(view({ points: 50 }))).toBe("50 points = $5.00 in gift cards (10 points = $1).");
     expect(lineOf(view({ recipientSlackIds: ["U0ALICE", "U0BOB", "U0CARA"], points: 50 }))).toBe(
@@ -143,7 +144,7 @@ describe("the form: super admins get a typed amount and the gift card line; memb
     // A typed amount that isn't valid: just the rate.
     expect(lineOf(view({ recipientSlackIds: ["U0ALICE"], points: 50, typedPoints: "0" }))).toBe("10 points = $1 in gift cards.");
     // An odd point value.
-    expect(lineOf(kudosModal([], { source: "modal" }, { recipientSlackIds: ["U0ALICE"], typedPoints: "37" }, { ...superPoints, dollarsPerPoint: 0.025 }))).toBe(
+    expect(lineOf(kudosModal({ source: "modal" }, { recipientSlackIds: ["U0ALICE"], typedPoints: "37" }, { ...superPoints, dollarsPerPoint: 0.025 }))).toBe(
       "1 person × 37 points = 37 points = $0.92 in gift cards (40 points = $1).",
     );
     // The line counts at most the 10 people the picker keeps.
@@ -156,14 +157,14 @@ describe("the form: super admins get a typed amount and the gift card line; memb
   });
 
   it("no point value set: the typed field stays, but no dollar line, no dollar labels and no redraws", () => {
-    const view = kudosModal([], { source: "modal" }, { recipientSlackIds: ["U0ALICE"], points: 50 }, { ...superPoints, dollarsPerPoint: 0 });
+    const view = kudosModal({ source: "modal" }, { recipientSlackIds: ["U0ALICE"], points: 50 }, { ...superPoints, dollarsPerPoint: 0 });
     expect(block(view, "points_custom")).toBeDefined();
     expect(block(view, "points_custom")!.hint!.text).toBe("Up to 100,000 for each person. If you fill in both, this one counts.");
     expect(block(view, "points_value")).toBeUndefined();
     expect(block(view, "points")!.element!.options!.map((o) => o.text.text)).toEqual(["No points", "+10 points", "+25 points", "+50 points"]);
     expect(blocksOf(view).some((b) => b.dispatch_action)).toBe(false);
     // A member's form never shows dollars, even with a point value.
-    expect(block(kudosModal([], { source: "modal" }, {}, memberPoints), "points_value")).toBeUndefined();
+    expect(block(kudosModal({ source: "modal" }, {}, memberPoints), "points_value")).toBeUndefined();
   });
 });
 
@@ -330,17 +331,17 @@ describe("keeping the gift card line current (block_actions → views.update)", 
     await expect(flush()).rejects.toThrow(/not_found/);
   });
 
-  it("a template click keeps a super admin's typed amount and shows the line", async () => {
+  it("picking a kudos type keeps a super admin's typed amount and shows the line", async () => {
     const { deps, store, slack, flush } = await withPeople();
     await setRole(store, "super_admin");
-    const template = (await store.listTemplates())[0]!;
+    const type = (await store.listKudosTypes())[0]!;
     await handleInteraction(deps, {
-      ...change("templates", { users: ["U0ALICE"], message: "", typed: "37" }),
-      actions: [{ block_id: "templates", action_id: `template:${template.id}`, value: template.id, type: "button" }],
+      ...change("card_type", { users: ["U0ALICE"], message: "", typed: "37" }),
+      actions: [{ block_id: "card_type", action_id: "value", type: "static_select", selected_option: { value: type.id } }],
     } as unknown as Parameters<typeof handleInteraction>[1]);
     await flush();
     const view = slack.updatedViews[0]!.view;
-    expect(block(view, "message_1")!.element!.initial_value).toBe(template.templateText);
+    expect(block(view, "message_1")!.element!.initial_value).toBe(type.messages[0]!.body);
     expect(block(view, "points_custom")!.element!.initial_value).toBe("37");
     expect(lineOf(view)).toBe("1 person × 37 points = 37 points = $3.70 in gift cards (10 points = $1).");
   });

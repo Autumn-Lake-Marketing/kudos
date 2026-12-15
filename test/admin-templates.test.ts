@@ -138,45 +138,10 @@ describe("template actions", () => {
   });
 });
 
-describe("Admin > Message templates page", () => {
-  it("is titled Message templates, explains the buttons in plain words, and never says value", async () => {
-    const html = renderToStaticMarkup(await TemplatesPage());
-    expect(html).toContain("<h1>Message templates</h1>");
-    expect(html).toContain(TEMPLATES_HELP);
-    expect(TEMPLATES_HELP).toBe("These appear as buttons when someone gives kudos. Clicking one fills in the message, which they can edit.");
-    expect(visible(html)).not.toMatch(/\bvalues?\b/i);
-  });
-
-  it("shows each template's label, emoji, message, order and on/off, plus delete and add", async () => {
-    ctx.store.values[1]!.isActive = false;
-    const html = renderToStaticMarkup(await TemplatesPage());
-    for (const t of DEFAULT_TEMPLATES) {
-      expect(html).toContain(`value="${t.name}"`);
-      expect(html).toContain(`>${t.templateText.replace(/'/g, "&#x27;")}</textarea>`);
-      expect(html).toContain(`Delete “${t.name}”`);
-    }
-    expect(html).toMatch(/<input required="" maxLength="40"[^>]*name="name"/);
-    expect(html).toMatch(/<textarea name="templateText"[^>]*required[^>]*maxLength="1000"/);
-    expect(html).toContain('name="sortOrder"');
-    expect(html).toContain("Show as a button in Slack");
-    expect(html).toContain("Add a template");
-    expect(html.match(/class="card inactive"/g)).toHaveLength(1);
-    // The preview chip is the button text as Slack shows it.
-    expect(html).toContain('<span class="template-chip">🤝 Teamwork</span>');
-  });
-
-  it("says so when there are no templates", async () => {
-    ctx.store.values = [];
-    expect(visible(renderToStaticMarkup(await TemplatesPage()))).toContain("No templates yet, so the Slack form has no template buttons.");
-  });
-
-  it("is admins only", async () => {
-    ctx.user = { id: "u-maya", email: "maya.cohen@example.com", emailVerified: true };
-    await expect(TemplatesPage()).rejects.toThrow(/REDIRECT:\/not-allowed/);
-  });
-
-  it("old /admin/values links land on /admin/templates", () => {
-    expect(() => OldValuesPage()).toThrow("REDIRECT:/admin/templates");
+describe("Admin > Message templates page (retired: templates are kudos types now)", () => {
+  it("/admin/templates and old /admin/values links land on Admin > Recognition > Kudos types", () => {
+    expect(() => TemplatesPage()).toThrow("REDIRECT:/admin/recognition/kudos-types");
+    expect(() => OldValuesPage()).toThrow("REDIRECT:/admin/recognition/kudos-types");
   });
 });
 

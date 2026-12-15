@@ -22,8 +22,6 @@ export interface KudosDeps {
 export interface KudosDraft {
   giverSlackId: string;
   recipientSlackIds: string[];
-  /** The message template the giver clicked last, if any (optional, analytics only). */
-  templateId: string | null;
   /** Slack-safe mrkdwn (escape plain text from modals before passing it in). */
   message: string;
   source: KudosSource;
@@ -34,19 +32,17 @@ export interface KudosDraft {
   typedPoints?: boolean;
   /** The Slack request this came from (view id / trigger id): saving it twice makes one kudos. */
   slackRequestKey?: string | null;
-  /** The kudos card picked in the form (checked again here and in the database). */
+  /** The kudos type picked in the form (checked again here and in the database). */
   typeId?: string | null;
 }
 
-/** `card_type`: the form's Type dropdown (CARD_TYPE_BLOCK_ID). */
+/** `card_type`: the form's Kudos type dropdown (CARD_TYPE_BLOCK_ID). */
 export type DraftField = "recipients" | "message" | "points" | "card_type";
 
 export interface PreparedKudos {
   draft: KudosDraft;
   giver: Person;
   recipients: Person[];
-  /** The template it started from, when it still exists; null otherwise (never a reason to refuse). */
-  templateId: string | null;
   channelId: string;
   /** Points for each recipient, aligned with `recipients`. All zero for plain kudos. */
   points: number[];
@@ -73,7 +69,7 @@ export async function isKudosAdminPerson(store: Pick<KudosStore, "getPersonGivin
   return hasAdminRole(countedRole(person, await store.getPersonGiving(person.id)));
 }
 
-export const CARD_NOT_ALLOWED_TEXT = "You can't use that card. Pick another one, or send it without a card.";
+export const CARD_NOT_ALLOWED_TEXT = "You can't use that kudos type. Pick another one, or send it without a type.";
 
 export const GIVER_OUTSIDER_MESSAGE =
   "Kudos are for teammates in this workspace, so guests and people from other organizations can't send them here.";
@@ -100,11 +96,6 @@ export async function prepareKudos(deps: KudosDeps, draft: KudosDraft): Promise<
   const message = draft.message.trim();
   if (!message) return fail("message", "Add a short message about what they did.");
   if (message.length > MAX_MESSAGE_LENGTH * 2) return fail("message", "That message is too long. Please shorten it.");
-
-  // Only for analytics: a template deleted since the click is simply left off (turned off still counts).
-  const templateId = draft.templateId
-    ? ((await deps.store.listTemplates({ includeInactive: true })).find((t) => t.id === draft.templateId)?.id ?? null)
-    : null;
 
   const settings = await deps.store.getSettings();
   if (!settings.kudosChannelId) {
@@ -185,7 +176,6 @@ export async function prepareKudos(deps: KudosDeps, draft: KudosDraft): Promise<
     draft: { ...draft, message, recipientSlackIds },
     giver,
     recipients,
-    templateId,
     channelId: settings.kudosChannelId,
     points: requestedPoints,
     totalPoints,
@@ -196,25 +186,14 @@ export async function prepareKudos(deps: KudosDeps, draft: KudosDraft): Promise<
   };
 }
 
-/** The template was deleted after prepareKudos() looked it up (kudos.value_id's foreign key refused it). */
-const TEMPLATE_GONE = /kudos_value_id_fkey/;
-
 /**
  * Saves the kudos: with points through the transactional create_kudos_with_points function
  * (which re-checks the allowance under a lock), otherwise exactly as in Phase 1. Throws
  * PointsRuleError if a points rule refuses it (e.g. the allowance ran out in the meantime).
- * A template deleted in the meantime never stops a kudos: the save (which wrote nothing) is
- * done again without the link, with the same request key.
+ * kudos.value_id (the old templates) is never written.
  */
 export async function saveKudos(deps: KudosDeps, prepared: PreparedKudos): Promise<SavedKudos> {
-  let saved: SavedKudos;
-  try {
-    saved = await saveWithTemplate(deps, prepared, prepared.templateId);
-  } catch (error) {
-    if (prepared.templateId && error instanceof Error && TEMPLATE_GONE.test(error.message)) saved = await saveWithTemplate(deps, prepared, null);
-    else throw error;
-  }
-  return attachCard(deps, prepared, saved);
+  return attachCard(deps, prepared, await saveNew(deps, prepared));
 }
 
 /**
@@ -233,13 +212,12 @@ async function attachCard(deps: KudosDeps, prepared: PreparedKudos, saved: Saved
   }
 }
 
-async function saveWithTemplate(deps: KudosDeps, prepared: PreparedKudos, templateId: string | null): Promise<SavedKudos> {
+async function saveNew(deps: KudosDeps, prepared: PreparedKudos): Promise<SavedKudos> {
   const slackRequestKey = prepared.draft.slackRequestKey ?? null;
   if (prepared.totalPoints > 0) {
     return deps.store.insertKudosWithPoints({
       giverId: prepared.giver.id,
       recipientIds: prepared.recipients.map((r) => r.id),
-      templateId,
       message: prepared.draft.message,
       source: prepared.draft.source,
       contextPermalink: prepared.draft.contextPermalink,
@@ -251,7 +229,6 @@ async function saveWithTemplate(deps: KudosDeps, prepared: PreparedKudos, templa
   return deps.store.insertKudos({
     giverId: prepared.giver.id,
     recipientIds: prepared.recipients.map((r) => r.id),
-    templateId,
     message: prepared.draft.message,
     source: prepared.draft.source,
     contextPermalink: prepared.draft.contextPermalink,

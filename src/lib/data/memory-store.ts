@@ -461,14 +461,12 @@ export class MemoryStore implements KudosStore {
     const active = (id: string) => this.people.some((p) => p.id === id && p.isActive && !p.isBot);
     if (!active(input.giverId)) throw new Error("Only active teammates can give kudos");
     if (!input.recipientIds.every(active)) throw new Error("Kudos can only go to active teammates (not bots)");
-    // kudos.value_id references values(id): a deleted template fails the insert, as in Postgres.
-    if (input.templateId && !this.values.some((v) => v.id === input.templateId)) {
-      throw new Error('insert or update on table "kudos" violates foreign key constraint "kudos_value_id_fkey"');
-    }
     const { slackRequestKey, ...fields } = input;
     const kudos: Kudos = {
       id: newId(),
       ...fields,
+      // kudos.value_id (the old templates) is never written any more.
+      templateId: null,
       recipientIds: [...new Set(input.recipientIds)],
       slackChannelId: null,
       slackMessageTs: null,
@@ -2874,7 +2872,7 @@ export class MemoryStore implements KudosStore {
       if (recipients.includes(giverId)) throw new PointsRuleError("You can't recognize yourself. Pick a teammate instead");
       if (charLength(slackSafe(message)) > 3000) throw new PointsRuleError("That message is too long once it's formatted for Slack. Please shorten it");
       if (!code.moderated) {
-        const kudos = this.insertKudosNow({ giverId, recipientIds: recipients, templateId: null, message: slackSafe(message), source: "qr", contextPermalink: null, slackRequestKey: `qr:${input.requestKey}` });
+        const kudos = this.insertKudosNow({ giverId, recipientIds: recipients, message: slackSafe(message), source: "qr", contextPermalink: null, slackRequestKey: `qr:${input.requestKey}` });
         return { kind: "kudos", created: true, kudos: { ...kudos, recipientIds: [...kudos.recipientIds] } };
       }
       name = (giver!.realName?.trim() || giver!.displayName).slice(0, 80);
@@ -2954,7 +2952,7 @@ export class MemoryStore implements KudosStore {
       const existing = this.slackRequestKeys.get(key);
       kudos = existing
         ? (this.kudos.find((k) => k.id === existing) ?? null)
-        : this.insertKudosNow({ giverId: x.giverId!, recipientIds: [...x.recipientIds].sort(), templateId: null, message: slackSafe(x.message), source: "qr", contextPermalink: null, slackRequestKey: key });
+        : this.insertKudosNow({ giverId: x.giverId!, recipientIds: [...x.recipientIds].sort(), message: slackSafe(x.message), source: "qr", contextPermalink: null, slackRequestKey: key });
     }
     Object.assign(x, {
       status: input.decision === "approve" ? "approved" : input.decision === "reject" ? "rejected" : "spam",

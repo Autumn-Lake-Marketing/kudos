@@ -3,7 +3,7 @@ import { CELEBRATION_ANNIVERSARY_ACTION_ID, CELEBRATION_BIRTHDAY_ACTION_ID, GIVE
 import { isKudosAdminPerson } from "@/lib/kudos/give";
 import { usableTypes } from "@/lib/kudos/types";
 import { GIVE_KUDOS_ACTION_ID } from "./ids";
-import type { ModalCard } from "./views";
+import type { KudosType } from "@/lib/domain/types";
 import { openDirectGiftAddress, submitDirectGiftAddress, type AddressView } from "./direct-gift";
 import { DIRECT_GIFT_ADDRESS_ACTION_ID, DIRECT_GIFT_ADDRESS_CALLBACK_ID, SURVEY_MODAL_CALLBACK_ID, SURVEY_START_ACTION_ID } from "./ids";
 import { openSurveyModal, submitSurveyModal, type SurveyModalView } from "./surveys";
@@ -26,7 +26,6 @@ import {
   type PreparedKudos,
 } from "@/lib/kudos/give";
 import { parseKudosCommand, type ParsedKudosCommand } from "@/lib/kudos/parse";
-import { offeredTemplates } from "@/lib/kudos/templates";
 import { ensurePeople, savePersonFromEvent, slackUserToPerson } from "@/lib/people/sync";
 import { hasAdminRole, periodPhrase } from "@/lib/points/giving";
 import { MAX_POINTS_PER_PERSON, OVER_MAX_POINTS_TEXT, POINTS_FORMAT_TEXT, pointsPhrase } from "@/lib/points/math";
@@ -50,17 +49,20 @@ import { handleRedemptionButton } from "./redemption-buttons";
 import { isRedeemOpen, pointsReply, prizesReply, redeemButtonPrizeId } from "./shop";
 import {
   chosenPoints,
-  clickedTemplateId,
   CUSTOM_POINTS_BLOCK_ID,
   isPointsLineAction,
   viewHasBlock,
   kudosModal,
-  kudosModalAfterTemplate,
+  kudosModalAfterType,
   kudosModalRedraw,
+  modalType,
   POINTS_BLOCK_ID,
   readKudosModal,
+  typeActionOf,
   type KudosModalView,
   type ModalPoints,
+  type ModalType,
+  type TypeAction,
 } from "./views";
 
 export interface SlackHandlerDeps extends KudosDeps {
@@ -82,8 +84,8 @@ const ack = () => new Response(null, { status: 200 });
 
 /** Who the help is for: what they can do, by the same rules as the form, the balance and the site. */
 export interface HelpAudience {
-  /** The form offers message templates. */
-  hasTemplates: boolean;
+  /** The form offers kudos types (with ready-to-send messages). */
+  hasTypes: boolean;
   /** Points are on for the company; when off, the help has no points or prizes lines. */
   pointsEnabled: boolean;
   /** They can attach points right now (effectiveGiving(): their switch, their role and the giving mode). */
@@ -107,15 +109,15 @@ function adminLine(): string {
  * Slack's `/ku` autocomplete is the same for everyone, so this reply is where it's personal.
  */
 export function helpText(audience: Partial<HelpAudience> = {}): string {
-  const { hasTemplates = false, pointsEnabled = false, isAdmin = false } = audience;
+  const { hasTypes = false, pointsEnabled = false, isAdmin = false } = audience;
   const canGivePoints = pointsEnabled && (audience.canGivePoints ?? pointsEnabled);
   const give = [
     "*Give kudos* :tada:",
     `• \`${SLASH_COMMAND} @teammate your message\``,
     `• \`${SLASH_COMMAND} @teammate @another thanks for the launch!\` recognizes several people at once`,
     ...(canGivePoints ? [`• \`${SLASH_COMMAND} @teammate +25 thanks!\` adds points (\`@a +25 @b +10\` gives each their own amount)`] : []),
-    hasTemplates
-      ? `• \`${SLASH_COMMAND}\` on its own opens a form with message templates to start from (you can edit the message)`
+    hasTypes
+      ? `• \`${SLASH_COMMAND}\` on its own opens a form: pick a kudos type for its card and a ready-to-send message (you can edit it)`
       : `• \`${SLASH_COMMAND}\` on its own opens a form`,
     "• Or pick *Give kudos* from the ⋯ menu on any message",
   ];
@@ -157,13 +159,18 @@ async function giverGiving(deps: SlackHandlerDeps, giverSlackId: string, setting
   return { giver, giving: await givingFor(deps.store, giver.id, settings) };
 }
 
-/** The kudos cards this giver may pick (admins-only cards for admins); none: no Type dropdown. */
-async function modalCards(deps: SlackHandlerDeps, giverSlackId: string): Promise<ModalCard[]> {
-  const types = await deps.store.listKudosTypes();
-  if (types.length === 0) return [];
+/** The kudos types this giver may pick, with their messages (admins-only ones for admins); none: no dropdown. */
+async function usableKudosTypes(deps: SlackHandlerDeps, giverSlackId: string, types?: KudosType[]): Promise<KudosType[]> {
+  const all = types ?? (await deps.store.listKudosTypes());
+  if (all.length === 0) return [];
   const giver = (await deps.store.getPeopleBySlackIds([giverSlackId]))[0];
   const admin = giver ? await isKudosAdminPerson(deps.store, giver) : false;
-  return usableTypes(types, admin).map((t) => ({ id: t.id, title: t.title }));
+  return usableTypes(all, admin);
+}
+
+/** The types for the form's dropdown. */
+async function modalTypes(deps: SlackHandlerDeps, giverSlackId: string): Promise<ModalType[]> {
+  return (await usableKudosTypes(deps, giverSlackId)).map(modalType);
 }
 
 /** The giver's allowance for the modal's points picker, or null when points are off (for everyone or for them). */
@@ -201,9 +208,9 @@ async function readsAnyAmount(deps: SlackHandlerDeps, giverSlackId: string, sett
  * switch ?? the company default, their counted role, the giving mode).
  */
 async function helpAudience(deps: SlackHandlerDeps, slackUserId: string, settings: Settings): Promise<HelpAudience> {
-  const [templates, people] = await Promise.all([deps.store.listTemplates(), ensurePeople(deps, [slackUserId])]);
+  const [types, people] = await Promise.all([deps.store.listKudosTypes(), ensurePeople(deps, [slackUserId])]);
   const me = people.get(slackUserId);
-  const base = { hasTemplates: offeredTemplates(templates).length > 0, pointsEnabled: settings.pointsEnabled, surveysEnabled: settings.surveysEnabled };
+  const base = { hasTypes: types.some((t) => t.isActive && t.permission === "all_members"), pointsEnabled: settings.pointsEnabled, surveysEnabled: settings.surveysEnabled };
   // Not found, a guest, someone from another organization or someone who left: no points to give, not an admin here.
   if (!me || !me.id || me.isGuest || !me.isActive) return { ...base, surveysEnabled: false, canGivePoints: false, isAdmin: false };
   const giving = await givingFor(deps.store, me.id, settings);
@@ -339,13 +346,12 @@ async function slashWork(deps: SlackHandlerDeps, params: URLSearchParams): Promi
     await deps.slack.openView(
       triggerId,
       kudosModal(
-        await deps.store.listTemplates(),
         { source: "modal" },
         {
           recipientSlackIds: parsed.recipientSlackIds,
           message: parsed.message,
           points: amounts.size === 1 ? [...amounts][0] : undefined,
-          cards: await modalCards(deps, giverSlackId),
+          types: await modalTypes(deps, giverSlackId),
         },
         await modalPoints(deps, giverSlackId),
       ),
@@ -360,8 +366,7 @@ async function slashWork(deps: SlackHandlerDeps, params: URLSearchParams): Promi
   const outcome = await prepareAndSave(deps, {
     giverSlackId,
     recipientSlackIds: parsed.recipientSlackIds,
-    // The slash command has no templates; `#words` are part of the message.
-    templateId: null,
+    // The slash command has no type; `#words` are part of the message.
     message: parsed.message,
     source: "slash_command",
     contextPermalink: null,
@@ -416,15 +421,16 @@ interface InteractionPayload {
 }
 
 /**
- * A template button (or "More templates…") clicked in the kudos form: answered at once, then the
- * form is redrawn with views.update. The template text and the points picker are read again from
- * the store; only what the person typed or picked comes from the payload. If the form changed in
- * the meantime (hash_conflict), this update is dropped.
+ * A kudos type picked in the form (or Another wording): answered at once, then the form is
+ * redrawn with views.update. The types, their messages and the points picker are read again from
+ * the store; only what the person typed or picked comes from the payload (a type they can't use is
+ * ignored). If the form changed in the meantime (hash_conflict), this update is dropped.
  */
-async function updateFormForTemplate(deps: SlackHandlerDeps, userId: string, view: KudosModalView & { id: string }, templateId: string) {
-  // Turned-off ones too, so the last clicked one's text is still known (only active ones are offered).
-  const templates = await deps.store.listTemplates({ includeInactive: true });
-  const updated = kudosModalAfterTemplate(view, templates, templateId, await modalPoints(deps, userId), await modalCards(deps, userId));
+async function updateFormForType(deps: SlackHandlerDeps, userId: string, view: KudosModalView & { id: string }, action: TypeAction) {
+  // Turned-off ones too, so the last message put in the box is still known (only usable ones are offered).
+  const all = await deps.store.listKudosTypes({ includeInactive: true });
+  const usable = (await usableKudosTypes(deps, userId, all.filter((t) => t.isActive))).map(modalType);
+  const updated = kudosModalAfterType(view, action, all, usable, await modalPoints(deps, userId));
   if (!updated) return;
   try {
     await deps.slack.updateView({ viewId: view.id, hash: view.hash, view: updated });
@@ -439,13 +445,12 @@ async function updateFormForTemplate(deps: SlackHandlerDeps, userId: string, vie
  * answered at once, then the form is redrawn with views.update so the gift card line shows the
  * new total. Everything they entered is kept (each input keeps its block_id); the points come
  * from the store again. If the form changed in the meantime (hash_conflict), this one is dropped,
- * as template redraws are: sending it without the hash could undo a newer redraw (a template's
- * new message box). The line names the amount and people it was worked out for, and the next
- * change redraws it.
+ * as type redraws are: sending it without the hash could undo a newer redraw (a type's new
+ * message box). The line names the amount and people it was worked out for, and the next change
+ * redraws it.
  */
 async function updateFormForPoints(deps: SlackHandlerDeps, userId: string, view: KudosModalView & { id: string }) {
-  const templates = await deps.store.listTemplates();
-  const updated = kudosModalRedraw(view, templates, await modalPoints(deps, userId), await modalCards(deps, userId));
+  const updated = kudosModalRedraw(view, await modalPoints(deps, userId), await modalTypes(deps, userId));
   try {
     await deps.slack.updateView({ viewId: view.id, hash: view.hash, view: updated });
   } catch (error) {
@@ -454,11 +459,11 @@ async function updateFormForPoints(deps: SlackHandlerDeps, userId: string, view:
   }
 }
 
-/** Opens the give form (empty, with this giver's points and cards). The trigger id lasts 3 seconds. */
+/** Opens the give form (empty, with this giver's points and types). The trigger id lasts 3 seconds. */
 export async function openGiveForm(deps: SlackHandlerDeps, userId: string, triggerId: string, initial: { recipientSlackIds?: string[] } = {}): Promise<void> {
   if (!triggerId) return;
-  const [templates, cards, points] = await Promise.all([deps.store.listTemplates(), modalCards(deps, userId), modalPoints(deps, userId)]);
-  await deps.slack.openView(triggerId, kudosModal(templates, { source: "modal" }, { ...initial, cards }, points));
+  const [types, points] = await Promise.all([modalTypes(deps, userId), modalPoints(deps, userId)]);
+  await deps.slack.openView(triggerId, kudosModal({ source: "modal" }, { ...initial, types }, points));
 }
 
 /** POST /api/slack/interactions (already signature-verified). */
@@ -467,14 +472,12 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
   const userId = payload.user?.id ?? "";
 
   if (payload.type === "message_action" && payload.callback_id === MESSAGE_SHORTCUT_CALLBACK_ID) {
-    const templates = await deps.store.listTemplates();
     const author = payload.message?.user;
     await deps.slack.openView(
       payload.trigger_id ?? "",
       kudosModal(
-        templates,
         { source: "message_shortcut", contextChannelId: payload.channel?.id, contextMessageTs: payload.message?.ts },
-        { recipientSlackIds: author && author !== userId ? [author] : [], cards: await modalCards(deps, userId) },
+        { recipientSlackIds: author && author !== userId ? [author] : [], types: await modalTypes(deps, userId) },
         await modalPoints(deps, userId),
       ),
     );
@@ -512,9 +515,10 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
   if (payload.type === "block_actions" && payload.view?.callback_id === KUDOS_MODAL_CALLBACK_ID) {
     const view = payload.view;
     const action = payload.actions?.[0] ?? {};
-    const templateId = clickedTemplateId(action);
-    // Answer Slack right away; the redraw happens after the response.
-    if (templateId && view.id && userId) deps.defer(() => updateFormForTemplate(deps, userId, { ...view, id: view.id! }, templateId));
+    const typeAction = typeActionOf(action);
+    // Answer Slack right away; the redraw happens after the response. (A click on an old form's
+    // template buttons does nothing: the form still sends what's in the box.)
+    if (typeAction && view.id && userId) deps.defer(() => updateFormForType(deps, userId, { ...view, id: view.id! }, typeAction));
     else if (isPointsLineAction(action) && view.id && userId) deps.defer(() => updateFormForPoints(deps, userId, { ...view, id: view.id! }));
     return ack();
   }
@@ -619,8 +623,6 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
       return prepareAndSave(deps, {
         giverSlackId: userId,
         recipientSlackIds: answers.recipientSlackIds,
-        // The template clicked last, if any (analytics only; the message is what they wrote).
-        templateId: answers.templateId,
         // Modal text is plain text; make it Slack-safe before storing/posting.
         message: escapeMrkdwn(answers.message),
         source: answers.metadata.source,
@@ -630,7 +632,7 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
         pointsBySlackId: Object.fromEntries(answers.recipientSlackIds.map((id) => [id, chosen.points])),
         typedPoints: chosen.typed,
         slackRequestKey,
-        // The card picked; prepareKudos() checks it again (a forged or admins-only card from a member is refused).
+        // The type picked; prepareKudos() checks it again (a forged or admins-only type from a member is refused).
         typeId: answers.typeId,
       });
     })();
@@ -654,7 +656,7 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
     const outcome = answer.result;
     if (!outcome) return ack();
     if (!outcome.ok) {
-      // The message box's block_id changes when a template fills it (message_<n>); a points
+      // The message box's block_id changes when a type fills it (message_<n>); a points
       // problem with a typed amount goes on the typed box.
       const blockId =
         outcome.field === "message"

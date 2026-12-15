@@ -6,7 +6,6 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryStore } from "@/lib/data/memory-store";
-import { DEFAULT_TEMPLATES } from "@/lib/domain/default-templates";
 import type { Person, Prize, Redemption, RedemptionStatus } from "@/lib/domain/types";
 import { lowBalanceMessage } from "@/lib/redemptions/balance";
 import { adminRequestMessage, newRequestNotice, redeemAnotherButton, statusDm } from "@/lib/redemptions/notify";
@@ -15,7 +14,8 @@ import { assertValidBlocks } from "@/lib/slack/blockkit";
 import { kudosCard, kudosDm } from "@/lib/slack/cards";
 import { confirmView, noticeModal, nothingToRedeemModal, redeemModal } from "@/lib/slack/redeem";
 import { redeemButtons } from "@/lib/slack/shop";
-import { kudosModal, kudosModalAfterTemplate, type ModalPoints } from "@/lib/slack/views";
+import { builtinKudosTypes } from "@/lib/kudos/types";
+import { kudosModal, kudosModalAfterType, modalType, type ModalPoints } from "@/lib/slack/views";
 
 const NASTY = `Deluxe 🎁 <Team> & "Friends" weekend ${"✨ extra ".repeat(20)}`.slice(0, 120);
 const STATUSES: RedemptionStatus[] = ["requested", "approved", "ordered", "shipped", "delivered", "declined", "cancelled"];
@@ -112,13 +112,18 @@ describe("Slack builders (src/lib/slack)", () => {
     assertValidBlocks(kudosDm({ ...input, recipient: a!, cardPermalink: null }));
   });
 
-  it("the kudos form, before and after a template click", () => {
+  it("the kudos form, before and after a type is picked, Another wording and No type", () => {
     const points: ModalPoints = { options: [0, 10, 25, 50], remaining: 100, allowance: 100, resetsOn: { year: 2026, month: 12, day: 1 }, period: "monthly" };
-    const view = kudosModal([...DEFAULT_TEMPLATES], { source: "modal" }, { recipientSlackIds: ["U0ALICE"], message: NASTY, points: 10 }, points);
+    const all = builtinKudosTypes().map((t) => ({ ...t, title: t.title, messages: t.messages.map((m) => ({ ...m, body: `${NASTY} ${"m".repeat(900)}` })) }));
+    const types = all.map(modalType).map((t) => ({ ...t, title: NASTY.slice(0, 40) }));
+    const view = kudosModal({ source: "modal" }, { recipientSlackIds: ["U0ALICE"], message: NASTY, points: 10, types }, points);
     assertValidBlocks(view, "modal");
-    assertValidBlocks(kudosModal([], { source: "message_shortcut", contextChannelId: "C1", contextMessageTs: "1.2" }), "modal");
-    const after = kudosModalAfterTemplate({ ...(view as object), id: "V1", state: { values: {} } } as never, [...DEFAULT_TEMPLATES], DEFAULT_TEMPLATES[0]!.id, points);
-    expect(after).not.toBeNull();
-    assertValidBlocks(after!, "modal");
+    assertValidBlocks(kudosModal({ source: "message_shortcut", contextChannelId: "C1", contextMessageTs: "1.2" }), "modal");
+    const open = { ...(view as object), id: "V1", state: { values: { card_type: { value: { selected_option: { value: all[0]!.id } } } } } } as never;
+    for (const action of [{ kind: "pick", typeId: all[0]!.id }, { kind: "wording", typeId: all[0]!.id }, { kind: "pick", typeId: null }] as const) {
+      const after = kudosModalAfterType(open, action, all, types, points);
+      expect(after, action.kind).not.toBeNull();
+      assertValidBlocks(after!, "modal");
+    }
   });
 });

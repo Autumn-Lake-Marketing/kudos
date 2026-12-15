@@ -87,7 +87,7 @@ describe("the Type dropdown", () => {
 
   it("a forged admins-only card from a member is refused inline and nothing is saved", async () => {
     const res = await handleInteraction(deps, submission(STAR) as never);
-    expect(await res.json()).toEqual({ response_action: "errors", errors: { [CARD_TYPE_BLOCK_ID]: "You can't use that card. Pick another one, or send it without a card." } });
+    expect(await res.json()).toEqual({ response_action: "errors", errors: { [CARD_TYPE_BLOCK_ID]: "You can't use that kudos type. Pick another one, or send it without a type." } });
     const missing = await handleInteraction(deps, submission("kudos-type-made-up") as never);
     expect(await missing.json()).toMatchObject({ errors: { [CARD_TYPE_BLOCK_ID]: expect.any(String) } });
     store.kudosTypes.find((t) => t.id === WIN)!.isActive = false;

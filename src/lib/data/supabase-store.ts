@@ -1694,7 +1694,8 @@ export class SupabaseStore implements KudosStore {
         p_giver_id: input.giverId,
         p_recipient_ids: input.recipientIds,
         p_points: points,
-        p_value_id: input.templateId,
+        // kudos.value_id (the old templates) is never written any more.
+        p_value_id: null,
         p_message: input.message,
         p_source: input.source,
         p_context_permalink: input.contextPermalink,
@@ -1730,7 +1731,8 @@ export class SupabaseStore implements KudosStore {
         .rpc("create_kudos", {
           p_giver_id: input.giverId,
           p_recipient_ids: input.recipientIds,
-          p_value_id: input.templateId,
+          // kudos.value_id (the old templates) is never written any more.
+        p_value_id: null,
           p_message: input.message,
           p_source: input.source,
           p_context_permalink: input.contextPermalink,
@@ -2116,7 +2118,8 @@ export class SupabaseStore implements KudosStore {
           p_giver_id: input.giverId,
           p_recipient_ids: input.recipientIds,
           p_points: input.points,
-          p_value_id: input.templateId,
+          // kudos.value_id (the old templates) is never written any more.
+        p_value_id: null,
           p_message: input.message,
           p_source: input.source,
           p_context_permalink: input.contextPermalink,

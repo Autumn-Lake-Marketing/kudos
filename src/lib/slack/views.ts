@@ -1,5 +1,6 @@
-import type { AllowancePeriod, KudosSource, MessageTemplate } from "@/lib/domain/types";
-import { MAX_MESSAGE_LENGTH, applyTemplate, capText, offeredTemplates } from "@/lib/kudos/templates";
+import type { AllowancePeriod, KudosSource, KudosType } from "@/lib/domain/types";
+import { MAX_MESSAGE_LENGTH, applyTemplate, capText } from "@/lib/kudos/templates";
+import { nextMessageIndex, typeMessages, typeOptionLabel } from "@/lib/kudos/types";
 import { centsForPoints, moneyText, rateRuleText } from "@/lib/points/amounts";
 import { periodPhrase, UNLIMITED_GIVING_TEXT } from "@/lib/points/giving";
 import { isPresetAmount, MAX_POINTS_PER_PERSON, parseTypedPoints } from "@/lib/points/math";
@@ -10,16 +11,8 @@ import { KUDOS_MODAL_CALLBACK_ID } from "./ids";
 export const MAX_RECIPIENTS = 10;
 export { MAX_MESSAGE_LENGTH };
 
-/** Templates shown as buttons; the rest go in one "More templates…" select (Slack: ≤25 elements, ≤100 options). */
-export const MAX_TEMPLATE_BUTTONS = 10;
-export const MAX_TEMPLATE_OPTIONS = 100;
 /** Slack's limit for a button's (or an option's) text. */
 export const MAX_BUTTON_TEXT = 75;
-
-export const TEMPLATES_BLOCK_ID = "templates";
-export const TEMPLATE_ACTION_PREFIX = "template:";
-export const TEMPLATE_MORE_ACTION_ID = "template_more";
-export const TEMPLATES_HINT = "Start from a template (optional). You can edit it after.";
 
 /** The points picker (presets), a super admin's typed amount under it, and the gift card line. */
 export const POINTS_BLOCK_ID = "points";
@@ -28,17 +21,24 @@ export const POINTS_VALUE_BLOCK_ID = "points_value";
 export const RECIPIENTS_BLOCK_ID = "recipients";
 export const CUSTOM_POINTS_LABEL = "Or type any amount";
 
-/** State carried through the modal (Slack limits private_metadata to 3000 chars). */
+/** The old template buttons' block (forms opened before this change may still send a click: ignored). */
+export const OLD_TEMPLATES_BLOCK_ID = "templates";
+
+/** State carried through the modal (Slack limits private_metadata to 3000 chars). Ids only, never text. */
 export interface KudosModalMetadata {
   source: Extract<KudosSource, "modal" | "message_shortcut">;
   /** Message being recognized (message shortcut). */
   contextChannelId?: string;
   contextMessageTs?: string;
-  /** The template the person clicked last (its id; the text is looked up again, never carried). */
+  /** Forms opened before kudos types: the template clicked last (read only, never written). */
   templateId?: string;
+  /** The type whose message went in the box last (its text is looked up again, never carried)… */
+  typeId?: string;
+  /** …and which of its messages (Another wording moves on from here). */
+  msgIx?: number;
   /**
-   * How many times a template replaced the message box. Slack only puts new text in an input
-   * with a new block_id, so the box is `message` at first, then `message_1`, `message_2`, …
+   * How many times a type's message replaced the box. Slack only puts new text in an input with a
+   * new block_id, so the box is `message` at first, then `message_1`, `message_2`, …
    */
   rev?: number;
 }
@@ -50,36 +50,64 @@ export interface KudosModalInitial {
   points?: number;
   /** What a super admin typed in "Or type any amount" (kept as typed through a redraw). */
   typedPoints?: string;
-  /** The kudos cards this giver may pick (no cards: no Type dropdown). */
-  cards?: ModalCard[];
-  /** The card picked (kept through a redraw). */
+  /** The kudos types this giver may pick (none: no Kudos type dropdown). */
+  types?: ModalType[];
+  /** The type picked (kept through a redraw). */
   typeId?: string | null;
 }
 
-/** A kudos card the giver may pick in the form (the server checks again when it's sent). */
-export interface ModalCard {
+/** A kudos type the giver may pick in the form (the server checks again when it's sent). */
+export interface ModalType {
   id: string;
   title: string;
+  emoji: string;
+  /** How many prewritten messages it has (2 or more: an Another wording button). */
+  messageCount: number;
 }
 
-/** The form's Type dropdown (block `card_type`; "No card" = a plain kudos). */
+/** A type as the form offers it. */
+export function modalType(type: KudosType): ModalType {
+  return { id: type.id, title: type.title, emoji: type.emoji, messageCount: typeMessages(type).length };
+}
+
+/** The form's Kudos type dropdown (block `card_type`, kept from the card picker; "No type" = write my own). */
 export const CARD_TYPE_BLOCK_ID = "card_type";
 export const NO_CARD_VALUE = "none";
-const MAX_CARD_OPTIONS = 99;
+export const NO_TYPE_LABEL = "✍️ No type (write my own)";
+export const TYPE_HINT = "Picks the card and a ready-to-send message. You can edit it.";
+const MAX_TYPE_OPTIONS = 99;
 
-function cardTypeBlock(cards: ModalCard[], chosen: string | null | undefined): Block[] {
-  if (cards.length === 0) return [];
-  const none = { text: plain("No card (plain kudos)"), value: NO_CARD_VALUE };
-  const options = [none, ...cards.slice(0, MAX_CARD_OPTIONS).map((c) => ({ text: plain(capText(c.title, MAX_BUTTON_TEXT)), value: c.id }))];
+/** "Another wording" (an actions block under the message box, for a type with two or more messages). */
+export const TYPE_WORDING_BLOCK_ID = "type_wording";
+export const ANOTHER_WORDING_ACTION_ID = "another_wording";
+
+function typeBlock(types: ModalType[], chosen: string | null | undefined): Block[] {
+  if (types.length === 0) return [];
+  const none = { text: plain(NO_TYPE_LABEL), value: NO_CARD_VALUE };
+  const options = [none, ...types.slice(0, MAX_TYPE_OPTIONS).map((t) => ({ text: plain(typeOptionLabel(t)), value: t.id }))];
   const initial = options.find((o) => o.value === chosen) ?? none;
   return [
     {
       type: "input",
       block_id: CARD_TYPE_BLOCK_ID,
       optional: true,
+      // Picking one redraws the form with its message and card (views.update after the ack).
+      dispatch_action: true,
       label: plain("Kudos type"),
-      hint: plain("Pick a card to post your kudos as a picture, or keep it plain."),
+      hint: plain(TYPE_HINT),
       element: { type: "static_select", action_id: "value", options, initial_option: initial },
+    },
+  ];
+}
+
+function wordingBlock(types: ModalType[], chosen: string | null | undefined): Block[] {
+  const type = chosen ? types.find((t) => t.id === chosen) : undefined;
+  if (!type || type.messageCount < 2) return [];
+  return [
+    {
+      type: "actions",
+      block_id: TYPE_WORDING_BLOCK_ID,
+      elements: [{ type: "button", action_id: ANOTHER_WORDING_ACTION_ID, text: plain("Another wording"), value: type.id }],
     },
   ];
 }
@@ -243,54 +271,7 @@ function plain(text: string) {
   return { type: "plain_text", text, emoji: true };
 }
 
-/** `emoji label`, within Slack's 75 characters (plain text, so nothing in it can ping anyone). */
-export function templateButtonText(t: Pick<MessageTemplate, "emoji" | "name">): string {
-  return capText(`${t.emoji} ${t.name}`.trim(), MAX_BUTTON_TEXT);
-}
-
-function templateOption(t: MessageTemplate) {
-  return { text: plain(templateButtonText(t)), value: t.id };
-}
-
-/**
- * The row of template buttons (directly above the message box): one button per template in sort
- * order, the last clicked one highlighted; past 10, the rest are in a "More templates…" select.
- * No templates: no row.
- */
-function templateBlocks(templates: MessageTemplate[], chosenId: string | undefined): Block[] {
-  const offered = offeredTemplates(templates);
-  if (offered.length === 0) return [];
-  const buttons = offered.slice(0, MAX_TEMPLATE_BUTTONS).map((t) => {
-    const button: Record<string, unknown> = {
-      type: "button",
-      action_id: `${TEMPLATE_ACTION_PREFIX}${t.id}`,
-      value: t.id,
-      text: plain(templateButtonText(t)),
-    };
-    if (t.id === chosenId) button.style = "primary";
-    return button;
-  });
-  const elements: Record<string, unknown>[] = [...buttons];
-  const rest = offered.slice(MAX_TEMPLATE_BUTTONS, MAX_TEMPLATE_BUTTONS + MAX_TEMPLATE_OPTIONS);
-  if (rest.length > 0) {
-    const select: Record<string, unknown> = {
-      type: "static_select",
-      action_id: TEMPLATE_MORE_ACTION_ID,
-      placeholder: plain("More templates…"),
-      options: rest.map(templateOption),
-    };
-    const chosen = rest.find((t) => t.id === chosenId);
-    if (chosen) select.initial_option = templateOption(chosen);
-    elements.push(select);
-  }
-  return [
-    { type: "context", block_id: "templates_hint", elements: [{ type: "mrkdwn", text: TEMPLATES_HINT }] },
-    { type: "actions", block_id: TEMPLATES_BLOCK_ID, elements },
-  ];
-}
-
 export function kudosModal(
-  templates: MessageTemplate[],
   metadata: KudosModalMetadata,
   initial: KudosModalInitial = {},
   points: ModalPoints | null = null,
@@ -320,9 +301,9 @@ export function kudosModal(
       label: plain("Who are you recognizing?"),
       element: recipients,
     },
-    ...templateBlocks(templates, metadata.templateId),
+    ...typeBlock(initial.types ?? [], initial.typeId),
     { type: "input", block_id: messageBlockId(metadata.rev), label: plain("Your message"), element: message },
-    ...cardTypeBlock(initial.cards ?? [], initial.typeId),
+    ...wordingBlock(initial.types ?? [], initial.typeId),
   ];
   if (points) blocks.push(...pointsBlocks(points, initial));
   if (metadata.source === "message_shortcut") {
@@ -367,6 +348,8 @@ function readMetadata(view: KudosModalView): KudosModalMetadata {
     if (typeof parsed.contextChannelId === "string") metadata.contextChannelId = parsed.contextChannelId;
     if (typeof parsed.contextMessageTs === "string") metadata.contextMessageTs = parsed.contextMessageTs;
     if (typeof parsed.templateId === "string" && parsed.templateId) metadata.templateId = parsed.templateId;
+    if (typeof parsed.typeId === "string" && parsed.typeId && parsed.typeId.length <= 64) metadata.typeId = parsed.typeId;
+    if (Number.isSafeInteger(parsed.msgIx) && parsed.msgIx! >= 0 && parsed.msgIx! < 100) metadata.msgIx = parsed.msgIx;
     if (Number.isSafeInteger(parsed.rev) && parsed.rev! > 0) metadata.rev = parsed.rev;
     return metadata;
   } catch {
@@ -392,8 +375,6 @@ function currentMessageBlockId(metadata: KudosModalMetadata, state: Record<strin
 export interface KudosModalAnswers {
   metadata: KudosModalMetadata;
   recipientSlackIds: string[];
-  /** The template clicked last, if any (analytics only; nothing requires one). */
-  templateId: string | null;
   message: string;
   /** Where to show a message error (the box's current block_id). */
   messageBlockId: string;
@@ -401,7 +382,7 @@ export interface KudosModalAnswers {
   points: number;
   /** What was typed in "Or type any amount" (trimmed), or null when it's empty or not in the form. */
   typedPoints: string | null;
-  /** The card picked in the Type dropdown (null = none). Checked again on the server. */
+  /** The kudos type picked (null = none). Checked again on the server. */
   typeId: string | null;
 }
 
@@ -413,7 +394,6 @@ export function readKudosModal(view: KudosModalView): KudosModalAnswers {
   return {
     metadata,
     recipientSlackIds: state.recipients?.value?.selected_users ?? [],
-    templateId: metadata.templateId ?? null,
     message: state[messageBlock]?.value?.value ?? "",
     messageBlockId: messageBlock,
     points: Number.parseInt(state[POINTS_BLOCK_ID]?.value?.selected_option?.value ?? "0", 10) || 0,
@@ -445,58 +425,71 @@ export function isPointsLineAction(action: { block_id?: string }): boolean {
 }
 
 /**
- * The same form again with everything the person entered (recipients, message, template, the
- * preset and the typed amount) carried over from `view.state`, every input keeping its block_id
- * so Slack keeps what's in it, and the gift card line worked out again. `points` comes from the
+ * The same form again with everything the person entered (recipients, message, type, the preset
+ * and the typed amount) carried over from `view.state`, every input keeping its block_id so Slack
+ * keeps what's in it, and the gift card line worked out again. `points` and `types` come from the
  * server (re-read for this person), never from the payload.
  */
-export function kudosModalRedraw(view: KudosModalView, templates: MessageTemplate[], points: ModalPoints | null, cards: ModalCard[] = []): Block {
+export function kudosModalRedraw(view: KudosModalView, points: ModalPoints | null, types: ModalType[] = []): Block {
   const answers = readKudosModal(view);
   return kudosModal(
-    templates,
     answers.metadata,
-    { recipientSlackIds: answers.recipientSlackIds, message: answers.message, points: answers.points, typedPoints: answers.typedPoints ?? undefined, cards, typeId: answers.typeId },
+    { recipientSlackIds: answers.recipientSlackIds, message: answers.message, points: answers.points, typedPoints: answers.typedPoints ?? undefined, types, typeId: usable(types, answers.typeId) },
     points,
   );
 }
 
-/** The template a block_actions click picked (a button, or the "More templates…" select). */
-export function clickedTemplateId(action: { action_id?: string; block_id?: string; value?: string; selected_option?: { value?: string } | null }): string | null {
-  if (action.block_id !== undefined && action.block_id !== TEMPLATES_BLOCK_ID) return null;
-  if (action.action_id?.startsWith(TEMPLATE_ACTION_PREFIX)) return action.value || action.action_id.slice(TEMPLATE_ACTION_PREFIX.length) || null;
-  if (action.action_id === TEMPLATE_MORE_ACTION_ID) return action.selected_option?.value || null;
+const usable = (types: ModalType[], id: string | null) => (id && types.some((t) => t.id === id) ? id : null);
+
+/** What changed the type: picking one in the dropdown, or Another wording. */
+export type TypeAction = { kind: "pick"; typeId: string | null } | { kind: "wording"; typeId: string };
+
+/** The kudos type a block_actions payload is about, or null when it isn't one. */
+export function typeActionOf(action: { action_id?: string; block_id?: string; value?: string; selected_option?: { value?: string } | null }): TypeAction | null {
+  if (action.block_id === CARD_TYPE_BLOCK_ID) return { kind: "pick", typeId: cardChoice(action.selected_option?.value) };
+  if (action.action_id === ANOTHER_WORDING_ACTION_ID && action.value && action.value.length <= 64) return { kind: "wording", typeId: action.value };
   return null;
 }
 
 /**
- * The form after a template click, or null when nothing would change (the same template, still
- * unedited). Everything the person entered is carried over from `view.state`: recipients and
- * points keep their block_ids and are rebuilt from the state too; the message gets the prefill
- * rule and, when its text changes, a new block_id (Slack keeps an input's old value otherwise).
- * `points` comes from the server (re-read for this person), never from the payload.
+ * The form after a type is picked (or Another wording), or null when it isn't one this giver can
+ * use. The message gets the shared prefill rule (applyTemplate(): an empty or unedited box is
+ * replaced; their own words are kept and the message goes after them) and, when its text changes,
+ * a new block_id (Slack keeps an input's old value otherwise). "No type" keeps the message and
+ * clears the card. Recipients and points are carried over from `view.state`. `allTypes` (every
+ * type, inactive ones too, so the last message put in is still known) and `usableTypes` (what this
+ * giver may pick) come from the server, never the payload.
  */
-export function kudosModalAfterTemplate(
+export function kudosModalAfterType(
   view: KudosModalView,
-  templates: MessageTemplate[],
-  clickedId: string,
+  action: TypeAction,
+  allTypes: KudosType[],
+  usableTypes: ModalType[],
   points: ModalPoints | null,
-  cards: ModalCard[] = [],
 ): Block | null {
   const answers = readKudosModal(view);
-  const offered = offeredTemplates(templates);
-  const clicked = offered.find((t) => t.id === clickedId);
-  if (!clicked) return null;
-  const last = answers.metadata.templateId ? templates.find((t) => t.id === answers.metadata.templateId) : undefined;
-  const message = applyTemplate({ current: answers.message, lastInserted: last?.templateText ?? null, template: clicked.templateText });
-  if (message === answers.message && clicked.id === answers.metadata.templateId) return null;
+  const meta = answers.metadata;
+  const initial = { recipientSlackIds: answers.recipientSlackIds, points: answers.points, typedPoints: answers.typedPoints ?? undefined, types: usableTypes };
+  if (action.kind === "pick" && action.typeId === null) {
+    // No type: the message stays exactly as it is; the card and Another wording go.
+    return kudosModal(meta, { ...initial, message: answers.message, typeId: null }, points);
+  }
+  const picked = usableTypes.find((t) => t.id === action.typeId);
+  const type = picked ? allTypes.find((t) => t.id === picked.id) : undefined;
+  if (!type) return null;
+  const messages = typeMessages(type);
+  if (messages.length === 0) return kudosModal(meta, { ...initial, message: answers.message, typeId: type.id }, points);
 
-  const rev = answers.metadata.rev ?? 0;
-  const metadata: KudosModalMetadata = { ...answers.metadata, templateId: clicked.id, rev: message === answers.message ? rev : rev + 1 };
+  const lastType = meta.typeId ? allTypes.find((t) => t.id === meta.typeId) : undefined;
+  const lastText = lastType ? (typeMessages(lastType)[meta.msgIx ?? 0] ?? null) : null;
+  let index = 0;
+  if (action.kind === "wording") {
+    if (messages.length < 2) return null;
+    index = nextMessageIndex(meta.typeId === type.id ? (meta.msgIx ?? 0) : -1, messages.length);
+  }
+  const message = applyTemplate({ current: answers.message, lastInserted: lastText, template: messages[index]! });
+  const rev = meta.rev ?? 0;
+  const metadata: KudosModalMetadata = { ...meta, typeId: type.id, msgIx: index, rev: message === answers.message ? rev : rev + 1 };
   if (metadata.rev === 0) delete metadata.rev;
-  return kudosModal(
-    templates,
-    metadata,
-    { recipientSlackIds: answers.recipientSlackIds, message, points: answers.points, typedPoints: answers.typedPoints ?? undefined, cards, typeId: answers.typeId },
-    points,
-  );
+  return kudosModal(metadata, { ...initial, message, typeId: type.id }, points);
 }
