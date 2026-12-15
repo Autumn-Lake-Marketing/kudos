@@ -2,6 +2,12 @@ import { describe, expect, it } from "vitest";
 import { handleInteraction, handleSlashCommand } from "@/lib/slack/handlers";
 import { KUDOS_MODAL_CALLBACK_ID, MESSAGE_SHORTCUT_CALLBACK_ID } from "@/lib/slack/ids";
 import { KUDOS_CHANNEL, setup, slashParams } from "./fixtures";
+import { pointsFieldOptions } from "@/lib/slack/options";
+/** What the one points field lists when this person opens it (the options endpoint's answer). */
+async function fieldOptions(store: Parameters<typeof pointsFieldOptions>[0], slackId = "U0GIVER", query = ""): Promise<string[]> {
+  return (await pointsFieldOptions(store, { type: "block_suggestion", block_id: "points", action_id: "value", value: query, user: { id: slackId } })).options.map((o) => o.value);
+}
+
 
 type Ephemeral = { response_type: string; text: string };
 type Deps = ReturnType<typeof setup>["deps"];
@@ -65,13 +71,13 @@ describe("super admins in Slack", () => {
     const { deps, store, slack } = await withPeople();
     const before = await modalPointsBlock(deps, slack);
     expect(before?.hint?.text).toMatch(/^You have 20 of 20 points left to give this month\./);
-    expect(before?.element?.options?.map((o) => o.value)).toEqual(["0", "10"]);
+    expect(await fieldOptions(store)).toEqual(["0", "10"]);
 
     await makeSuper(store);
     await send(deps, "<@U0ALICE> +50 <@U0BOB> +50 thanks");
     const block = await modalPointsBlock(deps, slack);
-    expect(block?.hint?.text).toBe("Unlimited points to give.");
-    expect(block?.element?.options?.map((o) => o.value)).toEqual(["0", "10", "25", "50"]);
+    expect(block?.hint?.text).toBe("Type an amount, then pick it from the list. 10 points = $1. Unlimited points to give.");
+    expect(await fieldOptions(store)).toEqual(["0", "10", "25", "50"]);
   });
 
   it("`/kudos balance` says “Unlimited points to give” instead of “X of Y left”, and still shows what they can spend", async () => {

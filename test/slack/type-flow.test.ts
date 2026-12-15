@@ -139,7 +139,7 @@ describe("picking a type (block_actions → views.update)", () => {
     const { viewId, hash, view } = slack.updatedViews[0]!;
     expect(viewId).toBe("V0FORM");
     expect(hash).toBe("1700000000.hash1");
-    expect(ids(view)).toEqual(["recipients", "card_type", "message_1", "type_wording", "points", "context"]);
+    expect(ids(view)).toEqual(["recipients", "card_type", "message_1", "type_wording", "points", "points_value", "context"]);
     expect(block(view, "message_1")!.element!.initial_value).toBe(teamwork!.messages[0]);
     expect(block(view, "card_type")!.element!.initial_option).toEqual({ text: { type: "plain_text", text: "🤝 Teamwork", emoji: true }, value: TEAMWORK });
     expect(block(view, "recipients")!.element!.initial_users).toEqual(["U0ALICE", "U0BOB"]);

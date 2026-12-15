@@ -50,9 +50,9 @@ describe("slack/manifest.yml", () => {
   });
 
   it("points every request URL at a route handler that exists, using a placeholder host", () => {
-    const urls = [...manifest.matchAll(/(?:url|request_url): (\S+)/g)].map((m) => m[1] as string);
-    // Four slash commands, events and interactivity.
-    expect(urls).toHaveLength(6);
+    const urls = [...manifest.matchAll(/(?:url|request_url|message_menu_options_url): (\S+)/g)].map((m) => m[1] as string);
+    // Four slash commands, events, interactivity and the Options Load URL (the points field).
+    expect(urls).toHaveLength(7);
     for (const url of urls) {
       const { host, pathname } = new URL(url);
       expect(host).toBe("your-app.vercel.app");
@@ -62,7 +62,12 @@ describe("slack/manifest.yml", () => {
     }
   });
 
-  it("no longer mentions values (template buttons use the existing interactivity URL, no new scopes)", () => {
+  it("the points field's options come from /api/slack/options (Select Menus → Options Load URL)", () => {
+    expect(manifest).toMatch(/interactivity:\n\s+is_enabled: true\n\s+request_url: https:\/\/YOUR-APP\.vercel\.app\/api\/slack\/interactions\n(?:\s+#[^\n]*\n)?\s+message_menu_options_url: https:\/\/YOUR-APP\.vercel\.app\/api\/slack\/options\n/);
+  });
+
+  it("no longer mentions values or templates (the kudos types use the existing interactivity URL, no new scopes)", () => {
+    expect(manifest).not.toMatch(/templates?/i);
     expect(manifest).not.toMatch(/#value|\bvalues?\b/i);
     expect(manifest).toMatch(/usage_hint: "@person your message \(admins: \+points\)"/);
     expect(manifest.match(/usage_hint:/g)).toHaveLength(1);

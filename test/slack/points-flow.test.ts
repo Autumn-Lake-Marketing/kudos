@@ -4,6 +4,12 @@ import { giveKudos } from "@/lib/kudos/give";
 import { handleInteraction, handleSlashCommand } from "@/lib/slack/handlers";
 import { KUDOS_MODAL_CALLBACK_ID } from "@/lib/slack/ids";
 import { KUDOS_CHANNEL, setup, slashParams } from "./fixtures";
+import { pointsFieldOptions } from "@/lib/slack/options";
+/** What the one points field lists when this person opens it (the options endpoint's answer). */
+async function fieldOptions(store: Parameters<typeof pointsFieldOptions>[0], slackId = "U0GIVER", query = ""): Promise<string[]> {
+  return (await pointsFieldOptions(store, { type: "block_suggestion", block_id: "points", action_id: "value", value: query, user: { id: slackId } })).options.map((o) => o.value);
+}
+
 
 type Ephemeral = { response_type: string; text: string };
 const send = async (deps: ReturnType<typeof setup>["deps"], text: string, user = "U0GIVER") =>
@@ -15,7 +21,7 @@ const personId = (store: ReturnType<typeof setup>["store"], slackId: string) => 
 interface ViewBlock {
   block_id?: string;
   hint?: { text: string };
-  element?: { options?: { value: string }[]; initial_option?: { value: string } };
+  element?: { type?: string; options?: { value: string }[]; initial_option?: { value: string } };
 }
 
 function submission(recipients: string[], points: number | null, message = "great work") {
@@ -184,11 +190,12 @@ describe("points turned off", () => {
 
 describe("the kudos form's points picker", () => {
   it("shows the remaining allowance and only the amounts still affordable", async () => {
-    const { deps, slack } = setup();
+    const { deps, slack, store } = setup();
     await handleSlashCommand(deps, slashParams(""));
     let points = (slack.openedViews[0]!.view as { blocks: ViewBlock[] }).blocks.find((b) => b.block_id === "points")!;
     expect(points.hint!.text).toMatch(/^You have 100 of 100 points left to give this month\. Your allowance resets on \w+ 1\.$/);
-    expect(points.element!.options!.map((o) => o.value)).toEqual(["0", "10", "25", "50"]);
+    expect(points.element!.type).toBe("external_select");
+    expect(await fieldOptions(store)).toEqual(["0", "10", "25", "50"]);
     expect(points.element!.initial_option!.value).toBe("0");
 
     await send(deps, "<@U0ALICE> +50 thanks");
@@ -196,7 +203,7 @@ describe("the kudos form's points picker", () => {
     await handleSlashCommand(deps, slashParams("<@U0CARA> +10"));
     points = (slack.openedViews[1]!.view as { blocks: ViewBlock[] }).blocks.find((b) => b.block_id === "points")!;
     expect(points.hint!.text).toMatch(/^You have 25 of 100 points left/);
-    expect(points.element!.options!.map((o) => o.value)).toEqual(["0", "10", "25"]);
+    expect(await fieldOptions(store)).toEqual(["0", "10", "25"]);
     // `/kudos @cara +10` with no message prefills the picker.
     expect(points.element!.initial_option!.value).toBe("10");
   });

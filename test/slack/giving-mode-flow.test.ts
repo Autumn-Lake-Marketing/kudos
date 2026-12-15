@@ -3,6 +3,12 @@ import type { KudosRole } from "@/lib/domain/types";
 import { ADMINS_ONLY_POINTS_LEFT_OFF_TEXT, handleInteraction, handleSlashCommand } from "@/lib/slack/handlers";
 import { KUDOS_MODAL_CALLBACK_ID, MESSAGE_SHORTCUT_CALLBACK_ID } from "@/lib/slack/ids";
 import { KUDOS_CHANNEL, setup, slashParams } from "./fixtures";
+import { pointsFieldOptions } from "@/lib/slack/options";
+/** What the one points field lists when this person opens it (the options endpoint's answer). */
+async function fieldOptions(store: Parameters<typeof pointsFieldOptions>[0], slackId = "U0GIVER", query = ""): Promise<string[]> {
+  return (await pointsFieldOptions(store, { type: "block_suggestion", block_id: "points", action_id: "value", value: query, user: { id: slackId } })).options.map((o) => o.value);
+}
+
 
 type Ephemeral = { response_type: string; text: string };
 type Deps = ReturnType<typeof setup>["deps"];
@@ -11,7 +17,7 @@ type Slack = ReturnType<typeof setup>["slack"];
 interface PointsBlock {
   block_id?: string;
   hint?: { text: string };
-  element?: { options?: { value: string }[] };
+  element?: { type?: string; options?: { value: string }[] };
 }
 
 const send = async (deps: Deps, text: string, user = "U0GIVER") => (await (await handleSlashCommand(deps, slashParams(text, user))).json()) as Ephemeral;
@@ -144,7 +150,8 @@ describe("admin-only point giving in Slack: admins and super admins", () => {
     await setRole(store, "admin");
     const block = await modalPointsBlock(deps, slack);
     expect(block?.hint?.text).toMatch(/^You have 60 of 60 points left to give this month\./);
-    expect(block?.element?.options?.map((o) => o.value)).toEqual(["0", "10", "25", "50"]);
+    expect(block?.element?.type).toBe("external_select");
+    expect(await fieldOptions(store)).toEqual(["0", "10", "25", "50"]);
     expect((await send(deps, "<@U0ALICE> +50 thanks")).text).toBe(
       `:tada: Kudos sent to <@U0ALICE> with 50 points! It's posted in <#${KUDOS_CHANNEL}>. You have 10 points left to give this month.`,
     );
@@ -167,7 +174,7 @@ describe("admin-only point giving in Slack: admins and super admins", () => {
   it("a super admin is unlimited: “Unlimited points to give” in the form and balance, and gives past any allowance", async () => {
     const { deps, store, slack, flush } = await adminsOnly();
     await setRole(store, "super_admin");
-    expect((await modalPointsBlock(deps, slack))?.hint?.text).toBe("Unlimited points to give.");
+    expect((await modalPointsBlock(deps, slack))?.hint?.text).toBe("Type an amount, then pick it from the list. 10 points = $1. Unlimited points to give.");
     expect((await send(deps, "balance")).text).toContain("• *Unlimited points to give*");
     for (let i = 0; i < 3; i += 1) {
       expect((await send(deps, "<@U0ALICE> +50 <@U0BOB> +50 thanks")).text).toBe(

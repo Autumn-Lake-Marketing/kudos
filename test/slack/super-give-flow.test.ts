@@ -3,7 +3,7 @@ import { OVER_MAX_POINTS_TEXT, POINTS_FORMAT_TEXT } from "@/lib/points/math";
 import type { Block } from "@/lib/slack/client";
 import { handleInteraction, handleSlashCommand } from "@/lib/slack/handlers";
 import { KUDOS_MODAL_CALLBACK_ID, MESSAGE_SHORTCUT_CALLBACK_ID } from "@/lib/slack/ids";
-import { CUSTOM_POINTS_LABEL, kudosModal, type ModalPoints } from "@/lib/slack/views";
+import { kudosModal, type ModalPoints } from "@/lib/slack/views";
 import { KUDOS_CHANNEL, setup, slashParams } from "./fixtures";
 
 type Deps = ReturnType<typeof setup>["deps"];
@@ -19,8 +19,8 @@ interface ViewBlock {
   elements?: { type: string; text: string }[];
   element?: {
     type: string;
-    is_decimal_allowed?: boolean;
-    min_value?: string;
+    min_query_length?: number;
+    placeholder?: { text: string };
     initial_value?: string;
     initial_users?: string[];
     initial_option?: { value: string; text: { text: string } };
@@ -68,7 +68,8 @@ function values(state: FormState) {
     recipients: { value: { type: "multi_users_select", selected_users: state.users ?? ["U0ALICE"] } },
     [state.messageBlock ?? "message"]: { value: { type: "plain_text_input", value: state.message ?? "great work" } },
   };
-  if (state.preset !== undefined) v.points = { value: { type: "static_select", selected_option: state.preset === null ? null : { value: state.preset } } };
+  // The one points field (an external_select); `typed` is a form opened before it ("Or type any amount").
+  if (state.preset !== undefined) v.points = { value: { type: "external_select", selected_option: state.preset === null ? null : { value: state.preset } } };
   if (state.typed !== undefined) v.points_custom = { value: { type: "number_input", value: state.typed } };
   return v;
 }
@@ -89,90 +90,103 @@ function change(blockId: string, state: FormState, metadata: Record<string, unkn
     type: "block_actions",
     user: { id: "U0GIVER" },
     view: { id: "V0FORM", hash: "h1", callback_id: KUDOS_MODAL_CALLBACK_ID, private_metadata: JSON.stringify(metadata), state: { values: values(state) } },
-    actions: [{ block_id: blockId, action_id: "value", type: blockId === "points_custom" ? "number_input" : blockId === "points" ? "static_select" : "multi_users_select" }],
+    actions: [{ block_id: blockId, action_id: "value", type: blockId === "points_custom" ? "number_input" : blockId === "points" ? "external_select" : "multi_users_select" }],
   } as unknown as Parameters<typeof handleInteraction>[1];
 }
 
 const superPoints: ModalPoints = { options: [0, 10, 25, 50], unlimited: true, remaining: 0, allowance: 100, resetsOn: null, dollarsPerPoint: 0.1 };
 const memberPoints: ModalPoints = { options: [0, 10, 25, 50], remaining: 100, allowance: 100, resetsOn: null, dollarsPerPoint: 0.1 };
 
-describe("the form: super admins get a typed amount and the gift card line; members and admins don't", () => {
-  it("a super admin: presets with dollars, “Or type any amount” (whole numbers from 1), the rate line, live redraws", async () => {
+/** No "$" and no rate wording anywhere in it (regular admins and members never see dollars). */
+const noDollars = (view: Block) => !/\$|points = \$|in gift cards|Type an amount|type any amount/i.test(JSON.stringify(view));
+
+describe("the one points field: super admins type any amount and see dollars; everyone else picks presets, points only", () => {
+  it("a super admin: one external select (options from /api/slack/options), 'Pick or type an amount', the rate in the hint, live redraws", async () => {
     const { deps, store, slack } = await withPeople();
     await setRole(store, "super_admin");
     const view = await openForm(deps, slack);
     const ids = blocksOf(view).map((b) => b.block_id);
-    expect(ids.slice(ids.indexOf("points"), ids.indexOf("points") + 3)).toEqual(["points", "points_custom", "points_value"]);
-    const picker = block(view, "points")!;
-    expect(picker.element!.options!.map((o) => o.text.text)).toEqual(["No points", "+10 points ($1.00)", "+25 points ($2.50)", "+50 points ($5.00)"]);
-    expect(picker.dispatch_action).toBe(true);
-    const typed = block(view, "points_custom")!;
-    expect(typed.label!.text).toBe(CUSTOM_POINTS_LABEL);
-    expect(typed).toMatchObject({ type: "input", optional: true, dispatch_action: true });
-    expect(typed.element).toMatchObject({ type: "number_input", is_decimal_allowed: false, min_value: "1", dispatch_action_config: { trigger_actions_on: ["on_enter_pressed"] } });
-    expect(typed.element!.initial_value).toBeUndefined();
-    expect(typed.hint!.text).toBe("Up to 100,000 for each person. If you fill in both, this one counts. Press Enter to see what it's worth.");
-    // Nothing chosen yet: just the rate.
-    expect(lineOf(view)).toBe("10 points = $1 in gift cards.");
+    expect(ids).toContain("points");
+    expect(ids).not.toContain("points_custom");
+    const field = block(view, "points")!;
+    expect(field).toMatchObject({ type: "input", optional: true, dispatch_action: true, label: { text: "Points for each person" } });
+    expect(field.element).toEqual({
+      type: "external_select",
+      action_id: "value",
+      min_query_length: 0,
+      placeholder: { type: "plain_text", text: "Pick or type an amount", emoji: true },
+      initial_option: { text: { type: "plain_text", text: "No points", emoji: true }, value: "0" },
+    });
+    expect(field.hint!.text).toBe("Type an amount, then pick it from the list. 10 points = $1. Unlimited points to give.");
+    expect(JSON.stringify(view)).not.toMatch(/If you fill in both|Press Enter|Or type any amount/);
+    // One person picked: no total line yet.
+    expect(lineOf(view)).toBeNull();
     expect(block(view, "recipients")!.dispatch_action).toBe(true);
   });
 
-  it("members and regular admins: unchanged (no typed field, no line, no dollar labels, no redraws)", async () => {
+  it("members and regular admins: the same field, 'Pick an amount', their allowance only: no rate, no dollars, no typing", async () => {
     for (const role of ["member", "admin"] as const) {
       const { deps, store, slack } = await withPeople();
       await setRole(store, role);
       const view = await openForm(deps, slack);
+      const field = block(view, "points")!;
+      expect(field.element!.type, role).toBe("external_select");
+      expect(field.element!.placeholder!.text, role).toBe("Pick an amount");
+      expect(field.hint!.text, role).toMatch(/^You have 100 of 100 points left to give this month\. /);
       expect(block(view, "points_custom"), role).toBeUndefined();
-      expect(block(view, "points_value"), role).toBeUndefined();
-      expect(block(view, "points")!.element!.options!.map((o) => o.text.text), role).toEqual(["No points", "+10 points", "+25 points", "+50 points"]);
-      // Only the Kudos type dropdown redraws the form (its message and card); nothing about points does.
-      expect(blocksOf(view).filter((b) => b.dispatch_action).map((b) => b.block_id), role).toEqual(["card_type"]);
+      expect(lineOf(view), role).toBeNull();
+      expect(noDollars(view), role).toBe(true);
+      // The people and the amount redraw the total line (and the type its message).
+      expect(blocksOf(view).filter((b) => b.dispatch_action).map((b) => b.block_id), role).toEqual(["recipients", "card_type", "points"]);
     }
   });
 
-  it("the line has the chosen or typed amount × the number of people", () => {
-    const view = (initial: Parameters<typeof kudosModal>[1]) => kudosModal({ source: "modal" }, initial, superPoints);
-    expect(lineOf(view({ recipientSlackIds: ["U0ALICE"], points: 50 }))).toBe("1 person × 50 points = 50 points = $5.00 in gift cards (10 points = $1).");
-    expect(lineOf(view({ points: 50 }))).toBe("50 points = $5.00 in gift cards (10 points = $1).");
-    expect(lineOf(view({ recipientSlackIds: ["U0ALICE", "U0BOB", "U0CARA"], points: 50 }))).toBe(
-      "3 people × 50 points = 150 points = $15.00 in gift cards (10 points = $1).",
-    );
-    // Typed wins over the preset.
-    expect(lineOf(view({ recipientSlackIds: ["U0ALICE", "U0BOB"], points: 50, typedPoints: "37" }))).toBe(
-      "2 people × 37 points = 74 points = $7.40 in gift cards (10 points = $1).",
-    );
-    // A typed amount that isn't valid: just the rate.
-    expect(lineOf(view({ recipientSlackIds: ["U0ALICE"], points: 50, typedPoints: "0" }))).toBe("10 points = $1 in gift cards.");
-    // An odd point value.
-    expect(lineOf(kudosModal({ source: "modal" }, { recipientSlackIds: ["U0ALICE"], typedPoints: "37" }, { ...superPoints, dollarsPerPoint: 0.025 }))).toBe(
-      "1 person × 37 points = 37 points = $0.92 in gift cards (40 points = $1).",
-    );
-    // The line counts at most the 10 people the picker keeps.
-    const eleven = Array.from({ length: 11 }, (_, i) => `U${i}`);
-    expect(lineOf(view({ recipientSlackIds: eleven, points: 50 }))).toBe("10 people × 50 points = 500 points = $50.00 in gift cards (10 points = $1).");
-    // A non-preset amount handed to the form (e.g. `/kudos @a +37` with no message) goes in the typed box.
-    const handed = view({ recipientSlackIds: ["U0ALICE"], points: 37 });
-    expect(block(handed, "points_custom")!.element!.initial_value).toBe("37");
-    expect(block(handed, "points")!.element!.initial_option!.value).toBe("0");
+  it("the amount picked comes back as the field's initial option, labelled the same way the options are", () => {
+    const view = (initial: Parameters<typeof kudosModal>[1], points: ModalPoints) => kudosModal({ source: "modal" }, initial, points);
+    const initialOf = (v: Block) => block(v, "points")!.element!.initial_option!;
+    // A super admin's typed 5,000 round-trips; a preset keeps its "+" label.
+    expect(initialOf(view({ points: 5000 }, superPoints))).toEqual({ text: { type: "plain_text", text: "5,000 points ($500.00)", emoji: true }, value: "5000" });
+    expect(initialOf(view({ points: 25 }, superPoints))).toEqual({ text: { type: "plain_text", text: "+25 points ($2.50)", emoji: true }, value: "25" });
+    // Everyone else: presets they can afford only, points only.
+    expect(initialOf(view({ points: 25 }, memberPoints))).toEqual({ text: { type: "plain_text", text: "+25 points", emoji: true }, value: "25" });
+    expect(initialOf(view({ points: 5000 }, memberPoints)).value).toBe("0");
+    expect(initialOf(view({ points: 50 }, { ...memberPoints, remaining: 25 })).value).toBe("0");
+    // Past the limit is never kept.
+    expect(initialOf(view({ points: 100_001 }, superPoints)).value).toBe("0");
+    // An old form's "Or type any amount" carries into the field.
+    expect(initialOf(view({ points: 10, typedPoints: "37" }, superPoints)).value).toBe("37");
   });
 
-  it("no point value set: the typed field stays, but no dollar line, no dollar labels and no redraws", () => {
-    const view = kudosModal({ source: "modal" }, { recipientSlackIds: ["U0ALICE"], points: 50 }, { ...superPoints, dollarsPerPoint: 0 });
-    expect(block(view, "points_custom")).toBeDefined();
-    expect(block(view, "points_custom")!.hint!.text).toBe("Up to 100,000 for each person. If you fill in both, this one counts.");
-    expect(block(view, "points_value")).toBeUndefined();
-    expect(block(view, "points")!.element!.options!.map((o) => o.text.text)).toEqual(["No points", "+10 points", "+25 points", "+50 points"]);
-    expect(blocksOf(view).some((b) => b.dispatch_action)).toBe(false);
-    // A member's form never shows dollars, even with a point value.
-    expect(block(kudosModal({ source: "modal" }, {}, memberPoints), "points_value")).toBeUndefined();
+  it("the total line: two or more people and an amount; dollars only for a super admin", () => {
+    const view = (initial: Parameters<typeof kudosModal>[1], points: ModalPoints) => kudosModal({ source: "modal" }, initial, points);
+    const three = ["U0ALICE", "U0BOB", "U0CARA"];
+    expect(lineOf(view({ recipientSlackIds: three, points: 500 }, superPoints))).toBe("3 people × 500 points = 1,500 points = $150.00 in gift cards (10 points = $1).");
+    expect(lineOf(view({ recipientSlackIds: three, points: 10 }, memberPoints))).toBe("3 people × 10 points = 30 points. You'll have 70 left.");
+    expect(lineOf(view({ recipientSlackIds: three, points: 50 }, memberPoints))).toBe("3 people × 50 points = 150 points, more than the 100 points you have left.");
+    expect(lineOf(view({ recipientSlackIds: ["U0ALICE"], points: 50 }, superPoints))).toBeNull();
+    expect(lineOf(view({ recipientSlackIds: three, points: 0 }, superPoints))).toBeNull();
+    expect(lineOf(view({ recipientSlackIds: three }, memberPoints))).toBeNull();
+    expect(noDollars(view({ recipientSlackIds: three, points: 50 }, memberPoints))).toBe(true);
+    // An admin with a point value set still sees points only.
+    expect(noDollars(view({ recipientSlackIds: three, points: 25 }, { ...memberPoints, dollarsPerPoint: 0.1 }))).toBe(true);
+  });
+
+  it("no point value set: a super admin types and sees points, with no rate and no dollars", async () => {
+    const { deps, store, slack } = await withPeople();
+    await setRole(store, "super_admin");
+    store.settings.dollarsPerPoint = 0;
+    const view = await openForm(deps, slack);
+    expect(block(view, "points")!.hint!.text).toBe("Type an amount, then pick it from the list. Unlimited points to give.");
+    const line = lineOf(kudosModal({ source: "modal" }, { recipientSlackIds: ["U0ALICE", "U0BOB"], points: 37 }, { ...superPoints, dollarsPerPoint: 0 }));
+    expect(line).toBe("2 people × 37 points = 74 points.");
   });
 });
 
 describe("sending the form", () => {
-  it("a super admin's typed amount is saved for each person, posted, DMed and counted like a preset", async () => {
+  it("a super admin's typed amount (picked from the field) is saved for each person, posted, DMed and counted like a preset", async () => {
     const { deps, store, slack, flush } = await withPeople();
     await setRole(store, "super_admin");
-    expect(await submit(deps, { users: ["U0ALICE", "U0BOB"], typed: "37" })).toBeNull();
+    expect(await submit(deps, { users: ["U0ALICE", "U0BOB"], preset: "37" })).toBeNull();
     await flush();
     expect(given(store)).toEqual([37, 37]);
     expect(store.ledger.filter((e) => e.kind === "give" && e.personId === personId(store, "U0ALICE")).map((e) => e.amount)).toEqual([37]);
@@ -182,7 +196,7 @@ describe("sending the form", () => {
     expect(await send(deps, "balance", "U0ALICE")).toMatchObject({ text: expect.stringContaining("37") });
   });
 
-  it("typed beats the preset", async () => {
+  it("a form opened before the one field: its typed amount still beats the preset", async () => {
     const { deps, store, flush } = await withPeople();
     await setRole(store, "super_admin");
     expect(await submit(deps, { preset: "50", typed: "1500" })).toBeNull();
@@ -190,7 +204,18 @@ describe("sending the form", () => {
     expect(given(store)).toEqual([1500]);
   });
 
-  it("bad typed values get an inline error on the typed box, and nothing is written", async () => {
+  it("a value in the field that isn't a whole amount, or past the limit, is an inline error on the field; nothing is written", async () => {
+    const { deps, store } = await withPeople();
+    await setRole(store, "super_admin");
+    for (const bad of ["-5", "1.5", "abc", "5000abc"]) {
+      expect(await submit(deps, { preset: bad }), bad).toEqual({ response_action: "errors", errors: { points: "Enter a whole number of points, 1 or more." } });
+    }
+    expect(await submit(deps, { preset: "100001" })).toEqual({ response_action: "errors", errors: { points: "You can give up to 100,000 points per person." } });
+    expect(store.kudos).toHaveLength(0);
+    expect(given(store)).toEqual([]);
+  });
+
+  it("an old form's typed box: bad values get an inline error on that box, and nothing is written", async () => {
     const { deps, store } = await withPeople();
     await setRole(store, "super_admin");
     for (const bad of ["0", "-5", "1.5", "abc"]) {
@@ -236,13 +261,13 @@ describe("sending the form", () => {
   it("the server decides from the role now, not the form: a super admin demoted with the form open is refused", async () => {
     const { deps, store, slack } = await withPeople();
     await setRole(store, "super_admin");
-    expect(block(await openForm(deps, slack), "points_custom")).toBeDefined();
+    expect(block(await openForm(deps, slack), "points")!.element!.placeholder!.text).toBe("Pick or type an amount");
     await setRole(store, "member");
-    expect(await submit(deps, { typed: "37" })).toEqual({ response_action: "errors", errors: { points_custom: "Points can be 10, 25 or 50 per person." } });
+    expect(await submit(deps, { preset: "37" })).toEqual({ response_action: "errors", errors: { points: "Points can be 10, 25 or 50 per person." } });
     expect(store.kudos).toHaveLength(0);
   });
 
-  it("a typed amount from a member or admin is refused even when it equals a preset (the typed box is for super admins)", async () => {
+  it("an old form's typed box from a member or admin is refused even when it equals a preset (it was for super admins)", async () => {
     for (const role of ["member", "admin"] as const) {
       const { deps, store, flush } = await withPeople();
       await setRole(store, role);
@@ -260,16 +285,12 @@ describe("sending the form", () => {
   });
 });
 
-describe("keeping the gift card line current (block_actions → views.update)", () => {
-  it("a typed amount (Enter): answered at once, then redrawn with the line; recipients, message, template and amounts kept", async () => {
+describe("keeping the total line current (block_actions → views.update)", () => {
+  it("an amount picked: answered at once, then redrawn with the line; recipients, message, type and the amount kept", async () => {
     const { deps, store, slack, flush } = await withPeople();
     await setRole(store, "super_admin");
-    const template = (await store.listTemplates())[0]!;
-    const metadata = { source: "message_shortcut", contextChannelId: "C0GENERAL", contextMessageTs: "1700000000.000100", templateId: template.id, rev: 2 };
-    const res = await handleInteraction(
-      deps,
-      change("points_custom", { users: ["U0ALICE", "U0BOB"], message: "Shipped the launch", messageBlock: "message_2", preset: "10", typed: "37" }, metadata),
-    );
+    const metadata = { source: "message_shortcut", contextChannelId: "C0GENERAL", contextMessageTs: "1700000000.000100", typeId: "kudos-type-teamwork", msgIx: 0, rev: 2 };
+    const res = await handleInteraction(deps, change("points", { users: ["U0ALICE", "U0BOB"], message: "Shipped the launch", messageBlock: "message_2", preset: "37" }, metadata));
     expect(res.status).toBe(200);
     expect(await res.text()).toBe("");
     expect(slack.updatedViews).toHaveLength(0);
@@ -283,38 +304,50 @@ describe("keeping the gift card line current (block_actions → views.update)", 
     expect(block(view, "recipients")!.element!.initial_users).toEqual(["U0ALICE", "U0BOB"]);
     expect(block(view, "message")).toBeUndefined();
     expect(block(view, "message_2")!.element!.initial_value).toBe("Shipped the launch");
-    expect(block(view, "points")!.element!.initial_option!.value).toBe("10");
-    expect(block(view, "points_custom")!.element!.initial_value).toBe("37");
+    expect(block(view, "points")!.element!.initial_option).toEqual({ text: { type: "plain_text", text: "37 points ($3.70)", emoji: true }, value: "37" });
     expect(JSON.parse((view as unknown as View).private_metadata)).toEqual(metadata);
     expect(slack.posted).toHaveLength(0);
     expect(store.kudos).toHaveLength(0);
   });
 
-  it("a preset picked or the people changed: the line follows", async () => {
+  it("the people or the amount change: the line follows (a member's in points only)", async () => {
     const { deps, store, slack, flush } = await withPeople();
     await setRole(store, "super_admin");
     await handleInteraction(deps, change("points", { users: ["U0ALICE"], preset: "25" }));
     await handleInteraction(deps, change("recipients", { users: ["U0ALICE", "U0BOB", "U0CARA"], preset: "25" }));
-    await handleInteraction(deps, change("points", { users: ["U0ALICE"], preset: "0" }));
+    await handleInteraction(deps, change("points", { users: ["U0ALICE", "U0BOB"], preset: "0" }));
+    // The redraws run after Slack is answered: let them finish before the role changes.
     await flush();
-    expect(slack.updatedViews.map((u) => lineOf(u.view))).toEqual([
-      "1 person × 25 points = 25 points = $2.50 in gift cards (10 points = $1).",
-      "3 people × 25 points = 75 points = $7.50 in gift cards (10 points = $1).",
-      "10 points = $1 in gift cards.",
-    ]);
+    await setRole(store, "member");
+    await handleInteraction(deps, change("recipients", { users: ["U0ALICE", "U0BOB"], preset: "25" }));
+    await flush();
+    expect(slack.updatedViews.map((u) => lineOf(u.view))).toEqual([null, "3 people × 25 points = 75 points = $7.50 in gift cards (10 points = $1).", null, "2 people × 25 points = 50 points. You'll have 50 left."]);
+    expect(noDollars(slack.updatedViews.at(-1)!.view)).toBe(true);
   });
 
-  it("the points are re-read on the server: a redraw for someone who is no longer a super admin has no typed field or line", async () => {
+  it("the points are re-read on the server: a redraw for someone who is no longer a super admin offers presets only and drops a typed amount", async () => {
     const { deps, store, slack, flush } = await withPeople();
     await setRole(store, "member");
-    await handleInteraction(deps, change("points_custom", { typed: "37" }));
+    await handleInteraction(deps, change("points", { users: ["U0ALICE", "U0BOB"], preset: "37" }));
+    await flush();
+    const view = slack.updatedViews[0]!.view;
+    expect(block(view, "points")!.element!.placeholder!.text).toBe("Pick an amount");
+    expect(block(view, "points")!.element!.initial_option!.value).toBe("0");
+    expect(block(view, "points_value")).toBeUndefined();
+    expect(noDollars(view)).toBe(true);
+  });
+
+  it("an old form's typed box (Enter) redraws into the one field with its amount", async () => {
+    const { deps, store, slack, flush } = await withPeople();
+    await setRole(store, "super_admin");
+    await handleInteraction(deps, change("points_custom", { users: ["U0ALICE", "U0BOB"], preset: "10", typed: "37" }));
     await flush();
     const view = slack.updatedViews[0]!.view;
     expect(block(view, "points_custom")).toBeUndefined();
-    expect(block(view, "points_value")).toBeUndefined();
+    expect(block(view, "points")!.element!.initial_option!.value).toBe("37");
   });
 
-  it("a redraw whose hash is stale (the form changed meanwhile) is dropped, never sent without the hash (it could undo a template)", async () => {
+  it("a redraw whose hash is stale (the form changed meanwhile) is dropped, never sent without the hash (it could undo a type's message)", async () => {
     const { deps, store, slack, flush } = await withPeople();
     await setRole(store, "super_admin");
     slack.staleHashes.add("h1");
@@ -331,19 +364,19 @@ describe("keeping the gift card line current (block_actions → views.update)", 
     await expect(flush()).rejects.toThrow(/not_found/);
   });
 
-  it("picking a kudos type keeps a super admin's typed amount and shows the line", async () => {
+  it("picking a kudos type keeps a super admin's amount and the line", async () => {
     const { deps, store, slack, flush } = await withPeople();
     await setRole(store, "super_admin");
     const type = (await store.listKudosTypes())[0]!;
     await handleInteraction(deps, {
-      ...change("card_type", { users: ["U0ALICE"], message: "", typed: "37" }),
+      ...change("card_type", { users: ["U0ALICE", "U0BOB"], message: "", preset: "37" }),
       actions: [{ block_id: "card_type", action_id: "value", type: "static_select", selected_option: { value: type.id } }],
     } as unknown as Parameters<typeof handleInteraction>[1]);
     await flush();
     const view = slack.updatedViews[0]!.view;
     expect(block(view, "message_1")!.element!.initial_value).toBe(type.messages[0]!.body);
-    expect(block(view, "points_custom")!.element!.initial_value).toBe("37");
-    expect(lineOf(view)).toBe("1 person × 37 points = 37 points = $3.70 in gift cards (10 points = $1).");
+    expect(block(view, "points")!.element!.initial_option!.value).toBe("37");
+    expect(lineOf(view)).toBe("2 people × 37 points = 74 points = $7.40 in gift cards (10 points = $1).");
   });
 });
 
@@ -423,12 +456,12 @@ describe("/kudos text with a custom number", () => {
     expect(store.kudos.find((k) => k.message === "great job")).toBeDefined();
   });
 
-  it("a super admin with just people and +N opens the form with the amount typed in", async () => {
+  it("a super admin with just people and +N opens the form with the amount in the points field", async () => {
     const { deps, store, slack } = await withPeople();
     await setRole(store, "super_admin");
     expect((await handleSlashCommand(deps, slashParams("<@U0ALICE> <@U0BOB> +37"))).status).toBe(200);
     const view = slack.openedViews.at(-1)!.view;
-    expect(block(view, "points_custom")!.element!.initial_value).toBe("37");
+    expect(block(view, "points")!.element!.initial_option).toEqual({ text: { type: "plain_text", text: "37 points ($3.70)", emoji: true }, value: "37" });
     expect(lineOf(view)).toBe("2 people × 37 points = 74 points = $7.40 in gift cards (10 points = $1).");
   });
 

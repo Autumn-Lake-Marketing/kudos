@@ -4,6 +4,7 @@ import type { GifCandidate, GifEnv, GifServiceName } from "@/lib/gifs/types";
 import { MAX_MESSAGE_LENGTH, applyTemplate, capText } from "@/lib/kudos/templates";
 import { nextMessageIndex, typeMessages, typeOptionLabel } from "@/lib/kudos/types";
 import { centsForPoints, moneyText, rateRuleText } from "@/lib/points/amounts";
+import { pointsOptionLabel, pointsTotalText } from "@/lib/points/entry";
 import { periodPhrase, UNLIMITED_GIVING_TEXT } from "@/lib/points/giving";
 import { isPresetAmount, MAX_POINTS_PER_PERSON, parseTypedPoints } from "@/lib/points/math";
 import { formatCalendarDate, type CalendarDate } from "@/lib/time/zoned";
@@ -16,12 +17,12 @@ export { MAX_MESSAGE_LENGTH };
 /** Slack's limit for a button's (or an option's) text. */
 export const MAX_BUTTON_TEXT = 75;
 
-/** The points picker (presets), a super admin's typed amount under it, and the gift card line. */
+/** The one points field, the total line under it, and the people picker (which redraws the line). */
 export const POINTS_BLOCK_ID = "points";
-export const CUSTOM_POINTS_BLOCK_ID = "points_custom";
 export const POINTS_VALUE_BLOCK_ID = "points_value";
 export const RECIPIENTS_BLOCK_ID = "recipients";
-export const CUSTOM_POINTS_LABEL = "Or type any amount";
+/** Forms opened before the one field had a super admin's "Or type any amount" box: still read on submit. */
+export const CUSTOM_POINTS_BLOCK_ID = "points_custom";
 
 /** The old template buttons' block (forms opened before this change may still send a click: ignored). */
 export const OLD_TEMPLATES_BLOCK_ID = "templates";
@@ -102,9 +103,9 @@ export function metadataJson(metadata: KudosModalMetadata): string {
 export interface KudosModalInitial {
   recipientSlackIds?: string[];
   message?: string;
-  /** Points for each person (a preset; for a super admin, any other amount goes in the typed field). */
+  /** Points for each person (a preset; a super admin any amount up to the limit). */
   points?: number;
-  /** What a super admin typed in "Or type any amount" (kept as typed through a redraw). */
+  /** A form opened before the one field: its "Or type any amount" (carried into the field on a redraw). */
   typedPoints?: string;
   /** The kudos types this giver may pick (none: no Kudos type dropdown). */
   types?: ModalType[];
@@ -209,21 +210,15 @@ function hasPointValue(dollarsPerPoint: number | undefined): boolean {
   return centsForPoints(1, dollarsPerPoint ?? 0) !== null;
 }
 
-/** "+50 points", or with a point value "+50 points ($5.00)" (well within Slack's 75 characters). */
-function pointsOption(n: number, dollarsPerPoint = 0) {
-  if (n === 0) return { text: plain("No points"), value: "0" };
-  const cents = dollarsPerPoint > 0 ? centsForPoints(n, dollarsPerPoint) : null;
-  return { text: plain(`+${n} points${cents === null ? "" : ` (${moneyText(cents)})`}`), value: String(n) };
-}
-
 const pointsWord = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "point" : "points"}`;
 
 /**
- * What the chosen amount is worth in gift cards, for a super admin's form: "50 points = $5.00 in
- * gift cards (10 points = $1)." with nobody picked, "1 person × 50 points = 50 points = …" or
+ * What the chosen amount is worth in gift cards, for a super admin: "50 points = $5.00 in gift
+ * cards (10 points = $1)." with nobody picked, "1 person × 50 points = 50 points = …" or
  * "3 people × 50 points = 150 points = $15.00 in gift cards (10 points = $1)." Nothing chosen: just
- * the rate ("10 points = $1 in gift cards."; rateRuleText()). No point value:
- * null (no line). Cents are whole and rounded down, as maxClaim() rounds.
+ * the rate ("10 points = $1 in gift cards."; rateRuleText()). No point value: null (no line).
+ * Cents are whole and rounded down, as maxClaim() rounds. (The form's total line is
+ * pointsTotalText(), which says the same for two or more people.)
  */
 export function giftCardValueText(perPerson: number | null, people: number, dollarsPerPoint: number): string | null {
   if (!hasPointValue(dollarsPerPoint)) return null;
@@ -232,108 +227,70 @@ export function giftCardValueText(perPerson: number | null, people: number, doll
   const count = Math.max(0, people);
   const total = perPerson * Math.max(1, count);
   const amount = `${pointsWord(total)} = ${moneyText(centsForPoints(total, dollarsPerPoint)!)} in gift cards (${rate}).`;
-  // Nobody picked yet: just the amount. Otherwise the people too (one included), so a line that is
-  // one change behind (a redraw lost to hash_conflict) says who it was worked out for.
   return count > 0 ? `${count} ${count === 1 ? "person" : "people"} × ${pointsWord(perPerson)} = ${amount}` : amount;
 }
 
-/**
- * Only amounts they can still afford for one person (every amount for a super admin); the total
- * is checked again on submit.
- */
-function pointsBlock(points: ModalPoints, initial: number | undefined, live: boolean): Block {
-  const affordable = points.options.filter((n) => n === 0 || points.unlimited || n <= points.remaining);
-  // Dollar labels only for a super admin (Avi's note); members and admins see "+50 points".
-  const rate = points.unlimited && hasPointValue(points.dollarsPerPoint) ? points.dollarsPerPoint! : 0;
-  const option = (n: number) => pointsOption(n, rate);
-  const options = (affordable.includes(0) ? affordable : [0, ...affordable]).map(option);
+/** The field's placeholder: a super admin may type; everyone else picks. */
+export const SUPER_POINTS_PLACEHOLDER = "Pick or type an amount";
+export const POINTS_PLACEHOLDER = "Pick an amount";
+/** A super admin's hint starts with this (typed text is only an amount once it's picked from the list). */
+export const TYPE_AN_AMOUNT_HINT = "Type an amount, then pick it from the list.";
+
+/** The amount the form starts with: one they may give (a super admin any amount up to the limit; others a preset within what's left), else none. */
+function startingAmount(points: ModalPoints, initial: KudosModalInitial): number {
+  let amount = initial.points ?? 0;
+  // A form opened before the one field: a valid amount from "Or type any amount" carries over.
+  const typed = parseTypedPoints(initial.typedPoints);
+  if (typed.ok && typed.amount !== null) amount = typed.amount;
+  if (!Number.isSafeInteger(amount) || amount <= 0 || amount > MAX_POINTS_PER_PERSON) return 0;
+  if (points.unlimited) return amount;
+  return isPresetAmount(amount, points.options) && amount <= points.remaining ? amount : 0;
+}
+
+function allowanceHint(points: ModalPoints): string {
   const reset = points.resetsOn ? formatCalendarDate(points.resetsOn) : null;
   const when = periodPhrase(points.period ?? "monthly");
-  const select: Record<string, unknown> = {
-    type: "static_select",
-    action_id: "value",
-    placeholder: plain("No points"),
-    options,
-    initial_option: option(initial !== undefined && affordable.includes(initial) ? initial : 0),
-  };
-  return {
-    type: "input",
-    block_id: POINTS_BLOCK_ID,
-    optional: true,
-    // A super admin's choice redraws the gift card line (views.update).
-    ...(live ? { dispatch_action: true } : {}),
-    label: plain("Points for each person"),
-    hint: plain(
-      points.unlimited
-        ? `${UNLIMITED_GIVING_TEXT}.`
-        : points.remaining > 0
-        ? `You have ${points.remaining} of ${points.allowance} points left to give ${when}. ${reset ? `Your allowance resets on ${reset}.` : "An admin resets your allowance."}`
-        : `You've given all ${points.allowance} of your points ${when}. ${reset ? `They reset on ${reset}` : "An admin resets them"}; kudos without points still work.`,
-    ),
-    element: select,
-  };
+  return points.remaining > 0
+    ? `You have ${points.remaining} of ${points.allowance} points left to give ${when}. ${reset ? `Your allowance resets on ${reset}.` : "An admin resets your allowance."}`
+    : `You've given all ${points.allowance} of your points ${when}. ${reset ? `They reset on ${reset}` : "An admin resets them"}; kudos without points still work.`;
 }
 
 /**
- * A super admin's "Or type any amount" (whole numbers from 1; the limit is checked on submit with
- * an inline error naming it). Enter redraws the gift card line; a redraw while typing would take
- * the cursor out of the box, so it isn't sent on each character.
+ * The points section: ONE field (block `points`, action `value`, as before, so forms opened earlier
+ * still send), an external_select the options endpoint fills (/api/slack/options; it lists the
+ * presets when opened). A super admin may type any amount and sees dollars; everyone else picks
+ * a preset and sees points only (no rate, no "$", no typing wording). With two or more people and
+ * an amount, a total line under it, redrawn when the people or the amount change.
  */
-function customPointsBlock(typed: string | undefined, live: boolean): Block {
-  const element: Record<string, unknown> = {
-    type: "number_input",
-    action_id: "value",
-    is_decimal_allowed: false,
-    min_value: "1",
-    placeholder: plain("Any whole number"),
-  };
-  // Only a valid amount goes back in as the box's value (Slack keeps whatever is in it anyway).
-  const valid = parseTypedPoints(typed);
-  if (valid.ok && valid.amount !== null) element.initial_value = String(valid.amount);
-  if (live) element.dispatch_action_config = { trigger_actions_on: ["on_enter_pressed"] };
-  const limit = `Up to ${MAX_POINTS_PER_PERSON.toLocaleString("en-US")} for each person. If you fill in both, this one counts.`;
-  return {
-    type: "input",
-    block_id: CUSTOM_POINTS_BLOCK_ID,
-    optional: true,
-    ...(live ? { dispatch_action: true } : {}),
-    label: plain(CUSTOM_POINTS_LABEL),
-    hint: plain(live ? `${limit} Press Enter to see what it's worth.` : limit),
-    element,
-  };
-}
-
-/**
- * The amount for each person the form shows: a valid typed amount wins over the preset; a typed
- * amount that isn't valid shows no amount (just the rate). 0 = none.
- */
-function shownAmount(preset: number | undefined, typed: string | undefined): number {
-  const parsed = parseTypedPoints(typed);
-  if (!parsed.ok) return 0;
-  return parsed.amount ?? (preset && preset > 0 ? preset : 0);
-}
-
-/** The points section: the picker; for a super admin also the typed amount and the gift card line. */
 function pointsBlocks(points: ModalPoints, initial: KudosModalInitial): Block[] {
-  if (!points.unlimited) return [pointsBlock(points, initial.points, false)];
-  // A preset goes in the picker; any other amount (e.g. `/kudos @a +37` with no message) is typed.
-  let { points: preset, typedPoints: typed } = initial;
-  if (typed === undefined && preset !== undefined && preset > 0 && !isPresetAmount(preset, points.options)) {
-    typed = String(preset);
-    preset = 0;
-  }
+  const superAdmin = points.unlimited === true;
+  const showDollars = superAdmin && hasPointValue(points.dollarsPerPoint);
+  const amount = startingAmount(points, initial);
+  const option = { text: plain(pointsOptionLabel(amount, { presets: points.options, dollarsPerPoint: points.dollarsPerPoint ?? 0, showDollars })), value: String(amount) };
+  const rate = showDollars ? rateRuleText(points.dollarsPerPoint ?? 0) : null;
+  const hint = superAdmin ? [TYPE_AN_AMOUNT_HINT, rate ? `${rate}.` : null, `${UNLIMITED_GIVING_TEXT}.`].filter(Boolean).join(" ") : allowanceHint(points);
+  const blocks: Block[] = [
+    {
+      type: "input",
+      block_id: POINTS_BLOCK_ID,
+      optional: true,
+      // Picking an amount redraws the total line (views.update after the ack).
+      dispatch_action: true,
+      label: plain("Points for each person"),
+      hint: plain(hint),
+      element: {
+        type: "external_select",
+        action_id: "value",
+        min_query_length: 0,
+        placeholder: plain(superAdmin ? SUPER_POINTS_PLACEHOLDER : POINTS_PLACEHOLDER),
+        initial_option: option,
+      },
+    },
+  ];
   const people = Math.min(initial.recipientSlackIds?.length ?? 0, MAX_RECIPIENTS);
-  const line = giftCardValueText(shownAmount(preset, typed), people, points.dollarsPerPoint ?? 0);
-  // Live redraws only when there is a line to keep current (no point value: no line).
-  const live = line !== null;
-  const blocks: Block[] = [pointsBlock(points, preset, live), customPointsBlock(typed, live)];
+  const line = pointsTotalText({ perPerson: amount, people, unlimited: superAdmin, remaining: points.remaining, dollarsPerPoint: showDollars ? (points.dollarsPerPoint ?? 0) : 0 });
   if (line) blocks.push({ type: "context", block_id: POINTS_VALUE_BLOCK_ID, elements: [{ type: "plain_text", text: line, emoji: true }] });
   return blocks;
-}
-
-/** A super admin's form redraws its gift card line when the people change too ("3 people × …"). */
-function liveRecipients(points: ModalPoints | null): boolean {
-  return Boolean(points?.unlimited && hasPointValue(points.dollarsPerPoint));
 }
 
 function plain(text: string) {
@@ -436,7 +393,8 @@ export function kudosModal(
     {
       type: "input",
       block_id: RECIPIENTS_BLOCK_ID,
-      ...(liveRecipients(points) ? { dispatch_action: true } : {}),
+      // With points, a change of people redraws the total line.
+      ...(points ? { dispatch_action: true } : {}),
       label: plain("Who are you recognizing?"),
       element: recipients,
     },
@@ -533,9 +491,11 @@ export interface KudosModalAnswers {
   message: string;
   /** Where to show a message error (the box's current block_id). */
   messageBlockId: string;
-  /** The preset picked (0 = none). */
+  /** The amount picked in the points field (0 = none, or not a valid amount). */
   points: number;
-  /** What was typed in "Or type any amount" (trimmed), or null when it's empty or not in the form. */
+  /** The points field's value as sent (checked by chosenPoints()). */
+  pointsRaw: string | null;
+  /** A form opened before the one field: what was typed in "Or type any amount" (trimmed), or null. */
   typedPoints: string | null;
   /** The kudos type picked (null = none). Checked again on the server. */
   typeId: string | null;
@@ -553,7 +513,8 @@ export function readKudosModal(view: KudosModalView): KudosModalAnswers {
     recipientSlackIds: state.recipients?.value?.selected_users ?? [],
     message: state[messageBlock]?.value?.value ?? "",
     messageBlockId: messageBlock,
-    points: Number.parseInt(state[POINTS_BLOCK_ID]?.value?.selected_option?.value ?? "0", 10) || 0,
+    points: pointsValueOf(state[POINTS_BLOCK_ID]?.value?.selected_option?.value),
+    pointsRaw: state[POINTS_BLOCK_ID]?.value?.selected_option?.value?.trim() || null,
     typedPoints: state[CUSTOM_POINTS_BLOCK_ID]?.value?.value?.trim() || null,
     typeId: cardChoice(state[CARD_TYPE_BLOCK_ID]?.value?.selected_option?.value),
     gifChoice: gifChoiceOf(metadata, state),
@@ -579,21 +540,32 @@ export function chosenGif(answers: Pick<KudosModalAnswers, "gifChoice" | "metada
   return { provider: PROVIDER_NAMES[g.p], id: g.i?.trim() || null, url: g.u, previewUrl: g.v ?? null, alt: g.a?.trim() || null };
 }
 
+/** The amount picked, as a whole number from 0 to the limit (anything else reads as none here; chosenPoints() refuses it). */
+function pointsValueOf(value: string | undefined): number {
+  const parsed = parseTypedPoints(value);
+  return parsed.ok && parsed.amount !== null ? parsed.amount : 0;
+}
+
 function cardChoice(value: string | undefined): string | null {
   return value && value !== NO_CARD_VALUE && value.length <= 64 ? value : null;
 }
 
 /**
- * The points for each person a submitted form asks for: the typed amount when one is filled in
- * (it beats the preset), else the preset. A typed amount that isn't a whole number from 1 to the
- * limit is an inline error on its box. Whether this person may give it at all (a typed or
- * non-preset amount is for super admins only) is decided on the server, from the database role.
+ * The points for each person a submitted form asks for: the amount picked in the one field (a
+ * whole number from 1 to the limit, or none). A form opened before the one field may still have
+ * "Or type any amount" (`points_custom`): a filled-in typed amount wins there, as it did. A value
+ * that isn't a whole number in range is an inline error. Whether this person may give it at all
+ * (a non-preset amount is for super admins only) is decided on the server, from the database role.
  */
-export function chosenPoints(answers: Pick<KudosModalAnswers, "points" | "typedPoints">): { ok: true; points: number; typed: boolean } | { ok: false; blockId: string; error: string } {
+export function chosenPoints(answers: Pick<KudosModalAnswers, "pointsRaw" | "typedPoints">): { ok: true; points: number; typed: boolean } | { ok: false; blockId: string; error: string } {
   const typed = parseTypedPoints(answers.typedPoints);
   if (!typed.ok) return { ok: false, blockId: CUSTOM_POINTS_BLOCK_ID, error: typed.message };
   if (typed.amount !== null) return { ok: true, points: typed.amount, typed: true };
-  return { ok: true, points: answers.points, typed: false };
+  const raw = answers.pointsRaw;
+  if (raw === null || /^0+$/.test(raw)) return { ok: true, points: 0, typed: false };
+  const picked = parseTypedPoints(raw);
+  if (!picked.ok) return { ok: false, blockId: POINTS_BLOCK_ID, error: picked.message };
+  return { ok: true, points: picked.amount ?? 0, typed: false };
 }
 
 /** A change in the form that redraws a super admin's gift card line (the picker, the typed amount, the people). */
