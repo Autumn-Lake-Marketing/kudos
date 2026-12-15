@@ -308,7 +308,7 @@ lists, nothing from its "Out of scope".
   `/prizes/[id]/checkout`). Reads only `prizes` / `prize_images`. Descriptions are plain text
   (`parseDescription()` / `formatDescription()` in `src/lib/points/description.ts`: blank-line
   paragraphs, `- ` highlights, 2000 chars). Rewards `?sort=` (`parseShopSort()`, `sortPrizes()`)
-  and `?view=brand` (`groupByBrand()`), carried by `shopHref()` in `catalogue.ts`.
+  and `?view=brand` (`groupByBrand()`), carried by `shopHref()` in `catalogue.ts` (`storeHref()` on the store's category pages).
 - The starter shelf's `description` is the member copy; `seed_description` is what the applied seed
   migration was generated with (`renderPremiumShelfSql()` uses it, so the file never changes).
 - Navigation: the left sidebar (`Header` → `Sidebar`), items in `src/lib/nav/sidebar.ts`
