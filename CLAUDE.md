@@ -335,8 +335,16 @@ lists, nothing from its "Out of scope".
 - The starter shelf's `description` is the member copy; `seed_description` is what the applied seed
   migration was generated with (`renderPremiumShelfSql()` uses it, so the file never changes).
 - Navigation: the left sidebar (`Header` → `Sidebar`), items in `src/lib/nav/sidebar.ts`
-  (`memberNav()`, `adminNav(access)`; `superOnly` items for owners / super admins only). Keep old
-  URLs working (`/prizes`, `/redemptions` render the shared views).
+  (`memberNav()`, `requestsNav(access)`, `adminNav(access)`, `moreSettings(access)`; `superOnly`
+  items for owners / super admins only). Admin: Overview, then five groups with stable ids
+  (`ADMIN_GROUP_IDS`: people / recognition / rewards / reports / settings); folded pages light their
+  parent through `also`, exactly one item lit (`litHref()`; the main list's Requests is a
+  `shortcut`). Collapsed groups: the `kudos_sidebar` cookie (`src/lib/nav/sidebar-memory.ts`,
+  `<sidebarUserKey()>:<id>,<id>`, never the email), read by the async `Header` on the server
+  (`savedCollapsedGroups()`); the current page's group shows open without saving it. The Requests
+  badge counts `needsAction()` server-side (`requestsNeedingActionCount()`, no badge on a failed
+  read), never for members. Page tests render through `test/render.ts` (`renderHtml()`, async
+  components). Keep old URLs working (`/prizes`, `/redemptions` render the shared views).
 - Surveys (`src/lib/surveys`, migration `20261130000100_kudos_surveys.sql`): kinds custom /
   pulse (eNPS + categories, monthly / quarterly) / onboarding (Day 7/30/60/90 from the work
   anniversary start date in `KUDOS_TIMEZONE`, only people who started on or after launch, always

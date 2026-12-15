@@ -1183,13 +1183,27 @@ order, with **Open admin**. It's drawn each time you open it.
 ### Admin sidebar
 
 Every page has a left sidebar: **Home**, **Rewards** (the store: categories, search, and My redemptions),
-**Feedback** (surveys to answer, awards and what you've received and given) and **Challenges**.
-Admins also get the **Admin** section: Analytics; Recognition (Kudos types, Spot awards, Challenges,
-Challenge claims); Feedback (Surveys); Rewards (Overview, Gift shelf, Order
-queue, Direct gifts, Requests, Reports); People; Approvals; Points; Settings (Settings,
-Point giving, Test mode). Point giving is only there for super admins and owners. On a phone, the
-**Menu** button opens it. Old addresses (`/prizes`, `/redemptions`, every `/admin/...` page) still
-work.
+**Feedback** (surveys to answer, awards and what you've received and given), **Challenges** and
+**Celebrations**. Admins also get **Requests** (the reward requests to handle, with a badge counting
+the ones that need action; hidden at 0, "99+" above 99) and the **Admin** section:
+
+- **Overview** (`/admin/overview`): the Requests inbox (how many need action, the five oldest, how
+  many wait for approval), the Order queue, Challenge claims and QR inbox counts, and quick links.
+- **People**: People.
+- **Recognition**: Kudos types, Spot awards, Challenges (its claims are linked from it), Surveys,
+  Celebrations, QR codes (with the QR inbox).
+- **Rewards & points**: Requests (Approvals is linked from it), Order queue, Rewards catalogue,
+  Gift shelf, Direct gifts, Points.
+- **Reports**: Analytics, Spend report.
+- **Settings**: Settings, whose **More settings** list has Branding, Test mode and Point giving
+  (Point giving only for super admins and owners).
+
+A folded page lights its parent (Approvals → Requests, Challenge claims → Challenges, QR inbox →
+QR codes, Branding / Test mode / Point giving → Settings). Each group collapses, and stays collapsed
+on every page and after a reload: the browser keeps the collapsed groups in the `kudos_sidebar`
+cookie (`<key>:<group>,<group>`, where the key is a short hash of the signed-in email, never the
+email). The group of the page you're on is always shown open. On a phone, the **Menu** button opens
+it. Old addresses (`/prizes`, `/redemptions`, every `/admin/...` page and redirect) still work.
 
 ## Turning on round 1 for staging (Avi)
 

@@ -35,7 +35,7 @@ const { default: AdminLayout } = await import("@/app/admin/layout");
 const { sidebarUserKey } = await import("@/lib/nav/sidebar-server");
 
 const POINTS_ON = { pointsEnabled: true, leaderboardEnabled: true };
-const waiting = (n: number) => Array.from({ length: n }, () => ({ status: "requested" as const, provider: "manual", providerStatus: null, providerRef: null, trackingUrl: null }));
+const waiting = (n: number) => Array.from({ length: n }, () => ({ status: "requested" as const, provider: "manual" as const, providerStatus: null, providerRef: null, trackingUrl: null }));
 
 /** A link's text without its badge. */
 const text = (inner: string) => inner.replace(/<span[^>]*>[^<]*<\/span>/g, "").trim();
@@ -136,7 +136,7 @@ describe("Requests in the main sidebar (admins)", () => {
   });
 
   it("shows the count of requests that need action, with words for screen readers", async () => {
-    nav.redemptions = [...waiting(2), { status: "approved", provider: "manual", providerStatus: null, providerRef: null, trackingUrl: null }, { status: "ordered", provider: "manual", providerStatus: null, providerRef: null, trackingUrl: null }];
+    nav.redemptions = [...waiting(2), { status: "approved", provider: "manual" as const, providerStatus: null, providerRef: null, trackingUrl: null }, { status: "ordered", provider: "manual" as const, providerStatus: null, providerRef: null, trackingUrl: null }];
     const html = await header("/");
     // Requested and approved need action; a hand-delivered ordered one is in progress.
     expect(html).toContain('<span class="nav-badge" aria-hidden="true">3</span><span class="visually-hidden"> (3 requests need action)</span>');
