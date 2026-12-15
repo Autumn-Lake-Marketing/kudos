@@ -33,6 +33,8 @@ function parseHttps(url: string): URL | null {
   let parsed: URL;
   try {
     parsed = new URL(url);
+    // A path that doesn't decode (a stray "%"), or that climbs out with "..", is never a GIF of ours.
+    if (decodeURIComponent(parsed.pathname).includes("..")) return null;
   } catch {
     return null;
   }
@@ -45,8 +47,6 @@ export function isAllowedGifUrl(url: string, env: GifEnv): boolean {
   const parsed = parseHttps(url);
   if (!parsed) return false;
   const host = parsed.host.toLowerCase();
-  const path = decodeURIComponent(parsed.pathname);
-  if (path.includes("..")) return false;
   if (host === hostOf(env.NEXT_PUBLIC_SUPABASE_URL)) return parsed.pathname.startsWith(`${STORAGE_GIF_PATH}gifs/`);
   if (host === hostOf(env.NEXT_PUBLIC_SITE_URL)) return parsed.pathname.startsWith(SITE_GIF_PATH);
   return Object.values(PROVIDER_MEDIA_HOSTS).some((hosts) => hosts.includes(host));

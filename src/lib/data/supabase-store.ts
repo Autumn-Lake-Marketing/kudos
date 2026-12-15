@@ -2864,9 +2864,10 @@ export class SupabaseStore implements KudosStore {
 
   async getGifSettings() {
     const res = await this.db.from("kudos_gif_settings").select("*").eq("id", true).maybeSingle();
-    // Not readable (a member's session) or not there yet: the defaults (everything on).
-    if (res.error || !res.data) return defaultGifSettings();
-    return toGifSettings(res.data as GifSettingsRow);
+    // A read error throws (callers fail closed: no GIFs), never "everything on".
+    if (res.error) throw new Error(`read GIF settings: ${res.error.message}`);
+    // No row (not there yet, or a member's session that can't see it): the defaults.
+    return res.data ? toGifSettings(res.data as GifSettingsRow) : defaultGifSettings();
   }
 
   async saveGifSettings(patch: Partial<Omit<GifSettings, "lastAnnouncementGifId">>) {

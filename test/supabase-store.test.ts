@@ -207,9 +207,12 @@ describe("kudos types and GIFs in the Supabase store", () => {
     expect(kudos!.gif).toEqual({ provider: "curated", id: "g1", url: "https://example.supabase.co/a.gif", previewUrl: null, alt: "Yay" });
   });
 
-  it("GIF settings: the row, or everything on when it can't be read (a member's session)", async () => {
+  it("GIF settings: the row, the defaults when there's no row, and an error (never 'everything on') when the read fails", async () => {
     const empty = storeWith(() => {});
     expect((await empty.store.getGifSettings()).gifsEnabled).toBe(true);
+    const broken = storeWith(() => {});
+    (broken.store as unknown as { db: { from: () => unknown } }).db.from = () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: { message: "down" } }) }) }) });
+    await expect(broken.store.getGifSettings()).rejects.toThrow("read GIF settings: down");
     const { store } = storeWith((d) =>
       d.table("kudos_gif_settings").push({ id: true, gifs_enabled: false, match_message: false, announce_recap: false, announce_reminder: true, announce_reminder_dm: false, announce_celebrations: true, announce_challenges: false, announce_surveys: true, last_announcement_gif_id: "g-9" }),
     );

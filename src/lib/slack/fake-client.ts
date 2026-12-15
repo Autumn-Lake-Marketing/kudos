@@ -25,7 +25,7 @@ export class FakeSlackClient implements SlackClient {
   failUpdatesTo = new Set<string>();
   /** Channels/users whose chat.postMessage should fail, to test partial failures. */
   failPostsTo = new Set<string>();
-  /** Picture URLs Slack "can't fetch": a message with an image block showing one fails (invalid_blocks), as Slack does. */
+  /** Picture URLs Slack "can't fetch": a message or view with an image block showing one fails, as Slack does. */
   refusedImages = new Set<string>();
   /** What auth.test says this app's workspace is. */
   teamId: string | null = "T0KUDOS";
@@ -74,6 +74,9 @@ export class FakeSlackClient implements SlackClient {
     update = { ...update, view: guardView(update.view, "views.update") };
     if (this.failUpdatesWith) throw new SlackApiError("views.update", this.failUpdatesWith);
     if (update.hash !== undefined && this.staleHashes.has(update.hash)) throw new SlackApiError("views.update", "hash_conflict");
+    if (((update.view.blocks as Block[] | undefined) ?? []).some((b) => b.type === "image" && this.refusedImages.has(String(b.image_url)))) {
+      throw new SlackApiError("views.update", "invalid_arguments");
+    }
     this.updatedViews.push(update);
   }
 

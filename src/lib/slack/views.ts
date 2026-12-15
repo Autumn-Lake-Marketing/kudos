@@ -306,6 +306,7 @@ export const GIF_ACTIONS_BLOCK_ID = "gif_actions";
 export const GIF_SHUFFLE_ACTION_ID = "gif_shuffle";
 export const GIF_FIND_ACTION_ID = "gif_find";
 export const GIF_SEARCH_BLOCK_ID = "gif_search";
+export const GIF_CREDIT_BLOCK_ID = "gif_credit";
 export const NO_GIF_VALUE = "none";
 const SERVICE_LABELS: Readonly<Record<GifServiceName, string>> = { klipy: "KLIPY", giphy: "GIPHY" };
 
@@ -363,9 +364,39 @@ function gifBlocks(metadata: KudosModalMetadata, controls: GifControls | null | 
       label: plain("Search GIFs"),
       element: { type: "plain_text_input", action_id: "value", max_length: 100, placeholder: plain(`Search ${label}`), dispatch_action_config: { trigger_actions_on: ["on_enter_pressed"] } },
     });
-    blocks.push({ type: "context", elements: [{ type: "plain_text", text: `Powered by ${label}`, emoji: true }] });
+  }
+  // The service's credit only on GIFs it supplied (a fallback to the type's own GIFs has none).
+  if (metadata.gs && gifs.length > 0) {
+    blocks.push({ type: "context", block_id: GIF_CREDIT_BLOCK_ID, elements: [{ type: "plain_text", text: `Powered by ${SERVICE_LABELS[metadata.gs]}`, emoji: true }] });
   }
   return blocks;
+}
+
+/** Does this form show GIF pictures? */
+export function hasGifPictures(view: Block): boolean {
+  return Array.isArray(view.blocks) && (view.blocks as { type?: string }[]).some((b) => b.type === "image");
+}
+
+/**
+ * The same form without its GIF section (and without the GIFs in its metadata): what's sent when
+ * Slack refuses the form because it can't load a GIF picture, so the type's message and card
+ * still change. A GIF problem only ever hides the GIFs.
+ */
+export function withoutGifSection(view: Block): Block {
+  const gifBlock = (b: { type?: string; block_id?: string }) =>
+    b.type === "image" || b.block_id === GIF_ACTIONS_BLOCK_ID || b.block_id === GIF_SEARCH_BLOCK_ID || b.block_id === GIF_CREDIT_BLOCK_ID || (b.block_id ?? "").startsWith(`${GIF_CHOICE_PREFIX}_`);
+  let metadata = view.private_metadata;
+  try {
+    const parsed = JSON.parse(String(view.private_metadata ?? "{}")) as KudosModalMetadata;
+    delete parsed.g;
+    delete parsed.gn;
+    delete parsed.gs;
+    delete parsed.gq;
+    metadata = JSON.stringify(parsed);
+  } catch {
+    // Not ours to fix: leave it as it was.
+  }
+  return { ...view, private_metadata: metadata, blocks: ((view.blocks as { type?: string; block_id?: string }[]) ?? []).filter((b) => !gifBlock(b)) };
 }
 
 const clipAlt = (text: string) => capText(text, 2000);

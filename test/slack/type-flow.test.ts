@@ -299,6 +299,14 @@ describe("Another wording", () => {
     expect(block(slack.updatedViews[0]!.view, "message_2")!.element!.initial_value).toBe(`${edited}\n\n${teamwork!.messages[1]}`);
   });
 
+  it("their words, then the type's message unchanged: Another wording swaps that message, never theirs (review r1)", async () => {
+    const { deps, slack, flush } = setup();
+    const mine = "Thanks for Friday.";
+    await handleInteraction(deps, change(wording(TEAMWORK), { message: `${mine}\n\n${teamwork!.messages[0]}`, messageBlock: "message_1", type: TEAMWORK }, { source: "modal", typeId: TEAMWORK, msgIx: 0, rev: 1 }));
+    await flush();
+    expect(block(slack.updatedViews[0]!.view, "message_2")!.element!.initial_value).toBe(`${mine}\n\n${teamwork!.messages[1]}`);
+  });
+
   it("a type with one message has no other wording", async () => {
     const { deps, store, slack, flush } = setup();
     store.kudosTypes.find((t) => t.id === COFFEE)!.messages.splice(1);

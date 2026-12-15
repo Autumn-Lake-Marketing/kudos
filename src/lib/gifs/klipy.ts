@@ -36,7 +36,7 @@ export class KlipyProvider implements GifProvider {
   async search(input: GifSearch): Promise<GifCandidate[]> {
     const params = new URLSearchParams({
       q: input.query,
-      per_page: String(Math.max(KLIPY_MIN_PER_PAGE, input.limit)),
+      per_page: String(Math.min(50, Math.max(KLIPY_MIN_PER_PAGE, input.limit))),
       page: String(Math.max(0, input.page) + 1),
       content_filter: "high",
       format_filter: "gif",

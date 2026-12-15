@@ -78,6 +78,17 @@ describe("picking the GIF", () => {
     assertValidBlocks(withAnnouncementGif(message, gif));
   });
 
+  it("a timeout (it may have been posted) is passed on, never posted again", async () => {
+    const slack = new FakeSlackClient();
+    let tries = 0;
+    slack.postMessage = async () => {
+      tries += 1;
+      throw new Error("network timeout");
+    };
+    await expect(postWithGif(slack, { channel: "C0KUDOS", text: "Hi", blocks: [] }, { id: "g", url: `${STORAGE}/gifs/g.gif`, alt: "x" })).rejects.toThrow("network timeout");
+    expect(tries).toBe(1);
+  });
+
   it("Slack refusing the GIF: the post goes out without it", async () => {
     const slack = new FakeSlackClient();
     vi.spyOn(console, "warn").mockImplementation(() => {});

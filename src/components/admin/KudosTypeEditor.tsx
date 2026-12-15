@@ -88,7 +88,6 @@ export function KudosTypeEditor({
                   rows={3}
                   value={m}
                   maxLength={MAX_TYPE_MESSAGE_LENGTH}
-                  required={i === 0}
                   onChange={(e) => setMessage(i, e.target.value)}
                   aria-invalid={looksLikeBlank(m) || undefined}
                   aria-describedby={looksLikeBlank(m) ? `message-blank-${i}` : undefined}

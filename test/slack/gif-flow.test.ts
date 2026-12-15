@@ -262,13 +262,14 @@ describe("the GIF section with a GIF service on (off by default)", () => {
     await handleInteraction(s.deps, action({ block_id: "gif_search", action_id: "value", type: "plain_text_input", value: "happy dance" }, { type: TEAMWORK, messageBlock: "message_1" }, meta));
     await s.flush();
     expect(service.calls.slice(1).map((u) => new URL(u).searchParams.get("q"))).toEqual(["teamwork high five rescued migration brilliantly", "happy dance"]);
-    // Shuffle after a search: more of the same search, next page.
+    // Shuffle after a search: more of the same search (the next three of the same batch of 9).
     const searched = metadataOf(s.slack.updatedViews.at(-1)!.view);
     expect(searched).toMatchObject({ gq: "happy dance", gn: 1, gs: "klipy" });
     await handleInteraction(s.deps, action(shuffle, { type: TEAMWORK, messageBlock: "message_1" }, searched));
     await s.flush();
     const last = new URL(service.calls.at(-1)!).searchParams;
-    expect([last.get("q"), last.get("page")]).toEqual(["happy dance", "2"]);
+    expect([last.get("q"), last.get("page"), last.get("per_page")]).toEqual(["happy dance", "1", "9"]);
+    expect(images(s.slack.updatedViews.at(-1)!.view).map((b) => b.image_url)).toEqual(["https://static.klipy.com/ii/a/4-sm.gif"]);
   });
 
   it("Match my message off: no Find button and only the type's words", async () => {
@@ -299,6 +300,59 @@ describe("the GIF section with a GIF service on (off by default)", () => {
     expect(images(view).map((b) => b.image_url)).toEqual([0, 1].map((i) => `${STORAGE}/gifs/teamwork-${i}.gif`));
     expect(metadataOf(view).g!.every((g) => g.p === "c")).toBe(true);
     expect(JSON.stringify(view)).toContain("Search KLIPY");
+    // The type's own GIFs are never credited to the service (review r1).
+    expect(JSON.stringify(view)).not.toContain("Powered by");
+  });
+});
+
+describe("a GIF problem only ever hides the GIFs (review r1)", () => {
+  it("Slack can't load a GIF picture in the form: the form goes through without its GIFs, the type's message and card still change", async () => {
+    const s = gifSetup();
+    await addGifs(s.store, TEAMWORK, 3);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    s.slack.refusedImages.add(`${STORAGE}/gifs/teamwork-1.gif`);
+    const view = await pickType(s, TEAMWORK);
+    expect(s.slack.updatedViews).toHaveLength(1);
+    expect(images(view)).toEqual([]);
+    expect(JSON.stringify(view)).not.toMatch(/gif_choice|gif_actions/);
+    expect(metadataOf(view).g).toBeUndefined();
+    expect(metadataOf(view)).toMatchObject({ typeId: TEAMWORK, msgIx: 0, rev: 1 });
+    expect(block(view, "card_type")!.element!.initial_option!.value).toBe(TEAMWORK);
+    expect(ids(view)).toContain("message_1");
+  });
+
+  it("the GIF switches can't be read: no GIF section, and the kudos still sends (without a GIF)", async () => {
+    const s = gifSetup();
+    await addGifs(s.store, BIG_WIN, 3);
+    const meta = metadataOf(await pickType(s, BIG_WIN));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    s.store.getGifSettings = async () => {
+      throw new Error("database down");
+    };
+    expect(images(await pickType(s, BIG_WIN))).toEqual([]);
+    expect((await handleInteraction(s.deps, submission({ type: BIG_WIN, gifChoice: [`gif_choice_${meta.gr}`, "0"] }, { ...meta, rev: 1 }))).status).toBe(200);
+    await s.flush();
+    expect(s.store.kudos).toHaveLength(1);
+    expect(s.store.kudos[0]!.gif).toBeUndefined();
+  });
+
+  it("a post that may have gone out (a timeout, not Slack refusing it) is never sent again without the GIF", async () => {
+    const s = gifSetup();
+    await addGifs(s.store, BIG_WIN, 3);
+    const meta = metadataOf(await pickType(s, BIG_WIN));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const post = s.slack.postMessage.bind(s.slack);
+    let channelTries = 0;
+    s.slack.postMessage = async (m) => {
+      if (m.channel === KUDOS_CHANNEL) {
+        channelTries += 1;
+        throw new Error("network timeout");
+      }
+      return post(m);
+    };
+    await handleInteraction(s.deps, submission({ type: BIG_WIN, gifChoice: [`gif_choice_${meta.gr}`, "0"] }, { ...meta, rev: 1 }));
+    await s.flush();
+    expect(channelTries).toBe(1);
   });
 });
 

@@ -39,6 +39,15 @@ describe("applyTemplate (the prefill rule)", () => {
     expect(applyTemplate({ current: "Alice,\n\nthanks!", lastInserted: null, template: "thanks!" })).toBe("Alice,\n\nthanks!");
   });
 
+  it("their words, then the last message unchanged: that message is swapped (never theirs), so wordings don't pile up", () => {
+    const mine = "Especially on Friday.";
+    expect(applyTemplate({ current: `${mine}\n\n${TEAMWORK}`, lastInserted: TEAMWORK, template: GROWTH })).toBe(`${mine}\n\n${GROWTH}`);
+    expect(applyTemplate({ current: `${mine}\r\n\r\n${TEAMWORK}\n`, lastInserted: TEAMWORK, template: GROWTH })).toBe(`${mine}\n\n${GROWTH}`);
+    // They edited the message they got: kept, and the new one goes after it.
+    const edited = `${mine}\n\n${TEAMWORK} Truly.`;
+    expect(applyTemplate({ current: edited, lastInserted: TEAMWORK, template: GROWTH })).toBe(`${edited}\n\n${GROWTH}`);
+  });
+
   it("caps the result at the message limit without splitting an emoji", () => {
     const long = "a".repeat(MAX_MESSAGE_LENGTH - 5);
     const result = applyTemplate({ current: long, lastInserted: null, template: GROWTH });

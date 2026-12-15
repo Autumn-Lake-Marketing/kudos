@@ -118,6 +118,8 @@ describe("the GIF host allowlist", () => {
       "data:image/gif;base64,R0lGOD",
       `https://static.klipy.com/${"a".repeat(1000)}.gif`,
       "https://static.klipy.com/a b.gif",
+      "https://media.giphy.com/media/bad%/giphy.gif",
+      "https://media.giphy.com/media/100%.gif",
       "not a url",
     ]) {
       expect(isAllowedGifUrl(bad, BASE_ENV), bad).toBe(false);
@@ -134,6 +136,8 @@ describe("the GIF host allowlist", () => {
     expect(isAttachableGifUrl("http://media.giphy.com/media/abc/giphy.gif")).toBe(false);
     expect(isAttachableGifUrl("https://example.com/x.gif")).toBe(false);
     expect(isAttachableGifUrl(`${STORAGE}/a.gif`)).toBe(false);
+    // A path that doesn't decode is refused here too, so it's never saved (review r1).
+    expect(isAttachableGifUrl("https://media.giphy.com/media/bad%/giphy.gif")).toBe(false);
   });
 
   it("site paths become absolute with the site URL, and nothing without one", () => {
@@ -156,6 +160,8 @@ describe("curated GIFs", () => {
       { provider: "curated", id: "g2", url: `${STORAGE}/g2.gif`, previewUrl: null, alt: "GIF 2" },
       { provider: "curated", id: "g3", url: `${SITE}/kudos-gifs/confetti.gif`, previewUrl: null, alt: "GIF 3" },
     ]);
+    // One bad link (a stray "%") is skipped; the type's other GIFs still show (review r1).
+    expect(curatedCandidates([row(5, { imagePath: null, imageUrl: "https://media.giphy.com/media/100%.gif" }), row(1)], urlOf, BASE_ENV).map((c) => c.id)).toEqual(["g1"]);
     // No site URL: our placeholder art can't be loaded by Slack, so it's left out.
     expect(curatedCandidates([row(3, { imagePath: null, imageUrl: "/kudos-gifs/confetti.gif" })], urlOf, { NEXT_PUBLIC_SUPABASE_URL: SUPABASE })).toEqual([]);
   });
@@ -222,8 +228,8 @@ describe("selectGifs(): service → curated → none, never throws", () => {
     expect(await selectGifs({ type: TEAMWORK, curated: [], message: "", matchMessage: true, env: BASE_ENV })).toMatchObject({ source: "none", candidates: [], nextOffset: null });
   });
 
-  it("KLIPY on and keyed: keywords only, a hashed customer id, content_filter=high, gif only; URLs used as given, in KLIPY's order", async () => {
-    const { impl, calls } = fakeFetch(() => ({ json: klipyBody([klipyItem(1), klipyItem(2), klipyItem(3), klipyItem(4)]) }));
+  it("KLIPY on and keyed: keywords only, a hashed customer id, content_filter=high, gif only; URLs used as given, in KLIPY's order; one batch of 9 serves three Shuffles", async () => {
+    const { impl, calls } = fakeFetch(() => ({ json: klipyBody([1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => klipyItem(i))) }));
     const message = "<@U999> You rescued the quarterly migration with calm debugging! Call me at 555-1234.";
     const result = await selectGifs({ type: TEAMWORK, curated: curated(5), message, matchMessage: true, personId: "person-1", offset: 2, env: KLIPY_ENV, fetchImpl: impl });
     expect(calls).toHaveLength(1);
@@ -231,8 +237,8 @@ describe("selectGifs(): service → curated → none, never throws", () => {
     expect(`${url.origin}${url.pathname}`).toBe("https://api.klipy.com/api/v1/test-app-key/gifs/search");
     expect(Object.fromEntries(url.searchParams)).toEqual({
       q: "teamwork high five rescued quarterly migration calm",
-      per_page: "8",
-      page: "3",
+      per_page: "9",
+      page: "1",
       content_filter: "high",
       format_filter: "gif",
       customer_id: gifCustomerId("person-1", KLIPY_ENV),
@@ -244,7 +250,8 @@ describe("selectGifs(): service → curated → none, never throws", () => {
       service: "klipy",
       offset: 2,
       nextOffset: 3,
-      candidates: [1, 2, 3].map((id) => ({
+      // The third Shuffle of the first batch: results 7–9.
+      candidates: [7, 8, 9].map((id) => ({
         provider: "klipy",
         id: String(id),
         url: `https://static.klipy.com/ii/abc/14/af/md${id}.gif`,
@@ -286,6 +293,14 @@ describe("selectGifs(): service → curated → none, never throws", () => {
     for (const call of (console.warn as unknown as { mock: { calls: unknown[][] } }).mock.calls) expect(JSON.stringify(call)).not.toMatch(/test-app-key|Thanks|teamwork/);
   });
 
+  it("Shuffle on GIFs that came from the type's own set stays there (never the service), walking it", async () => {
+    const { impl, calls } = fakeFetch(() => ({ json: klipyBody([klipyItem(1)]) }));
+    const result = await selectGifs({ type: TEAMWORK, curated: curated(5), message: "", matchMessage: true, offset: 3, curatedOnly: true, env: KLIPY_ENV, fetchImpl: impl });
+    expect(calls).toEqual([]);
+    expect(result).toMatchObject({ source: "curated", offset: 3, nextOffset: 1 });
+    expect(result.candidates.map((c) => c.id)).toEqual(["g3", "g4", "g0"]);
+  });
+
   it("a GIF whose preview is off the allowlist is left out", async () => {
     const item = klipyItem(1);
     item.file.sm.gif.url = "https://evil.example.com/sm.gif";
@@ -299,10 +314,11 @@ describe("selectGifs(): service → curated → none, never throws", () => {
       json: { data: [{ id: "abc", title: "Yay", images: { fixed_height: { url: "https://media1.giphy.com/media/abc/200.gif" }, fixed_height_small: { url: "https://media1.giphy.com/media/abc/100.gif" } } }] },
     }));
     const env = { ...BASE_ENV, KUDOS_GIF_PROVIDER: "giphy", GIPHY_API_KEY: "giphy-key" };
-    const result = await selectGifs({ type: TEAMWORK, curated: [], message: "", matchMessage: false, offset: 2, env, fetchImpl: impl });
+    const result = await selectGifs({ type: TEAMWORK, curated: [], message: "", matchMessage: false, offset: 3, env, fetchImpl: impl });
     const url = new URL(calls[0]!);
     expect(`${url.origin}${url.pathname}`).toBe("https://api.giphy.com/v1/gifs/search");
-    expect(Object.fromEntries(url.searchParams)).toEqual({ api_key: "giphy-key", q: "teamwork high five", limit: "3", offset: "6", rating: "g", lang: "en" });
+    // Shuffle 3 starts the second batch of 9.
+    expect(Object.fromEntries(url.searchParams)).toEqual({ api_key: "giphy-key", q: "teamwork high five", limit: "9", offset: "9", rating: "g", lang: "en" });
     expect(result).toMatchObject({ source: "provider", service: "giphy", candidates: [{ provider: "giphy", id: "abc", url: "https://media1.giphy.com/media/abc/200.gif", previewUrl: "https://media1.giphy.com/media/abc/100.gif", alt: "Yay" }] });
   });
 });

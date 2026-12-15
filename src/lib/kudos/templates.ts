@@ -25,6 +25,8 @@ const same = (a: string, b: string) => a.replace(/\r\n/g, "\n").trim() === b.rep
  *   separated by a blank line.
  * - The message is already in the box, unchanged (the whole box, or added after their words):
  *   nothing changes.
+ * - Their words, then the message put in last (still unchanged): that message is swapped for the
+ *   new one, so Another wording or a new type never piles messages up after their words.
  *
  * The result never goes past MAX_MESSAGE_LENGTH (and never splits an emoji).
  */
@@ -36,5 +38,9 @@ export function applyTemplate({ current, lastInserted, template }: { current: st
   const box = current.replace(/\r\n/g, "\n").trimEnd();
   const added = text.replace(/\r\n/g, "\n");
   if (same(box, added) || box.endsWith(`\n\n${added}`)) return current;
+  // Their words, then the message put in last, unchanged: that message is swapped for the new one
+  // (Another wording replaces its own words, never theirs).
+  const last = lastInserted?.replace(/\r\n/g, "\n").trim();
+  if (last && box.endsWith(`\n\n${last}`)) return capText(`${box.slice(0, box.length - last.length)}${text}`);
   return capText(`${current.trimEnd()}\n\n${text}`);
 }

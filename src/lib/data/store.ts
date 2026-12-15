@@ -1047,7 +1047,7 @@ export interface KudosStore {
   reorderCuratedGifs(owner: GifOwner, ids: string[]): Promise<void>;
   /** A curated GIF's picture URL: the public Storage URL, the https URL, or the site path. */
   curatedGifUrl(gif: Pick<CuratedGif, "imagePath" | "imageUrl">): string | null;
-  /** The GIF switches (kudos_gif_settings; defaults when the row can't be read). */
+  /** The GIF switches (kudos_gif_settings; the defaults when there's no row). Throws on a read error (callers fail closed). */
   getGifSettings(): Promise<GifSettings>;
   saveGifSettings(patch: Partial<Omit<GifSettings, "lastAnnouncementGifId">>): Promise<GifSettings>;
   /** Remembers the pool GIF a bot post used, so the next one picks another (service role). */

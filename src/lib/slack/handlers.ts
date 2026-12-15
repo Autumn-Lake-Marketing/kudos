@@ -54,6 +54,8 @@ import { isRedeemOpen, pointsReply, prizesReply, redeemButtonPrizeId } from "./s
 import {
   chosenGif,
   chosenPoints,
+  hasGifPictures,
+  withoutGifSection,
   gifActionOf,
   kudosModalWithGifs,
   type GifAction,
@@ -435,9 +437,18 @@ interface InteractionPayload {
   actions?: { action_id?: string; block_id?: string; value?: string; selected_option?: { value?: string } | null }[];
 }
 
-/** The GIF section's controls, or null when an admin turned GIFs off (Settings → GIFs). */
+/**
+ * The GIF section's controls, or null when an admin turned GIFs off (Settings → GIFs) or the
+ * switches can't be read (closed: no GIFs, no message words to any GIF service; kudos still send).
+ */
 async function gifControls(deps: SlackHandlerDeps): Promise<{ controls: GifControls | null; matchMessage: boolean }> {
-  const settings = await deps.store.getGifSettings();
+  let settings;
+  try {
+    settings = await deps.store.getGifSettings();
+  } catch (error) {
+    console.warn("GIF settings unreadable; no GIFs this time", error instanceof Error ? error.name : typeof error);
+    return { controls: null, matchMessage: false };
+  }
   if (!settings.gifsEnabled) return { controls: null, matchMessage: false };
   const env = gifEnv();
   const service = providerEnabled(env) ? chosenService(env) : null;
@@ -452,14 +463,14 @@ async function gifPage(
   deps: SlackHandlerDeps,
   userId: string,
   type: Pick<KudosType, "id" | "title" | "gifKeywords">,
-  input: { message: string; offset: number; matchMessage: boolean; search?: string | null },
+  input: { message: string; offset: number; matchMessage: boolean; search?: string | null; curatedOnly?: boolean },
 ): Promise<GifPage | null> {
   const env = gifEnv();
   try {
     const curated = curatedCandidates(await deps.store.listCuratedGifs({ kind: "type", typeId: type.id }), (g) => deps.store.curatedGifUrl(g), env);
     // The giver's Kudos id is only needed (hashed) when a service will be asked.
     const personId = providerEnabled(env) ? ((await deps.store.getPeopleBySlackIds([userId]))[0]?.id ?? null) : null;
-    const selection = await selectGifs({ type, curated, message: input.message, matchMessage: input.matchMessage, search: input.search, offset: input.offset, personId, env, fetchImpl: deps.gifFetch });
+    const selection = await selectGifs({ type, curated, message: input.message, matchMessage: input.matchMessage, search: input.search, offset: input.offset, curatedOnly: input.curatedOnly, personId, env, fetchImpl: deps.gifFetch });
     if (selection.source === "none") return null;
     return { candidates: selection.candidates, nextOffset: selection.nextOffset, service: selection.service, search: selection.source === "provider" ? (input.search ?? null) : null };
   } catch (error) {
@@ -512,17 +523,30 @@ async function updateFormForGifs(deps: SlackHandlerDeps, userId: string, view: K
     // "Find GIFs for my message" is only offered with Match my message on.
     matchMessage: action.kind === "find" ? true : matchMessage,
     search,
+    // Shuffle on the type's own GIFs (no service, or it failed) walks that set, never the service.
+    curatedOnly: action.kind === "shuffle" && !meta.gs,
   });
   await updateOrDrop(deps, view, kudosModalWithGifs(view, page, await modalPoints(deps, userId), types.map(modalType), controls));
 }
 
-/** views.update with the form's hash; a newer change (hash_conflict) wins and this one is dropped. */
+/**
+ * views.update with the form's hash; a newer change (hash_conflict) wins and this one is dropped.
+ * Slack refusing a form that shows GIFs (it couldn't load a picture) gets the same form once more
+ * without its GIF section, so the type's message, card and points still change.
+ */
 async function updateOrDrop(deps: SlackHandlerDeps, view: KudosModalView & { id: string }, updated: Block) {
   try {
     await deps.slack.updateView({ viewId: view.id, hash: view.hash, view: updated });
   } catch (error) {
     if (error instanceof SlackApiError && error.code === "hash_conflict") return;
-    throw error;
+    if (!(error instanceof SlackApiError) || !hasGifPictures(updated)) throw error;
+    console.warn("form refused with its GIFs; sending it without them", error.code);
+    try {
+      await deps.slack.updateView({ viewId: view.id, hash: view.hash, view: withoutGifSection(updated) });
+    } catch (retry) {
+      if (retry instanceof SlackApiError && retry.code === "hash_conflict") return;
+      throw retry;
+    }
   }
 }
 
