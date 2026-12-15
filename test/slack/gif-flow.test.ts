@@ -362,9 +362,12 @@ describe("a GIF problem only ever hides the GIFs (review r1)", () => {
     const s = gifSetup();
     await addGifs(s.store, TEAMWORK, 3);
     s.slack.failUpdatesWith = "http_429";
+    const sent = vi.spyOn(s.slack, "updateView");
     await handleInteraction(s.deps, action(pick(TEAMWORK), { type: TEAMWORK }));
     await expect(s.flush()).rejects.toThrow(/http_429/);
-    expect(s.slack.updatedViews).toHaveLength(0);
+    // One try, with its GIFs (never a second one without them).
+    expect(sent).toHaveBeenCalledTimes(1);
+    expect(images(sent.mock.calls[0]![0].view)).toHaveLength(3);
   });
 });
 
