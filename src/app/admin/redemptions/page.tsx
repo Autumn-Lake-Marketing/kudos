@@ -130,6 +130,9 @@ export default async function FulfillmentPage({ searchParams }: { searchParams: 
       <div className="toolbar">
         <h1>Redemptions</h1>
         <div className="toolbar-end">
+          <Link className="button secondary" href="/admin/approvals">
+            Approvals
+          </Link>
           <a className="button secondary" href="/admin/export/redemptions">
             Export CSV
           </a>

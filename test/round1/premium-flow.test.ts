@@ -1,4 +1,4 @@
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderHtml } from "../render";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
@@ -54,7 +54,7 @@ const OWNER: SessionUser = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerifi
 const HEAD: SessionUser = { id: "u-head", email: "daniel.levi@example.com", emailVerified: true };
 const MAYA: SessionUser = { id: "u-maya", email: "maya.cohen@example.com", emailVerified: true };
 const NOW = new Date();
-const html = async (page: Promise<React.ReactNode>) => renderToStaticMarkup(await page);
+const html = async (page: Promise<React.ReactNode>) => await renderHtml(page);
 const form = (fields: Record<string, string>) => {
   const f = new FormData();
   for (const [k, v] of Object.entries(fields)) f.set(k, v);
@@ -281,7 +281,7 @@ describe("the prize editor for a premium gift", () => {
   it("shows its category and brand, and links to the Gift shelf", async () => {
     const { default: EditPrizePage } = await import("@/app/admin/prizes/[id]/page");
     ctx.user = OWNER;
-    const page = renderToStaticMarkup(await EditPrizePage({ params: Promise.resolve({ id: gift("jbl-charge-6").id }), searchParams: Promise.resolve({}) } as never));
+    const page = await renderHtml(EditPrizePage({ params: Promise.resolve({ id: gift("jbl-charge-6").id }), searchParams: Promise.resolve({}) } as never));
     expect(page).toContain("Shop category: <strong>Premium gifts</strong>");
     expect(page).toContain('name="brand"');
     expect(page).toContain('value="JBL"');

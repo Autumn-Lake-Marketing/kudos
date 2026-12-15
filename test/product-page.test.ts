@@ -4,7 +4,7 @@
  * its highlights, and Redeem. As a member, nothing about buying (cost, buy link, supplier, price
  * checks, markup) is in the HTML. MemoryStore with the starter shelf; no network.
  */
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderHtml } from "./render";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionUser } from "@/lib/auth/authorize";
 import { MemoryStore } from "@/lib/data/memory-store";
@@ -47,7 +47,7 @@ const JBL = "premium-jbl-charge-6";
 const STANLEY = "premium-stanley-quencher-h2-0-flowstate-40-oz";
 const DRAFT = "premium-ninja-air-fryer-4-qt";
 const page = async (id: string, query: Record<string, string> = {}) =>
-  renderToStaticMarkup(await RewardPage({ params: Promise.resolve({ id }), searchParams: Promise.resolve(query) }));
+  await renderHtml(RewardPage({ params: Promise.resolve({ id }), searchParams: Promise.resolve(query) }));
 const gift = (id: string) => ctx.store.prizes.find((p) => p.id === id)!;
 const jpeg = () => {
   const body = new Uint8Array(500);
@@ -194,7 +194,7 @@ describe("/rewards/[id] as a member", () => {
   }
 
   it("the grid's cards link to /rewards/{id} (the store home's rows, Premium gifts and All rewards)", async () => {
-    const home = renderToStaticMarkup(await RewardsPage({ searchParams: Promise.resolve({}) }));
+    const home = await renderHtml(RewardsPage({ searchParams: Promise.resolve({}) }));
     for (const html of [home, await storePageHtml({ category: "premium_gifts" }), await storePageHtml()]) {
       expect(html).toContain(`href="/rewards/${JBL}"`);
       expect(html).not.toMatch(/href="\/prizes\/[^"/]+"/);

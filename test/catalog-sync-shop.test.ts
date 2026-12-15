@@ -4,7 +4,7 @@
  * costs, buy links, suppliers or Tremendous product ids reaches the page. Fake data and the fake
  * Tremendous only; no network.
  */
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderHtml } from "./render";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
@@ -46,7 +46,7 @@ const { default: EditPrizePage } = await import("@/app/admin/prizes/[id]/page");
 const MAYA = "maya.cohen@example.com";
 /** The grid an old /rewards?… link lands on: All rewards, or the category's page (test/store-pages.ts). */
 const html = (q: Record<string, string> = {}) => storePageHtml(q);
-const home = async () => renderToStaticMarkup(await RewardsPage({ searchParams: Promise.resolve({}) }));
+const home = async () => await renderHtml(RewardsPage({ searchParams: Promise.resolve({}) }));
 const SECRETS = ["Secret Supplier Co", "https://shop.example.com/secret-tumbler", "Buy the blue one", "Admin-only note"];
 let fake: FakeTremendous;
 
@@ -94,7 +94,7 @@ describe("Rewards (member GET) after the catalog sync", () => {
   });
 
   it("the gift card's own page shows its amounts, not where it's bought", async () => {
-    const page = renderToStaticMarkup(await PrizePage({ params: Promise.resolve({ id: catalogPrizeId("FAKEGONE001") }), searchParams: Promise.resolve({}) }));
+    const page = await renderHtml(PrizePage({ params: Promise.resolve({ id: catalogPrizeId("FAKEGONE001") }), searchParams: Promise.resolve({}) }));
     expect(page).toContain("Example Gone Card");
     expect(page).not.toMatch(/tremendous|testflight|FAKEGONE001|supplier/i);
   });
@@ -215,20 +215,20 @@ describe("Rewards (member GET) after the catalog sync", () => {
     fake.products = fake.products.filter((p) => p.id !== "FAKEGONE001");
     await sync();
     ctx.user = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true };
-    const page = renderToStaticMarkup(await EditPrizePage({ params: Promise.resolve({ id: catalogPrizeId("FAKEGONE001") }), searchParams: Promise.resolve({}) }));
+    const page = await renderHtml(EditPrizePage({ params: Promise.resolve({ id: catalogPrizeId("FAKEGONE001") }), searchParams: Promise.resolve({}) }));
     expect(page).toContain("Hidden: Tremendous can");
     expect(page).not.toContain("View in shop");
     // A card the sync added says its words and picture follow Tremendous; a hand-added one doesn't.
     expect(page).toContain("Added by the gift card sync");
     // The seeded "Coffee gift card" was made by hand.
     const own = ctx.store.prizes.find((p) => p.name === "Coffee gift card")!;
-    const ownPage = renderToStaticMarkup(await EditPrizePage({ params: Promise.resolve({ id: own.id }), searchParams: Promise.resolve({}) }));
+    const ownPage = await renderHtml(EditPrizePage({ params: Promise.resolve({ id: own.id }), searchParams: Promise.resolve({}) }));
     expect(ownPage).not.toContain("Added by the gift card sync");
-    const saved = renderToStaticMarkup(await EditPrizePage({ params: Promise.resolve({ id: catalogPrizeId("FAKEGONE001") }), searchParams: Promise.resolve({ saved: "1" }) }));
+    const saved = await renderHtml(EditPrizePage({ params: Promise.resolve({ id: catalogPrizeId("FAKEGONE001") }), searchParams: Promise.resolve({ saved: "1" }) }));
     expect(saved).toContain("Prize saved (hidden from the shop for now).");
     // Archived: the sync never touches it, so no such note.
     await ctx.store.setPrizeFlags(catalogPrizeId("FAKEGONE001"), { isArchived: true });
-    const archived = renderToStaticMarkup(await EditPrizePage({ params: Promise.resolve({ id: catalogPrizeId("FAKEGONE001") }), searchParams: Promise.resolve({ saved: "1" }) }));
+    const archived = await renderHtml(EditPrizePage({ params: Promise.resolve({ id: catalogPrizeId("FAKEGONE001") }), searchParams: Promise.resolve({ saved: "1" }) }));
     expect(archived).not.toContain("Added by the gift card sync");
     // The saved banner agrees with the Archived badge (it's checked before the hide).
     expect(archived).toContain("Prize saved (archived, so not in the shop).");

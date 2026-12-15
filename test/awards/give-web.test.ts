@@ -5,7 +5,7 @@
  * Home feed.
  */
 import { randomUUID } from "node:crypto";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderHtml } from "../render";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionUser } from "@/lib/auth/authorize";
 import { MemoryStore } from "@/lib/data/memory-store";
@@ -43,7 +43,7 @@ const MAYA = "maya.cohen@example.com";
 const NOA = "noa.shapiro@example.com";
 const OMAR = "omar.haddad@example.com";
 const person = (email: string) => ctx.store.people.find((p) => p.email === email)!;
-const html = async (page: Promise<React.ReactNode>) => renderToStaticMarkup(await page);
+const html = async (page: Promise<React.ReactNode>) => await renderHtml(page);
 const form = (fields: Record<string, string>) => {
   const fd = new FormData();
   for (const [k, v] of Object.entries(fields)) fd.append(k, v);

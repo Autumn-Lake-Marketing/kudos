@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderHtml } from "./render";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ledgerToCsv } from "@/lib/analytics/points-export";
 import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
@@ -42,7 +42,7 @@ describe("F5 / F17: the home page reads only what it shows", () => {
     ctx.user = { id: "u-maya", email: MAYA, emailVerified: true };
     const listKudos = vi.spyOn(ctx.store, "listKudos");
     const counts = vi.spyOn(ctx.store, "kudosCounts");
-    const html = renderToStaticMarkup(await HomePage({ searchParams: Promise.resolve({}) }));
+    const html = await renderHtml(HomePage({ searchParams: Promise.resolve({}) }));
     const queries = listKudos.mock.calls.map(([q]) => q as KudosQuery);
     expect(queries.every((q) => q.limit !== undefined && q.limit <= 121)).toBe(true);
     expect(queries.some((q) => q.personId)).toBe(false);
@@ -65,7 +65,7 @@ describe("F17: Admin > Points reads bounded windows", () => {
     const listLedger = vi.spyOn(ctx.store, "listLedger");
     const listRedemptions = vi.spyOn(ctx.store, "listRedemptions");
     const balances = vi.spyOn(ctx.store, "pointsBalances");
-    const html = renderToStaticMarkup(await PointsAdminPage({ searchParams: Promise.resolve({}) }));
+    const html = await renderHtml(PointsAdminPage({ searchParams: Promise.resolve({}) }));
     expect(balances).toHaveBeenCalledTimes(1);
     for (const [q] of listLedger.mock.calls as [LedgerQuery | undefined][]) {
       expect(q, JSON.stringify(q)).toBeDefined();
@@ -94,13 +94,13 @@ describe("F17: Admin > Points reads bounded windows", () => {
     await ctx.store.savePersonGiving({ personId: maya.id, canGive: true, allowance: 1000, resetPeriod: "manual" });
     const used = ctx.store.ledger.filter((e) => e.kind === "give" && e.giverId === maya.id).reduce((n, e) => n + e.amount, 0);
     expect(used).toBeGreaterThan(0);
-    const html = renderToStaticMarkup(await PointsAdminPage({ searchParams: Promise.resolve({ tab: "who" }) }));
+    const html = await renderHtml(PointsAdminPage({ searchParams: Promise.resolve({ tab: "who" }) }));
     expect(html).toContain(`Giving on · ${used} / 1000 since the last reset`);
   });
 
   it("shows the same balances as adding up the whole ledger did", async () => {
     ctx.user = ADMIN;
-    const html = renderToStaticMarkup(await PointsAdminPage({ searchParams: Promise.resolve({}) }));
+    const html = await renderHtml(PointsAdminPage({ searchParams: Promise.resolve({}) }));
     const maya = ctx.store.people.find((p) => p.email === MAYA)!;
     const all = (await ctx.store.pointsBalances()).find((b) => b.personId === maya.id)!;
     expect(html).toContain(`<td>${maya.realName ?? maya.displayName}</td><td class="num">${all.earned}</td><td class="num">${all.held}</td><td class="num">${all.spent}</td><td class="num"><strong>${all.available}</strong>`);

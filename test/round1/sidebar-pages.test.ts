@@ -1,9 +1,9 @@
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderHtml } from "../render";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
 import { MemoryStore } from "@/lib/data/memory-store";
-import { adminNav, memberNav } from "@/lib/nav/sidebar";
+import { adminNav, memberNav, moreSettings } from "@/lib/nav/sidebar";
 import { buildFakeData } from "@/lib/seed/fake-data";
 import { premiumShelfRows } from "@/lib/seed/premium-shelf";
 import { storePageHtml } from "../store-pages";
@@ -38,7 +38,7 @@ const { default: PointGiving } = await import("@/app/admin/settings/giving/page"
 const OWNER: SessionUser = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true };
 const MAYA: SessionUser = { id: "u-maya", email: "maya.cohen@example.com", emailVerified: true };
 const DANIEL: SessionUser = { id: "u-daniel", email: "daniel.levi@example.com", emailVerified: true };
-const html = async (page: Promise<React.ReactNode>) => renderToStaticMarkup(await page);
+const html = async (page: Promise<React.ReactNode>) => await renderHtml(page);
 
 beforeEach(() => {
   ctx.store = MemoryStore.fromFakeData(buildFakeData(), new Date());
@@ -96,8 +96,14 @@ describe("member pages", () => {
     expect(adminNav(null)).toEqual([]);
     const regular = adminNav("admin").flatMap((g) => g.items.map((i) => i.label));
     const owner = adminNav("owner").flatMap((g) => g.items.map((i) => i.label));
-    expect(owner.filter((l) => !regular.includes(l))).toEqual(["Point giving"]);
-    expect(adminNav("owner").map((g) => g.label)).toEqual([null, "Recognition", "Feedback", "Rewards", null, "Settings"]);
+    // Since the admin layout build, Point giving is in Settings → More settings (still owners and super admins only).
+    expect(owner).toEqual(regular);
+    expect(owner).not.toContain("Point giving");
+    expect(moreSettings("owner").map((i) => i.label)).toEqual(["Branding", "Test mode", "Point giving"]);
+    expect(moreSettings("super_admin").map((i) => i.label)).toEqual(["Branding", "Test mode", "Point giving"]);
+    expect(moreSettings("admin").map((i) => i.label)).toEqual(["Branding", "Test mode"]);
+    expect(moreSettings(null)).toEqual([]);
+    expect(adminNav("owner").map((g) => g.label)).toEqual([null, "People", "Recognition", "Rewards & points", "Reports", "Settings"]);
   });
 });
 

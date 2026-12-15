@@ -1,4 +1,4 @@
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderHtml } from "./render";
 import type { PrizeCategory } from "@/lib/domain/types";
 
 type Query = Record<string, string>;
@@ -21,5 +21,5 @@ const CATEGORY_PAGES: Record<PrizeCategory, () => Promise<{ default: Page }>> = 
 export async function storePageHtml(query: Query = {}): Promise<string> {
   const { category, ...rest } = query;
   const page = category ? (await CATEGORY_PAGES[category as PrizeCategory]()).default : (await import("@/app/rewards/all/page")).default;
-  return renderToStaticMarkup(await page({ searchParams: Promise.resolve(rest) }));
+  return await renderHtml(page({ searchParams: Promise.resolve(rest) }));
 }

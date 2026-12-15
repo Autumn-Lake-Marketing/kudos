@@ -129,3 +129,11 @@ export function needsAttention(r: Redemption, ctx: QueueContext): string | null 
   if (r.status === "ordered") return ctx.prize?.type === "apparel" ? "Add the tracking link" : "Add the gift card code";
   return null;
 }
+
+/** Every status a request can still need someone in (delivered, declined and cancelled are done). */
+export const OPEN_STATUSES: readonly RedemptionStatus[] = ["requested", "approved", "ordered", "shipped"];
+
+/** The requests on the "Needs action" tab (the sidebar's Requests badge and the Overview inbox). */
+export function needsAction<T extends QueueRedemption>(redemptions: readonly T[]): T[] {
+  return redemptions.filter((r) => queueStage(r) === "needs-action");
+}

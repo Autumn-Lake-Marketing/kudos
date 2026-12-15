@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderHtml } from "./render";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
@@ -125,7 +125,7 @@ describe("redeem-time questions", () => {
     await flush();
     const dm = ctx.slack.postsTo(person(DANIEL_EMAIL).slackUserId!)[0]!;
     expect(JSON.stringify(dm.blocks)).toContain("Size: S");
-    const queue = renderToStaticMarkup(await FulfillmentPage({ searchParams: Promise.resolve({ status: "all" }) }));
+    const queue = await renderHtml(FulfillmentPage({ searchParams: Promise.resolve({ status: "all" }) }));
     expect(queue).toContain("Size: S");
     expect(get(id).status).toBe("requested");
   });
@@ -190,7 +190,7 @@ describe("the requester cancels on the site", () => {
     await flush();
     expect(ctx.store.prizes.find((p) => p.id === tee.id)!.stock).toBe(1);
     ctx.user = as(MAYA_EMAIL);
-    const page = renderToStaticMarkup(await RedemptionPage({ params: Promise.resolve({ id }), searchParams: Promise.resolve({}) }));
+    const page = await renderHtml(RedemptionPage({ params: Promise.resolve({ id }), searchParams: Promise.resolve({}) }));
     expect(page).toContain(">Cancel request</button>");
     expect(await cancelRedemptionAction(null, form({ id }))).toEqual({ ok: true, message: "Cancelled. 100 points are back in your balance." });
     await flush();
@@ -205,7 +205,7 @@ describe("the requester cancels on the site", () => {
     expect(ledger(id)).toEqual(["hold", "release"]);
     expect(ctx.store.prizes.find((p) => p.id === tee.id)!.stock).toBe(2);
     // No Cancel button once it's cancelled.
-    const after = renderToStaticMarkup(await RedemptionPage({ params: Promise.resolve({ id }), searchParams: Promise.resolve({}) }));
+    const after = await renderHtml(RedemptionPage({ params: Promise.resolve({ id }), searchParams: Promise.resolve({}) }));
     expect(after).not.toContain(">Cancel request</button>");
     expect(after).toContain("Cancelled");
   });

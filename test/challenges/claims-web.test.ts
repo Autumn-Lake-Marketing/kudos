@@ -6,7 +6,7 @@
  * per claim, your own claim left to another admin, members refused).
  */
 import { randomUUID } from "node:crypto";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderHtml } from "../render";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
@@ -51,7 +51,7 @@ const NOA = "noa.shapiro@example.com";
 const as = (email: string): SessionUser => ({ id: `u-${email}`, email, emailVerified: true, signInMethod: "slack" });
 const person = (email: string) => ctx.store.people.find((p) => p.email === email)!;
 const giveRole = (email: string, role: KudosRole) => ctx.store.setRole(person(email).id, role);
-const html = async (page: Promise<React.ReactNode>) => renderToStaticMarkup(await page);
+const html = async (page: Promise<React.ReactNode>) => await renderHtml(page);
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0, 0, 0, 0, 0]);
 const form = (fields: Record<string, string | Blob>) => {
   const fd = new FormData();

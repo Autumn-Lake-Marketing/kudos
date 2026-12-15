@@ -4,7 +4,7 @@
  * admins" notes. Super admins and owners see all of it. The server guards are unchanged (their own
  * tests in super-admins / roles-and-mode / approval-modes and test/db stay as they are).
  */
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderHtml } from "./render";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
@@ -51,7 +51,7 @@ const MAYA_EMAIL = "maya.cohen@example.com";
 const as = (email: string): SessionUser => ({ id: `u-${email}`, email, emailVerified: true, signInMethod: "slack" });
 const person = (email: string) => ctx.store.people.find((p) => p.email === email)!;
 const giveRole = (email: string, role: KudosRole) => ctx.store.setRole(person(email).id, role);
-const html = async (page: Promise<React.ReactNode>) => renderToStaticMarkup(await page);
+const html = async (page: Promise<React.ReactNode>) => renderHtml(page);
 const form = (fields: Record<string, string>) => {
   const fd = new FormData();
   for (const [k, v] of Object.entries(fields)) fd.append(k, v);
@@ -120,12 +120,18 @@ describe("a regular admin", () => {
   });
 
   it("still has every admin nav item (none of the pages ends up empty), but not the super-only ones", async () => {
-    // Round 1: the left sidebar's items (Prizes is Rewards → Overview, Redemptions is Rewards → Requests).
+    // Round 1: the left sidebar's items; the admin layout build regrouped them (Prizes is Rewards & points →
+    // Rewards catalogue, Redemptions is Requests, Reports is Spend report) and folded Approvals into Requests,
+    // Test mode and Branding into Settings → More settings.
     const nav = await html(AdminLayout({ children: null }));
-    for (const label of ["Analytics", "Kudos types", "Surveys", "Overview", "Gift shelf", "Order queue", "Direct gifts", "Requests", "Reports", "People", "Approvals", "Points", "Settings", "Test mode"]) {
-      expect(nav, label).toContain(`>${label}</a>`);
+    const links = [...nav.matchAll(/<a [^>]*>(.*?)<\/a>/g)].map((m) => m[1]!.replace(/<[^>]+>[^<]*<\/[^>]+>/g, "").trim());
+    for (const label of ["Overview", "People", "Kudos types", "Surveys", "Requests", "Order queue", "Rewards catalogue", "Gift shelf", "Direct gifts", "Points", "Analytics", "Spend report", "Settings"]) {
+      expect(links, label).toContain(label);
     }
     expect(nav).not.toContain(">Point giving</a>");
+    const shown = await pages();
+    for (const label of ["Branding", "Test mode"]) expect(shown.settings, label).toContain(`>${label}</a>`);
+    expect(shown.settings).not.toContain(">Point giving</a>");
   });
 
   it("the server still refuses the super-only actions (hiding is UI only)", async () => {

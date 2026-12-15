@@ -1,4 +1,4 @@
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderHtml } from "./render";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
@@ -145,7 +145,7 @@ describe("Admin > Prizes page", () => {
   it("every prize that isn't archived gets a drag handle, in the saved order; archived ones don't", async () => {
     const archived = ctx.store.prizes.find((p) => !p.isArchived)!;
     await ctx.store.setPrizeFlags(archived.id, { isArchived: true });
-    const page = renderToStaticMarkup(await AdminPrizesPage());
+    const page = await renderHtml(AdminPrizesPage());
     const active = (await ctx.store.listPrizes({ includeHidden: true })).filter((p) => !p.isArchived);
     const handles = [...page.matchAll(/aria-label="Move ([^"]+)"/g)].map((m) => m[1]);
     expect(handles).toEqual(active.map((p) => p.name.replace(/&/g, "&amp;").replace(/'/g, "&#x27;")));
@@ -154,8 +154,8 @@ describe("Admin > Prizes page", () => {
     // The rows keep their Edit links and buttons.
     expect(page.match(/>Edit<\/a>/g)!.length).toBe(active.length + 1);
     // The prize form no longer has an Order box (the order is set here).
-    const edit = renderToStaticMarkup(await EditPrizePage({ params: Promise.resolve({ id: active[0]!.id }), searchParams: Promise.resolve({}) }));
-    const add = renderToStaticMarkup(await NewPrizePage({ searchParams: Promise.resolve({ type: "custom" }) }));
+    const edit = await renderHtml(EditPrizePage({ params: Promise.resolve({ id: active[0]!.id }), searchParams: Promise.resolve({}) }));
+    const add = await renderHtml(NewPrizePage({ searchParams: Promise.resolve({ type: "custom" }) }));
     expect(edit).toContain('name="isPublished"');
     expect(add).toContain('name="isPublished"');
     expect(edit).not.toContain('name="sortOrder"');

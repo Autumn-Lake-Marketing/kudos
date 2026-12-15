@@ -5,7 +5,7 @@
  * before), and never uses anyone's giving allowance. The SQL side (points_available(),
  * points_balances(), points_leaderboard()) is in test/db/surveys.test.ts.
  */
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderHtml } from "../render";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
@@ -118,7 +118,7 @@ describe("rewards everywhere a balance shows", () => {
     expect(row.available).toBe(before.available + 70);
     expect(row.earned).toBe(before.earned + 70);
     ctx.user = { id: "u-maya", email: MAYA, emailVerified: true, signInMethod: "slack" };
-    const home = renderToStaticMarkup(await HomePage({ searchParams: Promise.resolve({}) }));
+    const home = await renderHtml(HomePage({ searchParams: Promise.resolve({}) }));
     expect(home).toContain(row.available.toLocaleString("en-US"));
   });
 
@@ -136,7 +136,7 @@ describe("rewards everywhere a balance shows", () => {
 
   it("Admin → Points shows it as \"Survey reward: <title>\" and counts it in the balances", async () => {
     ctx.user = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true, signInMethod: "slack" };
-    const html = renderToStaticMarkup(await PointsAdminPage({ searchParams: Promise.resolve({ tab: "balances" }) }));
+    const html = await renderHtml(PointsAdminPage({ searchParams: Promise.resolve({ tab: "balances" }) }));
     expect(html).toContain("Survey reward: December pulse");
     expect(html).toContain("<td>Reward</td>");
     expect(html).toContain(balanceOf(ctx.store.ledger, mayaId).available.toLocaleString("en-US"));

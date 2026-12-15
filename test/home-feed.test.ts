@@ -1,4 +1,4 @@
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderHtml } from "./render";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionUser } from "@/lib/auth/authorize";
 import { MemoryStore } from "@/lib/data/memory-store";
@@ -27,7 +27,7 @@ const { default: HomePage } = await import("@/app/page");
 const data = buildFakeData();
 const MAYA = "maya.cohen@example.com";
 const home = async (params: Record<string, string> = {}) =>
-  renderToStaticMarkup(await HomePage({ searchParams: Promise.resolve(params) }));
+  await renderHtml(HomePage({ searchParams: Promise.resolve(params) }));
 const count = (page: string, prefix: string) => (page.match(new RegExp(`<li class="kudos-item" id="${prefix}-\\d+"`, "g")) ?? []).length;
 const amp = (href: string) => href.replace(/&/g, "&amp;");
 

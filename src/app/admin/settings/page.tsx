@@ -5,6 +5,8 @@ import { ApprovalModeCard } from "@/components/admin/ApprovalModeCard";
 import { GivingModeCard } from "@/components/admin/GivingModeCard";
 import { canManageGiving } from "@/lib/auth/authorize";
 import { requireAdminPage } from "@/lib/auth/guards";
+import Link from "next/link";
+import { moreSettings } from "@/lib/nav/sidebar";
 import { appTimezone } from "@/lib/config";
 import { getAdminDeps } from "@/lib/data";
 import { formatDateTime } from "@/lib/format";
@@ -64,6 +66,17 @@ export default async function SettingsPage() {
   return (
     <main>
       <h1>Settings</h1>
+      {/* The settings pages that aren't in the sidebar (Point giving: owners and super admins only). */}
+      <nav className="card" aria-labelledby="more-settings-title">
+        <h2 id="more-settings-title">More settings</h2>
+        <ul className="more-settings">
+          {moreSettings(admin.access).map((i) => (
+            <li key={i.href}>
+              <Link href={i.href}>{i.label}</Link>
+            </li>
+          ))}
+        </ul>
+      </nav>
       <section className="card">
         <h2>Slack channels</h2>
         {channelError ? (

@@ -4577,3 +4577,49 @@ th {
 .kudos-gif img {
   border: 1px solid var(--hairline);
 }
+
+/* Admin layout: the Requests badge, the Admin Overview and Settings → More settings */
+.sidebar-list a {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.nav-badge {
+  margin-left: auto;
+  min-width: 1.5rem;
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  background: var(--brand);
+  color: var(--brand-ink);
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.4;
+  text-align: center;
+}
+.overview-inbox .toolbar {
+  margin-bottom: 0.25rem;
+}
+.overview-count {
+  font-size: 1.4rem;
+}
+.overview-queues {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 1rem;
+  margin: 1rem 0;
+}
+.overview-queues .card {
+  margin: 0;
+}
+.overview-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.more-settings {
+  margin: 0;
+  padding-left: 1.1rem;
+}

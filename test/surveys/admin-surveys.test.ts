@@ -87,10 +87,10 @@ beforeEach(async () => {
 });
 
 describe("the sidebar", () => {
-  it("admins (regular and super) get Feedback → Surveys; members never", () => {
+  it("admins (regular and super) get Recognition → Surveys (its own Feedback group until the admin layout build); members never", () => {
     for (const access of ["admin", "super_admin", "owner"] as const) {
-      const group = adminNav(access).find((g) => g.label === "Feedback");
-      expect(group?.items).toEqual([{ href: "/admin/surveys", label: "Surveys" }]);
+      const group = adminNav(access).find((g) => g.label === "Recognition");
+      expect(group?.items).toContainEqual({ href: "/admin/surveys", label: "Surveys" });
     }
     expect(memberNav({ pointsEnabled: true }).some((i) => i.href.startsWith("/admin"))).toBe(false);
   });

@@ -4,7 +4,7 @@
  * before approval; kudos from a QR code say so; Admin > Analytics counts QR recognitions by mode
  * (kudos from teammates' codes and visitor notes shared in the range, notes waiting now).
  */
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderHtml } from "../render";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
@@ -33,7 +33,7 @@ const NOA = "noa.shapiro@example.com";
 const OMAR = "omar.haddad@example.com";
 const as = (email: string): SessionUser => ({ id: `u-${email}`, email, emailVerified: true, signInMethod: "slack" });
 const person = (email: string) => ctx.store.people.find((p) => p.email === email)!;
-const html = async (page: Promise<React.ReactNode>) => renderToStaticMarkup(await page);
+const html = async (page: Promise<React.ReactNode>) => await renderHtml(page);
 let n = 0;
 
 async function note(status: "approve" | "reject" | null, message: string, mode: "external" | "internal" = "external") {
