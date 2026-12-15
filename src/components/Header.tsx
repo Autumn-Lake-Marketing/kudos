@@ -12,7 +12,7 @@ import { Sidebar } from "./Sidebar";
  * The top bar (brand, who's signed in, sign out, and the phone's Menu button) and the left
  * sidebar. Members get Home, Rewards, Feedback, Challenges and Celebrations; admins also get
  * Requests (with the badge of requests that need action, counted here on the server) and the Admin
- * section. A rewards manager gets Requests and Overview, no Admin section (looked up here when the
+ * section. A rewards manager gets Requests, the Order queue and Overview, no Admin section (looked up here when the
  * page didn't say). Super-only items need `adminAccess` saying owner or super admin (without it, an
  * admin gets the regular admin items: fail closed). The Admin groups someone collapsed come from
  * their `kudos_sidebar` cookie, so they're drawn closed in the first HTML.

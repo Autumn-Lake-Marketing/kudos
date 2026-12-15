@@ -98,7 +98,13 @@ export default async function AdminRedemptionPage({ params }: { params: Promise<
               {r.status === "declined" ? ": it was declined and the points went back." : r.status === "cancelled" ? ": the requester cancelled it and the points went back." : "."}
             </p>
           ) : null}
-          <RedemptionActions r={r} prize={prize ?? undefined} vendor={vendor} linkBlocker={linkDeliveryBlocker(getNotificationSlack() !== null, person ?? undefined)} />
+          <RedemptionActions
+            r={r}
+            prize={prize ?? undefined}
+            vendor={vendor}
+            linkBlocker={linkDeliveryBlocker(getNotificationSlack() !== null, person ?? undefined)}
+            admin={isAdminAccess(user.access)}
+          />
         </section>
 
         <section className="card" aria-labelledby="details-title">

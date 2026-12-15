@@ -4,8 +4,8 @@
  * Requests (with the needs-action badge) and the Admin section: Overview, then five plain groups
  * (People, Recognition, Rewards & points, Reports, Settings) that each collapse and stay collapsed
  * (sidebar-memory.ts). Items marked superOnly are left out for regular admins (and the pages and
- * actions refuse them on the server anyway). A rewards manager gets Requests and Overview in the
- * main list and no Admin section. Members never get Requests or the Admin section.
+ * actions refuse them on the server anyway). A rewards manager gets Requests, the Order queue and
+ * Overview in the main list and no Admin section. Members never get Requests or the Admin section.
  *
  * Pages folded out of the sidebar stay where they are and light their parent through `also`:
  * Approvals → Requests, Challenge claims → Challenges, QR inbox → QR codes, Branding / Test mode /
@@ -61,12 +61,13 @@ export function memberNav(points: Pick<PointsConfig, "pointsEnabled"> | null): N
 
 /**
  * The main list's extra items for someone who handles requests: Requests (with its badge), and
- * for a rewards manager (who has no Admin section) Overview too. Members: none.
+ * for a rewards manager (who has no Admin section) the Order queue and Overview too. Members: none.
  */
 export function requestsNav(access: NavAccess): NavItem[] {
   if (!access) return [];
   const requests: NavItem = { href: REQUESTS_HREF, label: "Requests", badge: "requests", also: ["/admin/approvals"], shortcut: true };
-  return access === "rewards_manager" ? [requests, { href: "/admin/overview", label: "Overview" }] : [requests];
+  if (access !== "rewards_manager") return [requests];
+  return [requests, { href: "/admin/rewards/orders", label: "Order queue" }, { href: "/admin/overview", label: "Overview" }];
 }
 
 const ADMIN_NAV: NavGroup[] = [

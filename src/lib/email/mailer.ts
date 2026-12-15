@@ -2,7 +2,7 @@
  * Kudos's email: a small mailer over Resend's HTTPS API (no library), used only for reward request
  * notifications today. Off unless KUDOS_EMAIL_MODE=send AND both RESEND_API_KEY and
  * KUDOS_EMAIL_FROM are set (a sender on a domain verified in Resend); "log" logs that an email would
- * go (the subject and how many people, never addresses or content) and sends nothing. Anything else
+ * go (its request and person ids only, never addresses, subjects or content) and sends nothing. Anything else
  * (unset, "off", a typo) = no email at all and no HTTP. Slack notifications never depend on it, and
  * a failed email never undoes anything. The key is never logged or shown.
  */
@@ -67,8 +67,9 @@ export function isSendableAddress(address: string | null | undefined): address i
 class LogMailer implements Mailer {
   readonly mode = "log" as const;
   async send(message: EmailMessage): Promise<void> {
-    // The subject only: never the address or the body.
-    console.info(`Email (log mode, not sent): "${message.subject}"`);
+    // Ids only (the idempotency key names the request and the person by id): never the address,
+    // the subject or the body, which carry names and what was asked for.
+    console.info(`Email (log mode, not sent): ${message.idempotencyKey ?? "an email"}`);
   }
 }
 

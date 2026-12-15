@@ -375,7 +375,9 @@ export function adminRequestMessage(r: Redemption, ctx: AdminMessageContext): { 
 
   const oneStep = ctx.prize ? redeemsInOneStep(ctx.prize.type) : isOneStepRedemption(r);
   const elements: Block[] = [];
-  if (r.status === "requested") {
+  // A reminder isn't remembered or redrawn (the first DM is), so it carries no buttons that could go
+  // stale: only "Open the request".
+  if (!reminder && r.status === "requested") {
     elements.push(
       button("Approve", APPROVE_ACTION_ID, r.id, "primary"),
       button(
@@ -386,7 +388,7 @@ export function adminRequestMessage(r: Redemption, ctx: AdminMessageContext): { 
         confirmDialog("Decline this request?", `The ${pointsPhrase(r.points)} go back to them${r.stockReserved ? " and the item goes back in stock" : ""}.`, "Decline", "Not yet"),
       ),
     );
-  } else if (r.status === "approved" && oneStep && r.provider === "manual") {
+  } else if (!reminder && r.status === "approved" && oneStep && r.provider === "manual") {
     elements.push(button("Mark redeemed", MARK_REDEEMED_ACTION_ID, r.id, "primary"));
   }
   // "Open the request": a link button (Slack opens the page; the click is only acknowledged).
@@ -451,6 +453,8 @@ export async function notifyRequestHandlers(deps: RequestNoticeDeps, r: Redempti
       try {
         const posted = await deps.slack.postMessage({ channel: target, ...message });
         result.sent += 1;
+        // A reminder has no buttons to keep current, so only the first message is remembered.
+        if (reminderHours) continue;
         try {
           await deps.store.saveAdminMessage({ redemptionId: r.id, channel: posted.channel, ts: posted.ts });
         } catch (error) {

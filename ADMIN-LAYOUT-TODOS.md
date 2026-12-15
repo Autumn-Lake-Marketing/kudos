@@ -55,7 +55,21 @@ its commit and tests.
   `request-notifications.test.ts` (recipients, emails, Resend request shape, reminders once, Fri / Sat,
   give-back, limit, Slack buttons), `proxy-and-cron.test.ts`, `supabase-store.test.ts` (+2); the
   store balance is points only (`rewards-store.test.ts`); migration-order suites shifted by one
-- [ ] 11. Review stack (council, up to 5 rounds: roles and security)
+- [ ] 11. Review stack (council, up to 5 rounds: roles and security; Gemini Neon skipped by the picker)
+  - Round 1: Opus 8.5 (approve), Codex 8, Grok failed ("Connection stalled repeatedly"). Fixed: a
+    current group closed on its page no longer stays closed after navigating away and back (the
+    override is cleared on every navigation; Codex F1; new jsdom test `sidebar-toggle.test.ts`, which
+    also checks hydration matches the server HTML and the cookie writes); log-mode email logs ids
+    only, never the subject (it names the requester and the reward; Codex F2); a request's page
+    shows a rewards manager no link to the prize editor and no "use a points adjustment" advice
+    (Opus F1); a rewards manager's sidebar has the Order queue (Opus F2; lit on that page); own
+    finding: a reminder DM carries only "Open the request" (it isn't remembered or redrawn, so
+    Approve / Decline there could go stale). Declined: the Tremendous balance line in DMs to
+    rewards managers (Opus F3: they already see costs and buy links in the Order queue; Avi can say
+    otherwise); removing the `notifyAdminsOfRequest()` wrapper (Opus F4: keeps the older name and
+    its tests, no behaviour); a count-only query for the badge (Opus F5: open requests are few;
+    later); a rewards manager approving their own request (Opus F6: admins already can, the brief
+    doesn't forbid it; listed for Avi under Decisions 17)
 - [ ] 12. `vercel.json` (done in step 9); push; ONE PR into `feat/kudos-phase1`; CI green; screenshots
 
 Extra (same PR): the store's balance line shows points only (no "$"), gift-card dollar values unchanged.
@@ -119,7 +133,7 @@ Rewards manager: Home, Rewards, Feedback, Challenges, Celebrations, **Requests**
    only that request's points entries. "Edit the prize" is hidden for them.
 10. **Emails mirror the Slack notice**: also for auto-approved requests' info notice (as Slack), one
     recipient per email, Resend's `Idempotency-Key` per request / kind / person. Log mode logs the
-    subject only (never addresses or bodies); errors carry person ids and statuses only. A failed
+    request and person ids only (never addresses, subjects or bodies: they carry names); errors carry person ids and statuses only. A failed
     settings read means everyone on (a notice too many beats none).
 11. **Reminder stage** = the status the request waits in (`requested`, `approved`, `ordered`,
     `shipped`), measured from when it got there; only while it needs action (`queueStage()`), so a
@@ -139,4 +153,11 @@ Rewards manager: Home, Rewards, Feedback, Challenges, Celebrations, **Requests**
     photos bucket (`storage.objects`) isn't widened: the fulfilment pages don't show photos.
 16. **The store balance** (`StoreBalance`) shows points only; `balanceParts()` / `balanceText()`
     keep their dollar part for anything else that might use them (nothing in the UI now).
+17. **For Avi:** a rewards manager (like an admin today) can approve or mark redeemed their own
+    request. The brief doesn't forbid it; refusing it would be a one-line check in
+    `transitionRedemptionAction` / `decideRedemption()` if wanted. Rewards managers also see the
+    Tremendous balance line in the request DM (they see costs and buy links in the Order queue).
+18. **A rewards manager's sidebar has the Order queue** too (Home … Requests, Order queue, Overview):
+    the brief lists Requests and Overview, but the Order queue is half of their job and was otherwise
+    reachable only through Overview (review round 1).
 

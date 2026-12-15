@@ -86,8 +86,14 @@ export function Sidebar({
   const lit = litHref(pathname, [...member, ...admin.flatMap((g) => g.items)]);
   const current = admin.find((g) => g.id && g.items.some((i) => i.href === lit))?.id ?? null;
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set(saved));
-  // A current group they closed on this page stays closed until they go somewhere else.
+  // A current group they closed on this page stays closed until they go somewhere else; any
+  // navigation forgets it (coming back shows the current page's group open again).
   const [closed, setClosed] = useState<{ path: string | null; id: string } | null>(null);
+  const [seenPath, setSeenPath] = useState(pathname);
+  if (seenPath !== pathname) {
+    setSeenPath(pathname);
+    setClosed(null);
+  }
   const state = { collapsed, current, closedHere: closed && closed.path === pathname ? closed.id : null };
 
   const onToggle = (id: string) => (event: SyntheticEvent<HTMLDetailsElement>) => {

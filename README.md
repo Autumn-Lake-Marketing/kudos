@@ -411,7 +411,7 @@ then **Save role** and OK):
   their notification settings) and the requests CSV, and the request notifications; they approve,
   decline, order, ship and mark requests redeemed on the site and from the Slack DM. Nothing else in
   Kudos admin (every other admin page sends them to "Admins only"), no direct gifts, no settings,
-  and they give points like a member. Their sidebar is the member items plus Requests and Overview.
+  and they give points like a member. Their sidebar is the member items plus Requests, the Order queue and Overview.
 - **Admin** (a department head): uses Kudos admin (prizes, redemptions, kudos types, people,
   analytics) and gives points within the limit a super admin sets for them, in both giving modes.
 - **Super admin** (the boss): everything an admin can do, plus unlimited points to give (see
@@ -453,8 +453,8 @@ badge in the sidebar counts them either way.
 
 Email goes through [Resend](https://resend.com) and is **off** unless all three are set in Vercel:
 `KUDOS_EMAIL_MODE=send`, `RESEND_API_KEY` (a sending key) and `KUDOS_EMAIL_FROM` (a sender on a
-domain verified in Resend, e.g. `Kudos <kudos@yourdomain.com>`). `KUDOS_EMAIL_MODE=log` only logs the
-subject of each email it would send. Slack DMs never depend on email, and a failed email never undoes
+domain verified in Resend, e.g. `Kudos <kudos@yourdomain.com>`). `KUDOS_EMAIL_MODE=log` only logs that
+an email would go (request and person ids only, never names or addresses). Slack DMs never depend on email, and a failed email never undoes
 a request.
 
 ### Who can give points (Admin → Settings → Point giving)
@@ -1941,7 +1941,7 @@ request notifications (Slack DM, email, reminders). One migration,
 4. **Smoke test:** collapse two Admin groups, open another page and reload: they stay collapsed.
    Request a reward as a member: the admins get the Slack DM with **Open the request**, the badge
    on **Requests** counts it, and **Admin → Overview** lists it. In **Admin → People**, make a
-   teammate a **Rewards manager**: they see Requests and Overview only, can approve from the DM,
+   teammate a **Rewards manager**: they see Requests, the Order queue and Overview only, can approve from the DM,
    and get "Admins only" on any other admin page.
 
 ## Update the Slack app (Avi)

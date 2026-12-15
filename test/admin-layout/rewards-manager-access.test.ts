@@ -156,12 +156,34 @@ describe("a rewards manager gets the request pages and the Order queue", () => {
     expect(adminDetail).toContain("Edit the prize");
   });
 
+  it("a request's page never points them at admin-only pages (the prize editor, points adjustments)", async () => {
+    const { RedemptionActions } = await import("@/components/admin/RedemptionActions");
+    const card = ctx.store.prizes.find((p) => p.type === "gift_card" && p.denominations.length > 0)!;
+    const denom = card.denominations[0]!;
+    denom.tremendousProductId = null;
+    const base = ctx.store.redemptions[0]!;
+    const approved = { ...base, prizeId: card.id, denominationId: denom.id, status: "approved" as const, provider: "tremendous" as const, providerStatus: null, providerRef: null, tremendousProductId: null };
+    const props = { r: approved, prize: card, vendor: { name: "Tremendous" }, linkBlocker: null };
+    const forAdmin = await html(Promise.resolve(RedemptionActions(props)));
+    expect(forAdmin).toContain(`href="/admin/prizes/${card.id}"`);
+    const forManager = await html(Promise.resolve(RedemptionActions({ ...props, admin: false })));
+    expect(forManager).not.toContain("/admin/prizes/");
+    expect(forManager).toContain("An admin has to pick its gift card from the catalog before ordering.");
+    // A hand-delivered reward that's already ordered: no "use a points adjustment" (super admins only).
+    const lunch = ctx.store.prizes.find((p) => p.type === "custom")!;
+    const ordered = { ...base, prizeId: lunch.id, denominationId: null, status: "ordered" as const, provider: "manual" as const, providerStatus: null };
+    const manager = await html(Promise.resolve(RedemptionActions({ r: ordered, prize: lunch, vendor: null, linkBlocker: null, admin: false })));
+    expect(manager).not.toContain("Use a points adjustment");
+    expect(manager).toContain("ask a super admin for a points adjustment");
+  });
+
   it("the admin layout lets them through only on those pages, with no Admin section", async () => {
     for (const p of ["/admin/overview", "/admin/redemptions", "/admin/approvals", "/admin/rewards/orders", "/admin/redemptions/r1"]) {
       ctx.path = p;
       const layout = await html(AdminLayout({ children: null }));
       expect(layout, p).not.toContain('aria-label="Admin"');
       expect(layout, p).toContain('href="/admin/redemptions?status=needs-action"');
+      expect(layout, p).toContain('href="/admin/rewards/orders"');
       expect(layout, p).toContain('href="/admin/overview"');
     }
     for (const p of ["/admin", "/admin/people", "/admin/prizes", "/admin/rewards/direct-gifts", "/admin/settings", "/admin/points", null]) {
@@ -330,13 +352,22 @@ describe("the sidebar for a rewards manager", () => {
     ctx.path = "/feedback";
     const sidebar = await html(Header({ email: manager.email, isAdmin: false, points: { pointsEnabled: true, leaderboardEnabled: true } }));
     const links = [...sidebar.slice(sidebar.indexOf('id="app-sidebar"')).matchAll(/<a [^>]*>(.*?)<\/a>/g)].map((m) => m[1]!.replace(/<span[^>]*>[^<]*<\/span>/g, "").trim());
-    expect(links).toEqual(["Home", "Rewards", "Feedback", "Challenges", "Celebrations", "Requests", "Overview"]);
+    expect(links).toEqual(["Home", "Rewards", "Feedback", "Challenges", "Celebrations", "Requests", "Order queue", "Overview"]);
     expect(sidebar).not.toContain('aria-label="Admin"');
     expect(sidebar).toMatch(/<span class="nav-badge" aria-hidden="true">\d+<\/span>/);
     // On a request page, their Requests is lit (they have no Admin section).
     ctx.path = "/admin/redemptions/r1";
     const lit = await html(Header({ email: manager.email, isAdmin: false, points: null }));
     expect([...lit.matchAll(/aria-current="page"[^>]*>([^<]*)/g)].map((m) => m[1]!.trim())).toEqual(["Requests"]);
+    for (const [p, want] of [
+      ["/admin/approvals", "Requests"],
+      ["/admin/rewards/orders", "Order queue"],
+      ["/admin/overview", "Overview"],
+    ] as const) {
+      ctx.path = p;
+      const page = await html(Header({ email: manager.email, isAdmin: false, points: null }));
+      expect([...page.matchAll(/aria-current="page"[^>]*>([^<]*)/g)].map((m) => m[1]!.trim()), p).toEqual([want]);
+    }
   });
 
   it("a member's sidebar is unchanged (no Requests, no count)", async () => {

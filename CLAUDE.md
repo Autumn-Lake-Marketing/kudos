@@ -227,12 +227,13 @@ lists, nothing from its "Out of scope".
   that channel off (`kudos_notification_prefs`, no row = on; `requestRecipients()`), Slack DM with an
   "Open the request" link button (`kudos_home_link_request`) and email through Resend
   (`src/lib/email`: `mailerFromEnv()`, off unless `KUDOS_EMAIL_MODE=send` + `RESEND_API_KEY` +
-  `KUDOS_EMAIL_FROM`; "log" logs the subject only; tests mock fetch; never codes, costs or buy
+  `KUDOS_EMAIL_FROM`; "log" logs ids only (never names, subjects or addresses); tests mock fetch; never codes, costs or buy
   links; one recipient per email, an idempotency key). Reminders: hourly
   `/api/cron/request-reminders` (`runRequestReminders()`, `src/lib/redemptions/reminders.ts`): after
   `KUDOS_REQUEST_REMINDER_HOURS` (24) in a needs-action stage, once per request and stage
   (`claimRequestReminder()`, given back only when it reached nobody and something failed), never on
-  Fri / Sat in `KUDOS_TIMEZONE`.
+  Fri / Sat in `KUDOS_TIMEZONE`; a reminder DM carries only "Open the request" (it isn't remembered or
+  redrawn).
 - Roles: `people_giving_settings.role` (`member` / `rewards_manager` / `admin` / `super_admin`; it replaced the
   PR #10 `is_super_admin` flag in `20261117000300_kudos_roles_and_giving_mode.sql`), set in
   Admin > People by `setRoleAction` (`assertSuperAdmin()`). A role counts only for an active,

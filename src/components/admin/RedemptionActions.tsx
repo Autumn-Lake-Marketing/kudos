@@ -40,8 +40,23 @@ export function VendorState({ r, timeZone }: { r: Redemption; timeZone: string }
   );
 }
 
-/** Every next step for one redemption (its page shows these). */
-export function RedemptionActions({ r, prize, vendor, linkBlocker }: { r: Redemption; prize: Prize | undefined; vendor: Vendor; linkBlocker: string | null }) {
+/**
+ * Every next step for one redemption (its page shows these). `admin`: false for a rewards manager,
+ * who gets no links or advice for admin-only pages (the prize editor, points adjustments).
+ */
+export function RedemptionActions({
+  r,
+  prize,
+  vendor,
+  linkBlocker,
+  admin = true,
+}: {
+  r: Redemption;
+  prize: Prize | undefined;
+  vendor: Vendor;
+  linkBlocker: string | null;
+  admin?: boolean;
+}) {
   const giftCard = prize?.type === "gift_card";
   const physical = prize?.type === "apparel";
   // A gift card is delivered by sending its code ("shipped"), so it can't skip that step.
@@ -139,7 +154,10 @@ export function RedemptionActions({ r, prize, vendor, linkBlocker }: { r: Redemp
             </label>
           </ActionForm>
         ) : (
-          <p className="muted small">Already ordered, so it can&apos;t be declined. Use a points adjustment if you need to give points back.</p>
+          <p className="muted small">
+            Already ordered, so it can&apos;t be declined.{" "}
+            {admin ? "Use a points adjustment if you need to give points back." : "If points need to go back, ask a super admin for a points adjustment."}
+          </p>
         )}
       </div>
     );
@@ -149,7 +167,7 @@ export function RedemptionActions({ r, prize, vendor, linkBlocker }: { r: Redemp
       {vendor && r.status === "approved" && denom && !(r.tremendousProductId ?? denom.tremendousProductId) ? (
         <p className="notice small">
           The {formatDenomination(denom.valueCents)} amount isn&apos;t linked to a {vendor.name} product yet.{" "}
-          {prize ? <Link href={`/admin/prizes/${prize.id}`}>Pick its gift card from the catalog</Link> : null} before ordering.
+          {prize && admin ? <Link href={`/admin/prizes/${prize.id}`}>Pick its gift card from the catalog</Link> : "An admin has to pick its gift card from the catalog"} before ordering.
         </p>
       ) : null}
       {steps.map((to) => {

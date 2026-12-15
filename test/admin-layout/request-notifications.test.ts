@@ -211,12 +211,13 @@ describe("email (Resend over HTTPS)", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("log mode logs the subject only (never the address or body) and sends nothing", async () => {
+  it("log mode logs ids only (never the address, subject or body: they carry names) and sends nothing", async () => {
     const mailer = mailerFromEnv({ KUDOS_EMAIL_MODE: "log" })!;
     expect(mailer.mode).toBe("log");
+    await mailer.send({ to: "someone@example.com", subject: "New reward request: Mug from Alice", html: "<p>secret body</p>", text: "secret body", idempotencyKey: "kudos-request-new-r1-p1" });
     await mailer.send({ to: "someone@example.com", subject: "New reward request: Mug from Alice", html: "<p>secret body</p>", text: "secret body" });
-    expect(logged.join("\n")).toContain('Email (log mode, not sent): "New reward request: Mug from Alice"');
-    expect(logged.join("\n")).not.toContain("secret body");
+    expect(logged).toEqual(["Email (log mode, not sent): kudos-request-new-r1-p1", "Email (log mode, not sent): an email"]);
+    expect(logged.join("\n")).not.toMatch(/Alice|Mug|secret body/);
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -281,7 +282,13 @@ describe("reminders (hourly, once per request and stage, never on Friday or Satu
     const reminders = w.slack.posted.filter((p) => p.text.startsWith("Reminder:"));
     expect(reminders.map((p) => p.channel).sort()).toEqual(["U0BOSS", "U0HEAD", "U0OWNER", "U0RINA"]);
     expect(JSON.stringify(reminders[0]!.blocks)).toContain("has waited more than 24 hours and still needs action");
-    expect(JSON.stringify(reminders[0]!.blocks)).toContain('"action_id":"kudos_redemption_approve"');
+    // Only "Open the request": a reminder isn't redrawn once someone acts, so it has no buttons that could go stale.
+    const actions = (reminders[0]!.blocks as { type: string; elements?: { action_id: string; url?: string }[] }[]).find((b) => b.type === "actions")!;
+    expect(actions.elements!.map((e) => e.action_id)).toEqual(["kudos_home_link_request"]);
+    expect(actions.elements![0]!.url).toBe(`${SITE}/admin/redemptions/${r.id}`);
+    // The first DM stays the one that's remembered and redrawn.
+    const remembered = await w.store.listAdminMessages(r.id);
+    expect(remembered.every((m) => !reminders.some((p) => p.ts === m.ts))).toBe(true);
     expect(w.mailer.sent.map((m) => m.subject)).toEqual(Array(5).fill("Reminder: Alice Adams's request for Team lunch on us still needs action"));
     expect(w.mailer.sent.every((m) => m.idempotencyKey!.startsWith(`kudos-request-reminder-requested-${r.id}-`))).toBe(true);
     // Every later run: nothing more for this stage.
