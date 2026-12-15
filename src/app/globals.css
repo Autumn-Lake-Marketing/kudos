@@ -3918,3 +3918,580 @@ th {
   padding: 0.5rem 0;
   border-bottom: 1px solid var(--border);
 }
+
+/* ---------------------------------------------------------------------------
+   Rewards store: the home (/rewards), the category pages, All rewards, Featured
+   and new. Everything is scoped to .store-* (and the .store page) so no other
+   page changes. Cards and tiles have fixed picture boxes and kept text lines, so
+   nothing shifts as pictures load and every card in a row is the same size.
+   --------------------------------------------------------------------------- */
+
+.store {
+  /* The card grids pick their columns from the page's width (the sidebar takes some). */
+  container: store / inline-size;
+  --store-media-bg: #f3f2ee;
+  --store-radius: 14px;
+}
+
+@media (prefers-color-scheme: dark) {
+  .store {
+    /* Product photos and logos sit on a light well in both themes (white backgrounds blend in). */
+    --store-media-bg: #dedcd5;
+  }
+}
+
+.store h1 {
+  font-size: clamp(1.65rem, 1.3rem + 1.2vw, 2.1rem);
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  margin: 0;
+}
+
+.store a:focus-visible,
+.store button:focus-visible,
+.store input:focus-visible,
+.store select:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+/* The home's header: title on the left, balance and My redemptions on the right. */
+.store-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem 2rem;
+  margin: 0.25rem 0 1.5rem;
+}
+
+.store-hero-text p {
+  margin: 0.35rem 0 0;
+}
+
+.store-hero-side {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.store-balance {
+  display: grid;
+  gap: 0.1rem;
+  margin: 0;
+  padding: 0.55rem 1.1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--store-radius);
+  background: var(--surface-raised);
+}
+
+.store-balance-label {
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.store-balance-value {
+  color: var(--ink-2);
+  font-size: 0.95rem;
+  white-space: nowrap;
+}
+
+.store-balance-value strong {
+  color: var(--ink);
+  font-size: 1.3rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.store-balance-usd {
+  color: var(--muted);
+}
+
+/* On a category page: one line, beside the title. */
+.store-balance.compact {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.4rem 0.95rem;
+  border-radius: 999px;
+}
+
+.store-balance.compact .store-balance-value strong {
+  font-size: 1.1rem;
+}
+
+.store .notice {
+  margin-bottom: 1.5rem;
+}
+
+/* The home's search (it lands on All rewards). */
+.store-search {
+  display: flex;
+  gap: 0.5rem;
+  max-width: 34rem;
+  margin: 0 0 2.25rem;
+}
+
+.store-search input {
+  flex: 1;
+  min-width: 0;
+  height: 2.6rem;
+  padding: 0 1.1rem;
+  border: 1px solid var(--axis);
+  border-radius: 999px;
+  background: var(--surface-raised);
+  color: var(--ink);
+  font: inherit;
+}
+
+.store-search .button {
+  border-radius: 999px;
+  padding: 0 1.15rem;
+}
+
+/* Section headings with a See all link. */
+.store-categories,
+.store-row {
+  margin: 0 0 2.5rem;
+}
+
+.store-row-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.9rem;
+}
+
+.store-row-head h2 {
+  margin: 0;
+  font-size: 1.2rem;
+  letter-spacing: -0.01em;
+}
+
+.store-see-all {
+  color: var(--ink-2);
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.store-see-all:hover {
+  color: var(--brand);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Category tiles: equal boxes that share the row (two fill it; five sit side by side on a wide
+   screen). A tile's picture well is wider when the tile is (a container query on the tile). */
+.store-tiles {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
+}
+
+.store-tiles > li {
+  display: flex;
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.store-tile {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--store-radius) + 2px);
+  background: var(--surface-raised);
+  color: var(--ink);
+  text-decoration: none;
+  box-shadow: 0 1px 2px rgba(11, 11, 11, 0.04);
+  transition: box-shadow 0.2s ease, transform 0.2s ease, border-color 0.2s ease;
+}
+
+.store-tile:hover {
+  border-color: var(--axis);
+  box-shadow: var(--shadow);
+  transform: translateY(-2px);
+}
+
+.store-tile-media {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  background: var(--store-media-bg);
+  border-bottom: 1px solid var(--border);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+
+@container (min-width: 22rem) {
+  .store-tile-media {
+    aspect-ratio: 16 / 9;
+  }
+}
+
+.store-tile-media img {
+  position: absolute;
+  top: 12%;
+  left: 12%;
+  width: 76%;
+  height: 76%;
+  object-fit: contain;
+  mix-blend-mode: multiply;
+}
+
+/* Four of the category's own pictures, 2 × 2. */
+.store-tile-media.mosaic {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 6%;
+  padding: 7% 9%;
+  place-items: stretch;
+}
+
+.store-tile-media.mosaic img {
+  position: static;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+.store-tile-art {
+  width: min(34%, 5.5rem);
+  height: auto;
+  color: var(--brand);
+  opacity: 0.8;
+}
+
+.store-tile-text {
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.85rem 1rem 0.95rem;
+}
+
+.store-tile-text h3 {
+  margin: 0;
+  font-size: 1.05rem;
+  letter-spacing: -0.01em;
+}
+
+.store-tile-count {
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Admins only: a category with nothing in the shop yet. */
+.store-tile.empty .store-tile-media {
+  opacity: 0.6;
+}
+
+/* Category pages: title, count and balance. */
+.store-page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+  margin-bottom: 1.25rem;
+}
+
+.store-page-head p {
+  margin: 0.3rem 0 0;
+}
+
+.store-subcategories {
+  margin-bottom: 1rem;
+}
+
+/* One toolbar: the search across the top, the filters and sort below, Apply on the right. */
+.store-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.85rem 1.25rem;
+  padding: 1rem 1.1rem;
+  margin-bottom: 1.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--store-radius);
+  background: var(--surface-raised);
+}
+
+.store-toolbar-search {
+  grid-column: 1 / -1;
+}
+
+.store-toolbar-search input {
+  width: 100%;
+  height: 2.5rem;
+}
+
+.store-toolbar-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1.25rem;
+}
+
+.store-toolbar-range {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.store-toolbar-range .field.inline input {
+  width: 5.5rem;
+}
+
+.store-toolbar-filters .check {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.store-toolbar-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+@container store (max-width: 40rem) {
+  .store-toolbar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .store-toolbar-actions {
+    justify-content: flex-start;
+  }
+}
+
+/* The cards: 2 columns on a phone, 3, then 4. Every card in a row is as tall as the tallest. */
+.store-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 1.1rem 0.85rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@container store (min-width: 33rem) {
+  .store-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1.25rem 1rem;
+  }
+
+  /* The home's rows: one line of cards (See all has the rest). */
+  .store-grid-row > li:nth-child(n + 4) {
+    display: none;
+  }
+}
+
+@container store (min-width: 49rem) {
+  .store-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1.5rem 1.25rem;
+  }
+
+  .store-grid-row > li:nth-child(4) {
+    display: flex;
+  }
+}
+
+.store-item {
+  display: flex;
+  min-width: 0;
+}
+
+.store-card {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--store-radius);
+  background: var(--surface-raised);
+  color: var(--ink);
+  text-decoration: none;
+  box-shadow: 0 1px 2px rgba(11, 11, 11, 0.04);
+  transition: box-shadow 0.2s ease, transform 0.2s ease, border-color 0.2s ease;
+}
+
+.store-card:hover {
+  border-color: var(--axis);
+  box-shadow: var(--shadow);
+  transform: translateY(-2px);
+}
+
+.store .store-card:focus-visible,
+.store .store-tile:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 3px;
+  box-shadow: var(--shadow);
+}
+
+/* A square well; the picture sits whole in it (never cropped), whatever its shape. */
+.store-card-media {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  background: var(--store-media-bg);
+  border-bottom: 1px solid var(--border);
+}
+
+.store-card-media .prize-image {
+  position: absolute;
+  top: 11%;
+  left: 11%;
+  width: 78%;
+  height: 78%;
+  object-fit: contain;
+  mix-blend-mode: multiply;
+}
+
+.store-card-media .prize-image.placeholder {
+  display: grid;
+  place-items: center;
+  background: transparent;
+  font-size: 2.6rem;
+  mix-blend-mode: normal;
+}
+
+.store-card.sold-out .store-card-media .prize-image {
+  opacity: 0.5;
+}
+
+.store-card .prize-tag {
+  font-size: 0.7rem;
+  padding: 0.1rem 0.5rem;
+  box-shadow: 0 0 0 1px var(--border);
+}
+
+.store-card-tags {
+  position: absolute;
+  top: 0.6rem;
+  left: 0.6rem;
+  right: 4.75rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  pointer-events: none;
+}
+
+.store-card-tags .prize-tag {
+  position: static;
+}
+
+.store-card .prize-tag.featured {
+  background: #0b0b0b;
+  color: #ffffff;
+  box-shadow: none;
+}
+
+.store-card .prize-tag.new {
+  background: #5b45c9;
+  color: #ffffff;
+  box-shadow: none;
+}
+
+.store-card .prize-tag.sale {
+  box-shadow: none;
+}
+
+.store-card-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  padding: 0.8rem 0.95rem 0.9rem;
+}
+
+.store-card-body p {
+  margin: 0;
+}
+
+/* The name keeps two lines, the brand one, so cards never change height with the text. */
+.store-card-body h2,
+.store-card-body h3 {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.35;
+  min-height: calc(2 * 1.35em);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.store-card-body .store-card-brand {
+  min-height: 1.5em;
+  margin-top: 0.15rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.store-card .prize-cost {
+  margin-top: 0.55rem !important;
+  font-size: 0.92rem;
+  color: var(--ink-2);
+}
+
+.store-card .prize-cost strong {
+  color: var(--ink);
+  font-size: 1.12rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The status sits at the bottom of every card. */
+.store-card .prize-status {
+  margin-top: auto !important;
+  padding-top: 0.45rem;
+  min-height: calc(1.5em + 0.45rem);
+}
+
+/* Two cards side by side on a phone: a little tighter, so the lines rarely wrap. */
+@container store (max-width: 32.99rem) {
+  .store-card-body {
+    padding: 0.7rem 0.7rem 0.8rem;
+  }
+
+  .store-card .prize-status {
+    font-size: 0.78rem;
+  }
+
+  .store-card-media .prize-image {
+    top: 9%;
+    left: 9%;
+    width: 82%;
+    height: 82%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .store-card,
+  .store-tile {
+    transition: none;
+  }
+
+  .store-card:hover,
+  .store-tile:hover {
+    transform: none;
+  }
+}
+
+/* Admin > Prizes: a reward that's featured in the store. */
+.pill.featured {
+  background: var(--ink);
+  color: var(--page);
+}

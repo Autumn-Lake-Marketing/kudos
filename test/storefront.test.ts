@@ -62,7 +62,7 @@ const card = (name: string, brand: string | null, added: Date, fields: Partial<P
     brand,
     pointCost: null,
     createdAt: added,
-    denominations: [{ id: `d-${name}`, prizeId: "x", valueCents: 1000, pointCost: 100, isActive: true, sortOrder: 0 }],
+    denominations: [{ id: `d-${name}`, prizeId: "x", valueCents: 1000, pointCost: 100, isActive: true, sortOrder: 0, tremendousProductId: null }],
     ...fields,
   });
 const image = (prizeId: string, i = 0): PrizeImage => ({ id: `img-${prizeId}-${i}`, prizeId, storagePath: null, url: `/prize-placeholders/${prizeId}.svg`, alt: "", sortOrder: i });

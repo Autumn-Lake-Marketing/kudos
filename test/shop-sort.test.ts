@@ -2,7 +2,6 @@
  * Rewards "Sort by" (?sort=) and "Group by brand" (?view=brand): the pure helpers and the member
  * page (every tab, links keep the choice, empty states). MemoryStore with fake data only.
  */
-import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionUser } from "@/lib/auth/authorize";
 import { MemoryStore } from "@/lib/data/memory-store";

@@ -91,14 +91,16 @@ export async function StoreCategoryView({ category, searchParams }: { category: 
           </label>
           {filters.group ? <input type="hidden" name="group" value={filters.group} /> : null}
           <div className="store-toolbar-filters">
-            <label className="field inline">
-              <span>Points from</span>
-              <input type="number" name="min" min={0} step={1} inputMode="numeric" defaultValue={filters.minPoints ?? ""} placeholder="0" />
-            </label>
-            <label className="field inline">
-              <span>to</span>
-              <input type="number" name="max" min={0} step={1} inputMode="numeric" defaultValue={filters.maxPoints ?? ""} placeholder="Any" />
-            </label>
+            <span className="store-toolbar-range">
+              <label className="field inline">
+                <span>Points from</span>
+                <input type="number" name="min" min={0} step={1} inputMode="numeric" defaultValue={filters.minPoints ?? ""} placeholder="0" />
+              </label>
+              <label className="field inline">
+                <span>to</span>
+                <input type="number" name="max" min={0} step={1} inputMode="numeric" defaultValue={filters.maxPoints ?? ""} placeholder="Any" />
+              </label>
+            </span>
             <label className="field inline">
               <span>Sort by</span>
               <select name="sort" defaultValue={filters.sort ?? "featured"}>

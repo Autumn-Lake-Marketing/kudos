@@ -45,7 +45,8 @@ export async function StoreHome({ searchParams, basePath }: { searchParams: Prom
   const available = me ? balanceOf(own, me.id).available : null;
   const ctx: RewardCardContext = { urls, dollarsPerPoint: config.dollarsPerPoint, now, available, fresh: newPrizeIds(prizes, now), showCategory: true };
 
-  const row = (id: string, title: string, href: string, items: Prize[]) =>
+  // A row's cards carry their category's tag only where categories mix (not in New gift cards).
+  const row = (id: string, title: string, href: string, items: Prize[], showCategory: boolean) =>
     items.length === 0 ? null : (
       <section className="store-row" aria-labelledby={id}>
         <div className="store-row-head">
@@ -56,7 +57,7 @@ export async function StoreHome({ searchParams, basePath }: { searchParams: Prom
         </div>
         <ul className="store-grid store-grid-row">
           {items.map((p) => (
-            <RewardCard key={p.id} prize={p} ctx={ctx} heading="h3" />
+            <RewardCard key={p.id} prize={p} ctx={{ ...ctx, showCategory }} heading="h3" />
           ))}
         </ul>
       </section>
@@ -84,7 +85,7 @@ export async function StoreHome({ searchParams, basePath }: { searchParams: Prom
           <label className="visually-hidden" htmlFor="store-search">
             Search all rewards
           </label>
-          <input id="store-search" type="search" name="q" maxLength={80} placeholder="Search gift cards, gifts and more" />
+          <input id="store-search" type="search" name="q" maxLength={80} placeholder="Search rewards" />
           <button type="submit" className="button primary small">
             Search
           </button>
@@ -104,8 +105,8 @@ export async function StoreHome({ searchParams, basePath }: { searchParams: Prom
           </ul>
         </section>
 
-        {row("store-new-gift-cards", NEW_GIFT_CARDS_LABEL, NEW_GIFT_CARDS_HREF, rows.newGiftCards)}
-        {row("store-featured", FEATURED_LABEL, FEATURED_PATH, rows.featuredAndNew)}
+        {row("store-new-gift-cards", NEW_GIFT_CARDS_LABEL, NEW_GIFT_CARDS_HREF, rows.newGiftCards, false)}
+        {row("store-featured", FEATURED_LABEL, FEATURED_PATH, rows.featuredAndNew, true)}
       </main>
     </>
   );
