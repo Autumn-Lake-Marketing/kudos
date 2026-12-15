@@ -410,6 +410,22 @@ describe("the metadata stays under Slack's 3,000 characters", () => {
   });
 });
 
+describe("the thread GIF hint (step 12a)", () => {
+  const p = (id: string, slack: string): Person => ({ id, slackUserId: slack, email: null, displayName: id, realName: null, avatarUrl: null, title: null, isActive: true, isBot: false });
+  it("the post and each DM end with 'Add a GIF: reply in this thread with /giphy', after the card and the GIF", () => {
+    const [giver, alice] = [p("g", "U1"), p("a", "U2")];
+    const input = { giver, recipients: [alice], message: "Thanks!", contextPermalink: "https://example.slack.com/archives/C1/p1", gif: { provider: "curated" as const, url: `${STORAGE}/gifs/a.gif`, alt: "x" } };
+    const lastText = (m: { blocks: Record<string, unknown>[] }) => JSON.stringify(m.blocks.at(-1));
+    const post = kudosCard(input);
+    const dm = kudosDm({ ...input, recipient: alice, cardPermalink: null, points: 10 });
+    for (const m of [post, dm, kudosDm({ ...input, recipient: alice, cardPermalink: "https://example.slack.com/archives/C1/p2" })]) {
+      expect(lastText(m)).toContain("Add a GIF: reply in this thread with /giphy");
+      expect(m.blocks.findIndex((b) => b.type === "image")).toBeLessThan(m.blocks.length - 1);
+      assertValidBlocks(m);
+    }
+  });
+});
+
 describe("the kudos post and DM with a GIF", () => {
   const p = (id: string, slack: string): Person => ({ id, slackUserId: slack, email: null, displayName: id, realName: null, avatarUrl: null, title: null, isActive: true, isBot: false });
   const [giver, alice, bob] = [p("g", "U1"), p("a", "U2"), p("b", "U3")];
@@ -417,7 +433,7 @@ describe("the kudos post and DM with a GIF", () => {
   const card = { title: "Big win", imageUrl: `${SITE}/api/cards/0123456789abcdef0123456789abcdef` };
   const gif: KudosGif = { provider: "curated", id: "g1", url: `${STORAGE}/gifs/a.gif`, previewUrl: null, alt: "High five" };
 
-  it("no GIF: exactly today's post and DM (unchanged blocks)", () => {
+  it("no GIF: today's post and DM (unchanged blocks but the thread GIF hint line)", () => {
     expect(kudosCard({ ...input, card, gif: null })).toEqual(kudosCard({ ...input, card }));
     expect(kudosCard({ ...input, card })).toEqual({
       text: ":tada: <@U1> gave kudos to <@U2> and <@U3> (Big win)",
@@ -426,7 +442,7 @@ describe("the kudos post and DM with a GIF", () => {
         { type: "section", text: { type: "mrkdwn", text: ">Thanks for the launch!" } },
         { type: "image", image_url: card.imageUrl, alt_text: "Big win kudos card", title: { type: "plain_text", text: "Big win", emoji: true } },
         { type: "actions", block_id: "kudos_card_actions", elements: [{ type: "button", action_id: "kudos_give_open", text: { type: "plain_text", text: "Give Kudos", emoji: true }, style: "primary" }] },
-        { type: "context", elements: [{ type: "mrkdwn", text: "Recognize someone with `/kudos`" }] },
+        { type: "context", elements: [{ type: "mrkdwn", text: "Recognize someone with `/kudos`" }, { type: "mrkdwn", text: "Add a GIF: reply in this thread with /giphy" }] },
       ],
     });
     expect(kudosDm({ ...input, recipient: alice, cardPermalink: null, gif: null })).toEqual(kudosDm({ ...input, recipient: alice, cardPermalink: null }));

@@ -18,6 +18,9 @@ export interface KudosCardInput {
   gif?: Pick<KudosGif, "url" | "alt" | "provider"> | null;
 }
 
+/** A context line on the post and each DM: anyone can add a GIF in the thread (needs the GIPHY app in the workspace). */
+export const THREAD_GIF_HINT = "Add a GIF: reply in this thread with /giphy";
+
 /** The GIF as a picture (with its alt text), and the KLIPY line when it came from KLIPY. */
 function gifBlocks(gif: KudosCardInput["gif"]): Block[] {
   if (!gif) return [];
@@ -50,6 +53,7 @@ export function kudosCard(input: KudosCardInput): { text: string; blocks: Block[
   const context: string[] = [];
   if (input.contextPermalink) context.push(`<${input.contextPermalink}|See the message they were thanked for>`);
   context.push("Recognize someone with `/kudos`");
+  context.push(THREAD_GIF_HINT);
   blocks.push({ type: "context", elements: context.map((text) => ({ type: "mrkdwn", text })) });
 
   // The notification text is mrkdwn: an admin's type title is escaped so it can't ping anyone.
@@ -81,6 +85,7 @@ export function kudosDm(
   }
   const context: string[] = [];
   if (input.cardPermalink) context.push(`<${input.cardPermalink}|See it in the kudos channel>`);
-  if (context.length > 0) blocks.push({ type: "context", elements: context.map((text) => ({ type: "mrkdwn", text })) });
+  context.push(THREAD_GIF_HINT);
+  blocks.push({ type: "context", elements: context.map((text) => ({ type: "mrkdwn", text })) });
   return { text: headline, blocks };
 }
