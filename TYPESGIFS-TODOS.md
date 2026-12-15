@@ -1,0 +1,60 @@
+# Kudos: one kudos type (prewritten messages, card, GIFs) and one points field: progress
+
+Branch `feat/kudos-types-gifs` off `origin/feat/kudos-phase1` @ `7a6037b` (worktree
+`/workspace/kudos-app-feat-kudos-types-gifs-wt`; the spec was written at `7f5d8f3`, and the base
+has since gained the Rewards store, PR #28). ONE PR into `feat/kudos-phase1`, never `main`. One
+new migration, a repo file only (never applied anywhere from here); no deploys, no live database
+or Slack calls, no HTTP to KLIPY or GIPHY (tests mock `fetch`); `vercel.json`
+`git.deploymentEnabled["feat/kudos-types-gifs"] = false`. Spec:
+`/workspace/kudos/kudos-types-gifs-spec.md` (section F = the locked decisions). Ticked after every
+step with its commit and tests.
+
+## Steps
+- [x] 1. Setup: worktree, branch and base checked; this file; `vercel.json` entry; the files in the brief read; Decisions below
+- [ ] 2. Migration `20261216000100_kudos_types_messages_gifs.sql` + PGlite / Postgres tests
+- [ ] 3. Domain, store and pure logic (`default-types.ts`, `types.ts` helpers)
+- [ ] 4. GIF layer `src/lib/gifs/`
+- [ ] 5. Slack form: one Kudos type dropdown, prewritten message, Another wording
+- [ ] 6. GIF section in the form; GIF in the post and DMs
+- [ ] 7. One points field (`external_select`), the options route, money rules, the total line
+- [ ] 8. Admin: Kudos types editor (messages, emoji, GIF words, curated GIFs), GIF settings
+- [ ] 9. Retire Templates (redirects, nav, dead code), README, CLAUDE.md
+- [ ] 10. Web feed GIF, analytics "Kudos types used", CSV `type`, seed and demo
+- [ ] 11. Shared `PointsField` (Admin → Points), dollar audit
+- [ ] 12. Verify end to end (lint, typecheck, test, build, test:built; Block Kit JSON samples)
+- [ ] 12a. Thread GIF hint line in the post and DMs
+- [ ] 12b. (Optional stretch) Thread GIF attached from the giver's reply
+- [ ] 13. PR into `feat/kudos-phase1`, CI green
+- [ ] 14. Review stack (3 rounds max)
+
+## Decisions
+1. **The base moved on.** The spec was written at `7f5d8f3`; this branch starts from
+   `7a6037b`, which also has the Rewards store (PR #28). `/rewards` UI is still not touched here.
+2. **GIF settings live in a new `kudos_gif_settings` row, not `public.settings`.** The Supabase
+   project is shared and this migration may only create or change `kudos_*` objects (and the
+   named `public.kudos` columns), so the GIF switch, "Match my message", the bot-announcement
+   switches and the last announcement GIF used go in one `kudos_*` table (one row, admins read and
+   write, service role reads).
+3. **Messages are saved with their type in one transaction** through `kudos_save_type()`
+   (security invoker: the admin's own row-level security applies, and it checks `is_admin()`
+   itself too), so a type never ends up half saved.
+4. **The five new types come first** in the dropdown without touching the ten existing rows:
+   they're inserted with sort orders −5 … −1. The only change to existing rows is the new
+   `emoji` column of the ten built-in cards, filled once where it's still empty (an admin's emoji
+   is never overwritten), so every type in the dropdown has its emoji. Nothing else on existing
+   rows changes; `public."values"` and `kudos.value_id` are untouched.
+5. **Curated GIFs:** an uploaded file in `kudos-type-images/gifs/…`, or an https URL on the GIF
+   host allowlist, or a site path under `/kudos-gifs/` (our own placeholder art for the fake
+   seed and demo). Removing a curated GIF deletes its row only, never the stored file, so kudos
+   already posted with it keep their GIF.
+6. **GIFs on bot announcements (addendum):** a separate `kudos_announcement_gifs` pool, managed
+   with the same GIF manager as the types' GIFs, plus one switch per message type in
+   `kudos_gif_settings` (weekly recap, weekly reminder post, reminder DMs, celebrations,
+   challenge announcements, survey announcements; on by default, used only while the pool has
+   GIFs). One random GIF per post or per run of DMs, never the last one used when there's
+   another; no pool, no GIF. Never an external GIF API.
+7. **No web give-kudos form** exists (giving is Slack-only), so none is built here; the shared
+   `PointsField` is used first by Admin → Points → Give points. A web give form is a follow-up.
+
+## Needs Avi / staging
+- (filled in as the steps land)

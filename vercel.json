@@ -36,7 +36,8 @@
       "feat/kudos-404-title": false,
       "feat/kudos-security-pass": false,
       "feat/kudos-slack-signin": false,
-      "feat/kudos-rewards-store": false
+      "feat/kudos-rewards-store": false,
+      "feat/kudos-types-gifs": false
     }
   }
 }
