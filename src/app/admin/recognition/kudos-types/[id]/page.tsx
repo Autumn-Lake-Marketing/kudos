@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { CuratedGifManager } from "@/components/admin/CuratedGifManager";
 import { KudosTypeEditor } from "@/components/admin/KudosTypeEditor";
+import { MAX_CURATED_GIFS } from "@/lib/data/store";
 import { requireAdminPage } from "@/lib/auth/guards";
 import { getUserStore } from "@/lib/data";
 import { adminTitleFrom } from "@/lib/meta/page-titles";
@@ -21,6 +23,7 @@ export default async function EditKudosTypePage({ params, searchParams }: { para
   const store = await getUserStore();
   const type = await store.getKudosType(id);
   if (!type) notFound();
+  const gifs = await store.listCuratedGifs({ kind: "type", typeId: type.id }, { includeInactive: true });
   const saved = (await searchParams).saved === "1";
   return (
     <main>
@@ -30,6 +33,14 @@ export default async function EditKudosTypePage({ params, searchParams }: { para
       <h1>{type.title}</h1>
       {saved ? <p className="result">Saved.</p> : null}
       <KudosTypeEditor action={saveKudosTypeAction} type={type} imageUrl={store.kudosTypeImageUrl(type)} />
+      <CuratedGifManager
+        owner={type.id}
+        gifs={gifs}
+        urlOf={(g) => store.curatedGifUrl(g)}
+        max={MAX_CURATED_GIFS}
+        title="Curated GIFs"
+        intro="The GIFs people can pick when they give this type: up to 3 at a time in the order below, and Shuffle shows the next ones. Turned-off GIFs aren't offered."
+      />
     </main>
   );
 }

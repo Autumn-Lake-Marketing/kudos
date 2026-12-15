@@ -116,7 +116,7 @@ describe("Admin > Recognition > Kudos types", () => {
     expect(ctx.store.kudosTypeImageUrl(created)).toMatch(/^data:image\/png;base64,/);
     expect(await save({ id: created.id, title: "Launch week", color: "#2A78D6", permission: "admins_only" })).toMatchObject({ ok: true });
     expect(ctx.store.kudosTypes.find((t) => t.id === created.id)).toMatchObject({ title: "Launch week", permission: "admins_only", isActive: false, imagePath: created.imagePath });
-    expect(await save({ id: created.id, title: "big win", color: "#2A78D6", permission: "all_members" })).toMatchObject({ ok: false, message: "There's already a card with that title." });
+    expect(await save({ id: created.id, title: "big win", color: "#2A78D6", permission: "all_members" })).toMatchObject({ ok: false, message: "There's already a kudos type with that title." });
   });
 
   it("members can't open or save it", async () => {

@@ -17,6 +17,11 @@ import { ChannelField } from "@/components/admin/ChannelField";
 import { saveSettingsAction, saveSurveySettingsAction } from "../actions";
 import { MAX_MIN_RESPONSES, MIN_RESPONSES_FLOOR } from "@/lib/surveys/rules";
 import { resetAllowancesAction, savePointsSettingsAction } from "../points-actions";
+import { saveGifSettingsAction } from "../recognition/gif-actions";
+import { CuratedGifManager } from "@/components/admin/CuratedGifManager";
+import { MAX_ANNOUNCEMENT_GIFS } from "@/lib/data/store";
+import { GIF_SERVICE_STATUS_TEXT, gifEnv, gifServiceStatus } from "@/lib/gifs/provider";
+import { ANNOUNCEMENT_KINDS, ANNOUNCEMENT_LABELS } from "@/lib/gifs/settings";
 
 export const dynamic = "force-dynamic";
 
@@ -30,6 +35,9 @@ export default async function SettingsPage() {
   const deps = await getAdminDeps();
   const store = deps.store;
   const settings = await store.getSettings();
+  const [gifSettings, announcementGifs] = await Promise.all([store.getGifSettings(), store.listCuratedGifs({ kind: "announcement" }, { includeInactive: true })]);
+  // Never the key: only whether a GIF service is off, connected, or chosen with no key.
+  const gifStatus = GIF_SERVICE_STATUS_TEXT[gifServiceStatus(gifEnv())];
   const month = monthWindow(new Date(), appTimezone());
   const estimate = spendEstimate(await store.listLedger({ kinds: ["spend"], from: month.start, to: month.end }), month, settings.dollarsPerPoint);
   // One cheap GET when Tremendous is on; nothing at all when it's off.
@@ -81,6 +89,42 @@ export default async function SettingsPage() {
           </label>
         </ActionForm>
       </section>
+      <section className="card" id="gifs">
+        <h2>GIFs</h2>
+        <p className="muted">
+          People pick a GIF from the kudos type&apos;s own GIFs (Admin → Recognition → Kudos types); it&apos;s posted under the card and in the DMs. No GIF is
+          picked unless they choose one.
+        </p>
+        <p className="result small" role="status">
+          {gifStatus}
+        </p>
+        <ActionForm action={saveGifSettingsAction} submitLabel="Save GIF settings" className="settings-form">
+          <label className="check">
+            <input type="checkbox" name="gifsEnabled" defaultChecked={gifSettings.gifsEnabled} /> GIFs in the Give kudos form
+          </label>
+          <label className="check">
+            <input type="checkbox" name="matchMessage" defaultChecked={gifSettings.matchMessage} /> Match my message (a few words from the message help find GIFs;
+            only used if a GIF service is turned on)
+          </label>
+          <fieldset>
+            <legend>A GIF on Kudos&apos;s own posts (one of the GIFs below, never the same one twice in a row)</legend>
+            {ANNOUNCEMENT_KINDS.map((k) => (
+              <label key={k} className="check">
+                <input type="checkbox" name={`announce_${k}`} defaultChecked={gifSettings.announce[k]} /> {ANNOUNCEMENT_LABELS[k]}
+              </label>
+            ))}
+            <p className="muted small">Used only while there are GIFs below. No GIFs: the posts go out as they are.</p>
+          </fieldset>
+        </ActionForm>
+      </section>
+      <CuratedGifManager
+        owner="announcement"
+        gifs={announcementGifs}
+        urlOf={(g) => store.curatedGifUrl(g)}
+        max={MAX_ANNOUNCEMENT_GIFS}
+        title="GIFs for Kudos's own posts"
+        intro="One of these, picked at random, goes above the buttons on the posts switched on above (reminders, the recap, celebrations, challenge and survey announcements)."
+      />
       <section className="card" id="surveys">
         <h2>Surveys</h2>
         <ActionForm action={saveSurveySettingsAction} submitLabel="Save survey settings" className="settings-form">

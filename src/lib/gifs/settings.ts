@@ -24,3 +24,6 @@ export const DEFAULT_GIF_SETTINGS: GifSettings = {
 export function defaultGifSettings(): GifSettings {
   return { ...DEFAULT_GIF_SETTINGS, announce: { ...DEFAULT_GIF_SETTINGS.announce } };
 }
+
+/** Under every curated GIF list in the admin. */
+export const GIF_LICENSE_HELP = "Only upload GIFs we have the right to use.";
