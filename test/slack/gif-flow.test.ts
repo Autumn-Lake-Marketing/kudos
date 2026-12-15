@@ -4,6 +4,7 @@ import type { KudosGif, Person } from "@/lib/domain/types";
 import type { FetchLike } from "@/lib/gifs/types";
 import { assertValidBlocks } from "@/lib/slack/blockkit";
 import { kudosCard, kudosDm } from "@/lib/slack/cards";
+import { SlackApiError } from "@/lib/slack/client";
 import { GIF_NOT_ADDED_TEXT, handleInteraction } from "@/lib/slack/handlers";
 import { KUDOS_MODAL_CALLBACK_ID } from "@/lib/slack/ids";
 import { chosenGif, metadataJson, type KudosModalMetadata } from "@/lib/slack/views";
@@ -336,23 +337,34 @@ describe("a GIF problem only ever hides the GIFs (review r1)", () => {
     expect(s.store.kudos[0]!.gif).toBeUndefined();
   });
 
-  it("a post that may have gone out (a timeout, not Slack refusing it) is never sent again without the GIF", async () => {
+  it("a post or DM that may have gone out (a timeout, an HTTP or server error: not Slack refusing the blocks) is never sent again", async () => {
+    for (const failure of [new Error("network timeout"), new SlackApiError("chat.postMessage", "http_504"), new SlackApiError("chat.postMessage", "internal_error")]) {
+      const s = gifSetup();
+      await addGifs(s.store, BIG_WIN, 3);
+      const meta = metadataOf(await pickType(s, BIG_WIN));
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const post = s.slack.postMessage.bind(s.slack);
+      const tries = new Map<string, number>();
+      s.slack.postMessage = async (m) => {
+        if (m.channel === KUDOS_CHANNEL || m.channel === "U0ALICE") {
+          tries.set(m.channel, (tries.get(m.channel) ?? 0) + 1);
+          throw failure;
+        }
+        return post(m);
+      };
+      await handleInteraction(s.deps, submission({ type: BIG_WIN, gifChoice: [`gif_choice_${meta.gr}`, "0"] }, { ...meta, rev: 1 }));
+      await s.flush();
+      expect(Object.fromEntries(tries), failure.message).toEqual({ [KUDOS_CHANNEL]: 1, U0ALICE: 1 });
+    }
+  });
+
+  it("a form update that fails for another reason (not Slack refusing the blocks) keeps its GIFs and isn't sent again", async () => {
     const s = gifSetup();
-    await addGifs(s.store, BIG_WIN, 3);
-    const meta = metadataOf(await pickType(s, BIG_WIN));
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    const post = s.slack.postMessage.bind(s.slack);
-    let channelTries = 0;
-    s.slack.postMessage = async (m) => {
-      if (m.channel === KUDOS_CHANNEL) {
-        channelTries += 1;
-        throw new Error("network timeout");
-      }
-      return post(m);
-    };
-    await handleInteraction(s.deps, submission({ type: BIG_WIN, gifChoice: [`gif_choice_${meta.gr}`, "0"] }, { ...meta, rev: 1 }));
-    await s.flush();
-    expect(channelTries).toBe(1);
+    await addGifs(s.store, TEAMWORK, 3);
+    s.slack.failUpdatesWith = "http_429";
+    await handleInteraction(s.deps, action(pick(TEAMWORK), { type: TEAMWORK }));
+    await expect(s.flush()).rejects.toThrow(/http_429/);
+    expect(s.slack.updatedViews).toHaveLength(0);
   });
 });
 

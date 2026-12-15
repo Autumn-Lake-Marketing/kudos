@@ -6,6 +6,7 @@ import { runDailyCelebrations } from "@/lib/celebrations/run";
 import { runWeeklyRecap } from "@/lib/recap/run";
 import { runKudosReminder } from "@/lib/reminders/run";
 import { assertValidBlocks } from "@/lib/slack/blockkit";
+import { SlackApiError } from "@/lib/slack/client";
 import { FakeSlackClient } from "@/lib/slack/fake-client";
 
 /**
@@ -78,15 +79,17 @@ describe("picking the GIF", () => {
     assertValidBlocks(withAnnouncementGif(message, gif));
   });
 
-  it("a timeout (it may have been posted) is passed on, never posted again", async () => {
-    const slack = new FakeSlackClient();
-    let tries = 0;
-    slack.postMessage = async () => {
-      tries += 1;
-      throw new Error("network timeout");
-    };
-    await expect(postWithGif(slack, { channel: "C0KUDOS", text: "Hi", blocks: [] }, { id: "g", url: `${STORAGE}/gifs/g.gif`, alt: "x" })).rejects.toThrow("network timeout");
-    expect(tries).toBe(1);
+  it("a timeout, an HTTP error or Slack's internal_error / fatal_error (it may have been posted) is passed on, never posted again", async () => {
+    for (const failure of [new Error("network timeout"), new SlackApiError("chat.postMessage", "http_504"), new SlackApiError("chat.postMessage", "internal_error"), new SlackApiError("chat.postMessage", "fatal_error")]) {
+      const slack = new FakeSlackClient();
+      let tries = 0;
+      slack.postMessage = async () => {
+        tries += 1;
+        throw failure;
+      };
+      await expect(postWithGif(slack, { channel: "C0KUDOS", text: "Hi", blocks: [] }, { id: "g", url: `${STORAGE}/gifs/g.gif`, alt: "x" }), failure.message).rejects.toBe(failure);
+      expect(tries, failure.message).toBe(1);
+    }
   });
 
   it("Slack refusing the GIF: the post goes out without it", async () => {

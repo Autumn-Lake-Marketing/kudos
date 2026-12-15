@@ -81,6 +81,18 @@ export class SlackApiError extends Error {
   }
 }
 
+/** Slack's own answers that refuse a payload's blocks (e.g. a picture it can't download): nothing was posted or changed. */
+const BLOCK_REFUSALS: ReadonlySet<string> = new Set(["invalid_blocks", "invalid_blocks_format", "invalid_arguments"]);
+
+/**
+ * Slack refused the blocks, so the same payload without a picture can safely be sent again.
+ * Anything else (an HTTP error, a timeout, internal_error / fatal_error, which can partly succeed)
+ * may have gone through and is never retried.
+ */
+export function isBlockRefusal(error: unknown): error is SlackApiError {
+  return error instanceof SlackApiError && BLOCK_REFUSALS.has(error.code);
+}
+
 const SLACK_API = "https://slack.com/api";
 
 export class WebSlackClient implements SlackClient {

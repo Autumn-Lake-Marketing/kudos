@@ -12,7 +12,7 @@ import { gifQuery } from "./query";
 import type { FetchLike, GifCandidate, GifEnv, GifServiceName } from "./types";
 
 export const GIF_TIMEOUT_MS = 2000;
-/** One request to a GIF service fills three Shuffles (KLIPY's smallest page is 8). */
+/** Shuffles page through the service's results in batches of 9, three at a time (KLIPY's smallest page is 8); each Shuffle asks again (nothing is cached). */
 export const PROVIDER_BATCH = 3 * GIFS_PER_PAGE;
 
 export interface GifSelection {

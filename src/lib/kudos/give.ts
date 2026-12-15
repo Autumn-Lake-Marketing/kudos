@@ -10,7 +10,7 @@ import { countedGiving, countedRole, effectiveGiving, hasAdminRole } from "@/lib
 import { checkGive, isPresetAmount, notAnOptionText } from "@/lib/points/math";
 import { givingAllowance } from "@/lib/points/service";
 import { kudosCard, kudosDm } from "@/lib/slack/cards";
-import { SlackApiError, type SlackClient } from "@/lib/slack/client";
+import { isBlockRefusal, type SlackClient } from "@/lib/slack/client";
 import { MAX_MESSAGE_LENGTH } from "@/lib/kudos/templates";
 import { MAX_RECIPIENTS } from "@/lib/slack/views";
 
@@ -299,9 +299,9 @@ export async function announceKudos(deps: KudosDeps, prepared: AnnounceInput, ku
         posted = await deps.slack.postMessage({ channel: prepared.channelId, ...kudosCard({ ...cardInput, ...attempt }) });
         break;
       } catch (error) {
-        // Without the GIF only when Slack refused it (nothing was posted); a timeout may have
-        // posted it, so it's never sent twice. (The card's own fallback is as before.)
-        if (i === tries.length - 1 || (attempt.gif && !(error instanceof SlackApiError))) throw error;
+        // Without the GIF only when Slack refused the blocks (nothing was posted); a timeout or a
+        // server error may have posted it, so it's never sent twice. (The card's own fallback is as before.)
+        if (i === tries.length - 1 || (attempt.gif && !isBlockRefusal(error))) throw error;
         console.error("kudos picture refused; posting without it", kudos.id, error instanceof Error ? error.message : typeof error);
       }
     }
@@ -321,8 +321,8 @@ export async function announceKudos(deps: KudosDeps, prepared: AnnounceInput, ku
           channel: recipient.slackUserId!,
           ...kudosDm({ ...cardInput, recipient, cardPermalink: result.cardPermalink, points: prepared.points[i] ?? 0, gif: withGif ? gif : null }),
         });
-      // Slack refusing the GIF never loses the DM (only a refusal: a timeout may have sent it).
-      await dm(true).catch((error: unknown) => (gif && error instanceof SlackApiError ? dm(false) : Promise.reject(error)));
+      // Slack refusing the GIF never loses the DM (only a block refusal: a timeout may have sent it).
+      await dm(true).catch((error: unknown) => (gif && isBlockRefusal(error) ? dm(false) : Promise.reject(error)));
       result.dmsSent += 1;
     } catch (error) {
       result.errors.push(`dm ${recipient.slackUserId}: ${error instanceof Error ? error.message : String(error)}`);

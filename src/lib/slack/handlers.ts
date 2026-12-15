@@ -35,7 +35,7 @@ import { hasAdminRole, periodPhrase } from "@/lib/points/giving";
 import { MAX_POINTS_PER_PERSON, OVER_MAX_POINTS_TEXT, POINTS_FORMAT_TEXT, pointsPhrase } from "@/lib/points/math";
 import { givingAllowance, givingFor } from "@/lib/points/service";
 import { slackJson } from "./blockkit";
-import { SlackApiError, type SlackUser } from "./client";
+import { isBlockRefusal, SlackApiError, type SlackUser } from "./client";
 import {
   BALANCE_COMMAND,
   HELP_COMMAND,
@@ -539,7 +539,8 @@ async function updateOrDrop(deps: SlackHandlerDeps, view: KudosModalView & { id:
     await deps.slack.updateView({ viewId: view.id, hash: view.hash, view: updated });
   } catch (error) {
     if (error instanceof SlackApiError && error.code === "hash_conflict") return;
-    if (!(error instanceof SlackApiError) || !hasGifPictures(updated)) throw error;
+    // Only Slack refusing the blocks (a picture it can't load): anything else isn't the GIFs' doing.
+    if (!isBlockRefusal(error) || !hasGifPictures(updated)) throw error;
     console.warn("form refused with its GIFs; sending it without them", error.code);
     try {
       await deps.slack.updateView({ viewId: view.id, hash: view.hash, view: withoutGifSection(updated) });

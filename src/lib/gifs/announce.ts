@@ -7,7 +7,7 @@
  */
 import type { KudosStore } from "@/lib/data/store";
 import type { AnnouncementKind, CuratedGif } from "@/lib/domain/types";
-import { SlackApiError, type Block, type SlackMessage } from "@/lib/slack/client";
+import { isBlockRefusal, type Block, type SlackMessage } from "@/lib/slack/client";
 import { curatedCandidates } from "./curated";
 import { gifEnv } from "./provider";
 import type { GifCandidate, GifEnv } from "./types";
@@ -60,9 +60,9 @@ export async function announcementGif(
 }
 
 /**
- * Posts with the GIF; if Slack refuses it (an error answer, e.g. it can't fetch the picture: so
- * nothing was posted), posts the same without it. Any other failure (a timeout: it may have gone
- * out) is passed on, never posted twice.
+ * Posts with the GIF; if Slack refuses its blocks (e.g. it can't fetch the picture: nothing was
+ * posted), posts the same without it. Any other failure (a timeout, an HTTP or server error: it
+ * may have gone out) is passed on, never posted twice.
  */
 export async function postWithGif(
   slack: { postMessage(message: SlackMessage): Promise<{ channel: string; ts: string }> },
@@ -73,7 +73,7 @@ export async function postWithGif(
   try {
     return await slack.postMessage(withAnnouncementGif(message, gif));
   } catch (error) {
-    if (!(error instanceof SlackApiError)) throw error;
+    if (!isBlockRefusal(error)) throw error;
     console.warn("announcement GIF refused; posting without it", error.code);
     return slack.postMessage(message);
   }

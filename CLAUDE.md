@@ -186,8 +186,9 @@ lists, nothing from its "Out of scope".
   `value_id` through `kudos_types.legacy_value_id`. The Slack form's one `card_type` dropdown
   ("✍️ No type (write my own)" + `usableTypes()` by `typeOptionLabel()`, `dispatch_action`) fills
   the box with the shared `applyTemplate()` rule (`src/lib/kudos/templates.ts`: empty or unedited
-  last message → replace; their own words → append after a blank line; same message → no-op; 1000
-  max, emoji never split); Another wording (`another_wording`) cycles with `nextMessageIndex()`.
+  last message → replace; their own words → append after a blank line; their words + the last
+  message unchanged at the end → that message is swapped; same message → no-op; 1000 max, emoji
+  never split); Another wording (`another_wording`) cycles with `nextMessageIndex()`.
   Picks are acked at once and redrawn with `views.update` (`updateFormForType()`, view hash,
   `hash_conflict` dropped); the box moves to a new `message_<rev>` block on each text change;
   `private_metadata` carries ids only (`typeId`, `msgIx`, `rev`; old `templateId` still read) plus
