@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { DEFAULT_TEMPLATES } from "@/lib/domain/default-templates";
+import { LEGACY_TEMPLATES as DEFAULT_TEMPLATES } from "@/lib/domain/legacy-templates";
 import { buildFakeData } from "@/lib/seed/fake-data";
 import { renderSeedSql } from "@/lib/seed/seed-sql";
 import { readMigrations, readSeed } from "./migrations";
@@ -184,5 +184,24 @@ describe("Phase 2 seed in Postgres (PGlite)", () => {
       `select public.points_given_since(id, public.points_month_start(now(), 'Asia/Hebron')) as used from public.people`,
     );
     for (const row of res.rows) expect(row.used).toBeLessThanOrEqual(100);
+  });
+});
+
+describe("kudos types and GIFs in the fake seed", () => {
+  const root = path.resolve(import.meta.dirname, "..", "..");
+
+  it("recent fake kudos have kudos types, older ones keep their old template; one placeholder GIF of our own on Teamwork", () => {
+    const data = buildFakeData();
+    expect(data.kudos.some((k) => k.typeKey && !k.templateId)).toBe(true);
+    expect(data.kudos.some((k) => k.templateId && !k.typeKey)).toBe(true);
+    expect(data.kudos.every((k) => !(k.typeKey && k.templateId))).toBe(true);
+    // Never the admins-only type (the fake givers aren't admins).
+    expect(data.kudos.some((k) => k.typeKey === "shining-star")).toBe(false);
+    const sql = renderSeedSql();
+    expect(sql).toContain("(select t.id from public.kudos_types t where t.builtin_key = 'teamwork')");
+    expect(sql).toMatch(/insert into public\.kudos_type_gifs \(id, type_id, image_url, alt, created_by\)\nselect '[0-9a-f-]{36}', t\.id, '\/kudos-gifs\/confetti\.gif'/);
+    const gif = readFileSync(path.join(root, "public", "kudos-gifs", "confetti.gif"));
+    expect(gif.subarray(0, 6).toString("latin1")).toBe("GIF89a");
+    expect(gif.length).toBeLessThan(100_000);
   });
 });

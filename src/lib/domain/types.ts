@@ -16,23 +16,6 @@ export interface Person {
   slackTeamId?: string | null;
 }
 
-/**
- * A message template (once a "company value"): a button in Slack's "Give kudos" form that fills
- * in the message, which the giver can then edit. Stored in `public."values"`.
- */
-export interface MessageTemplate {
-  id: string;
-  /** The label: the button's text (1–40 characters in the app). */
-  name: string;
-  emoji: string;
-  /** Left over from values (no longer shown or edited); the backfill used it as starter text. */
-  description: string;
-  /** What clicking the button puts in the message box (1–1000 characters in the app). */
-  templateText: string;
-  sortOrder: number;
-  isActive: boolean;
-}
-
 /** Where a kudos came from: Slack (slash command, the form, a message shortcut) or a QR code's page. */
 export type KudosSource = "slash_command" | "modal" | "message_shortcut" | "qr";
 
@@ -40,7 +23,10 @@ export interface Kudos {
   id: string;
   giverId: string;
   recipientIds: string[];
-  /** The message template the giver last clicked (optional, analytics only; column `value_id`). */
+  /**
+   * Column `value_id`: the old message template the giver last clicked (analytics only). No longer
+   * written; old kudos keep it, and analytics maps it to a type through `KudosType.legacyValueId`.
+   */
   templateId: string | null;
   message: string;
   source: KudosSource;
@@ -52,12 +38,70 @@ export interface Kudos {
   typeId?: string | null;
   /** Random token for the card image URL (/api/cards/<token>). */
   cardToken?: string | null;
+  /** The GIF the giver picked (missing or null = none). */
+  gif?: KudosGif | null;
+}
+
+/** Where a GIF came from: a GIF service (off by default) or the type's curated GIFs. */
+export type GifProviderName = "klipy" | "giphy" | "curated";
+
+/** A GIF saved with a kudos (kudos.gif_*; set once by kudos_set_gif()). URLs are https. */
+export interface KudosGif {
+  provider: GifProviderName;
+  /** The provider's id, or the curated GIF's row id. */
+  id: string | null;
+  url: string;
+  previewUrl: string | null;
+  alt: string | null;
+}
+
+/** One fully prewritten message of a kudos type (kudos_type_messages), in order. */
+export interface KudosTypeMessage {
+  id: string;
+  body: string;
+  sortOrder: number;
+}
+
+/**
+ * An admin-curated GIF (kudos_type_gifs, or kudos_announcement_gifs for the bot's own posts): an
+ * uploaded file in the kudos-type-images bucket under gifs/, an allowlisted https URL, or our own
+ * art on the site (/kudos-gifs/…).
+ */
+export interface CuratedGif {
+  id: string;
+  /** The kudos type it belongs to; null = the bot posts' pool. */
+  typeId: string | null;
+  imagePath: string | null;
+  imageUrl: string | null;
+  /** Alt text, at most 200 characters ("" = none written). */
+  alt: string;
+  isActive: boolean;
+  sortOrder: number;
+}
+
+/** The bot's own posts that may carry a curated GIF (one switch each in kudos_gif_settings). */
+export type AnnouncementKind = "recap" | "reminder" | "reminder_dm" | "celebrations" | "challenges" | "surveys";
+
+/** The GIF switches (kudos_gif_settings, one row; admins). */
+export interface GifSettings {
+  /** GIFs in the Give kudos form at all (the kill switch). */
+  gifsEnabled: boolean;
+  /** With a GIF service on: search with words from the message too. */
+  matchMessage: boolean;
+  /** Each bot post type's GIF switch (used only while the pool has GIFs). */
+  announce: Record<AnnouncementKind, boolean>;
+  /** The pool GIF used last (the next post picks another). */
+  lastAnnouncementGifId: string | null;
 }
 
 /** Who may use a kudos type: everyone, or admins only (re-checked on the server when it's sent). */
 export type KudosTypePermission = "all_members" | "admins_only";
 
-/** A kudos card (table kudos_types): a title, a colour and a square image. Not a message template. */
+/**
+ * A kudos type (table kudos_types): what the kudos is for. A title and emoji (the Give kudos
+ * form's dropdown), its card (a colour and a square image), fully prewritten messages, GIF search
+ * words and who may use it. Its curated GIFs are rows of their own (CuratedGif).
+ */
 export interface KudosType {
   id: string;
   /** 1–40 characters. */
@@ -74,6 +118,14 @@ export interface KudosType {
   /** The built-in card's key (null for cards admins made). */
   builtinKey: string | null;
   createdBy: string | null;
+  /** Shown before the title ("🤝"); "" = none. At most 16 characters. */
+  emoji: string;
+  /** Words a GIF service would search with ("" = the title); only used if one is turned on. */
+  gifKeywords: string;
+  /** Its prewritten messages, in order (1–5). */
+  messages: KudosTypeMessage[];
+  /** The old message template (public."values") it replaces, so analytics can count old kudos. */
+  legacyValueId: string | null;
 }
 
 export type CelebrationKind = "birthday" | "work_anniversary";

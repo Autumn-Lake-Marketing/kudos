@@ -176,17 +176,37 @@ lists, nothing from its "Out of scope".
   a `ProviderOrderFinalError` does); vendor attempts are claimed with
   `claim_redemption_provider()`. Apparel stays manual until a Printful adapter exists. The
   Tremendous base URL must be a Tremendous host unless `KUDOS_TREMENDOUS_ALLOW_CUSTOM_HOST=1`.
-- Message templates (once company values; table `public."values"`, column `template_text`;
-  `kudos.value_id` = the template clicked last, optional, analytics only, never a reason to refuse):
-  the prefill rule is `applyTemplate()` in `src/lib/kudos/templates.ts` (empty or unedited last
-  template → replace; their own words → append after a blank line; same template unchanged →
-  no-op; capped at 1000 without splitting an emoji). Every place that offers templates uses it.
-  The Slack form's buttons (`block_id: "templates"`, ≤10 + "More templates…") are acked at once
-  and redrawn with `views.update` (view hash; `hash_conflict` dropped); the message box moves to
-  a new `message_<rev>` block on each change, `private_metadata` carries ids only (`templateId`,
-  `rev`), points are re-read from the store. No "value" in user-facing copy: slash `#words` are
-  message text; cards, DMs, feed and recap show no template line. Migrations apply in filename
-  order (`20261117000100_message_templates.sql` after the review fixes).
+- Kudos types are ONE model (`kudos_types` + `kudos_type_messages` + `kudos_type_gifs`; migration
+  `20261216000100_kudos_types_messages_gifs.sql`): title, emoji, card, 1–5 fully prewritten
+  messages (no blanks: `checkTypeMessages()` / `looksLikeBlank()` refuse `___`, `[…]`, `{…}`; no
+  names), GIF words, curated GIFs, who may use it. Defaults: `src/lib/domain/default-types.ts`
+  (15; a test keeps it in sync with the migration; MemoryStore starts with them). Saved with
+  their messages in one transaction (`saveKudosType()` → `kudos_save_type()`, security invoker).
+  `public."values"` / `kudos.value_id` are legacy, kept and never written; analytics maps an old
+  `value_id` through `kudos_types.legacy_value_id`. The Slack form's one `card_type` dropdown
+  ("✍️ No type (write my own)" + `usableTypes()` by `typeOptionLabel()`, `dispatch_action`) fills
+  the box with the shared `applyTemplate()` rule (`src/lib/kudos/templates.ts`: empty or unedited
+  last message → replace; their own words → append after a blank line; their words + the last
+  message unchanged at the end → that message is swapped; same message → no-op; 1000 max, emoji
+  never split); Another wording (`another_wording`) cycles with `nextMessageIndex()`.
+  Picks are acked at once and redrawn with `views.update` (`updateFormForType()`, view hash,
+  `hash_conflict` dropped); the box moves to a new `message_<rev>` block on each text change;
+  `private_metadata` carries ids only (`typeId`, `msgIx`, `rev`; old `templateId` still read) plus
+  the GIF page. Old forms (`message`, `message_<n>`, `card_type`, `points`, `points_custom`) still
+  submit. `/admin/templates` and `/admin/values` redirect to Kudos types. No "value" or template
+  label in user-facing copy.
+- GIFs: curated per type first (`src/lib/gifs`: `curatedCandidates()`, `pageOf()` 3 at a time,
+  Shuffle wraps); a GIF service only when `KUDOS_GIF_PROVIDER` is `klipy` / `giphy` AND its key is
+  set (`providerEnabled()`; default off = no HTTP at all), with keywords only (`gifQuery()`), a
+  hashed customer id (`gifCustomerId()`, `KUDOS_GIF_ID_SECRET`), a 2 s timeout and fallback to
+  curated (`selectGifs()` never throws); tests always mock fetch. One host allowlist,
+  `isAllowedGifUrl()` (our Storage's `kudos-type-images/gifs/`, our site's `/kudos-gifs/`, the
+  services' media hosts). The form's choice is a radio (`gif_choice_<gr>`, "No GIF" first) whose
+  value is only an index into the metadata's GIFs (`chosenGif()`, re-checked; `metadataJson()`
+  keeps it < 3000); saved after the kudos by `kudos_set_gif()` (service role, the giver, once);
+  a GIF problem never blocks a kudos (posts fall back without it; the giver is told). Settings →
+  GIFs: `kudos_gif_settings` (the kill switch, Match my message, the bot posts' switches;
+  `announcementGif()` picks one from `kudos_announcement_gifs`, never the last one used).
 - Roles: `people_giving_settings.role` (`member` / `admin` / `super_admin`; it replaced the
   PR #10 `is_super_admin` flag in `20261117000300_kudos_roles_and_giving_mode.sql`), set in
   Admin > People by `setRoleAction` (`assertSuperAdmin()`). A role counts only for an active,
@@ -215,16 +235,19 @@ lists, nothing from its "Out of scope".
   own rules, super admins stay unlimited. A member's slash points go without points with
   `ADMINS_ONLY_POINTS_LEFT_OFF_TEXT` (the giving-off behavior); `create_kudos_with_points()` refuses
   them too.
-- Super give: a super admin's Slack form has the presets plus "Or type any amount"
-  (`points_custom`, `number_input`, typed beats preset, `chosenPoints()` / `parseTypedPoints()`,
-  1..`MAX_POINTS_PER_PERSON` = 100,000 per person, inline errors) and the gift card line
-  (`points_value`, `giftCardValueText()`; cents via `centsForPoints()`, the conversion
-  `maxClaim()` uses; none without a point value), redrawn with `views.update`
-  (`kudosModalRedraw()`) on `dispatch_action` from the picker, the typed box (Enter only) and the
-  recipients. `/kudos` `+N` is any amount for them (`parseKudosCommand(…, { anyAmount })`). Who may
-  give a non-preset amount is the counted role on save (`checkGive()` `unlimited`,
-  `prepareKudos()`, `MemoryStore`, `create_kudos_with_points()` in
-  `20261123000100_kudos_super_give.sql`), never the form. Members and admins: unchanged.
+- The one points field: block `points` / action `value` is an `external_select` filled by
+  `POST /api/slack/options` (`pointsFieldOptions()`, Slack's Options Load URL =
+  `message_menu_options_url`; signature checked, read-only, the role from the store, nothing typed
+  logged). `pointsChoices()` / `pointsOptionLabel()` / `pointsTotalText()` (`src/lib/points/entry.ts`)
+  decide what it lists: super admins type any amount (1..`MAX_POINTS_PER_PERSON` = 100,000, the
+  cap text past it) and see dollars; regular admins and members get presets they can afford
+  (allowance ÷ people) and points only, never "$", no rate, no typing wording. The total line
+  (`points_value`, 2+ people and an amount) is `giftCardValueText()`-style with dollars for super
+  admins, "You'll have N left." for others; redrawn on `dispatch_action` from the field and the
+  recipients (`updateFormForPoints()`). `chosenPoints()` checks the value (and an old form's
+  `points_custom`). `/kudos` `+N` is any amount for super admins (`parseKudosCommand(…, { anyAmount })`).
+  Who may give a non-preset amount is the counted role on save (`checkGive()` `unlimited`,
+  `prepareKudos()`, `MemoryStore`, `create_kudos_with_points()`), never the form.
 - Gift card codes are sealed with `sealGiftCode()` / read with `openGiftCode()`
   (`src/lib/points/gift-codes.ts`, `KUDOS_GIFT_CODE_KEY`); an unreadable one is never shown or
   sent. CSV exports never include street, postal code or phone.
@@ -278,11 +301,11 @@ lists, nothing from its "Out of scope".
   other product in user-facing files). The 30-gift seed migration is generated by
   `npm run seed:premium` from `src/lib/seed/starter-shelf.json`.
 - Rate wording: always `rateRuleText()` ("10 points = $1"), never "each point is $0.10".
-- Kudos types (cards): `kudos_types` (not `"values"`), rules in `src/lib/kudos/types.ts`; the Slack
-  form's `card_type` dropdown offers `usableTypes()`, `prepareKudos()` re-checks with
-  `isKudosAdminPerson()` and `kudos_set_type()` checks again after the save. The card picture is
-  `/api/cards/<kudos.card_token>` (`next/og`, public, unguessable); posting falls back to the plain
-  card without `NEXT_PUBLIC_SITE_URL` or when Slack refuses the image.
+- Kudos type cards: `prepareKudos()` re-checks the type with `isKudosAdminPerson()` and
+  `kudos_set_type()` checks again after the save. The card picture is
+  `/api/cards/<kudos.card_token>` (`next/og`, public, unguessable); the GIF goes under it; posting
+  falls back without the GIF, then to the plain card, without `NEXT_PUBLIC_SITE_URL` or when Slack
+  refuses an image.
 - Slack App Home: `app_home_opened` → `publishHome()` (`src/lib/slack/home.ts`, Block Kit surface
   "home"); "Give Kudos to All" is a channel shout-out, not a kudos.
 - Gift photos: `prize_images` in the private `kudos-prize-images` bucket, at most

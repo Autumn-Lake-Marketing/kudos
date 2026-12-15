@@ -1,4 +1,5 @@
 import "server-only";
+import { siteUrl } from "@/lib/config";
 import { randomBytes } from "node:crypto";
 import { MemoryStore } from "@/lib/data/memory-store";
 import { builtinKudosTypes } from "@/lib/kudos/types";
@@ -282,6 +283,21 @@ async function showCelebrations(store: MemoryStore) {
   if (walkers) await store.saveSegment(null, { name: "Walkers", groupIds: [walkers.id], includeInactive: false, actor: "demo-admin@example.com" });
 }
 
+/**
+ * Kudos types and GIFs: one curated GIF on Teamwork and one for Kudos's own posts (our own
+ * placeholder art, public/kudos-gifs/), and on the newest Teamwork kudos when the site URL is https
+ * (the feed only shows https GIFs on the allowlist).
+ */
+function showKudosTypeGifs(store: MemoryStore) {
+  store.curatedGifs.push(
+    { id: "demo-gif-confetti", typeId: "kudos-type-teamwork", imagePath: null, imageUrl: "/kudos-gifs/confetti.gif", alt: "Confetti falling", isActive: true, sortOrder: 0 },
+    { id: "demo-gif-confetti-posts", typeId: null, imagePath: null, imageUrl: "/kudos-gifs/confetti.gif", alt: "Confetti falling", isActive: true, sortOrder: 0 },
+  );
+  const site = siteUrl();
+  const latest = [...store.kudos].filter((k) => k.typeId === "kudos-type-teamwork").sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
+  if (site?.startsWith("https://") && latest) latest.gif = { provider: "curated", id: "demo-gif-confetti", url: `${site}/kudos-gifs/confetti.gif`, previewUrl: null, alt: "Confetti falling" };
+}
+
 export function demoDeps(): { store: MemoryStore; slack: FakeSlackClient } {
   if (!holder.__kudosDemo) {
     const data = buildFakeData();
@@ -290,8 +306,9 @@ export function demoDeps(): { store: MemoryStore; slack: FakeSlackClient } {
       profile: { email: p.email ?? undefined, display_name: p.displayName, real_name: p.realName ?? undefined, title: p.title ?? undefined },
     }));
     const store = MemoryStore.fromFakeData(data, new Date(), { kudosChannelId: "C0KUDOS" });
-    // Round 1: the built-in kudos cards and the starter gift shelf (a few published to show the shop).
+    // Round 1: the built-in kudos types and the starter gift shelf (a few published to show the shop).
     store.kudosTypes = builtinKudosTypes();
+    showKudosTypeGifs(store);
     const shelf = premiumShelfRows({ published: ["jbl-charge-6", "yeti-rambler-20-oz-tumbler", "stanley-quencher-h2-0-flowstate-40-oz", "ember-mug-2-10-oz"] });
     store.prizes.push(...shelf.prizes);
     for (const s of shelf.sourcing) store.sourcing.set(s.prizeId, s);

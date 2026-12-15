@@ -7,6 +7,7 @@ import type { KudosStore } from "@/lib/data/store";
 import { appTimezone } from "@/lib/config";
 import type { SlackClient } from "@/lib/slack/client";
 import { challengeAnnouncement } from "@/lib/slack/challenge-messages";
+import { announcementGif, postWithGif } from "@/lib/gifs/announce";
 
 export interface AnnounceDeps {
   store: KudosStore;
@@ -33,7 +34,7 @@ export async function announceChallenge(deps: AnnounceDeps, challengeId: string)
   if (challenge.status !== "live" || !challenge.announce || challenge.slackMessageTs) return { posted: false, error: null };
   if (!settings.kudosChannelId) return { posted: false, error: "no kudos channel set" };
   try {
-    const posted = await deps.slack.postMessage({ channel: settings.kudosChannelId, ...message });
+    const posted = await postWithGif(deps.slack, { channel: settings.kudosChannelId, ...message }, await announcementGif(deps.store, "challenges"));
     if (!(await deps.store.setChallengeMessage(challenge.id, posted.channel, posted.ts))) {
       // Another run's post was saved first: this one would be a second, untracked copy.
       await deps.slack.deleteMessage({ channel: posted.channel, ts: posted.ts });

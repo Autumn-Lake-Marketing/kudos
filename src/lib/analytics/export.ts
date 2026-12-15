@@ -1,4 +1,5 @@
-import type { MessageTemplate, Kudos, Person } from "@/lib/domain/types";
+import type { Kudos, KudosType, Person } from "@/lib/domain/types";
+import { typeLookups, typeOfKudos } from "./analytics";
 import { mrkdwnToPlainText } from "@/lib/slack/mrkdwn";
 import { toIsoDate, zonedDate } from "@/lib/time/zoned";
 
@@ -27,24 +28,27 @@ export const EXPORT_COLUMNS = [
   "giver_email",
   "recipients",
   "recipient_emails",
-  "template",
+  "type",
   "message",
   "source",
 ] as const;
 
-/** One row per kudos; `template` is the label of the template it started from (empty if none). */
-export function kudosToCsv(kudos: Kudos[], people: Person[], templates: MessageTemplate[], timeZone: string): string {
-  const row = kudosRowBuilder(people, templates, timeZone);
+/**
+ * One row per kudos; `type` is the title of its kudos type (an old kudos: the type that replaced
+ * the template it started from), empty if none.
+ */
+export function kudosToCsv(kudos: Kudos[], people: Person[], types: KudosType[], timeZone: string): string {
+  const row = kudosRowBuilder(people, types, timeZone);
   const lines = [EXPORT_COLUMNS.join(",")];
   for (const k of [...kudos].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())) lines.push(row(k).map(csvCell).join(","));
   return `${lines.join("\r\n")}\r\n`;
 }
 
 /** One kudos as the EXPORT_COLUMNS cells (shared by the kudos CSV and the report). */
-export function kudosRowBuilder(people: Person[], templates: MessageTemplate[], timeZone: string): (k: Kudos) => (string | null)[] {
+export function kudosRowBuilder(people: Person[], types: KudosType[], timeZone: string): (k: Kudos) => (string | null)[] {
   const byId = new Map(people.map((p) => [p.id, p]));
   const bySlack = new Map(people.filter((p) => p.slackUserId).map((p) => [p.slackUserId!, p]));
-  const templateById = new Map(templates.map((t) => [t.id, t]));
+  const lookups = typeLookups(types);
   const name = (id: string) => byId.get(id)?.realName ?? byId.get(id)?.displayName ?? "Unknown";
   const email = (id: string) => byId.get(id)?.email ?? "";
   return (k) => [
@@ -54,7 +58,7 @@ export function kudosRowBuilder(people: Person[], templates: MessageTemplate[], 
     email(k.giverId),
     k.recipientIds.map(name).join("; "),
     k.recipientIds.map(email).join("; "),
-    k.templateId ? (templateById.get(k.templateId)?.name ?? "") : "",
+    typeOfKudos(k, lookups.byId, lookups.byLegacy)?.title ?? "",
     mrkdwnToPlainText(k.message, bySlack),
     k.source,
   ];

@@ -329,6 +329,9 @@ export default async function PointsAdminPage({ searchParams }: { searchParams?:
             <BulkPointsForm
               action={bulkAdjustPointsAction}
               requestKey={randomUUID()}
+              superAdmin={canEdit}
+              presets={settings.pointOptions}
+              dollarsPerPoint={settings.dollarsPerPoint}
               people={byName.map((p) => ({ id: p.id, name: p.realName ?? p.displayName, email: p.email, available: availableById.get(p.id) ?? 0 }))}
             />
           </section>

@@ -1,11 +1,26 @@
-import type { MessageTemplate } from "./types";
+/**
+ * A row of the legacy `public."values"` table: once a company value, then a message template.
+ * Kudos types replaced them (20261216000100_kudos_types_messages_gifs.sql); the table and
+ * `kudos.value_id` stay for old kudos (analytics maps them through `kudos_types.legacy_value_id`),
+ * nothing writes them any more, and no screen shows them.
+ */
+export interface LegacyTemplate {
+  id: string;
+  name: string;
+  emoji: string;
+  description: string;
+  /** The old starter text (with its ___ blank): history only. */
+  templateText: string;
+  sortOrder: number;
+  isActive: boolean;
+}
 
 /**
- * The five starting message templates (once company values). Inserted by
- * supabase/migrations/20261109000200_default_values.sql, given their text by
- * 20261117000100_message_templates.sql (tests check both match) and editable by admins afterwards.
+ * The five old starting templates, as 20261109000200_default_values.sql inserted them and
+ * 20261117000100_message_templates.sql gave them text (tests of those migrations and the fake
+ * seed use this). Their replacements are the first five kudos types (default-types.ts).
  */
-export const DEFAULT_TEMPLATES: readonly MessageTemplate[] = [
+export const LEGACY_TEMPLATES: readonly LegacyTemplate[] = [
   {
     id: "00000000-0000-4000-8000-000000000001",
     name: "Teamwork",

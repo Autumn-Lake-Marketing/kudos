@@ -3,6 +3,7 @@
 import { useMemo, useRef, useState } from "react";
 import type { ActionResult } from "@/app/admin/actions";
 import { ACTION_FAILED_MESSAGE } from "@/components/ActionForm";
+import { PointsField } from "@/components/PointsField";
 import { bulkPreview, parseBulkAmount } from "@/lib/points/bulk";
 
 /** "Confirm" ignores presses this soon after "Review" (the same double click). */
@@ -25,11 +26,23 @@ export function BulkPointsForm({
   people,
   action,
   requestKey,
+  superAdmin = false,
+  presets = [],
+  dollarsPerPoint = 0,
 }: {
   people: BulkPerson[];
   action: (prev: ActionResult, formData: FormData) => Promise<ActionResult>;
   /** One-time key made when the page renders; a new one after each success (one form, one set of entries). */
   requestKey: string;
+  /**
+   * An owner or super admin (canManageGiving(); the only people this form is shown to): any
+   * amount, + or −, and a dollar caption. Anyone else would get the presets only, points only.
+   */
+  superAdmin?: boolean;
+  /** The company's preset amounts (chips). */
+  presets?: readonly number[];
+  /** The point value (a super admin's dollar caption). */
+  dollarsPerPoint?: number;
 }) {
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -139,21 +152,21 @@ export function BulkPointsForm({
 
       <fieldset className="bulk-what">
         <legend>2. How many, and why</legend>
-        <label className="field">
-          <span>Points each (+ or −)</span>
-          <input
-            name="amount"
-            required
-            inputMode="numeric"
-            pattern="[\+\-]?[0-9]+"
-            value={amountText}
-            onChange={(e) => {
-              setReviewing(false);
-              setAmountText(e.target.value);
-            }}
-            placeholder="e.g. 25 or -10"
-          />
-        </label>
+        <PointsField
+          name="amount"
+          label={superAdmin ? "Points each (+ or −)" : "Points each"}
+          value={amountText}
+          onChange={(value) => {
+            setReviewing(false);
+            setAmountText(value);
+          }}
+          presets={presets}
+          superAdmin={superAdmin}
+          people={picked.size}
+          dollarsPerPoint={dollarsPerPoint}
+          signed
+          placeholder="e.g. 25 or -10"
+        />
         <label className="field grow">
           <span>Reason (kept with every entry)</span>
           <input

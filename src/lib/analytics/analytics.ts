@@ -1,4 +1,4 @@
-import type { MessageTemplate, Kudos, Person } from "@/lib/domain/types";
+import type { Kudos, KudosType, Person } from "@/lib/domain/types";
 import { tallyRecipients } from "@/lib/recap/recap";
 import { weekContaining, type WeekWindow } from "@/lib/recap/week";
 
@@ -21,31 +21,49 @@ export function kudosPerWeek(kudos: Kudos[], weeks: WeekWindow[]): WeekCount[] {
   }));
 }
 
-export interface TemplateCount {
-  /** null = written from scratch (no template clicked, or the template was deleted since). */
-  template: MessageTemplate | null;
+/**
+ * The kudos type a kudos counts for: its own type, or (kudos sent before kudos types, from an old
+ * message template) the type that replaced that template (`legacyValueId`); null = no type.
+ */
+export function typeOfKudos(k: Pick<Kudos, "typeId" | "templateId">, byId: ReadonlyMap<string, KudosType>, byLegacy: ReadonlyMap<string, KudosType>): KudosType | null {
+  if (k.typeId) return byId.get(k.typeId) ?? null;
+  if (k.templateId) return byLegacy.get(k.templateId) ?? null;
+  return null;
+}
+
+/** Lookups for typeOfKudos(): every type by id, and by the old template it replaced. */
+export function typeLookups(types: readonly KudosType[]): { byId: Map<string, KudosType>; byLegacy: Map<string, KudosType> } {
+  return {
+    byId: new Map(types.map((t) => [t.id, t])),
+    byLegacy: new Map(types.filter((t) => t.legacyValueId).map((t) => [t.legacyValueId!, t])),
+  };
+}
+
+export interface TypeCount {
+  /** null = no type (written from scratch, or a type / template deleted since). */
+  type: KudosType | null;
   count: number;
 }
 
 /**
- * Kudos per message template, most first. Active templates nobody used are included so admins
- * see the gap; "written from scratch" is one row at the end of its count.
+ * Kudos per kudos type, most first ("Kudos types used"): by the kudos's type, else its old
+ * template through `legacy_value_id`, else "No type" (one row at the end of its count). Only
+ * types used in the range are listed.
  */
-export function kudosByTemplate(kudos: Kudos[], templates: MessageTemplate[]): TemplateCount[] {
+export function kudosByType(kudos: readonly Kudos[], types: readonly KudosType[]): TypeCount[] {
+  const { byId, byLegacy } = typeLookups(types);
   const counts = new Map<string | null, number>();
-  for (const k of kudos) counts.set(k.templateId, (counts.get(k.templateId) ?? 0) + 1);
-  const rows: TemplateCount[] = templates
-    .filter((t) => t.isActive || counts.has(t.id))
-    .map((t) => ({ template: t, count: counts.get(t.id) ?? 0 }));
-  const known = new Set(templates.map((t) => t.id));
-  const scratch = [...counts.entries()].filter(([id]) => id === null || !known.has(id)).reduce((n, [, c]) => n + c, 0);
-  if (scratch > 0) rows.push({ template: null, count: scratch });
-  return rows.sort((a, b) => b.count - a.count || (a.template?.sortOrder ?? 999) - (b.template?.sortOrder ?? 999));
+  for (const k of kudos) {
+    const id = typeOfKudos(k, byId, byLegacy)?.id ?? null;
+    counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  const rows: TypeCount[] = [...counts.entries()].map(([id, count]) => ({ type: id ? byId.get(id)! : null, count }));
+  return rows.sort((a, b) => (a.type === null ? 1 : 0) - (b.type === null ? 1 : 0) || b.count - a.count || (a.type!.sortOrder - b.type!.sortOrder));
 }
 
-/** Show "Templates used" only when some kudos in range started from a template. */
-export function anyTemplateUsed(rows: TemplateCount[]): boolean {
-  return rows.some((r) => r.template !== null && r.count > 0);
+/** Show "Kudos types used" only when some kudos in range has a type. */
+export function anyTypeUsed(rows: readonly TypeCount[]): boolean {
+  return rows.some((r) => r.type !== null && r.count > 0);
 }
 
 export interface PersonStats {

@@ -26,8 +26,10 @@ describe("Rewards store migration (static)", () => {
 
   it("is the one new migration, after every other", () => {
     expect(MIGRATION).toBeDefined();
-    expect(MIGRATIONS.at(-1)!.file).toBe(FILE);
-    expect(MIGRATIONS.at(-2)!.file).toBe("20261213000100_kudos_slack_signin.sql");
+    expect(MIGRATIONS.at(-2)!.file).toBe(FILE);
+    // Then only the kudos types and GIFs build's migration.
+    expect(MIGRATIONS.at(-1)!.file).toBe("20261216000100_kudos_types_messages_gifs.sql");
+    expect(MIGRATIONS.at(-3)!.file).toBe("20261213000100_kudos_slack_signin.sql");
   });
 
   it("only adds the column, if it's missing: no rows, policies, grants, functions or drops", () => {

@@ -7,7 +7,6 @@ import { savePersonDates } from "@/lib/celebrations/admin";
 import { applyCelebrationImport, planCelebrationImport } from "@/lib/celebrations/import";
 import { runDailyCelebrations } from "@/lib/celebrations/run";
 import { runKudosReminder } from "@/lib/reminders/run";
-import { checkTemplateForm, templateSaveError } from "@/lib/kudos/templates";
 import { appTimezone } from "@/lib/config";
 import { getAdminDeps, getPointsWriter } from "@/lib/data";
 import type { KudosRole } from "@/lib/domain/types";
@@ -34,44 +33,6 @@ function errorMessage(error: unknown): string {
 
 function text(formData: FormData, name: string): string {
   return formData.get(name)?.toString().trim() ?? "";
-}
-
-/** Add or edit a message template (Admin > Message templates). */
-export async function saveTemplateAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
-  await assertAdmin();
-  const id = text(formData, "id");
-  const checked = checkTemplateForm({
-    name: text(formData, "name"),
-    emoji: text(formData, "emoji"),
-    templateText: formData.get("templateText")?.toString() ?? "",
-    sortOrder: text(formData, "sortOrder"),
-    isActive: formData.get("isActive") === "on",
-  });
-  if (!checked.ok) return { ok: false, message: checked.message };
-  try {
-    const { store } = await getAdminDeps();
-    if (id) await store.updateTemplate(id, checked.input);
-    else await store.createTemplate(checked.input);
-  } catch (error) {
-    return { ok: false, message: templateSaveError(error, checked.input.name) };
-  }
-  revalidatePath("/admin/templates");
-  return { ok: true, message: id ? "Saved." : `Added “${checked.input.name}”.` };
-}
-
-/** Delete a message template. Kudos sent from it stay (they lose the link). */
-export async function deleteTemplateAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
-  await assertAdmin();
-  const id = text(formData, "id");
-  if (!id) return { ok: false, message: "Missing template." };
-  try {
-    const { store } = await getAdminDeps();
-    await store.deleteTemplate(id);
-  } catch (error) {
-    return { ok: false, message: errorMessage(error) };
-  }
-  revalidatePath("/admin/templates");
-  return { ok: true, message: "Deleted." };
 }
 
 export async function savePersonDatesAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {

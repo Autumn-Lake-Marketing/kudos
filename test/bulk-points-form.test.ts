@@ -51,7 +51,8 @@ beforeEach(() => {
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
-  act(() => root.render(createElement(BulkPointsForm, { people: PEOPLE, action, requestKey: "11111111-2222-4333-8444-555555555555" })));
+  // Admin → Points → Give points is for owners and super admins (canManageGiving()).
+  act(() => root.render(createElement(BulkPointsForm, { people: PEOPLE, action, requestKey: "11111111-2222-4333-8444-555555555555", superAdmin: true, presets: [0, 10, 25, 50], dollarsPerPoint: 0.1 })));
 });
 
 afterEach(() => {

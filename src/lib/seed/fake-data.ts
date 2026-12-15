@@ -5,7 +5,8 @@
  * uses an example.com address. Times are stored as "minutes ago" so the history always ends
  * near the moment the seed is loaded.
  */
-import { DEFAULT_TEMPLATES } from "@/lib/domain/default-templates";
+import { DEFAULT_KUDOS_TYPES } from "@/lib/domain/default-types";
+import { LEGACY_TEMPLATES } from "@/lib/domain/legacy-templates";
 import type { CelebrationDate, KudosSource, Person } from "@/lib/domain/types";
 import { buildFakePoints, type FakePoints } from "./fake-points";
 
@@ -13,7 +14,10 @@ export interface FakeKudos {
   id: string;
   giverId: string;
   recipientIds: string[];
+  /** Older kudos: the old message template they started from (kudos.value_id, legacy). */
   templateId: string | null;
+  /** Recent kudos: their kudos type (its builtin_key). */
+  typeKey: string | null;
   message: string;
   source: KudosSource;
   minutesAgo: number;
@@ -24,6 +28,9 @@ export interface FakeData extends FakePoints {
   celebrations: (CelebrationDate & { id: string })[];
   kudos: FakeKudos[];
 }
+
+/** The picture cards anyone can use (not the admins-only one): some recent fake kudos use them. */
+const CARD_KEYS = DEFAULT_KUDOS_TYPES.filter((t) => t.legacyValueId === null && t.permission === "all_members").map((t) => t.key);
 
 const PEOPLE: { name: string; title: string; birthday: [number, number]; start: [number, number, number] }[] = [
   { name: "Maya Cohen", title: "Account Director", birthday: [3, 14], start: [2017, 4, 2] },
@@ -131,14 +138,20 @@ export function buildFakeData(): FakeData {
       const recipients = new Set<string>();
       while (recipients.size < recipientCount) recipients.add(pick(others).id);
       // Most seeded kudos started from a message template (the giver then wrote their own words).
-      const template = rand() < 0.85 ? pick(DEFAULT_TEMPLATES) : null;
+      const template = rand() < 0.85 ? pick(LEGACY_TEMPLATES) : null;
       const sourceRoll = rand();
       n += 1;
+      // The last four weeks were sent with kudos types (the template's replacement, or now and then
+      // one of the picture cards); older ones keep their old template (analytics maps it). No
+      // extra random draws, so the rest of the fake data is unchanged.
+      const recent = week < 4;
+      const typeKey = !recent ? null : template ? (DEFAULT_KUDOS_TYPES.find((t) => t.legacyValueId === template.id)?.key ?? null) : n % 3 === 0 ? CARD_KEYS[n % CARD_KEYS.length]! : null;
       kudos.push({
         id: fakeId(2, n),
         giverId: giver.id,
         recipientIds: [...recipients],
-        templateId: template?.id ?? null,
+        templateId: recent ? null : (template?.id ?? null),
+        typeKey,
         message: pick(MESSAGES),
         source: sourceRoll < 0.6 ? "slash_command" : sourceRoll < 0.85 ? "modal" : "message_shortcut",
         // Spread across the week, at least an hour ago.

@@ -23,6 +23,7 @@ import { surveyAnnouncement, surveyInviteMessage, surveyReminderMessage } from "
 import { toIsoDate, zonedDate } from "@/lib/time/zoned";
 import { isCountedTeammate } from "./rules";
 import { closeDue, dueRounds, isRoundOpen, reminderDue, roundWindow, startDates } from "./schedule";
+import { announcementGif, postWithGif } from "@/lib/gifs/announce";
 
 export interface SurveyRunResult {
   status: "ran" | "skipped";
@@ -138,7 +139,7 @@ async function run(deps: { store: KudosStore; slack: SlackClient }, settings: Se
     const survey = bySurvey.get(round.surveyId);
     if (!survey?.announce || survey.kind === "onboarding" || !announceTo) continue;
     try {
-      await slack.postMessage(surveyAnnouncement(announceTo, survey, round, opts));
+      await postWithGif(slack, surveyAnnouncement(announceTo, survey, round, opts), await announcementGif(store, "surveys"));
       result.announced += 1;
     } catch (error) {
       result.errors.push(`announce round ${round.id}: ${reason(error)}`);

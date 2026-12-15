@@ -2,7 +2,6 @@ import type {
   AllowancePeriod,
   CelebrationDate,
   CelebrationKind,
-  MessageTemplate,
   Kudos,
   KudosSource,
   LedgerEntry,
@@ -23,6 +22,9 @@ import type {
   DirectGift,
   DirectGiftStatus,
   KudosType,
+  KudosGif,
+  CuratedGif,
+  GifSettings,
   GiftOrder,
   PriceCheck,
   PriceReview,
@@ -84,10 +86,10 @@ export interface SlackPersonInput {
   slackTeamId?: string | null;
 }
 
+/** A new kudos (kudos.value_id, the old templates' link, is never written). */
 export interface NewKudos {
   giverId: string;
   recipientIds: string[];
-  templateId: string | null;
   message: string;
   source: KudosSource;
   contextPermalink: string | null;
@@ -125,9 +127,6 @@ export interface KudosCounts {
 
 /** The settings columns that say a cron already posted (week start / day, as YYYY-MM-DD). */
 export type RunMarker = "lastRecapWeekStart" | "lastCelebrationsDate" | "lastSurveysDate" | "lastChallengesDate" | "lastQrDate" | "lastKudosReminderWeekStart";
-
-/** What the admin "Message templates" page saves (the legacy description is left as it is). */
-export type TemplateInput = Pick<MessageTemplate, "name" | "emoji" | "templateText" | "sortOrder" | "isActive">;
 
 // ---------------------------------------------------------------------------
 // Phase 2: points, prizes and redemptions
@@ -472,12 +471,23 @@ export interface ShipGiftInput {
   actor: string;
 }
 
-/** What the kudos type editor saves (kudos_types; admins only through RLS). */
+/** Whose curated GIFs: a kudos type's, or the pool for the bot's own posts. */
+export type GifOwner = { kind: "type"; typeId: string } | { kind: "announcement" };
+
+/** At most this many curated GIFs per type, and in the bot posts' pool (the database checks too). */
+export const MAX_CURATED_GIFS = 12;
+export const MAX_ANNOUNCEMENT_GIFS = 24;
+
+/** What the kudos type editor saves (kudos_types + its messages, in one transaction: kudos_save_type()). */
 export interface KudosTypeSave {
   title: string;
   color: string;
   permission: KudosType["permission"];
   isActive: boolean;
+  emoji: string;
+  gifKeywords: string;
+  /** 1–5 whole messages, in order; they replace the type's messages. */
+  messages: string[];
   /** A new image: a Storage path (kudos-type-images) or a URL; left out = keep the current one. */
   image?: { path: string | null; url: string | null };
   /** Admin email (new types). */
@@ -760,13 +770,6 @@ export interface KudosStore {
    */
   upsertPersonFromSlack(input: SlackPersonInput, options?: { create?: boolean }): Promise<{ person: Person | null; created: boolean }>;
 
-  /** Message templates in sort order (active ones unless `includeInactive`). */
-  listTemplates(options?: { includeInactive?: boolean }): Promise<MessageTemplate[]>;
-  createTemplate(input: TemplateInput): Promise<MessageTemplate>;
-  updateTemplate(id: string, input: TemplateInput): Promise<MessageTemplate>;
-  /** Removes a template. Kudos sent from it stay; they just lose the link (value_id is set null). */
-  deleteTemplate(id: string): Promise<void>;
-
   /** Saves the kudos and its recipients atomically (once per Slack request key). */
   insertKudos(input: NewKudos): Promise<SavedKudos>;
   /** The kudos a Slack request already made, if any. */
@@ -1027,6 +1030,28 @@ export interface KudosStore {
   kudosTypeImageUrl(type: Pick<KudosType, "imagePath" | "imageUrl">): string | null;
   /** Sets a saved kudos's card for its giver (kudos_set_type()): refused if they can't use it. */
   setKudosType(input: { kudosId: string; typeId: string; giverId: string }): Promise<{ set: boolean }>;
+  /** Adds the chosen GIF to a saved kudos for its giver, once (kudos_set_gif(); set: false = it already has one). */
+  setKudosGif(input: { kudosId: string; giverId: string; gif: KudosGif }): Promise<{ set: boolean }>;
+
+  // Curated GIFs: a type's (kudos_type_gifs; members read, admins write) or the bot posts' pool
+  // (kudos_announcement_gifs; admins). Removing one deletes its row, never the stored file.
+  /** In admin order; active ones unless includeInactive. */
+  listCuratedGifs(owner: GifOwner, options?: { includeInactive?: boolean }): Promise<CuratedGif[]>;
+  /** How many GIFs each type has (active or not), by type id. */
+  curatedGifCounts(): Promise<Map<string, number>>;
+  /** Adds one at the end (at most MAX_CURATED_GIFS per type, MAX_ANNOUNCEMENT_GIFS in the pool). */
+  addCuratedGif(owner: GifOwner, input: { imagePath: string | null; imageUrl: string | null; alt: string; actor: string }): Promise<CuratedGif>;
+  updateCuratedGif(owner: GifOwner, id: string, patch: { alt?: string; isActive?: boolean }): Promise<CuratedGif>;
+  removeCuratedGif(owner: GifOwner, id: string): Promise<void>;
+  /** Exactly that owner's GIF ids, in their new order (anything else is refused). */
+  reorderCuratedGifs(owner: GifOwner, ids: string[]): Promise<void>;
+  /** A curated GIF's picture URL: the public Storage URL, the https URL, or the site path. */
+  curatedGifUrl(gif: Pick<CuratedGif, "imagePath" | "imageUrl">): string | null;
+  /** The GIF switches (kudos_gif_settings; the defaults when there's no row). Throws on a read error (callers fail closed). */
+  getGifSettings(): Promise<GifSettings>;
+  saveGifSettings(patch: Partial<Omit<GifSettings, "lastAnnouncementGifId">>): Promise<GifSettings>;
+  /** Remembers the pool GIF a bot post used, so the next one picks another (service role). */
+  setLastAnnouncementGif(id: string | null): Promise<void>;
   /** The kudos behind a card URL's token. */
   findKudosByCardToken(token: string): Promise<Kudos | null>;
 

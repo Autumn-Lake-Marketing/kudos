@@ -1,11 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_TEMPLATES } from "@/lib/domain/default-templates";
 import { giveKudos } from "@/lib/kudos/give";
 import { handleEvent, handleInteraction, handleSlashCommand } from "@/lib/slack/handlers";
 import { KUDOS_MODAL_CALLBACK_ID, MESSAGE_SHORTCUT_CALLBACK_ID } from "@/lib/slack/ids";
 import { KUDOS_CHANNEL, setup, slashParams } from "./fixtures";
 
-const teamwork = DEFAULT_TEMPLATES[0]!;
 const json = async (res: Response) => (res.headers.get("content-type")?.includes("json") ? res.json() : res.text());
 
 function textOf(blocks: unknown): string {
@@ -18,7 +16,6 @@ describe("giveKudos (service)", () => {
     const result = await giveKudos(deps, {
       giverSlackId: "U0GIVER",
       recipientSlackIds: ["U0ALICE", "U0BOB", "U0CARA"],
-      templateId: teamwork.id,
       message: "shipped the redesign together",
       source: "slash_command",
       contextPermalink: null,
@@ -32,8 +29,9 @@ describe("giveKudos (service)", () => {
     const cards = slack.postsTo(KUDOS_CHANNEL);
     expect(cards).toHaveLength(1);
     expect(cards[0]!.text).toContain("<@U0GIVER> gave kudos to <@U0ALICE>, <@U0BOB> and <@U0CARA>");
-    // The template only counts in analytics: the card has no "for Teamwork" line.
-    expect(store.kudos[0]!.templateId).toBe(teamwork.id);
+    // No type: no card picture and no type label; kudos.value_id (the old templates) is never written.
+    expect(store.kudos[0]!.templateId).toBeNull();
+    expect(store.kudos[0]!.typeId).toBeNull();
     expect(textOf(cards[0])).not.toContain("Teamwork");
 
     for (const id of ["U0ALICE", "U0BOB", "U0CARA"]) {
@@ -46,51 +44,19 @@ describe("giveKudos (service)", () => {
     expect(result.ok && result.announce.dmsSent).toBe(3);
   });
 
-  it("works without a template (it's optional)", async () => {
+  it("works without a type (it's optional)", async () => {
     const { deps, store, slack } = setup();
     const result = await giveKudos(deps, {
       giverSlackId: "U0GIVER",
       recipientSlackIds: ["U0ALICE"],
-      templateId: null,
       message: "thanks!",
       source: "modal",
       contextPermalink: null,
     });
     expect(result.ok).toBe(true);
-    expect(store.kudos[0]!.templateId).toBeNull();
+    expect(store.kudos[0]).toMatchObject({ templateId: null, typeId: null });
     expect(textOf(slack.postsTo(KUDOS_CHANNEL)[0]!.blocks)).not.toContain("Teamwork");
     expect(slack.postsTo("U0ALICE")).toHaveLength(1);
-  });
-
-  it("a template id that no longer exists is left off; the kudos is never refused for it", async () => {
-    const { deps, store, slack } = setup();
-    const result = await giveKudos(deps, {
-      giverSlackId: "U0GIVER",
-      recipientSlackIds: ["U0ALICE"],
-      templateId: "00000000-0000-4000-8000-0000000000aa",
-      message: "thanks!",
-      source: "modal",
-      contextPermalink: null,
-    });
-    expect(result.ok).toBe(true);
-    expect(store.kudos).toHaveLength(1);
-    expect(store.kudos[0]!.templateId).toBeNull();
-    expect(slack.postsTo(KUDOS_CHANNEL)).toHaveLength(1);
-  });
-
-  it("a template turned off since it was clicked still counts (analytics)", async () => {
-    const { deps, store } = setup();
-    store.values[0]!.isActive = false;
-    const result = await giveKudos(deps, {
-      giverSlackId: "U0GIVER",
-      recipientSlackIds: ["U0ALICE"],
-      templateId: teamwork.id,
-      message: "thanks!",
-      source: "modal",
-      contextPermalink: null,
-    });
-    expect(result.ok).toBe(true);
-    expect(store.kudos[0]!.templateId).toBe(teamwork.id);
   });
 
   it.each([
@@ -104,7 +70,6 @@ describe("giveKudos (service)", () => {
     const result = await giveKudos(deps, {
       giverSlackId: "U0GIVER",
       recipientSlackIds: recipients,
-      templateId: null,
       message: "thanks",
       source: "modal",
       contextPermalink: null,
@@ -120,7 +85,6 @@ describe("giveKudos (service)", () => {
     const result = await giveKudos(deps, {
       giverSlackId: "U0GIVER",
       recipientSlackIds: ["U0ALICE"],
-      templateId: null,
       message: "thanks",
       source: "modal",
       contextPermalink: null,
@@ -146,7 +110,6 @@ describe("giveKudos (service)", () => {
     await giveKudos(deps, {
       giverSlackId: "U0GIVER",
       recipientSlackIds: ["U0ALICE"],
-      templateId: null,
       message: "thanks",
       source: "modal",
       contextPermalink: null,
@@ -162,7 +125,6 @@ describe("giveKudos (service)", () => {
     const result = await giveKudos(deps, {
       giverSlackId: "U0GIVER",
       recipientSlackIds: ["U0ALICE", "U0BOB"],
-      templateId: null,
       message: "thanks",
       source: "modal",
       contextPermalink: null,
@@ -219,8 +181,9 @@ describe("/kudos slash command", () => {
     const view = slack.openedViews[0]!.view as View;
     expect(view.callback_id).toBe(KUDOS_MODAL_CALLBACK_ID);
     expect(block(view, "recipients")!.element!.initial_users).toEqual(["U0ALICE"]);
-    // The form offers the message templates; nothing asks for a value.
-    expect(block(view, "templates")).toBeDefined();
+    // The form offers the kudos types (no template buttons); nothing asks for a value.
+    expect(block(view, "card_type")).toBeDefined();
+    expect(block(view, "templates")).toBeUndefined();
     expect(JSON.stringify(view)).not.toMatch(/value did they show|Pick a value/i);
 
     // No recipient yet: a #word is the start of the message.
@@ -252,16 +215,16 @@ describe("/kudos slash command", () => {
     const { deps } = setup();
     const body = (await json(await handleSlashCommand(deps, slashParams("help")))) as { text: string };
     expect(body.text).toContain("/kudos @teammate your message");
-    expect(body.text).toContain("`/kudos` on its own opens a form with message templates to start from");
+    expect(body.text).toContain("`/kudos` on its own opens a form: pick a kudos type for its card and a ready-to-send message");
     expect(body.text).not.toMatch(/#value|Values:|#teamwork/);
   });
 
-  it("help without any templates just says it opens a form", async () => {
+  it("help without any kudos types just says it opens a form", async () => {
     const { deps, store } = setup();
-    store.values = [];
+    store.kudosTypes = [];
     const body = (await json(await handleSlashCommand(deps, slashParams("help")))) as { text: string };
     expect(body.text).toContain("`/kudos` on its own opens a form");
-    expect(body.text).not.toContain("templates");
+    expect(body.text).not.toMatch(/type|template/);
   });
 });
 
@@ -320,7 +283,8 @@ describe("message shortcut + modal", () => {
       deps,
       submission(
         { users: ["U0ALICE", "U0CARA"], message: "Great <work> & thanks" },
-        { source: "message_shortcut", contextChannelId: "C0GENERAL", contextMessageTs: "1700000000.000100", templateId: teamwork.id },
+        // A form opened before kudos types (with the old template metadata) still sends.
+        { source: "message_shortcut", contextChannelId: "C0GENERAL", contextMessageTs: "1700000000.000100", templateId: "00000000-0000-4000-8000-000000000001" },
       ),
     );
     expect(res.status).toBe(200);
@@ -329,7 +293,7 @@ describe("message shortcut + modal", () => {
     expect(store.kudos).toHaveLength(1);
     expect(store.kudos[0]).toMatchObject({
       source: "message_shortcut",
-      templateId: teamwork.id,
+      templateId: null,
       message: "Great &lt;work&gt; &amp; thanks",
       contextPermalink: "https://example.slack.com/archives/C0GENERAL/p1700000000000100",
     });

@@ -126,14 +126,14 @@ async function peopleSheet(ctx: ReportContext, { people, groups, segment }: Shar
 
 async function kudosSheet(ctx: ReportContext, request: ReportRequest, { people, segment }: Shared): Promise<Sheet> {
   const window = request.window;
-  const [kudos, templates, gives] = await Promise.all([
+  const [kudos, types, gives] = await Promise.all([
     ctx.store.listKudos(window ? { from: window.start, to: window.end } : {}),
-    ctx.store.listTemplates({ includeInactive: true }),
+    ctx.store.listKudosTypes({ includeInactive: true }),
     ctx.settings.pointsEnabled ? ctx.store.listLedger({ kinds: ["give"], ...(window ? { from: window.start, to: window.end } : {}) }) : Promise.resolve([]),
   ]);
   const points = new Map<string, number>();
   for (const g of gives) if (g.kudosId) points.set(g.kudosId, (points.get(g.kudosId) ?? 0) + g.amount);
-  const row = kudosRowBuilder(people, templates, ctx.timeZone);
+  const row = kudosRowBuilder(people, types, ctx.timeZone);
   const mine = kudos.filter((k) => kudosInSegment(k, segment.members)).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id));
   const columns = ctx.settings.pointsEnabled ? [...EXPORT_COLUMNS, "points"] : [...EXPORT_COLUMNS];
   return sheet("kudos", columns, mine.map((k) => (ctx.settings.pointsEnabled ? [...row(k), points.get(k.id) ?? 0] : row(k))), ["local_date"]);

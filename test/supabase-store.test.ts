@@ -49,9 +49,11 @@ describe("F6: list reads page past PostgREST's 1000-row cap", () => {
     ]);
   });
 
-  it("values, celebrations, giving settings and prizes page too", async () => {
+  it("kudos types, celebrations, giving settings and prizes page too", async () => {
     const { store } = storeWith((db) => {
-      db.table("values").push(...Array.from({ length: 1200 }, (_, i) => ({ id: `v-${pad(i)}`, name: `Value ${pad(i)}`, emoji: "", description: "", sort_order: i, is_active: true })));
+      db.table("kudos_types").push(
+        ...Array.from({ length: 1200 }, (_, i) => ({ id: `t-${pad(i)}`, title: `Type ${pad(i)}`, color: "#5B45C9", image_path: null, image_url: null, permission: "all_members", is_active: true, sort_order: i, builtin_key: null, created_by: null })),
+      );
       db.table("celebrations").push(...Array.from({ length: 1300 }, (_, i) => ({ person_id: `p-${pad(i)}`, kind: "birthday", month: 1, day: 1, year: null })));
       db.table("people_giving_settings").push(...Array.from({ length: 1100 }, (_, i) => ({ person_id: `p-${pad(i)}`, can_give: true, allowance: null, reset_period: null, manual_reset_at: null })));
       db.table("prizes").push(
@@ -72,7 +74,7 @@ describe("F6: list reads page past PostgREST's 1000-row cap", () => {
         })),
       );
     });
-    expect(await store.listTemplates()).toHaveLength(1200);
+    expect(await store.listKudosTypes()).toHaveLength(1200);
     expect(await store.listCelebrations()).toHaveLength(1300);
     expect(await store.listPersonGiving()).toHaveLength(1100);
     expect(await store.listPrizes()).toHaveLength(1050);
@@ -146,64 +148,80 @@ describe("F18: points_config() for someone who isn't a member", () => {
   });
 });
 
-describe("message templates in the stores", () => {
-  const input = { name: "  Curiosity ", emoji: " 🔎 ", templateText: "  Thanks for asking why about ___.\n\nIt helped.  ", sortOrder: 6, isActive: true };
-
-  it("SupabaseStore reads template_text, writes it (trimmed, line breaks kept) and never writes the old description", async () => {
-    const { db, store } = storeWith((d) => {
-      d.table("values").push({ id: "v-1", name: "Teamwork", emoji: "🤝", description: "Old words", template_text: "Thanks for ___!", sort_order: 1, is_active: true });
-    });
-    expect(await store.listTemplates()).toEqual([
-      { id: "v-1", name: "Teamwork", emoji: "🤝", description: "Old words", templateText: "Thanks for ___!", sortOrder: 1, isActive: true },
-    ]);
-    const created = await store.createTemplate(input);
-    expect(created).toMatchObject({ name: "Curiosity", emoji: "🔎", templateText: "Thanks for asking why about ___.\n\nIt helped." });
-    await store.updateTemplate("v-1", { ...input, name: "Teamwork" });
-    const writes = db.calls.filter((c) => c.table === "values" && (c.action === "insert" || c.action === "update"));
-    expect(writes).toHaveLength(2);
-    for (const w of writes) {
-      expect(w.payload).toMatchObject({ template_text: "Thanks for asking why about ___.\n\nIt helped." });
-      expect(w.payload).not.toHaveProperty("description");
-    }
-    expect(db.table("values").find((r) => r.id === "v-1")!.description).toBe("Old words");
+describe("kudos types and GIFs in the Supabase store", () => {
+  const typeRow = (extra: Record<string, unknown> = {}) => ({
+    id: "00000000-0000-4000-8000-0000000000a1",
+    title: "Teamwork",
+    color: "#0E7490",
+    image_path: null,
+    image_url: "/kudos-types/puzzle.svg",
+    permission: "all_members",
+    is_active: true,
+    sort_order: -5,
+    builtin_key: "teamwork",
+    created_by: "built-in",
+    emoji: "🤝",
+    gif_keywords: "teamwork",
+    legacy_value_id: "00000000-0000-4000-8000-000000000001",
+    kudos_type_messages: [
+      { id: "m2", body: "Second.", sort_order: 1, is_active: true },
+      { id: "m1", body: "First.", sort_order: 0, is_active: true },
+      { id: "m3", body: "Turned off.", sort_order: 2, is_active: false },
+    ],
+    ...extra,
   });
 
-  it("SupabaseStore deletes a template, and says so when it was already gone", async () => {
-    const { db, store } = storeWith((d) => {
-      d.table("values").push({ id: "v-1", name: "Teamwork", emoji: "", description: "", template_text: "x", sort_order: 1, is_active: true });
-    });
-    await store.deleteTemplate("v-1");
-    expect(db.table("values")).toHaveLength(0);
-    await expect(store.deleteTemplate("v-1")).rejects.toThrow("That template was already deleted.");
+  it("reads a type with its messages (in order, active ones) in the same request", async () => {
+    const { db, store } = storeWith((d) => d.table("kudos_types").push(typeRow()));
+    const [type] = await store.listKudosTypes();
+    expect(type).toMatchObject({ title: "Teamwork", emoji: "🤝", gifKeywords: "teamwork", legacyValueId: "00000000-0000-4000-8000-000000000001" });
+    expect(type!.messages.map((m) => m.body)).toEqual(["First.", "Second."]);
+    expect(db.calls.find((c) => c.table === "kudos_types")!.select).toBe("*, kudos_type_messages(id, body, sort_order, is_active)");
+    // A database before the migration (no columns yet) still reads.
+    const old = storeWith((d) => d.table("kudos_types").push({ ...typeRow(), emoji: undefined, gif_keywords: undefined, legacy_value_id: undefined, kudos_type_messages: undefined }));
+    expect((await old.store.listKudosTypes())[0]).toMatchObject({ emoji: "", gifKeywords: "", legacyValueId: null, messages: [] });
   });
 
-  it("MemoryStore mirrors the table: trims, checks the label and text limits, unique labels, delete unlinks kudos", async () => {
-    const store = new MemoryStore();
-    const created = await store.createTemplate(input);
-    expect(created).toMatchObject({ name: "Curiosity", templateText: "Thanks for asking why about ___.\n\nIt helped.", description: "" });
-    await expect(store.createTemplate({ ...input, name: "curiosity" })).rejects.toThrow(/already exists/);
-    await expect(store.createTemplate({ ...input, name: "x".repeat(81) })).rejects.toThrow(/values_name_check/);
-    await expect(store.createTemplate({ ...input, name: "Long", templateText: "y".repeat(1001) })).rejects.toThrow(/values_template_text_length/);
-    // Characters, like Postgres: 1,000 emoji fit.
-    await expect(store.createTemplate({ ...input, name: "Emoji", templateText: "🎉".repeat(1000) })).resolves.toBeTruthy();
-
-    const teamwork = store.values[0]!;
-    store.kudos.push({
-      id: "k-1",
-      giverId: "p-1",
-      recipientIds: ["p-2"],
-      templateId: teamwork.id,
-      message: "Thanks!",
-      source: "modal",
-      contextPermalink: null,
-      slackChannelId: null,
-      slackMessageTs: null,
-      createdAt: new Date(),
+  it("saves a type and its messages in one call (kudos_save_type()), the image only when it changes", async () => {
+    const { db, store } = storeWith((d) => d.table("kudos_types").push(typeRow()));
+    db.rpcs.set("kudos_save_type", () => ({ id: "00000000-0000-4000-8000-0000000000a1" }));
+    await store.saveKudosType("00000000-0000-4000-8000-0000000000a1", { title: " Teamwork ", color: "#0E7490", permission: "all_members", isActive: true, emoji: " 🤝 ", gifKeywords: " team ", messages: [" One. ", "Two."], actor: "a@example.com" });
+    const call = db.calls.find((c) => c.action === "rpc")!;
+    expect(call.payload).toEqual({
+      p_id: "00000000-0000-4000-8000-0000000000a1",
+      p_type: { title: "Teamwork", color: "#0E7490", permission: "all_members", is_active: true, emoji: "🤝", gif_keywords: "team" },
+      p_messages: ["One.", "Two."],
     });
-    await store.deleteTemplate(teamwork.id);
-    expect(store.kudos.find((k) => k.id === "k-1")!.templateId).toBeNull();
-    expect((await store.listTemplates({ includeInactive: true })).some((t) => t.id === teamwork.id)).toBe(false);
-    await expect(store.deleteTemplate(teamwork.id)).rejects.toThrow("That template was already deleted.");
+    await store.saveKudosType(null, { title: "New", color: "#0E7490", permission: "all_members", isActive: true, emoji: "", gifKeywords: "", messages: ["Hi."], image: { path: "types/x.png", url: null }, actor: "a@example.com" });
+    expect(db.calls.filter((c) => c.action === "rpc").at(-1)!.payload).toMatchObject({ p_id: null, p_type: { image_path: "types/x.png", image_url: null, created_by: "a@example.com" } });
+  });
+
+  it("adds a GIF to a kudos through kudos_set_gif() and reads it back with the kudos", async () => {
+    const { db, store } = storeWith((d) =>
+      d.table("kudos").push({ id: "k-1", giver_id: "p-1", value_id: null, message: "x", source: "modal", context_permalink: null, slack_channel_id: null, slack_message_ts: null, created_at: "2026-12-01T00:00:00Z", kudos_recipients: [], gif_provider: "curated", gif_id: "g1", gif_url: "https://example.supabase.co/a.gif", gif_preview_url: null, gif_alt: "Yay" }),
+    );
+    db.rpcs.set("kudos_set_gif", () => ({ set: true }));
+    expect(await store.setKudosGif({ kudosId: "k-2", giverId: "p-1", gif: { provider: "klipy", id: "9", url: "https://static.klipy.com/a.gif", previewUrl: "https://static.klipy.com/b.gif", alt: "Hi" } })).toEqual({ set: true });
+    expect(db.calls.find((c) => c.action === "rpc")!.payload).toEqual({ p_kudos_id: "k-2", p_giver_id: "p-1", p_provider: "klipy", p_id: "9", p_url: "https://static.klipy.com/a.gif", p_preview_url: "https://static.klipy.com/b.gif", p_alt: "Hi" });
+    const [kudos] = await store.listKudos();
+    expect(kudos!.gif).toEqual({ provider: "curated", id: "g1", url: "https://example.supabase.co/a.gif", previewUrl: null, alt: "Yay" });
+  });
+
+  it("GIF settings: the row, the defaults when there's no row, and an error (never 'everything on') when the read fails", async () => {
+    const empty = storeWith(() => {});
+    expect((await empty.store.getGifSettings()).gifsEnabled).toBe(true);
+    const broken = storeWith(() => {});
+    (broken.store as unknown as { db: { from: () => unknown } }).db.from = () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: { message: "down" } }) }) }) });
+    await expect(broken.store.getGifSettings()).rejects.toThrow("read GIF settings: down");
+    const { store } = storeWith((d) =>
+      d.table("kudos_gif_settings").push({ id: true, gifs_enabled: false, match_message: false, announce_recap: false, announce_reminder: true, announce_reminder_dm: false, announce_celebrations: true, announce_challenges: false, announce_surveys: true, last_announcement_gif_id: "g-9" }),
+    );
+    expect(await store.getGifSettings()).toEqual({
+      gifsEnabled: false,
+      matchMessage: false,
+      announce: { recap: false, reminder: true, reminder_dm: false, celebrations: true, challenges: false, surveys: true },
+      lastAnnouncementGifId: "g-9",
+    });
   });
 });
 

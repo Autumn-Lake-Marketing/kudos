@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_TEMPLATES } from "@/lib/domain/default-templates";
+import { LEGACY_TEMPLATES } from "@/lib/domain/legacy-templates";
 import type { Kudos, Person } from "@/lib/domain/types";
 import { weeklyRecapCard } from "./card";
 import { buildWeeklyRecap, pickKudosMvps } from "./recap";
 import { weekContaining } from "./week";
 
-const [teamwork, compassion, extraMile] = DEFAULT_TEMPLATES;
+const [teamwork, compassion, extraMile] = LEGACY_TEMPLATES;
 const week = weekContaining(new Date("2026-11-11T12:00:00Z"), "Asia/Hebron");
 const inWeek = new Date("2026-11-10T09:00:00Z");
 
@@ -83,7 +83,7 @@ describe("no template line in the recap", () => {
     expect(recap).not.toHaveProperty("topValues");
     const text = JSON.stringify(weeklyRecapCard(recap, week, people).blocks);
     expect(text).not.toMatch(/Top values|Top templates/);
-    for (const t of DEFAULT_TEMPLATES) {
+    for (const t of LEGACY_TEMPLATES) {
       expect(text).not.toContain(t.name);
       expect(text).not.toContain(t.emoji);
     }

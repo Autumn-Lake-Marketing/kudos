@@ -10,9 +10,10 @@ dashboard.
 - **Kudos in Slack:** `/kudos @person your message`, a **Give kudos** message shortcut, and a
   form (modal) for picking people and writing the message. Each kudos is posted as a card in the
   kudos channel (people can react to it) and every recipient gets a DM.
-- **Message templates:** buttons in the form that fill in the message, which you can then
-  edit. Teamwork 🤝, Compassion 💛, Going the Extra Mile 🚀, Integrity 🧭 and Growth 🌱 to
-  start (they used to be company values); admins can edit, reorder, turn off, add or delete them.
+- **Kudos types:** one **Kudos type** dropdown in the form. A type fills in a ready-to-send
+  message (you can edit it), posts its card and offers its GIFs. Teamwork 🤝, Compassion 💛,
+  Going the Extra Mile 🚀, Integrity 🧭 and Growth 🌱 (once company values, then message
+  templates) plus ten picture cards to start; admins edit them all (see **Kudos types** below).
 - **Weekly recognition recap:** every Sunday morning: how many kudos, shout-outs and the
   **Kudos MVP** (most kudos received; ties go to whoever was thanked by more
   different people).
@@ -20,7 +21,7 @@ dashboard.
 - **Web app:** anyone on the team signs in with Slack to see kudos they received and gave
   beside the team feed. Each list starts short (the latest 8 in the feed, 3 of yours) and
   grows with **Show more**; on a phone it's one column, your cards first.
-- **Admin dashboard:** message templates, people (Slack sync, birthdays, start dates, CSV import),
+- **Admin dashboard:** kudos types, people (Slack sync, birthdays, start dates, CSV import),
   channel settings, analytics (**Last 4 weeks**, **3**, **6** or **12 months**, with a
   "Kudos over time" chart), CSV export and **test mode** buttons to run the recap,
   celebrations and Slack sync on demand.
@@ -181,8 +182,8 @@ provider on in [step 5](#5-create-the-slack-app-from-the-manifest). Not ready fo
 ### 7. Try it (test mode)
 
 - In Slack, type `/kudos @someone thanks for the help!` and check #kudos and their DMs.
-- Type `/kudos` on its own to open the form, or use **⋯ → Give kudos** on any message. Click a
-  template button to fill in the message, then edit it.
+- Type `/kudos` on its own to open the form, or use **⋯ → Give kudos** on any message. Pick a
+  **Kudos type** to fill in its message, then edit it.
 - In **Admin → Test mode** click **Run weekly recap now**, **Run celebrations now** or **Sync
   Slack users now**. Pick a **Pretend today is** date to time-travel, for example a seeded
   person's birthday. Test mode always posts and never interferes with the regular schedule.
@@ -225,7 +226,7 @@ migration is applied, nothing else changes.
 | --- | --- |
 | `/kudos @maya thanks for jumping in!` | Kudos for Maya |
 | `/kudos @maya @dan great launch` | Kudos for both |
-| `/kudos` | Opens the form, with message template buttons to start from |
+| `/kudos` | Opens the form: pick people, a kudos type (its card, a ready-to-send message and GIFs) and points |
 | `/kudos-help` | Everything you can do with Kudos (see below) |
 | `/kudos @maya +25 thanks!` | Kudos with 25 points for Maya (from your giving allowance) |
 | `/kudos @maya +25 @dan +10 great launch` | Different points for each person |
@@ -249,7 +250,9 @@ points or prizes lines. The older forms `/kudos help`, `/kudos balance` and `/ku
 work exactly the same.
 
 Point amounts are the options set in **Admin → Settings** (0 / 10 / 25 / 50 by default). The
-form has a "Points for each person" picker that shows how many points you have left. Points
+form has one **Points for each person** field that lists them (and says how many points you
+have left); with two or more people picked, a line under it adds them up ("3 people × 50 points
+= 150 points. You'll have 250 left."). Points
 show up in each recipient's DM, not on the public card. If points are turned off, `+25` is
 refused with a short explanation and plain kudos work as before. If an admin turned giving off
 for you, the form has no points picker, `/kudos-balance` has no "left to give" line, and
@@ -259,26 +262,73 @@ points.
 Everything after the people (and their points) is the message, `#words` included: there are no
 tags to pick.
 
-### Message templates
+### Kudos types
 
-The form shows one button per message template (in the admins' order; past 10, the rest are in
-a **More templates…** list), right above the message box. Clicking one fills in the message,
-which you can then edit. The card, DMs, website feed and weekly recap show only the message;
-which template you started from is counted in **Admin → Analytics → Templates used**.
+A kudos type is one thing: a title and emoji, its **card** (a colour and a square picture),
+**2–3 fully prewritten messages** (no blanks to fill in, no names), **curated GIFs**, GIF search
+words and who can use it. Fifteen come built in: Teamwork 🤝, Compassion 💛, Going the Extra Mile
+🚀, Integrity 🧭 and Growth 🌱 (they replace the old message templates, which were once company
+values) and the ten picture cards (Above and beyond, Big win, Bright idea, Team spirit, Thank you,
+Coffee's on me, Helping hand, Fresh start, Reached the top, and Shining star for admins only).
 
-How a click fills the box (one shared rule, `applyTemplate()` in `src/lib/kudos/templates.ts`):
+**In the Give kudos form** (Who → Kudos type → Message → GIF → Points):
 
-- **Empty box, or it still holds the template you clicked last (unedited):** the new template
-  replaces it.
-- **You wrote your own words:** they're never thrown away. The template is added after them,
-  separated by a blank line.
-- **The template you click is already in the box, unchanged:** nothing changes.
-- The message never goes past 1,000 characters (and an emoji is never cut in half).
+- **Kudos type** is one dropdown: "✍️ No type (write my own)" first, then the types you can use.
+  Picking one puts its first message in the box and picks its card. **Another wording** (for a
+  type with more than one message) swaps in the next one.
+- How a pick fills the box (one shared rule, `applyTemplate()` in `src/lib/kudos/templates.ts`):
+  an empty box, or one still holding the last message unedited, is replaced; your own words are
+  never thrown away (the message is added after them, with a blank line); the same message
+  already there changes nothing. "No type" keeps your message and drops the card. People and
+  points stay. The message never goes past 1,000 characters (and an emoji is never cut in half).
+- **GIF:** with a type picked, up to three of its GIFs show as pictures ("GIF 1/2/3") with a
+  choice under them; **No GIF** is picked until you choose one. **Shuffle** shows the next three
+  of that type's GIFs (it wraps around; it's only there when the type has more than three). A type
+  with no GIFs, or no type, has no GIF section. Nothing is sent to any GIF service: the GIFs are
+  the ones admins added (see below).
+- The post in the kudos channel and each recipient's DM show the message, the card and, under it,
+  the GIF. Under them: "Add a GIF: reply in this thread with /giphy". The server checks the type
+  again when it's sent (a member can't use an admins-only type even with a forged form), takes
+  the GIF only from what the form was shown (never a link the form sends), and a GIF that can't
+  be saved or that Slack can't load never stops the kudos (the giver is told). The website's feed
+  shows the same card and GIF. Slack fetches the card picture from the site
+  (`/api/cards/<random token>`), so it needs the public staging URL in `NEXT_PUBLIC_SITE_URL`;
+  without it, or if Slack can't fetch it, the kudos posts as a plain card. Which type a kudos used
+  is counted in **Admin → Analytics → Kudos types used**.
 
-Everything else you entered (people, points) stays. Admins manage templates in
-**Admin → Message templates**: a label (the button text, up to 40 characters), an optional
-emoji, the message (up to 1,000 characters, line breaks kept), the order and on/off. Old
-`/admin/values` links open that page.
+**Admins: Admin → Recognition → Kudos types.** The list shows each type's emoji and title, card,
+how many messages and GIFs it has, **Admins only** and **Active**. Each type's page has the title,
+emoji, colour (12 of our own, or any colour), square picture (PNG, JPEG, GIF or WebP, up to 2 MB),
+who can use it (**Everyone** or **Admins only**), on/off, its **Messages** (1 to 5, each up to 1,000
+characters: add, remove, reorder; "Write the whole message: no blanks. People can edit it before
+sending."; a message with `___`, `[…]` or `{…}` is refused as a fill-in blank), the **GIF search
+words** (only used if a GIF service is ever turned on) and a live preview. Under it, **Curated
+GIFs**: upload up to 12 (GIF, WebP, PNG or JPEG, up to 2 MB each, into the existing
+`kudos-type-images` bucket under `gifs/`) or paste a `.gif` link from GIPHY or KLIPY, give each a
+short description (alt text), turn it on or off, move it up or down, or remove it (a removed GIF's
+file stays, so kudos already sent keep it). Only upload GIFs we have the right to use. Nothing is
+seeded. Don't include patient or private information in a kudos. Old `/admin/templates` and
+`/admin/values` links open Kudos types.
+
+**Admin → Settings → GIFs** (every admin): **GIFs in the Give kudos form** (off hides the GIF
+section everywhere), **Match my message** (only matters if a GIF service is on) and a status line:
+"Using your curated GIFs (GIF service off)", "GIF service connected" or "GIF service on but no key
+set: using your curated GIFs". It never shows a key. Below it, **A GIF on Kudos's own posts**: one
+switch each for the weekly reminder post, the reminder DMs, the weekly recap, birthday and work
+anniversary posts, challenge announcements and survey announcements, and **GIFs for Kudos's own
+posts** (up to 24, managed like a type's GIFs). Each of those posts gets one of them at random
+(never the same one twice in a row), above its buttons; with no GIFs there, posts go out as they
+are.
+
+**A GIF search service (off by default).** `KUDOS_GIF_PROVIDER` is empty or `off`: curated GIFs
+only, and nothing ever calls a GIF service. With `KUDOS_GIF_PROVIDER=klipy` **and** `KLIPY_APP_KEY`
+set (or `giphy` and `GIPHY_API_KEY`), the form searches that service instead (a 2-second limit;
+any problem falls back to the type's GIFs), adds a search box ("Search KLIPY", Enter to search),
+**Find GIFs for my message** and "Powered by KLIPY". It sends only a few keywords (the type's GIF
+words and, with Match my message, up to four words from the message, never mentions, links or
+numbers) and, with `KUDOS_GIF_ID_SECRET` set, a hash of the giver's Kudos id (never a Slack id or
+an email). Both services' terms ask for their written OK before calling them from a server; get it
+first.
 
 ## Schedule
 
@@ -355,7 +405,7 @@ then **Save role** and OK):
 
 - **Member** (the default): sends kudos, and gives points within their limit when everyone can
   give points.
-- **Admin** (a department head): uses Kudos admin (prizes, redemptions, templates, people,
+- **Admin** (a department head): uses Kudos admin (prizes, redemptions, kudos types, people,
   analytics) and gives points within the limit a super admin sets for them, in both giving modes.
 - **Super admin** (the boss): everything an admin can do, plus unlimited points to give (see
   [Super admins](#super-admins)). **Only super admins change** anyone's giving limits, reset
@@ -415,32 +465,29 @@ the role back brings back the person's own allowance settings.
 
 ### Super admins: any amount
 
-In the Slack form (`/kudos` on its own, or **Give kudos** from a message's ⋯ menu) a super admin
-sees the usual point amounts and, under them, **Or type any amount**: any whole number from 1 to
-**100,000 for each person**. If both are filled in, the typed amount counts. 0, a negative number
-or a decimal says "Enter a whole number of points, 1 or more." under the box, and more than
-100,000 says "You can give up to 100,000 points per person."; nothing is sent until it's fixed.
+The Slack form (`/kudos` on its own, or **Give kudos** from a message's ⋯ menu) has **one points
+field** for everyone. A super admin can pick a preset or **type any amount** in it and pick it
+from the list ("Type an amount, then pick it from the list."): any whole number from 1 to
+**100,000 for each person**; typing more offers "100,000 points ($10,000.00): the most for each
+person". Every amount shows its dollars ("+50 points ($5.00)", "5,000 points ($500.00)"), and with
+two or more people a line under it adds them up: "3 people × 500 points = 1,500 points = $150.00 in
+gift cards (10 points = $1)." It updates when they pick an amount or change the people; whatever
+else they filled in stays. Cents are rounded down, the same way the most you can claim on a gift
+card is worked out. With no point value set there are no dollars.
 
-Under the points the form always says what it's worth in gift cards, using the point value from
-**Admin → Settings**:
-
-- nothing chosen: "10 points = $1 in gift cards."
-- one person: "1 person × 50 points = 50 points = $5.00 in gift cards (10 points = $1)."
-- several people: "3 people × 50 points = 150 points = $15.00 in gift cards (10 points = $1)."
-
-The line updates when they pick an amount, change the people, or type an amount and press
-**Enter**; whatever else they filled in (people, message, template) stays. The preset amounts show
-their dollars too ("+50 points ($5.00)"). Cents are rounded down, the same way the most you can
-claim on a gift card is worked out. With no point value set there is no dollar line.
+The field's list comes from Kudos as you type (Slack's **Options Load URL**, `/api/slack/options`;
+see the staging steps below). Without it the field is empty and kudos go without points.
 
 In `/kudos` text a super admin can write any amount after `+`: `/kudos @alex +37 thanks for the
 launch` gives 37 points (a bare number without `+` stays part of the message, as for everyone).
-`/kudos @alex @sam +37` with no message opens the form with 37 typed in. `+1,500` works too; a
+`/kudos @alex @sam +37` with no message opens the form with 37 in the points field. `+1,500` works too; a
 badly placed comma (`+1,5000`) replies "Write the points as a whole number, like +1500 or +1,500."
 and an amount over 100,000 replies with the limit, with nothing sent.
 
-Members and regular admins see no change: no typed box, no dollar line, only the amounts they can
-afford. The server decides who may give an amount that isn't one of the presets from the
+Members and regular admins pick a preset they can afford ("Pick an amount"; typing only narrows
+the presets) and see **points only, never dollars**, anywhere in the give flow, including the
+total line ("3 people × 50 points = 150 points. You'll have 250 left."). Dollars show for
+everyone only when redeeming a gift card. The server decides who may give an amount that isn't one of the presets from the
 person's role in the database when the kudos is saved, never from what the form showed; anyone
 else gets "Points can be 10, 25 or 50 per person." and nothing is saved. The posted card, the
 recipient's DM, balances and the prize shop treat a typed amount exactly like a preset.
@@ -1125,22 +1172,6 @@ points and no end, or an end that hasn't passed. Members never see how we buy it
   a plain placeholder picture and their Black Friday sale points (ending **Dec 1, 2026, 23:59**
   Asia/Hebron). Add a photo (Rewards → Overview → the gift) and publish the ones you want.
 
-### Kudos types and cards
-
-**Admin → Recognition → Kudos types**: the cards people can pick when they give kudos. Each has
-a title (up to 40 characters), a colour (12 of our own, or any colour), a square picture (PNG,
-JPEG, GIF or WebP, up to 2 MB) and who can use it (**Everyone** or **Admins only**). The editor
-shows a live preview. Ten cards come built in, with our own pictures: Above and beyond, Big win,
-Bright idea, Team spirit, Thank you, Coffee's on me, Helping hand, Fresh start, Reached the top,
-and Shining star (admins only). Cards are separate from message templates.
-
-In Slack's **Give kudos** form, **Kudos type** lists the cards you can use ("No card" keeps it a
-plain kudos). The server checks again when it's sent (a member can't use an admins-only card even
-with a forged form). A kudos with a card is posted with the usual text, then the card as a
-picture and a **Give Kudos** button; the site's feed shows the same card. Slack fetches the
-picture from the site (`/api/cards/<random token>`), so it needs the public staging URL in
-`NEXT_PUBLIC_SITE_URL`; without it, or if Slack can't fetch it, the kudos posts as a plain card.
-
 ### Slack Home tab
 
 Open **Kudos** in Slack's sidebar and its **Home** tab shows: **Give Kudos**, **Give Kudos to
@@ -1155,7 +1186,7 @@ Every page has a left sidebar: **Home**, **Rewards** (the store: categories, sea
 **Feedback** (surveys to answer, awards and what you've received and given) and **Challenges**.
 Admins also get the **Admin** section: Analytics; Recognition (Kudos types, Spot awards, Challenges,
 Challenge claims); Feedback (Surveys); Rewards (Overview, Gift shelf, Order
-queue, Direct gifts, Requests, Reports); People; Approvals; Templates; Points; Settings (Settings,
+queue, Direct gifts, Requests, Reports); People; Approvals; Points; Settings (Settings,
 Point giving, Test mode). Point giving is only there for super admins and owners. On a phone, the
 **Menu** button opens it. Old addresses (`/prizes`, `/redemptions`, every `/admin/...` page) still
 work.
@@ -1809,6 +1840,38 @@ the member Maya and the fake super admin Tamar) are in
 dark), Gift cards (desktop and phone), Premium gifts, Gift cards grouped by brand, Featured and new,
 and Admin → Prizes with Feature / Unfeature.
 
+## Turning on kudos types and GIFs for staging (Avi)
+
+Message templates and kudos cards became one thing, **kudos types** (prewritten messages, a card
+and curated GIFs), and the points become one field. One migration,
+`20261216000100_kudos_types_messages_gifs.sql`. `vercel.json` turns off automatic Vercel builds
+for `feat/kudos-types-gifs`. Plan and decisions: `TYPESGIFS-TODOS.md`.
+
+1. **The database first.** In the staging Supabase **SQL Editor**, run
+   `20261216000100_kudos_types_messages_gifs.sql` (after the Rewards store file). It adds the
+   messages and curated GIF tables, the GIF settings row and the chosen GIF on a kudos, five new
+   types (Teamwork, Compassion, Going the Extra Mile, Integrity, Growth) and every type's default
+   messages; it seeds no GIFs and leaves the old templates and every existing kudos as they are.
+   Safe to run twice, and the current app keeps working on top of it.
+2. **Then the code:** merge this branch into the Phase 1 branch so staging redeploys.
+3. **Slack app: the Options Load URL.** The points field lists its amounts from Kudos. In
+   <https://api.slack.com/apps> → **Kudos** → **Interactivity & Shortcuts** → **Select Menus**,
+   set **Options Load URL** to `https://kudos-staging-three.vercel.app/api/slack/options` and save
+   (or paste the updated [`slack/manifest.yml`](slack/manifest.yml), which has it as
+   `message_menu_options_url`; see **Update the Slack app (Avi)** below). No new scopes. Until it's
+   set, the points field is empty and kudos go without points.
+4. **No new environment variables are needed.** GIFs come from the ones admins add. Leave
+   `KUDOS_GIF_PROVIDER`, `KLIPY_APP_KEY`, `GIPHY_API_KEY` and `KUDOS_GIF_ID_SECRET` empty: the
+   GIF search service stays off and nothing calls it.
+5. **Add some GIFs:** **Admin → Recognition → Kudos types** → a type → **Curated GIFs** (only
+   GIFs we have the right to use). For Kudos's own posts: **Admin → Settings → GIFs**.
+6. **Smoke test:** `/kudos`, pick people, pick **🤝 Teamwork**: the message fills in (edit it, try
+   **Another wording**), its GIFs show with **No GIF** picked (try **Shuffle** with four or more);
+   pick a GIF and a points amount (as a member: presets, points only; as a super admin: type 5000
+   and pick "5,000 points ($500.00)"; with two people the total line shows), send. The post and the
+   DMs show the card and the GIF under it; the site's feed too. **Admin → Analytics** shows
+   **Kudos types used**; `/admin/templates` opens Kudos types.
+
 ## Update the Slack app (Avi)
 
 Typing `/ku` in Slack should list every Kudos command, so the manifest now registers four:
@@ -1821,7 +1884,7 @@ needed, and `vercel.json` turns off automatic Vercel builds for `feat/kudos-cmd-
    older code doesn't know the new commands, so update Slack after the deploy.)
 2. Open [`slack/manifest.yml`](slack/manifest.yml) and replace every
    `https://YOUR-APP.vercel.app` with **your current staging address**, the one the app already
-   uses (six places, all the same), and `YOUR-PROJECT-REF` with the staging Supabase project's ref
+   uses (seven places, all the same), and `YOUR-PROJECT-REF` with the staging Supabase project's ref
    (Sign in with Slack's redirect URL).
 3. Go to <https://api.slack.com/apps>, open the **Kudos** app, click **App Manifest** in the
    sidebar, replace what's there with the edited manifest and click **Save Changes**. If Slack
@@ -1921,10 +1984,12 @@ npm run build && npm run lint && npm run typecheck && npm test
   spans, old `?weeks=` links, CSV names) and chart labels that never overlap, the gift card
   catalog (field mapping, filtering, the hour-long cache and refresh, amounts checks, no HTTP
   while off) and **Mark redeemed** (one spend, repeats and two clicks at once, in Postgres too).
-  Message templates add the prefill rule, the form's buttons (overflow list, highlight, no row
-  without templates), template clicks (`views.update` with the view hash, a new message block,
-  people and points kept, giving off), the admin page and its checks, and the migration's
-  backfill (PGlite).
+  Kudos types add the prefill rule, the form's Kudos type dropdown and Another wording
+  (`views.update` with the view hash, a new message block, people and points kept, giving off),
+  the GIF section (curated pages, Shuffle, the choice read from the form's metadata, the host
+  allowlist, every fallback, a GIF service only when it's on and keyed, with fetch always mocked),
+  the one points field and its options route (super admins only see dollars), the admin editor
+  and its checks, and the migration (PGlite and Postgres).
 
 ### How it fits together
 

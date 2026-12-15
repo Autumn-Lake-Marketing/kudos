@@ -86,7 +86,7 @@ describe("the admin sidebar highlights the current section, also on nested pages
 
   it.each([
     ["/admin", ["Analytics"]],
-    ["/admin/templates", ["Templates"]],
+    ["/admin/recognition/kudos-types/abc", ["Kudos types"]],
     ["/admin/redemptions", ["Requests"]],
     ["/admin/redemptions/r1", ["Requests"]],
     ["/admin/prizes/new", ["Overview"]],

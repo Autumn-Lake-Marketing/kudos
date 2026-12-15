@@ -67,7 +67,6 @@ const ADMIN_NAV: NavGroup[] = [
     items: [
       { href: "/admin/people", label: "People" },
       { href: "/admin/approvals", label: "Approvals" },
-      { href: "/admin/templates", label: "Templates" },
       { href: "/admin/points", label: "Points" },
     ],
   },

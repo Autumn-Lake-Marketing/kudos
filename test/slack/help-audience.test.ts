@@ -223,7 +223,7 @@ describe("points off for the company", () => {
 
 describe("the help text itself", () => {
   it("uses the new command names, never `/kudos balance` or `/kudos prizes`", () => {
-    const text = helpText({ hasTemplates: true, pointsEnabled: true, canGivePoints: true, isAdmin: true });
+    const text = helpText({ hasTypes: true, pointsEnabled: true, canGivePoints: true, isAdmin: true });
     expect(text).toContain("`/kudos-balance`");
     expect(text).toContain("`/kudos-prizes`");
     expect(text).toContain("`/kudos-help`");
@@ -231,13 +231,13 @@ describe("the help text itself", () => {
   });
 
   it("puts each section in its own paragraph, in a fixed order", () => {
-    expect(helpText({ hasTemplates: true, pointsEnabled: true, canGivePoints: true, isAdmin: true })).toBe(
+    expect(helpText({ hasTypes: true, pointsEnabled: true, canGivePoints: true, isAdmin: true })).toBe(
       [
         "*Give kudos* :tada:",
         "• `/kudos @teammate your message`",
         "• `/kudos @teammate @another thanks for the launch!` recognizes several people at once",
         "• `/kudos @teammate +25 thanks!` adds points (`@a +25 @b +10` gives each their own amount)",
-        "• `/kudos` on its own opens a form with message templates to start from (you can edit the message)",
+        "• `/kudos` on its own opens a form: pick a kudos type for its card and a ready-to-send message (you can edit it)",
         "• Or pick *Give kudos* from the ⋯ menu on any message",
         "",
         "*Points and prizes* :gem:",

@@ -37,13 +37,13 @@ describe("Slack routes end to end (fake Slack client)", () => {
     expect(ctx.current!.slack.posted).toHaveLength(0);
   });
 
-  it("interactions: a signed template click answers 200 and updates the form through the same URL (no manifest change)", async () => {
-    const teamwork = ctx.current!.store.values[0]!;
+  it("interactions: a signed kudos type pick answers 200 and updates the form through the same URL", async () => {
+    const teamwork = ctx.current!.store.kudosTypes[0]!;
     const payload = {
       type: "block_actions",
       user: { id: "U0GIVER" },
       view: { id: "V0ROUTE", hash: "h1", callback_id: "kudos_modal", private_metadata: JSON.stringify({ source: "modal" }), state: { values: {} } },
-      actions: [{ block_id: "templates", action_id: `template:${teamwork.id}`, value: teamwork.id, type: "button" }],
+      actions: [{ block_id: "card_type", action_id: "value", type: "static_select", selected_option: { value: teamwork.id } }],
     };
     const res = await interactionsPOST(signedSlackRequest("/api/slack/interactions", new URLSearchParams({ payload: JSON.stringify(payload) }).toString()));
     expect(res.status).toBe(200);

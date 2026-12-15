@@ -5,7 +5,7 @@ import { BarList } from "@/components/charts/BarList";
 import { ColumnChart } from "@/components/charts/ColumnChart";
 import { Meter } from "@/components/charts/Meter";
 import { StatTile } from "@/components/StatTile";
-import { anyTemplateUsed, kudosByPerson, kudosByTemplate, kudosPerWeek, participation, recognitionCounts } from "@/lib/analytics/analytics";
+import { anyTypeUsed, kudosByPerson, kudosByType, kudosPerWeek, participation, recognitionCounts } from "@/lib/analytics/analytics";
 import { weekAxis } from "@/lib/analytics/axis";
 import { DEFAULT_RANGE, parseRange, rangeById, RANGES, rangeWeeks } from "@/lib/analytics/ranges";
 import { kudosForSegment, parseSegmentRequest, peopleInSegment, personInSegment, resolveSegment, segmentQuery, segmentSplit } from "@/lib/analytics/segments";
@@ -47,10 +47,10 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   const store = await getUserStore();
   const range = { start: weeks[0]!.start, end: weeks[weeks.length - 1]!.end };
   const month = monthWindow(new Date(), timeZone);
-  const [allKudos, people, templates, settings, allGrants, allCompleted, allWaiting, qrTotals, groups, segments] = await Promise.all([
+  const [allKudos, people, types, settings, allGrants, allCompleted, allWaiting, qrTotals, groups, segments] = await Promise.all([
     store.listKudos({ from: range.start, to: range.end }),
     store.listPeople(),
-    store.listTemplates({ includeInactive: true }),
+    store.listKudosTypes({ includeInactive: true }),
     store.getSettings(),
     // Spot awards and challenges in the range (before their migration: none).
     store.listAwardGrants({ from: range.start, to: range.end }).catch(() => []),
@@ -83,7 +83,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
     : null;
 
   const perWeek = kudosPerWeek(kudos, weeks);
-  const byTemplate = kudosByTemplate(kudos, templates);
+  const byType = kudosByType(kudos, types);
   const byPerson = kudosByPerson(kudos, segmentPeople);
   const part = participation(kudos, segmentPeople);
   const recognized = byPerson.filter((p) => p.received > 0).length;
@@ -197,16 +197,16 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
       </section>
 
       <div className="columns">
-        {anyTemplateUsed(byTemplate) ? (
+        {anyTypeUsed(byType) ? (
           <section className="card column">
-            <h2>Templates used</h2>
-            <p className="muted small">Kudos that started from a message template (the last one clicked), {period}.</p>
+            <h2>Kudos types used</h2>
+            <p className="muted small">The kudos type each kudos was sent with (older kudos: the type that replaced their message template), {period}.</p>
             <BarList
               valueLabel="kudos"
-              rows={byTemplate.map((r) => ({
-                key: r.template?.id ?? "scratch",
-                label: r.template ? r.template.name : "Written from scratch",
-                icon: r.template?.emoji,
+              rows={byType.map((r) => ({
+                key: r.type?.id ?? "none",
+                label: r.type ? r.type.title : "No type",
+                icon: r.type?.emoji || undefined,
                 value: r.count,
               }))}
             />

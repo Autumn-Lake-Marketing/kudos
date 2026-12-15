@@ -8,8 +8,8 @@ display_information:
   description: Thank and recognize your teammates.
   background_color: "#3b2a6b"
   long_description: >-
-    Kudos lets anyone thank a teammate with /kudos or the "Give kudos" message shortcut. The
-    form offers message templates to start from, which you can edit.
+    Kudos lets anyone thank a teammate with /kudos or the "Give kudos" message shortcut. In the
+    form, pick a kudos type for its card, a ready-to-send message you can edit, and a GIF.
     Each kudos is posted as a card in the kudos channel and sent to the people recognized.
     Kudos can carry points from a monthly allowance, which teammates spend in the prize shop
     (/kudos-balance and /kudos-prizes). Kudos also posts a weekly recognition recap and celebrates
@@ -72,6 +72,8 @@ settings:
   interactivity:
     is_enabled: true
     request_url: https://YOUR-APP.vercel.app/api/slack/interactions
+    # Select Menus -> Options Load URL: the Give kudos form's points field lists its amounts from here.
+    message_menu_options_url: https://YOUR-APP.vercel.app/api/slack/options
   org_deploy_enabled: false
   socket_mode_enabled: false
   token_rotation_enabled: false
