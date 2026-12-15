@@ -81,17 +81,6 @@ describe("F14: admin actions without SLACK_BOT_TOKEN", () => {
     expect(() => deps.slack).toThrow(/Missing environment variable SLACK_BOT_TOKEN/);
   });
 
-  it("saving and deleting a message template works", async () => {
-    expect(await admin.saveTemplateAction(null, form({ name: "Curiosity", emoji: "🔎", templateText: "Thanks for asking why about ___.", sortOrder: "6", isActive: "on" }))).toEqual({
-      ok: true,
-      message: "Added “Curiosity”.",
-    });
-    const added = ctx.store.values.find((v) => v.name === "Curiosity")!;
-    expect(added.templateText).toBe("Thanks for asking why about ___.");
-    expect(await admin.deleteTemplateAction(null, form({ id: added.id }))).toEqual({ ok: true, message: "Deleted." });
-    expect(ctx.store.values.some((v) => v.name === "Curiosity")).toBe(false);
-  });
-
   it("saving settings works", async () => {
     expect(await admin.saveSettingsAction(null, form({ kudosChannelId: "C0NEWCHAN1", weeklyRecapEnabled: "on" }))).toEqual({ ok: true, message: "Settings saved." });
     expect(ctx.store.settings.kudosChannelId).toBe("C0NEWCHAN1");

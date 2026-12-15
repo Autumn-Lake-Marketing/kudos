@@ -4,7 +4,6 @@ import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
 import { MemoryStore } from "@/lib/data/memory-store";
 import { DEFAULT_TEMPLATES } from "@/lib/domain/default-templates";
-import { TEMPLATES_HELP, checkTemplateForm, templateSaveError } from "@/lib/kudos/templates";
 import { buildFakeData } from "@/lib/seed/fake-data";
 import { FakeSlackClient } from "@/lib/slack/fake-client";
 
@@ -48,94 +47,6 @@ const visible = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/<!-- --
 beforeEach(() => {
   ctx.store = new MemoryStore();
   ctx.user = ADMIN;
-});
-
-describe("checkTemplateForm (admin validation)", () => {
-  it("accepts a label, optional emoji, a multi-line message and an order; trims ends, keeps line breaks (CRLF → LF)", () => {
-    expect(checkTemplateForm({ ...good, name: "  Curiosity ", templateText: "  Line one\r\n\r\nLine two  " })).toEqual({
-      ok: true,
-      input: { name: "Curiosity", emoji: "🔎", templateText: "Line one\n\nLine two", sortOrder: 6, isActive: true },
-    });
-    expect(checkTemplateForm({ ...good, emoji: "", sortOrder: "" })).toMatchObject({ ok: true, input: { emoji: "", sortOrder: 0 } });
-  });
-
-  it("label: required, 1–40 characters (an emoji counts as one)", () => {
-    expect(checkTemplateForm({ ...good, name: "   " })).toEqual({ ok: false, message: "Give the template a label (it's the button text)." });
-    expect(checkTemplateForm({ ...good, name: "x".repeat(40) }).ok).toBe(true);
-    expect(checkTemplateForm({ ...good, name: "🎉".repeat(40) }).ok).toBe(true);
-    expect(checkTemplateForm({ ...good, name: "x".repeat(41) })).toEqual({ ok: false, message: "Keep the label to 40 characters or fewer." });
-  });
-
-  it("message: required, up to 1,000 characters (so it always fits Slack's message box)", () => {
-    expect(checkTemplateForm({ ...good, templateText: " \n " })).toEqual({ ok: false, message: "Write the message the button fills in." });
-    expect(checkTemplateForm({ ...good, templateText: "y".repeat(1000) }).ok).toBe(true);
-    expect(checkTemplateForm({ ...good, templateText: "y".repeat(1001) })).toEqual({ ok: false, message: "Keep the message to 1,000 characters or fewer." });
-  });
-
-  it("emoji: optional, short; order: a whole number 0–999", () => {
-    expect(checkTemplateForm({ ...good, emoji: "x".repeat(17) })).toEqual({ ok: false, message: "Use a single emoji." });
-    for (const sortOrder of ["-1", "1000", "2.5", "abc"]) {
-      expect(checkTemplateForm({ ...good, sortOrder }), sortOrder).toEqual({ ok: false, message: "Use an order number from 0 to 999." });
-    }
-  });
-
-  it("a label used twice gets a plain message", () => {
-    expect(templateSaveError(new Error('duplicate key value violates unique constraint "values_name_lower_key"'), "Teamwork")).toBe(
-      "There's already a template called “Teamwork”. Pick another label.",
-    );
-    expect(templateSaveError(new Error("boom"), "X")).toBe("Couldn't save: boom");
-  });
-});
-
-describe("template actions", () => {
-  it("adds, edits and deletes a template", async () => {
-    expect(await actions.saveTemplateAction(null, form(goodForm))).toEqual({ ok: true, message: "Added “Curiosity”." });
-    const added = ctx.store.values.find((t) => t.name === "Curiosity")!;
-    expect(added).toMatchObject({ emoji: "🔎", templateText: "Thanks for asking why about ___.", sortOrder: 6, isActive: true });
-
-    expect(await actions.saveTemplateAction(null, form({ id: added.id, name: "Curious", emoji: "", templateText: "New\r\ntext", sortOrder: "2" }))).toEqual({
-      ok: true,
-      message: "Saved.",
-    });
-    expect(ctx.store.values.find((t) => t.id === added.id)).toMatchObject({ name: "Curious", templateText: "New\ntext", sortOrder: 2, isActive: false });
-
-    expect(await actions.deleteTemplateAction(null, form({ id: added.id }))).toEqual({ ok: true, message: "Deleted." });
-    expect(ctx.store.values.some((t) => t.id === added.id)).toBe(false);
-    expect(await actions.deleteTemplateAction(null, form({ id: added.id }))).toEqual({ ok: false, message: "That template was already deleted." });
-  });
-
-  it("refuses bad input and a label that's taken, saving nothing", async () => {
-    const before = JSON.stringify(ctx.store.values);
-    expect(await actions.saveTemplateAction(null, form({ ...goodForm, templateText: "" }))).toMatchObject({ ok: false });
-    expect(await actions.saveTemplateAction(null, form({ ...goodForm, name: "x".repeat(41) }))).toMatchObject({ ok: false });
-    expect(await actions.saveTemplateAction(null, form({ ...goodForm, name: "teamwork" }))).toEqual({
-      ok: false,
-      message: "There's already a template called “teamwork”. Pick another label.",
-    });
-    expect(await actions.deleteTemplateAction(null, form({}))).toEqual({ ok: false, message: "Missing template." });
-    expect(JSON.stringify(ctx.store.values)).toBe(before);
-  });
-
-  it("deleting a template keeps the kudos sent from it (they lose the link)", async () => {
-    ctx.store = MemoryStore.fromFakeData(buildFakeData(), new Date(), { kudosChannelId: "C0KUDOS" });
-    const teamwork = DEFAULT_TEMPLATES[0]!;
-    const sent = ctx.store.kudos.filter((k) => k.templateId === teamwork.id).map((k) => k.id);
-    expect(sent.length).toBeGreaterThan(0);
-    const total = ctx.store.kudos.length;
-    await actions.deleteTemplateAction(null, form({ id: teamwork.id }));
-    expect(ctx.store.kudos).toHaveLength(total);
-    for (const id of sent) expect(ctx.store.kudos.find((k) => k.id === id)!.templateId).toBeNull();
-  });
-
-  it.each([
-    ["saveTemplateAction", () => actions.saveTemplateAction(null, form(goodForm))],
-    ["deleteTemplateAction", () => actions.deleteTemplateAction(null, form({ id: DEFAULT_TEMPLATES[0]!.id }))],
-  ])("%s is admins only", async (_name, call) => {
-    ctx.user = { id: "u-maya", email: "maya.cohen@example.com", emailVerified: true };
-    const before = JSON.stringify(ctx.store.values);
-    await expect(call()).rejects.toThrow(/not_allowlisted/);
-    expect(JSON.stringify(ctx.store.values)).toBe(before);
-  });
 });
 
 describe("Admin > Message templates page (retired: templates are kudos types now)", () => {

@@ -288,7 +288,8 @@ describe("vercel.json crons", () => {
       expect(read("supabase/README.md")).toContain(file);
     }
     for (const words of ["app_home_opened", "kudos-type-images", "the seed step", "No new environment variables"]) expect(section).toContain(words);
-    for (const heading of ["### Premium gift shelf", "### Kudos types and cards", "### Slack Home tab", "### Admin sidebar"]) expect(readme).toContain(heading);
+    // The kudos types and GIFs build merged "Message templates" and "Kudos types and cards" into one "Kudos types".
+    for (const heading of ["### Premium gift shelf", "### Kudos types\n", "### Slack Home tab", "### Admin sidebar"]) expect(readme).toContain(heading);
     // Round 1 files are the last migrations before the gift card catalog column.
     // (The gift card catalog column comes next, then the surveys build's migration, then the awards
     // and challenges build's, then the QR recognition build's, then the celebrations and export

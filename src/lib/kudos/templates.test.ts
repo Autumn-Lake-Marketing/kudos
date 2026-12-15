@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_TEMPLATES } from "@/lib/domain/default-templates";
-import type { MessageTemplate } from "@/lib/domain/types";
-import { MAX_MESSAGE_LENGTH, applyTemplate, capText, offeredTemplates } from "./templates";
+import { MAX_MESSAGE_LENGTH, applyTemplate, capText } from "./templates";
 
-const TEAMWORK = "Thanks for being such a great teammate! When you helped with ___, it made a real difference.";
-const GROWTH = "It's been great watching you grow. The way you ___ shows how much you've learned.";
+const TEAMWORK = "Thank you for being such a great teammate. You jumped in when it mattered, and the whole team is better for it.";
+const GROWTH = "It's been great watching you grow. The progress you've made is real, and we're proud of you.";
 
 describe("applyTemplate (the prefill rule)", () => {
   it("empty box: the template replaces it", () => {
@@ -21,7 +19,7 @@ describe("applyTemplate (the prefill rule)", () => {
   });
 
   it("their own words: never thrown away, the template goes after them with a blank line", () => {
-    const edited = TEAMWORK.replace("___", "the launch");
+    const edited = `${TEAMWORK} Especially on the launch.`;
     expect(applyTemplate({ current: edited, lastInserted: TEAMWORK, template: GROWTH })).toBe(`${edited}\n\n${GROWTH}`);
     // Typed before clicking anything.
     expect(applyTemplate({ current: "You rock!  \n\n", lastInserted: null, template: GROWTH })).toBe(`You rock!\n\n${GROWTH}`);
@@ -65,13 +63,5 @@ describe("capText", () => {
     expect(capText("hello", 10)).toBe("hello");
     expect(capText("ab🎉", 3)).toBe("ab");
     expect(capText("ab🎉c", 4)).toBe("ab🎉");
-  });
-});
-
-describe("offeredTemplates", () => {
-  it("only active templates with text, in the store's order", () => {
-    const off: MessageTemplate = { ...DEFAULT_TEMPLATES[0]!, id: "off", isActive: false };
-    const blank: MessageTemplate = { ...DEFAULT_TEMPLATES[1]!, id: "blank", templateText: "  " };
-    expect(offeredTemplates([off, ...DEFAULT_TEMPLATES, blank]).map((t) => t.name)).toEqual(DEFAULT_TEMPLATES.map((t) => t.name));
   });
 });
