@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { KUDOS_TYPE_IMAGE_BUCKET, PRIZE_IMAGE_BUCKET } from "@/lib/config";
+import { defaultGifSettings } from "@/lib/gifs/settings";
 import type {
   AllowancePeriod,
   CelebrationDate,
@@ -28,6 +29,10 @@ import type {
   DirectGift,
   DirectGiftStatus,
   KudosType,
+  KudosGif,
+  CuratedGif,
+  GifSettings,
+  GifProviderName,
   GiftOrder,
   PriceCheck,
   PriceReview,
@@ -117,6 +122,7 @@ import {
   type ShipGiftInput,
   type DirectGiftInput,
   type KudosTypeSave,
+  type GifOwner,
   type SurveyRoundQuery,
   type SurveySubmission,
   type SurveySubmitResult,
@@ -179,6 +185,12 @@ interface KudosRow {
   /** Missing before the kudos types migration. */
   type_id?: string | null;
   card_token?: string | null;
+  /** Missing before the kudos types and GIFs migration (20261216000100). */
+  gif_provider?: GifProviderName | null;
+  gif_id?: string | null;
+  gif_url?: string | null;
+  gif_preview_url?: string | null;
+  gif_alt?: string | null;
 }
 
 interface KudosTypeRow {
@@ -192,6 +204,61 @@ interface KudosTypeRow {
   sort_order: number;
   builtin_key: string | null;
   created_by: string | null;
+  emoji?: string;
+  gif_keywords?: string;
+  legacy_value_id?: string | null;
+  /** Embedded (kudos_type_messages). */
+  kudos_type_messages?: { id: string; body: string; sort_order: number; is_active: boolean }[];
+}
+
+/** A type with its messages (only active ones, in order). */
+const KUDOS_TYPE_SELECT = "*, kudos_type_messages(id, body, sort_order, is_active)";
+
+interface CuratedGifRow {
+  id: string;
+  type_id?: string | null;
+  image_path: string | null;
+  image_url: string | null;
+  alt: string;
+  is_active: boolean;
+  sort_order: number;
+}
+
+function toCuratedGif(r: CuratedGifRow): CuratedGif {
+  return { id: r.id, typeId: r.type_id ?? null, imagePath: r.image_path, imageUrl: r.image_url, alt: r.alt ?? "", isActive: r.is_active, sortOrder: r.sort_order };
+}
+
+interface GifSettingsRow {
+  gifs_enabled: boolean;
+  match_message: boolean;
+  announce_recap: boolean;
+  announce_reminder: boolean;
+  announce_reminder_dm: boolean;
+  announce_celebrations: boolean;
+  announce_challenges: boolean;
+  announce_surveys: boolean;
+  last_announcement_gif_id: string | null;
+}
+
+function toGifSettings(r: GifSettingsRow): GifSettings {
+  return {
+    gifsEnabled: r.gifs_enabled,
+    matchMessage: r.match_message,
+    announce: {
+      recap: r.announce_recap,
+      reminder: r.announce_reminder,
+      reminder_dm: r.announce_reminder_dm,
+      celebrations: r.announce_celebrations,
+      challenges: r.announce_challenges,
+      surveys: r.announce_surveys,
+    },
+    lastAnnouncementGifId: r.last_announcement_gif_id,
+  };
+}
+
+function toKudosGif(r: KudosRow): KudosGif | null {
+  if (!r.gif_url || !r.gif_provider) return null;
+  return { provider: r.gif_provider, id: r.gif_id ?? null, url: r.gif_url, previewUrl: r.gif_preview_url ?? null, alt: r.gif_alt ?? null };
 }
 
 function toKudosType(r: KudosTypeRow): KudosType {
@@ -206,6 +273,13 @@ function toKudosType(r: KudosTypeRow): KudosType {
     sortOrder: r.sort_order,
     builtinKey: r.builtin_key,
     createdBy: r.created_by,
+    emoji: r.emoji ?? "",
+    gifKeywords: r.gif_keywords ?? "",
+    legacyValueId: r.legacy_value_id ?? null,
+    messages: (r.kudos_type_messages ?? [])
+      .filter((m) => m.is_active)
+      .sort((a, b) => a.sort_order - b.sort_order || a.id.localeCompare(b.id))
+      .map((m) => ({ id: m.id, body: m.body, sortOrder: m.sort_order })),
   };
 }
 
@@ -1422,6 +1496,7 @@ function toKudos(r: KudosRow): Kudos {
     createdAt: new Date(r.created_at),
     typeId: r.type_id ?? null,
     cardToken: r.card_token ?? null,
+    gif: toKudosGif(r),
   };
 }
 
@@ -2693,7 +2768,7 @@ export class SupabaseStore implements KudosStore {
 
   async listKudosTypes(options: { includeInactive?: boolean } = {}) {
     const rows = await allRows<KudosTypeRow>("list kudos types", () => {
-      const q = this.db.from("kudos_types").select("*").order("sort_order").order("title").order("id");
+      const q = this.db.from("kudos_types").select(KUDOS_TYPE_SELECT).order("sort_order").order("title").order("id");
       return options.includeInactive ? q : q.eq("is_active", true);
     });
     return rows.map(toKudosType);
@@ -2702,21 +2777,29 @@ export class SupabaseStore implements KudosStore {
   async getKudosType(id: string) {
     // An id from a Slack payload may be anything; only a uuid can match (and PostgREST refuses the rest).
     if (!UUID.test(id)) return null;
-    const rows = check(await this.db.from("kudos_types").select("*").eq("id", id).limit(1), "read kudos type") as KudosTypeRow[];
+    const rows = check(await this.db.from("kudos_types").select(KUDOS_TYPE_SELECT).eq("id", id).limit(1), "read kudos type") as KudosTypeRow[];
     return rows[0] ? toKudosType(rows[0]) : null;
   }
 
+  /** The type and its messages in one transaction (kudos_save_type(); the caller's RLS applies). */
   async saveKudosType(id: string | null, input: KudosTypeSave) {
-    const row: Record<string, unknown> = { title: input.title.trim(), color: input.color, permission: input.permission, is_active: input.isActive };
+    const type: Record<string, unknown> = {
+      title: input.title.trim(),
+      color: input.color,
+      permission: input.permission,
+      is_active: input.isActive,
+      emoji: input.emoji.trim(),
+      gif_keywords: input.gifKeywords.trim(),
+    };
     if (input.image) {
-      row.image_path = input.image.path;
-      row.image_url = input.image.url;
+      type.image_path = input.image.path;
+      type.image_url = input.image.url;
     }
-    if (id) return toKudosType(check(await this.db.from("kudos_types").update(row).eq("id", id).select("*").single(), "save kudos type") as KudosTypeRow);
-    const last = check(await this.db.from("kudos_types").select("sort_order").order("sort_order", { ascending: false }).limit(1), "read kudos type order") as { sort_order: number }[];
-    row.sort_order = (last[0]?.sort_order ?? -1) + 1;
-    row.created_by = input.actor;
-    return toKudosType(check(await this.db.from("kudos_types").insert(row).select("*").single(), "save kudos type") as KudosTypeRow);
+    if (!id) type.created_by = input.actor;
+    const saved = rpcResult<{ id: string }>(await this.db.rpc("kudos_save_type", { p_id: id, p_type: type, p_messages: input.messages.map((m) => m.trim()) }), "save kudos type");
+    const row = await this.getKudosType(saved.id);
+    if (!row) throw new Error("save kudos type: not found after saving");
+    return row;
   }
 
   async uploadKudosTypeImage(path: string, data: Blob, contentType: string) {
@@ -2736,6 +2819,116 @@ export class SupabaseStore implements KudosStore {
       "set kudos type",
     );
     return { set: done.set === true };
+  }
+
+  async setKudosGif(input: { kudosId: string; giverId: string; gif: KudosGif }) {
+    const g = input.gif;
+    const done = rpcResult<{ set: boolean }>(
+      await this.db.rpc("kudos_set_gif", {
+        p_kudos_id: input.kudosId,
+        p_giver_id: input.giverId,
+        p_provider: g.provider,
+        p_id: g.id,
+        p_url: g.url,
+        p_preview_url: g.previewUrl,
+        p_alt: g.alt,
+      }),
+      "set kudos GIF",
+    );
+    return { set: done.set === true };
+  }
+
+  // Curated GIFs (kudos_type_gifs: members read, admins write; kudos_announcement_gifs: admins)
+
+  private gifTable(owner: GifOwner) {
+    return owner.kind === "type" ? "kudos_type_gifs" : "kudos_announcement_gifs";
+  }
+
+  private gifQuery(owner: GifOwner) {
+    const q = this.db.from(this.gifTable(owner)).select("*");
+    return owner.kind === "type" ? q.eq("type_id", owner.typeId) : q;
+  }
+
+  async listCuratedGifs(owner: GifOwner, options: { includeInactive?: boolean } = {}) {
+    if (owner.kind === "type" && !UUID.test(owner.typeId)) return [];
+    let q = this.gifQuery(owner).order("sort_order").order("id");
+    if (!options.includeInactive) q = q.eq("is_active", true);
+    return (check(await q, "list curated GIFs") as CuratedGifRow[]).map(toCuratedGif);
+  }
+
+  async curatedGifCounts() {
+    const rows = await allRows<{ type_id: string; id: string }>("count curated GIFs", () => this.db.from("kudos_type_gifs").select("id, type_id").order("id"));
+    const counts = new Map<string, number>();
+    for (const r of rows) counts.set(r.type_id, (counts.get(r.type_id) ?? 0) + 1);
+    return counts;
+  }
+
+  async addCuratedGif(owner: GifOwner, input: { imagePath: string | null; imageUrl: string | null; alt: string; actor: string }) {
+    const last = check(await this.gifQuery(owner).order("sort_order", { ascending: false }).limit(1), "read curated GIF order") as CuratedGifRow[];
+    const row: Record<string, unknown> = {
+      image_path: input.imagePath,
+      image_url: input.imageUrl,
+      alt: input.alt.trim(),
+      sort_order: (last[0]?.sort_order ?? -1) + 1,
+      created_by: input.actor,
+    };
+    if (owner.kind === "type") row.type_id = owner.typeId;
+    return toCuratedGif(check(await this.db.from(this.gifTable(owner)).insert(row).select("*").single(), "add curated GIF") as CuratedGifRow);
+  }
+
+  async updateCuratedGif(owner: GifOwner, id: string, patch: { alt?: string; isActive?: boolean }) {
+    const row: Record<string, unknown> = {};
+    if (patch.alt !== undefined) row.alt = patch.alt.trim();
+    if (patch.isActive !== undefined) row.is_active = patch.isActive;
+    let q = this.db.from(this.gifTable(owner)).update(row).eq("id", id);
+    if (owner.kind === "type") q = q.eq("type_id", owner.typeId);
+    const rows = check(await q.select("*"), "update curated GIF") as CuratedGifRow[];
+    if (!rows[0]) throw new Error("That GIF isn't there anymore");
+    return toCuratedGif(rows[0]);
+  }
+
+  async removeCuratedGif(owner: GifOwner, id: string) {
+    // The row only: a kudos posted with this GIF keeps its URL, so the stored file stays.
+    let q = this.db.from(this.gifTable(owner)).delete().eq("id", id);
+    if (owner.kind === "type") q = q.eq("type_id", owner.typeId);
+    check(await q.select("id"), "remove curated GIF");
+  }
+
+  async reorderCuratedGifs(owner: GifOwner, ids: string[]) {
+    const mine = await this.listCuratedGifs(owner, { includeInactive: true });
+    if (ids.length !== mine.length || new Set(ids).size !== ids.length || !ids.every((id) => mine.some((g) => g.id === id))) {
+      throw new Error("Reorder needs exactly this list's GIFs");
+    }
+    for (const [i, id] of ids.entries()) {
+      let q = this.db.from(this.gifTable(owner)).update({ sort_order: i }).eq("id", id);
+      if (owner.kind === "type") q = q.eq("type_id", owner.typeId);
+      check(await q.select("id"), "reorder curated GIFs");
+    }
+  }
+
+  curatedGifUrl(gif: Pick<CuratedGif, "imagePath" | "imageUrl">) {
+    return this.kudosTypeImageUrl({ imagePath: gif.imagePath, imageUrl: gif.imageUrl });
+  }
+
+  async getGifSettings() {
+    const res = await this.db.from("kudos_gif_settings").select("*").eq("id", true).maybeSingle();
+    // Not readable (a member's session) or not there yet: the defaults (everything on).
+    if (res.error || !res.data) return defaultGifSettings();
+    return toGifSettings(res.data as GifSettingsRow);
+  }
+
+  async saveGifSettings(patch: Partial<Omit<GifSettings, "lastAnnouncementGifId">>) {
+    const row: Record<string, unknown> = {};
+    if (patch.gifsEnabled !== undefined) row.gifs_enabled = patch.gifsEnabled;
+    if (patch.matchMessage !== undefined) row.match_message = patch.matchMessage;
+    for (const [kind, on] of Object.entries(patch.announce ?? {})) row[`announce_${kind}`] = on;
+    const rows = check(await this.db.from("kudos_gif_settings").update(row).eq("id", true).select("*"), "save GIF settings") as GifSettingsRow[];
+    if (!rows[0]) throw new Error("save GIF settings: only Kudos admins can change them");
+    return toGifSettings(rows[0]);
+  }
+
+  async setLastAnnouncementGif(id: string | null) {
+    check(await this.db.from("kudos_gif_settings").update({ last_announcement_gif_id: id }).eq("id", true).select("id"), "remember announcement GIF");
   }
 
   async findKudosByCardToken(token: string) {

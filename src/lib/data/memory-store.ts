@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { isAdminEmail } from "@/lib/auth/allowlist";
 import { DEFAULT_DOLLARS_PER_POINT, DEFAULT_MONTHLY_ALLOWANCE, DEFAULT_POINT_OPTIONS } from "@/lib/config";
 import { DEFAULT_TEMPLATES } from "@/lib/domain/default-templates";
+import { builtinKudosTypes } from "@/lib/kudos/types";
+import { defaultGifSettings } from "@/lib/gifs/settings";
 import type {
   CelebrationDate,
   CelebrationKind,
@@ -19,6 +21,9 @@ import type {
   DirectGift,
   DirectGiftStatus,
   KudosType,
+  KudosGif,
+  CuratedGif,
+  GifSettings,
   GiftOrder,
   PriceCheck,
   PriceReview,
@@ -113,6 +118,9 @@ import {
   type ShipGiftInput,
   type DirectGiftInput,
   type KudosTypeSave,
+  type GifOwner,
+  MAX_ANNOUNCEMENT_GIFS,
+  MAX_CURATED_GIFS,
   type SurveyRoundQuery,
   type SurveySubmission,
   type AwardGrantQuery,
@@ -236,8 +244,12 @@ export class MemoryStore implements KudosStore {
   priceReviews: PriceReview[] = [];
   /** Order details (gift_orders). */
   giftOrders: GiftOrder[] = [];
-  /** Kudos cards (kudos_types); empty unless a test or the demo adds them. */
-  kudosTypes: KudosType[] = [];
+  /** Kudos types with their messages (kudos_types, kudos_type_messages): the fifteen defaults, as the migrations seed them. */
+  kudosTypes: KudosType[] = builtinKudosTypes();
+  /** Curated GIFs: the types' (kudos_type_gifs) and the bot posts' pool (typeId null: kudos_announcement_gifs). */
+  curatedGifs: CuratedGif[] = [];
+  /** The GIF switches (kudos_gif_settings). */
+  gifSettings: GifSettings = defaultGifSettings();
   /** Gifts admins sent with no points (direct_gifts). */
   directGifts: (DirectGift & { requestKey?: string })[] = [];
   /** Surveys with their questions and audience (kudos_surveys, kudos_survey_questions, kudos_survey_audience). */
@@ -1840,18 +1852,27 @@ export class MemoryStore implements KudosStore {
     return t ? clone(t) : null;
   }
 
+  /** Mirrors kudos_save_type(): the type and its 1–5 messages together, or nothing at all. */
   async saveKudosType(id: string | null, input: KudosTypeSave) {
     const title = input.title.trim();
     if (charLength(title) < 1 || charLength(title) > 40) throw new Error('new row for relation "kudos_types" violates check constraint (title)');
     if (!/^#[0-9a-fA-F]{6}$/.test(input.color)) throw new Error('new row for relation "kudos_types" violates check constraint (color)');
+    const emoji = input.emoji.trim();
+    const gifKeywords = input.gifKeywords.trim();
+    if (charLength(emoji) > 16) throw new Error('new row for relation "kudos_types" violates check constraint (emoji)');
+    if (charLength(gifKeywords) > 100) throw new Error('new row for relation "kudos_types" violates check constraint (gif_keywords)');
+    if (input.messages.length < 1 || input.messages.length > 5) throw new Error("A kudos type has 1 to 5 messages");
+    const bodies = input.messages.map((m) => m.trim());
+    if (bodies.some((b) => charLength(b) < 1 || charLength(b) > 1000)) throw new Error('new row for relation "kudos_type_messages" violates check constraint (body)');
     if (this.kudosTypes.some((t) => t.id !== id && t.title.trim().toLowerCase() === title.toLowerCase())) {
       throw new Error('duplicate key value violates unique constraint "kudos_types_title_idx"');
     }
     const existing = id ? this.kudosTypes.find((t) => t.id === id) : undefined;
-    if (id && !existing) throw new Error("Kudos type not found");
+    if (id && !existing) throw new Error("That kudos type doesn't exist anymore");
     const image = input.image ?? { path: existing?.imagePath ?? null, url: existing?.imageUrl ?? null };
+    const typeId = existing?.id ?? newId();
     const row: KudosType = {
-      id: existing?.id ?? newId(),
+      id: typeId,
       title,
       color: input.color,
       imagePath: image.path,
@@ -1861,6 +1882,10 @@ export class MemoryStore implements KudosStore {
       sortOrder: existing?.sortOrder ?? this.kudosTypes.reduce((end, t) => Math.max(end, t.sortOrder + 1), 0),
       builtinKey: existing?.builtinKey ?? null,
       createdBy: existing?.createdBy ?? input.actor,
+      emoji,
+      gifKeywords,
+      legacyValueId: existing?.legacyValueId ?? null,
+      messages: bodies.map((body, i) => ({ id: newId(), body, sortOrder: i })),
     };
     if (existing) Object.assign(existing, row);
     else this.kudosTypes.push(row);
@@ -1892,6 +1917,110 @@ export class MemoryStore implements KudosStore {
     if (k.typeId === t.id) return { set: false };
     k.typeId = t.id;
     return { set: true };
+  }
+
+  /** Mirrors kudos_set_gif(): the giver only, once; https URLs and the known providers (the column checks). */
+  async setKudosGif(input: { kudosId: string; giverId: string; gif: KudosGif }) {
+    const k = this.kudos.find((x) => x.id === input.kudosId);
+    if (!k || k.giverId !== input.giverId) throw new PointsRuleError("Only the person who gave this kudos can add its GIF");
+    if (k.gif) return { set: false };
+    const { provider, url, previewUrl } = input.gif;
+    const https = (u: string) => /^https:\/\/\S+$/.test(u) && charLength(u) <= 1000;
+    if (!["klipy", "giphy", "curated"].includes(provider) || !https(url) || (previewUrl !== null && previewUrl !== "" && !https(previewUrl))) {
+      throw new Error('new row for relation "kudos" violates check constraint (gif)');
+    }
+    const id = input.gif.id?.trim() || null;
+    const alt = input.gif.alt?.trim() || null;
+    if ((id && charLength(id) > 200) || (alt && charLength(alt) > 200)) throw new Error('new row for relation "kudos" violates check constraint (gif)');
+    k.gif = { provider, id, url, previewUrl: previewUrl?.trim() || null, alt };
+    return { set: true };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Curated GIFs (mirror kudos_type_gifs / kudos_announcement_gifs and their checks)
+  // ---------------------------------------------------------------------------
+
+  private ownedBy(owner: GifOwner) {
+    return (g: CuratedGif) => (owner.kind === "type" ? g.typeId === owner.typeId : g.typeId === null);
+  }
+
+  async listCuratedGifs(owner: GifOwner, options: { includeInactive?: boolean } = {}) {
+    return this.curatedGifs
+      .filter(this.ownedBy(owner))
+      .filter((g) => options.includeInactive || g.isActive)
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id))
+      .map(clone);
+  }
+
+  async curatedGifCounts() {
+    const counts = new Map<string, number>();
+    for (const g of this.curatedGifs) if (g.typeId) counts.set(g.typeId, (counts.get(g.typeId) ?? 0) + 1);
+    return counts;
+  }
+
+  async addCuratedGif(owner: GifOwner, input: { imagePath: string | null; imageUrl: string | null; alt: string; actor: string }) {
+    if (owner.kind === "type" && !this.kudosTypes.some((t) => t.id === owner.typeId)) throw new Error("That kudos type doesn't exist anymore");
+    const path = input.imagePath;
+    const url = input.imageUrl;
+    const okPath = path === null || (charLength(path) <= 300 && /^gifs\/[A-Za-z0-9_-]+\.(gif|webp|png|jpg|jpeg)$/.test(path));
+    const okUrl = url === null || (charLength(url) <= 1000 && /^(https:\/\/\S+|\/kudos-gifs\/[A-Za-z0-9_-]+\.(gif|webp|png|jpg|jpeg))$/.test(url));
+    if (!okPath || !okUrl || (path === null) === (url === null) || charLength(input.alt.trim()) > 200) {
+      throw new Error('new row for relation "kudos_type_gifs" violates check constraint');
+    }
+    const mine = this.curatedGifs.filter(this.ownedBy(owner));
+    if (owner.kind === "type" && mine.length >= MAX_CURATED_GIFS) throw new Error(`A kudos type can have up to ${MAX_CURATED_GIFS} GIFs`);
+    if (owner.kind === "announcement" && mine.length >= MAX_ANNOUNCEMENT_GIFS) throw new Error(`The announcement GIFs can have up to ${MAX_ANNOUNCEMENT_GIFS} GIFs`);
+    const gif: CuratedGif = {
+      id: newId(),
+      typeId: owner.kind === "type" ? owner.typeId : null,
+      imagePath: path,
+      imageUrl: url,
+      alt: input.alt.trim(),
+      isActive: true,
+      sortOrder: mine.reduce((end, g) => Math.max(end, g.sortOrder + 1), 0),
+    };
+    this.curatedGifs.push(gif);
+    return clone(gif);
+  }
+
+  async updateCuratedGif(owner: GifOwner, id: string, patch: { alt?: string; isActive?: boolean }) {
+    const gif = this.curatedGifs.find((g) => g.id === id && this.ownedBy(owner)(g));
+    if (!gif) throw new Error("That GIF isn't there anymore");
+    if (patch.alt !== undefined) {
+      if (charLength(patch.alt.trim()) > 200) throw new Error('new row for relation "kudos_type_gifs" violates check constraint (alt)');
+      gif.alt = patch.alt.trim();
+    }
+    if (patch.isActive !== undefined) gif.isActive = patch.isActive;
+    return clone(gif);
+  }
+
+  async removeCuratedGif(owner: GifOwner, id: string) {
+    this.curatedGifs = this.curatedGifs.filter((g) => !(g.id === id && this.ownedBy(owner)(g)));
+  }
+
+  async reorderCuratedGifs(owner: GifOwner, ids: string[]) {
+    const mine = this.curatedGifs.filter(this.ownedBy(owner));
+    if (ids.length !== mine.length || new Set(ids).size !== ids.length || !ids.every((id) => mine.some((g) => g.id === id))) {
+      throw new Error("Reorder needs exactly this list's GIFs");
+    }
+    for (const [i, id] of ids.entries()) mine.find((g) => g.id === id)!.sortOrder = i;
+  }
+
+  curatedGifUrl(gif: Pick<CuratedGif, "imagePath" | "imageUrl">) {
+    return this.kudosTypeImageUrl({ imagePath: gif.imagePath, imageUrl: gif.imageUrl });
+  }
+
+  async getGifSettings() {
+    return clone(this.gifSettings);
+  }
+
+  async saveGifSettings(patch: Partial<Omit<GifSettings, "lastAnnouncementGifId">>) {
+    this.gifSettings = { ...this.gifSettings, ...patch, announce: { ...this.gifSettings.announce, ...(patch.announce ?? {}) } };
+    return clone(this.gifSettings);
+  }
+
+  async setLastAnnouncementGif(id: string | null) {
+    this.gifSettings.lastAnnouncementGifId = id;
   }
 
   async findKudosByCardToken(token: string) {

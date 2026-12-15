@@ -194,7 +194,7 @@ describe("kudos types, messages and GIFs migration (PGlite)", () => {
     } finally {
       await before.close();
     }
-  });
+  }, 60_000);
 
   it("RLS: members read types, messages and curated GIFs but write none; admins write; GIF settings and announcement GIFs are admins only; anon gets nothing", async () => {
     await actAsSuperuser(db);

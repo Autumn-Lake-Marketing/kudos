@@ -35,7 +35,8 @@ const form = (fields: Record<string, string | File>) => {
   for (const [k, v] of Object.entries(fields)) f.set(k, v);
   return f;
 };
-const save = (fields: Record<string, string | File>) => saveKudosTypeAction({ ok: false, message: "" }, form(fields));
+/** Every type has at least one prewritten message (the kudos types and GIFs build). */
+const save = (fields: Record<string, string | File>) => saveKudosTypeAction({ ok: false, message: "" }, form({ message: "Thanks for the launch!", ...fields }));
 
 beforeEach(() => {
   ctx.store = MemoryStore.fromFakeData(buildFakeData(), new Date());
@@ -70,8 +71,12 @@ describe("kudos type rules (pure)", () => {
 
   it("parses the editor form", () => {
     const read = (f: Record<string, string>) => (n: string) => f[n] ?? "";
-    expect(parseKudosTypeForm(read({ title: "  Big   day ", color: "#5b45c9", permission: "admins_only", isActive: "on" }))).toEqual({ ok: true, input: { title: "Big day", color: "#5B45C9", permission: "admins_only", isActive: true } });
-    expect(parseKudosTypeForm(read({ title: "x", color: "#5B45C9", customColor: "#abcdef", permission: "all_members" }))).toMatchObject({ ok: true, input: { color: "#ABCDEF", isActive: false } });
+    // A type is also its prewritten messages (and an emoji and GIF words), since the kudos types and GIFs build.
+    expect(parseKudosTypeForm(read({ title: "  Big   day ", color: "#5b45c9", permission: "admins_only", isActive: "on", message: "What a day. Thank you!" }))).toEqual({
+      ok: true,
+      input: { title: "Big day", color: "#5B45C9", permission: "admins_only", isActive: true, emoji: "", gifKeywords: "", messages: ["What a day. Thank you!"] },
+    });
+    expect(parseKudosTypeForm(read({ title: "x", color: "#5B45C9", customColor: "#abcdef", permission: "all_members", message: "Thanks!" }))).toMatchObject({ ok: true, input: { color: "#ABCDEF", isActive: false } });
     expect(parseKudosTypeForm(read({ title: "", color: "#5B45C9", permission: "all_members" }))).toMatchObject({ ok: false });
     expect(parseKudosTypeForm(read({ title: "a".repeat(41), color: "#5B45C9", permission: "all_members" }))).toMatchObject({ ok: false });
     expect(parseKudosTypeForm(read({ title: "ok", color: "red", permission: "all_members" }))).toMatchObject({ ok: false });
