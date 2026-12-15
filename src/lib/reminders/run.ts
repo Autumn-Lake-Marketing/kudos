@@ -8,6 +8,7 @@ import type { Block, SlackClient } from "@/lib/slack/client";
 import { toIsoDate, zonedDate } from "@/lib/time/zoned";
 import { kudosReminderCard, kudosReminderDm } from "./card";
 import { isReminderDay, reminderWeek, WEEKDAY_NAMES } from "./schedule";
+import { announcementGif, postWithGif } from "@/lib/gifs/announce";
 
 /** The reminder's upcoming window (today and the next six days). */
 export const REMINDER_UPCOMING_DAYS = 7;
@@ -78,7 +79,7 @@ export async function runKudosReminder(deps: Deps, options: { now: Date; timeZon
       upcoming = upcomingCelebrations({ today: zonedDate(options.now, options.timeZone), days: REMINDER_UPCOMING_DAYS, dates, people, prefs }).filter((u) => u.posted);
     }
     card = kudosReminderCard({ kudosThisWeek: kudos.length, upcoming, people: new Map(people.map((p) => [p.id, p])) });
-    posted = await deps.slack.postMessage({ channel, ...card });
+    posted = await postWithGif(deps.slack, { channel, ...card }, await announcementGif(deps.store, "reminder"));
   } catch (error) {
     await release();
     throw error;
@@ -134,6 +135,8 @@ async function sendDms(deps: Deps, week: WeekWindow, people: Person[], givers: R
     return 0;
   }
   const todo = people.filter((p) => isCountedPerson(p) && p.slackUserId && !givers.has(p.id) && !done.has(p.id));
+  // One GIF for this run's DMs (when the reminder DMs' GIF switch is on and there are GIFs).
+  const gif = todo.length > 0 ? await announcementGif(deps.store, "reminder_dm") : null;
   let sent = 0;
   let next = 0;
   const worker = async () => {
@@ -146,7 +149,7 @@ async function sendDms(deps: Deps, week: WeekWindow, people: Person[], givers: R
         continue;
       }
       try {
-        await deps.slack.postMessage({ channel: p.slackUserId!, ...kudosReminderDm() });
+        await postWithGif(deps.slack, { channel: p.slackUserId!, ...kudosReminderDm() }, gif);
       } catch (error) {
         errors.push(`dm ${p.id}: ${error instanceof Error ? error.name : typeof error}`);
         await deps.store.releaseReminderDm(week.key, p.id).catch(() => undefined);

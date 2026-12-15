@@ -4,6 +4,7 @@ import type { Block, SlackClient } from "@/lib/slack/client";
 import { weeklyRecapCard } from "./card";
 import { buildWeeklyRecap } from "./recap";
 import { previousWeek } from "./week";
+import { announcementGif, postWithGif } from "@/lib/gifs/announce";
 
 export type JobResult =
   | { status: "posted"; detail: string; channel: string; ts: string; message: { text: string; blocks: Block[] } }
@@ -62,6 +63,7 @@ async function postRecap(
   ]);
   const recap = buildWeeklyRecap(kudos, week, gives);
   const card = weeklyRecapCard(recap, week, new Map(people.map((p) => [p.id, p])));
-  const posted = await deps.slack.postMessage({ channel: settings.kudosChannelId, ...card });
+  // One of the admins' GIFs for Kudos's own posts, when that's on (Settings → GIFs); never a reason not to post.
+  const posted = await postWithGif(deps.slack, { channel: settings.kudosChannelId, ...card }, await announcementGif(deps.store, "recap"));
   return { posted, card, total: recap.totalKudos };
 }

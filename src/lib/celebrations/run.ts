@@ -8,6 +8,7 @@ import { celebrationDm, celebrationsCard } from "./card";
 import { celebrationsOn, type CelebrationMatch } from "./match";
 import { isPosted, prefsMap, prefsOf } from "./prefs";
 import { celebrationPoints } from "./rewards";
+import { announcementGif, postWithGif } from "@/lib/gifs/announce";
 
 /** What a run did besides the post: DMs sent, rewards paid, and what went wrong (ids and error names only). */
 export type CelebrationsResult = JobResult & { dms?: number; rewarded?: number; errors?: string[] };
@@ -81,7 +82,7 @@ export async function runDailyCelebrations(deps: Deps, options: { now: Date; tim
       await release();
       return { status: "skipped", detail: `Nothing to celebrate on ${key}.`, ...extra() };
     }
-    if (card) posted = await deps.slack.postMessage({ channel, ...card });
+    if (card) posted = await postWithGif(deps.slack, { channel, ...card }, await announcementGif(deps.store, "celebrations"));
   } catch (error) {
     await release();
     throw error;
