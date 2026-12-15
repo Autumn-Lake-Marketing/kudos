@@ -4,6 +4,10 @@ import { isKudosAdminPerson } from "@/lib/kudos/give";
 import { usableTypes } from "@/lib/kudos/types";
 import { GIVE_KUDOS_ACTION_ID } from "./ids";
 import type { KudosType } from "@/lib/domain/types";
+import { curatedCandidates } from "@/lib/gifs/curated";
+import { chosenService, gifEnv, providerEnabled } from "@/lib/gifs/provider";
+import { selectGifs } from "@/lib/gifs/select";
+import type { FetchLike } from "@/lib/gifs/types";
 import { openDirectGiftAddress, submitDirectGiftAddress, type AddressView } from "./direct-gift";
 import { DIRECT_GIFT_ADDRESS_ACTION_ID, DIRECT_GIFT_ADDRESS_CALLBACK_ID, SURVEY_MODAL_CALLBACK_ID, SURVEY_START_ACTION_ID } from "./ids";
 import { openSurveyModal, submitSurveyModal, type SurveyModalView } from "./surveys";
@@ -48,7 +52,13 @@ import { openRedeemModal, placeFromSlack, PRIZE_SELECT, redrawRedeemModal, submi
 import { handleRedemptionButton } from "./redemption-buttons";
 import { isRedeemOpen, pointsReply, prizesReply, redeemButtonPrizeId } from "./shop";
 import {
+  chosenGif,
   chosenPoints,
+  gifActionOf,
+  kudosModalWithGifs,
+  type GifAction,
+  type GifControls,
+  type GifPage,
   CUSTOM_POINTS_BLOCK_ID,
   isPointsLineAction,
   viewHasBlock,
@@ -68,6 +78,8 @@ import {
 export interface SlackHandlerDeps extends KudosDeps {
   /** Run work after Slack has been answered (Slack expects a reply within 3 seconds). */
   defer(task: () => Promise<void>): void;
+  /** The fetch a GIF service is called with (tests pass a fake; only used when a service is on and keyed). */
+  gifFetch?: FetchLike;
   /** How long a kudos save may take before Slack is answered and it finishes in the background. */
   replyBudgetMs?: number;
 }
@@ -78,6 +90,8 @@ export const SLACK_REPLY_BUDGET_MS = 2500;
 export const ALREADY_SENT_TEXT = ":white_check_mark: That kudos was already sent, so nothing changed.";
 export const STILL_SENDING_TEXT = ":hourglass_flowing_sand: Working on it…";
 const SOMETHING_WRONG_TEXT = "Sorry, something went wrong sending your kudos. Please try again.";
+/** The kudos went out, but the GIF the giver picked couldn't be saved with it. */
+export const GIF_NOT_ADDED_TEXT = "Your kudos was sent, but its GIF couldn't be added.";
 
 const ephemeral = (text: string, blocks?: Block[]) => slackJson({ response_type: "ephemeral", text, ...(blocks ? { blocks } : {}) });
 const ack = () => new Response(null, { status: 200 });
@@ -289,6 +303,7 @@ async function announceAndTell(deps: SlackHandlerDeps, prepared: PreparedKudos, 
       `Your kudos was saved, but we couldn't post it in <#${prepared.channelId}>. If the channel is private, invite the Kudos app to it.`,
     );
   }
+  if (prepared.gifDropped) await notify(GIF_NOT_ADDED_TEXT);
 }
 
 /** Announce in the background; tell the giver if the card couldn't be posted. */
@@ -420,18 +435,89 @@ interface InteractionPayload {
   actions?: { action_id?: string; block_id?: string; value?: string; selected_option?: { value?: string } | null }[];
 }
 
+/** The GIF section's controls, or null when an admin turned GIFs off (Settings → GIFs). */
+async function gifControls(deps: SlackHandlerDeps): Promise<{ controls: GifControls | null; matchMessage: boolean }> {
+  const settings = await deps.store.getGifSettings();
+  if (!settings.gifsEnabled) return { controls: null, matchMessage: false };
+  const env = gifEnv();
+  const service = providerEnabled(env) ? chosenService(env) : null;
+  return { controls: { service, findForMessage: service !== null && settings.matchMessage }, matchMessage: settings.matchMessage };
+}
+
+/**
+ * A page of GIFs for a type: a GIF service when one is on (keywords only, the giver's hashed id),
+ * else the type's curated GIFs; null when there are none. Never throws (selectGifs()).
+ */
+async function gifPage(
+  deps: SlackHandlerDeps,
+  userId: string,
+  type: Pick<KudosType, "id" | "title" | "gifKeywords">,
+  input: { message: string; offset: number; matchMessage: boolean; search?: string | null },
+): Promise<GifPage | null> {
+  const env = gifEnv();
+  try {
+    const curated = curatedCandidates(await deps.store.listCuratedGifs({ kind: "type", typeId: type.id }), (g) => deps.store.curatedGifUrl(g), env);
+    // The giver's Kudos id is only needed (hashed) when a service will be asked.
+    const personId = providerEnabled(env) ? ((await deps.store.getPeopleBySlackIds([userId]))[0]?.id ?? null) : null;
+    const selection = await selectGifs({ type, curated, message: input.message, matchMessage: input.matchMessage, search: input.search, offset: input.offset, personId, env, fetchImpl: deps.gifFetch });
+    if (selection.source === "none") return null;
+    return { candidates: selection.candidates, nextOffset: selection.nextOffset, service: selection.service, search: selection.source === "provider" ? (input.search ?? null) : null };
+  } catch (error) {
+    // GIFs never stop a kudos: no GIF section this time.
+    console.warn("GIFs not loaded", error instanceof Error ? error.name : typeof error);
+    return null;
+  }
+}
+
 /**
  * A kudos type picked in the form (or Another wording): answered at once, then the form is
- * redrawn with views.update. The types, their messages and the points picker are read again from
- * the store; only what the person typed or picked comes from the payload (a type they can't use is
- * ignored). If the form changed in the meantime (hash_conflict), this update is dropped.
+ * redrawn with views.update. The types, their messages, their GIFs and the points picker are read
+ * again on the server; only what the person typed or picked comes from the payload (a type they
+ * can't use is ignored). If the form changed in the meantime (hash_conflict), this update is
+ * dropped.
  */
 async function updateFormForType(deps: SlackHandlerDeps, userId: string, view: KudosModalView & { id: string }, action: TypeAction) {
   // Turned-off ones too, so the last message put in the box is still known (only usable ones are offered).
   const all = await deps.store.listKudosTypes({ includeInactive: true });
   const usable = (await usableKudosTypes(deps, userId, all.filter((t) => t.isActive))).map(modalType);
-  const updated = kudosModalAfterType(view, action, all, usable, await modalPoints(deps, userId));
+  const { controls, matchMessage } = await gifControls(deps);
+  const updated = await kudosModalAfterType(view, action, all, usable, await modalPoints(deps, userId), {
+    controls,
+    page: (type, message) => gifPage(deps, userId, type, { message, offset: 0, matchMessage }),
+  });
   if (!updated) return;
+  await updateOrDrop(deps, view, updated);
+}
+
+/**
+ * Shuffle, Find GIFs for my message or a GIF search (Enter): answered at once, then the GIFs are
+ * loaded again for the type picked (Shuffle: the next three, wrapping around) and the form redrawn
+ * with the GIF choice cleared. Nothing happens when GIFs are off or the button doesn't apply.
+ */
+async function updateFormForGifs(deps: SlackHandlerDeps, userId: string, view: KudosModalView & { id: string }, action: GifAction) {
+  const answers = readKudosModal(view);
+  const meta = answers.metadata;
+  const { controls, matchMessage } = await gifControls(deps);
+  if (!controls || !answers.typeId) return;
+  if (action.kind === "shuffle" && (meta.gn === undefined || !meta.g?.length)) return;
+  if (action.kind === "find" && !controls.findForMessage) return;
+  if (action.kind === "search" && (!controls.service || !action.text.trim())) return;
+  const types = await usableKudosTypes(deps, userId);
+  const type = types.find((t) => t.id === answers.typeId);
+  if (!type) return;
+  const search = action.kind === "search" ? action.text : action.kind === "shuffle" ? (meta.gq ?? null) : null;
+  const page = await gifPage(deps, userId, type, {
+    message: answers.message,
+    offset: action.kind === "shuffle" ? meta.gn! : 0,
+    // "Find GIFs for my message" is only offered with Match my message on.
+    matchMessage: action.kind === "find" ? true : matchMessage,
+    search,
+  });
+  await updateOrDrop(deps, view, kudosModalWithGifs(view, page, await modalPoints(deps, userId), types.map(modalType), controls));
+}
+
+/** views.update with the form's hash; a newer change (hash_conflict) wins and this one is dropped. */
+async function updateOrDrop(deps: SlackHandlerDeps, view: KudosModalView & { id: string }, updated: Block) {
   try {
     await deps.slack.updateView({ viewId: view.id, hash: view.hash, view: updated });
   } catch (error) {
@@ -450,13 +536,8 @@ async function updateFormForType(deps: SlackHandlerDeps, userId: string, view: K
  * redraws it.
  */
 async function updateFormForPoints(deps: SlackHandlerDeps, userId: string, view: KudosModalView & { id: string }) {
-  const updated = kudosModalRedraw(view, await modalPoints(deps, userId), await modalTypes(deps, userId));
-  try {
-    await deps.slack.updateView({ viewId: view.id, hash: view.hash, view: updated });
-  } catch (error) {
-    if (error instanceof SlackApiError && error.code === "hash_conflict") return;
-    throw error;
-  }
+  const updated = kudosModalRedraw(view, await modalPoints(deps, userId), await modalTypes(deps, userId), (await gifControls(deps)).controls);
+  await updateOrDrop(deps, view, updated);
 }
 
 /** Opens the give form (empty, with this giver's points and types). The trigger id lasts 3 seconds. */
@@ -516,9 +597,11 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
     const view = payload.view;
     const action = payload.actions?.[0] ?? {};
     const typeAction = typeActionOf(action);
+    const gifAction = gifActionOf(action);
     // Answer Slack right away; the redraw happens after the response. (A click on an old form's
     // template buttons does nothing: the form still sends what's in the box.)
     if (typeAction && view.id && userId) deps.defer(() => updateFormForType(deps, userId, { ...view, id: view.id! }, typeAction));
+    else if (gifAction && view.id && userId) deps.defer(() => updateFormForGifs(deps, userId, { ...view, id: view.id! }, gifAction));
     else if (isPointsLineAction(action) && view.id && userId) deps.defer(() => updateFormForPoints(deps, userId, { ...view, id: view.id! }));
     return ack();
   }
@@ -620,6 +703,9 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
       const { contextChannelId, contextMessageTs } = answers.metadata;
       const contextPermalink =
         contextChannelId && contextMessageTs ? await deps.slack.getPermalink(contextChannelId, contextMessageTs) : null;
+      // The GIF picked: read from the form's metadata (never a URL the form sent) and checked
+      // against the host allowlist again; none while an admin has GIFs turned off.
+      const gif = (await gifControls(deps)).controls ? chosenGif(answers, gifEnv()) : null;
       return prepareAndSave(deps, {
         giverSlackId: userId,
         recipientSlackIds: answers.recipientSlackIds,
@@ -634,6 +720,7 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
         slackRequestKey,
         // The type picked; prepareKudos() checks it again (a forged or admins-only type from a member is refused).
         typeId: answers.typeId,
+        gif,
       });
     })();
     const dm = async (text: string) => {

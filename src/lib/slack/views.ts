@@ -1,4 +1,6 @@
-import type { AllowancePeriod, KudosSource, KudosType } from "@/lib/domain/types";
+import type { AllowancePeriod, GifProviderName, KudosGif, KudosSource, KudosType } from "@/lib/domain/types";
+import { isAllowedGifUrl } from "@/lib/gifs/hosts";
+import type { GifCandidate, GifEnv, GifServiceName } from "@/lib/gifs/types";
 import { MAX_MESSAGE_LENGTH, applyTemplate, capText } from "@/lib/kudos/templates";
 import { nextMessageIndex, typeMessages, typeOptionLabel } from "@/lib/kudos/types";
 import { centsForPoints, moneyText, rateRuleText } from "@/lib/points/amounts";
@@ -41,6 +43,60 @@ export interface KudosModalMetadata {
    * new block_id, so the box is `message` at first, then `message_1`, `message_2`, …
    */
   rev?: number;
+  /** The GIFs shown now (at most 3, compact): the choice on submit is read from here, never from a URL the form sends. */
+  g?: CompactGif[];
+  /** How many times the GIFs were loaded: the GIF choice is `gif_choice_<gr>` (a fresh block, so a reload clears the choice). */
+  gr?: number;
+  /** Where Shuffle goes next (absent: no Shuffle). */
+  gn?: number;
+  /** The GIF service the GIFs came from (attribution), when they did. */
+  gs?: GifServiceName;
+  /** The giver's last GIF search (a GIF service only), so Shuffle shows more of the same. */
+  gq?: string;
+}
+
+/** A GIF candidate in private_metadata: provider (c / k / g), id, url, preview url, alt. */
+export interface CompactGif {
+  p: "c" | "k" | "g";
+  i?: string;
+  u: string;
+  v?: string;
+  a?: string;
+}
+
+const PROVIDER_CODES: Readonly<Record<GifProviderName, CompactGif["p"]>> = { curated: "c", klipy: "k", giphy: "g" };
+const PROVIDER_NAMES: Readonly<Record<CompactGif["p"], GifProviderName>> = { c: "curated", k: "klipy", g: "giphy" };
+
+export function compactGif(c: GifCandidate): CompactGif {
+  const out: CompactGif = { p: PROVIDER_CODES[c.provider], u: c.url };
+  if (c.id) out.i = c.id.slice(0, 200);
+  if (c.previewUrl) out.v = c.previewUrl;
+  if (c.alt) out.a = c.alt.slice(0, 200);
+  return out;
+}
+
+/** Slack's private_metadata limit (with room to spare). */
+export const MAX_METADATA = 3000;
+
+/**
+ * The metadata as JSON, always under Slack's 3,000 characters: GIF previews go first, then long
+ * alt text is cut, then GIFs from the end (they're only offered when they fit).
+ */
+export function metadataJson(metadata: KudosModalMetadata): string {
+  const limit = MAX_METADATA - 100;
+  let json = JSON.stringify(metadata);
+  if (json.length <= limit || !metadata.g?.length) return json;
+  let gifs = metadata.g.map(({ v: _preview, ...g }) => g);
+  json = JSON.stringify({ ...metadata, g: gifs });
+  if (json.length > limit) {
+    gifs = gifs.map((g) => (g.a && g.a.length > 40 ? { ...g, a: capText(g.a, 40) } : g));
+    json = JSON.stringify({ ...metadata, g: gifs });
+  }
+  while (json.length > limit && gifs.length > 0) {
+    gifs = gifs.slice(0, -1);
+    json = JSON.stringify({ ...metadata, g: gifs.length ? gifs : undefined });
+  }
+  return json;
 }
 
 export interface KudosModalInitial {
@@ -54,6 +110,19 @@ export interface KudosModalInitial {
   types?: ModalType[];
   /** The type picked (kept through a redraw). */
   typeId?: string | null;
+  /**
+   * The GIF section's controls (null or left out: no GIF section, e.g. GIFs are off). The GIFs
+   * themselves are in the metadata (`g`).
+   */
+  gifs?: GifControls | null;
+}
+
+/** What the GIF section offers besides the GIFs: search only with a GIF service on and keyed. */
+export interface GifControls {
+  /** A GIF service is on (the search box, its placeholder and attribution). */
+  service: GifServiceName | null;
+  /** "Find GIFs for my message" (a service is on and Match my message is on). */
+  findForMessage: boolean;
 }
 
 /** A kudos type the giver may pick in the form (the server checks again when it's sent). */
@@ -271,6 +340,76 @@ function plain(text: string) {
   return { type: "plain_text", text, emoji: true };
 }
 
+/** The GIF section's blocks and ids. */
+export const GIF_CHOICE_PREFIX = "gif_choice";
+export const GIF_ACTIONS_BLOCK_ID = "gif_actions";
+export const GIF_SHUFFLE_ACTION_ID = "gif_shuffle";
+export const GIF_FIND_ACTION_ID = "gif_find";
+export const GIF_SEARCH_BLOCK_ID = "gif_search";
+export const NO_GIF_VALUE = "none";
+const SERVICE_LABELS: Readonly<Record<GifServiceName, string>> = { klipy: "KLIPY", giphy: "GIPHY" };
+
+export function gifChoiceBlockId(rev = 0): string {
+  return `${GIF_CHOICE_PREFIX}_${rev}`;
+}
+
+/**
+ * The GIF section (only with a type picked): up to three GIFs as pictures "GIF 1/2/3", one radio
+ * choice (GIF 1–3 or No GIF, No GIF picked first; a fresh block each time the GIFs change, so an
+ * old choice never carries over), Shuffle when the type has more, and only with a GIF service on
+ * the search box ("Search KLIPY"), "Find GIFs for my message" and the "Powered by" line. Nothing
+ * here redraws while typing.
+ */
+function gifBlocks(metadata: KudosModalMetadata, controls: GifControls | null | undefined, typeId: string | null | undefined): Block[] {
+  if (!controls || !typeId) return [];
+  const gifs = metadata.g ?? [];
+  if (gifs.length === 0 && !controls.service) return [];
+  const blocks: Block[] = [];
+  gifs.forEach((g, i) => {
+    blocks.push({
+      type: "image",
+      image_url: g.v ?? g.u,
+      alt_text: clipAlt(g.a || "GIF"),
+      title: plain(`GIF ${i + 1}`),
+    });
+  });
+  if (gifs.length > 0) {
+    const none = { text: plain("No GIF"), value: NO_GIF_VALUE };
+    blocks.push({
+      type: "input",
+      block_id: gifChoiceBlockId(metadata.gr),
+      optional: true,
+      label: plain("GIF"),
+      element: {
+        type: "radio_buttons",
+        action_id: "value",
+        options: [...gifs.map((_, i) => ({ text: plain(`GIF ${i + 1}`), value: String(i) })), none],
+        initial_option: none,
+      },
+    });
+  }
+  const buttons: Record<string, unknown>[] = [];
+  if (metadata.gn !== undefined && gifs.length > 0) buttons.push({ type: "button", action_id: GIF_SHUFFLE_ACTION_ID, text: plain("Shuffle") });
+  if (controls.service && controls.findForMessage) buttons.push({ type: "button", action_id: GIF_FIND_ACTION_ID, text: plain("Find GIFs for my message") });
+  if (buttons.length > 0) blocks.push({ type: "actions", block_id: GIF_ACTIONS_BLOCK_ID, elements: buttons });
+  if (controls.service) {
+    const label = SERVICE_LABELS[controls.service];
+    blocks.push({
+      type: "input",
+      block_id: GIF_SEARCH_BLOCK_ID,
+      optional: true,
+      // Enter searches (never each keystroke: a redraw would take the cursor out of the box).
+      dispatch_action: true,
+      label: plain("Search GIFs"),
+      element: { type: "plain_text_input", action_id: "value", max_length: 100, placeholder: plain(`Search ${label}`), dispatch_action_config: { trigger_actions_on: ["on_enter_pressed"] } },
+    });
+    blocks.push({ type: "context", elements: [{ type: "plain_text", text: `Powered by ${label}`, emoji: true }] });
+  }
+  return blocks;
+}
+
+const clipAlt = (text: string) => capText(text, 2000);
+
 export function kudosModal(
   metadata: KudosModalMetadata,
   initial: KudosModalInitial = {},
@@ -304,6 +443,7 @@ export function kudosModal(
     ...typeBlock(initial.types ?? [], initial.typeId),
     { type: "input", block_id: messageBlockId(metadata.rev), label: plain("Your message"), element: message },
     ...wordingBlock(initial.types ?? [], initial.typeId),
+    ...gifBlocks(metadata, initial.gifs, initial.typeId),
   ];
   if (points) blocks.push(...pointsBlocks(points, initial));
   if (metadata.source === "message_shortcut") {
@@ -316,7 +456,7 @@ export function kudosModal(
     title: plain("Give kudos"),
     submit: plain("Send kudos"),
     close: plain("Cancel"),
-    private_metadata: JSON.stringify(metadata),
+    private_metadata: metadataJson(metadata),
     blocks,
   };
 }
@@ -351,11 +491,26 @@ function readMetadata(view: KudosModalView): KudosModalMetadata {
     if (typeof parsed.typeId === "string" && parsed.typeId && parsed.typeId.length <= 64) metadata.typeId = parsed.typeId;
     if (Number.isSafeInteger(parsed.msgIx) && parsed.msgIx! >= 0 && parsed.msgIx! < 100) metadata.msgIx = parsed.msgIx;
     if (Number.isSafeInteger(parsed.rev) && parsed.rev! > 0) metadata.rev = parsed.rev;
+    if (Array.isArray(parsed.g)) {
+      const gifs = parsed.g.slice(0, 3).filter(isCompactGif);
+      if (gifs.length) metadata.g = gifs;
+    }
+    if (Number.isSafeInteger(parsed.gr) && parsed.gr! > 0) metadata.gr = parsed.gr;
+    if (Number.isSafeInteger(parsed.gn) && parsed.gn! >= 0) metadata.gn = parsed.gn;
+    if (parsed.gs === "klipy" || parsed.gs === "giphy") metadata.gs = parsed.gs;
+    if (typeof parsed.gq === "string" && parsed.gq.trim()) metadata.gq = parsed.gq.slice(0, 100);
     return metadata;
   } catch {
     // Ignore malformed metadata and treat it as a plain modal.
     return { source: "modal" };
   }
+}
+
+function isCompactGif(g: unknown): g is CompactGif {
+  if (!g || typeof g !== "object") return false;
+  const x = g as Record<string, unknown>;
+  const optional = (v: unknown, max: number) => v === undefined || (typeof v === "string" && v.length <= max);
+  return (x.p === "c" || x.p === "k" || x.p === "g") && typeof x.u === "string" && x.u.length <= 1000 && optional(x.i, 200) && optional(x.v, 1000) && optional(x.a, 200);
 }
 
 /** The message box's block_id: the one the metadata names if Slack sent it, else the latest `message_<n>` there is. */
@@ -384,6 +539,8 @@ export interface KudosModalAnswers {
   typedPoints: string | null;
   /** The kudos type picked (null = none). Checked again on the server. */
   typeId: string | null;
+  /** What the GIF choice said: "none", or the index of a GIF in the metadata (checked with chosenGif()). Null: no GIF choice in the form. */
+  gifChoice: string | null;
 }
 
 /** Pull the user's answers out of a view_submission (or block_actions) payload. */
@@ -399,7 +556,27 @@ export function readKudosModal(view: KudosModalView): KudosModalAnswers {
     points: Number.parseInt(state[POINTS_BLOCK_ID]?.value?.selected_option?.value ?? "0", 10) || 0,
     typedPoints: state[CUSTOM_POINTS_BLOCK_ID]?.value?.value?.trim() || null,
     typeId: cardChoice(state[CARD_TYPE_BLOCK_ID]?.value?.selected_option?.value),
+    gifChoice: gifChoiceOf(metadata, state),
   };
+}
+
+/** The GIF choice's value: from this form's current choice block (an older one, from before a reload, never counts). */
+function gifChoiceOf(metadata: KudosModalMetadata, state: Record<string, Record<string, StateAnswer>>): string | null {
+  const value = state[gifChoiceBlockId(metadata.gr)]?.value?.selected_option?.value;
+  return typeof value === "string" ? value.slice(0, 20) : null;
+}
+
+/**
+ * The GIF the giver picked, read from the form's metadata (never a URL the form sent): the radio's
+ * value must be the index of one of the GIFs shown, and its URLs must still pass the host
+ * allowlist. Anything else (No GIF, a tampered value, a forged host) is no GIF.
+ */
+export function chosenGif(answers: Pick<KudosModalAnswers, "gifChoice" | "metadata">, env: GifEnv): KudosGif | null {
+  const choice = answers.gifChoice;
+  if (!choice || choice === NO_GIF_VALUE || !/^[0-2]$/.test(choice)) return null;
+  const g = answers.metadata.g?.[Number(choice)];
+  if (!g || !isAllowedGifUrl(g.u, env) || (g.v !== undefined && !isAllowedGifUrl(g.v, env))) return null;
+  return { provider: PROVIDER_NAMES[g.p], id: g.i?.trim() || null, url: g.u, previewUrl: g.v ?? null, alt: g.a?.trim() || null };
 }
 
 function cardChoice(value: string | undefined): string | null {
@@ -430,13 +607,61 @@ export function isPointsLineAction(action: { block_id?: string }): boolean {
  * keeps what's in it, and the gift card line worked out again. `points` and `types` come from the
  * server (re-read for this person), never from the payload.
  */
-export function kudosModalRedraw(view: KudosModalView, points: ModalPoints | null, types: ModalType[] = []): Block {
+export function kudosModalRedraw(view: KudosModalView, points: ModalPoints | null, types: ModalType[] = [], gifs: GifControls | null = null): Block {
   const answers = readKudosModal(view);
   return kudosModal(
     answers.metadata,
-    { recipientSlackIds: answers.recipientSlackIds, message: answers.message, points: answers.points, typedPoints: answers.typedPoints ?? undefined, types, typeId: usable(types, answers.typeId) },
+    { recipientSlackIds: answers.recipientSlackIds, message: answers.message, points: answers.points, typedPoints: answers.typedPoints ?? undefined, types, typeId: usable(types, answers.typeId), gifs },
     points,
   );
+}
+
+/** New GIFs for the form: a new choice block (the old choice goes), Shuffle's next offset, the service. */
+export interface GifPage {
+  candidates: GifCandidate[];
+  nextOffset: number | null;
+  service: GifServiceName | null;
+  /** The search these came from (a GIF service and a typed search only). */
+  search?: string | null;
+}
+
+/** The metadata with a new page of GIFs (none: the GIF fields go). */
+export function withGifs(metadata: KudosModalMetadata, page: GifPage | null): KudosModalMetadata {
+  const next: KudosModalMetadata = { ...metadata, gr: (metadata.gr ?? 0) + 1 };
+  delete next.g;
+  delete next.gn;
+  delete next.gs;
+  delete next.gq;
+  if (page && page.candidates.length > 0) {
+    next.g = page.candidates.slice(0, 3).map(compactGif);
+    if (page.nextOffset !== null) next.gn = page.nextOffset;
+    if (page.service) next.gs = page.service;
+    if (page.service && page.search?.trim()) next.gq = page.search.trim().slice(0, 100);
+  }
+  return next;
+}
+
+/**
+ * The form with new GIFs (Shuffle, Find GIFs for my message, a search): everything the person
+ * entered kept, the GIF choice cleared. `page` and `points` come from the server.
+ */
+export function kudosModalWithGifs(view: KudosModalView, page: GifPage | null, points: ModalPoints | null, types: ModalType[], gifs: GifControls | null): Block {
+  const answers = readKudosModal(view);
+  return kudosModal(
+    withGifs(answers.metadata, gifs ? page : null),
+    { recipientSlackIds: answers.recipientSlackIds, message: answers.message, points: answers.points, typedPoints: answers.typedPoints ?? undefined, types, typeId: usable(types, answers.typeId), gifs },
+    points,
+  );
+}
+
+/** What a GIF button or the search box asked for, or null when it isn't one. */
+export type GifAction = { kind: "shuffle" } | { kind: "find" } | { kind: "search"; text: string };
+
+export function gifActionOf(action: { action_id?: string; block_id?: string; value?: string }): GifAction | null {
+  if (action.action_id === GIF_SHUFFLE_ACTION_ID) return { kind: "shuffle" };
+  if (action.action_id === GIF_FIND_ACTION_ID) return { kind: "find" };
+  if (action.block_id === GIF_SEARCH_BLOCK_ID) return { kind: "search", text: (action.value ?? "").slice(0, 100) };
+  return null;
 }
 
 const usable = (types: ModalType[], id: string | null) => (id && types.some((t) => t.id === id) ? id : null);
@@ -460,25 +685,28 @@ export function typeActionOf(action: { action_id?: string; block_id?: string; va
  * type, inactive ones too, so the last message put in is still known) and `usableTypes` (what this
  * giver may pick) come from the server, never the payload.
  */
-export function kudosModalAfterType(
+export async function kudosModalAfterType(
   view: KudosModalView,
   action: TypeAction,
   allTypes: KudosType[],
   usableTypes: ModalType[],
   points: ModalPoints | null,
-): Block | null {
+  gifs: { controls: GifControls | null; page: (type: KudosType, message: string) => Promise<GifPage | null> } = { controls: null, page: async () => null },
+): Promise<Block | null> {
   const answers = readKudosModal(view);
   const meta = answers.metadata;
-  const initial = { recipientSlackIds: answers.recipientSlackIds, points: answers.points, typedPoints: answers.typedPoints ?? undefined, types: usableTypes };
+  const initial = { recipientSlackIds: answers.recipientSlackIds, points: answers.points, typedPoints: answers.typedPoints ?? undefined, types: usableTypes, gifs: gifs.controls };
   if (action.kind === "pick" && action.typeId === null) {
-    // No type: the message stays exactly as it is; the card and Another wording go.
-    return kudosModal(meta, { ...initial, message: answers.message, typeId: null }, points);
+    // No type: the message stays exactly as it is; the card, Another wording and the GIFs go.
+    return kudosModal(withGifs(meta, null), { ...initial, message: answers.message, typeId: null }, points);
   }
   const picked = usableTypes.find((t) => t.id === action.typeId);
   const type = picked ? allTypes.find((t) => t.id === picked.id) : undefined;
   if (!type) return null;
   const messages = typeMessages(type);
-  if (messages.length === 0) return kudosModal(meta, { ...initial, message: answers.message, typeId: type.id }, points);
+  // A new type loads its GIFs (Another wording keeps the ones shown and the choice).
+  const gifMeta = async (m: KudosModalMetadata, message: string) => (action.kind === "pick" ? withGifs(m, gifs.controls ? await gifs.page(type, message) : null) : m);
+  if (messages.length === 0) return kudosModal(await gifMeta(meta, answers.message), { ...initial, message: answers.message, typeId: type.id }, points);
 
   const lastType = meta.typeId ? allTypes.find((t) => t.id === meta.typeId) : undefined;
   const lastText = lastType ? (typeMessages(lastType)[meta.msgIx ?? 0] ?? null) : null;
@@ -491,5 +719,5 @@ export function kudosModalAfterType(
   const rev = meta.rev ?? 0;
   const metadata: KudosModalMetadata = { ...meta, typeId: type.id, msgIx: index, rev: message === answers.message ? rev : rev + 1 };
   if (metadata.rev === 0) delete metadata.rev;
-  return kudosModal(metadata, { ...initial, message, typeId: type.id }, points);
+  return kudosModal(await gifMeta(metadata, message), { ...initial, message, typeId: type.id }, points);
 }

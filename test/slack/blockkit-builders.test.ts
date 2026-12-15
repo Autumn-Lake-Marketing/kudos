@@ -112,7 +112,7 @@ describe("Slack builders (src/lib/slack)", () => {
     assertValidBlocks(kudosDm({ ...input, recipient: a!, cardPermalink: null }));
   });
 
-  it("the kudos form, before and after a type is picked, Another wording and No type", () => {
+  it("the kudos form, before and after a type is picked, Another wording and No type", async () => {
     const points: ModalPoints = { options: [0, 10, 25, 50], remaining: 100, allowance: 100, resetsOn: { year: 2026, month: 12, day: 1 }, period: "monthly" };
     const all = builtinKudosTypes().map((t) => ({ ...t, title: t.title, messages: t.messages.map((m) => ({ ...m, body: `${NASTY} ${"m".repeat(900)}` })) }));
     const types = all.map(modalType).map((t) => ({ ...t, title: NASTY.slice(0, 40) }));
@@ -121,7 +121,7 @@ describe("Slack builders (src/lib/slack)", () => {
     assertValidBlocks(kudosModal({ source: "message_shortcut", contextChannelId: "C1", contextMessageTs: "1.2" }), "modal");
     const open = { ...(view as object), id: "V1", state: { values: { card_type: { value: { selected_option: { value: all[0]!.id } } } } } } as never;
     for (const action of [{ kind: "pick", typeId: all[0]!.id }, { kind: "wording", typeId: all[0]!.id }, { kind: "pick", typeId: null }] as const) {
-      const after = kudosModalAfterType(open, action, all, types, points);
+      const after = await kudosModalAfterType(open, action, all, types, points);
       expect(after, action.kind).not.toBeNull();
       assertValidBlocks(after!, "modal");
     }

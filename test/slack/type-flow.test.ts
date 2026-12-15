@@ -144,8 +144,8 @@ describe("picking a type (block_actions → views.update)", () => {
     expect(block(view, "card_type")!.element!.initial_option).toEqual({ text: { type: "plain_text", text: "🤝 Teamwork", emoji: true }, value: TEAMWORK });
     expect(block(view, "recipients")!.element!.initial_users).toEqual(["U0ALICE", "U0BOB"]);
     expect(block(view, "points")!.element!.initial_option!.value).toBe("25");
-    // Ids only in the metadata, never the text.
-    expect(metadataOf(view)).toEqual({ ...metadata, typeId: TEAMWORK, msgIx: 0, rev: 1 });
+    // Ids only in the metadata, never the text (gr: the GIFs were loaded for the type; it has none).
+    expect(metadataOf(view)).toEqual({ ...metadata, typeId: TEAMWORK, msgIx: 0, rev: 1, gr: 1 });
     expect((view as unknown as View).private_metadata).not.toContain(teamwork!.messages[0]!.slice(0, 20));
     expect(slack.posted).toHaveLength(0);
     assertValidBlocks(view as never, "modal");
@@ -157,7 +157,7 @@ describe("picking a type (block_actions → views.update)", () => {
     await flush();
     const view = slack.updatedViews[0]!.view;
     expect(block(view, "message_2")!.element!.initial_value).toBe(growth!.messages[0]);
-    expect(metadataOf(view)).toEqual({ source: "modal", typeId: GROWTH, msgIx: 0, rev: 2 });
+    expect(metadataOf(view)).toEqual({ source: "modal", typeId: GROWTH, msgIx: 0, rev: 2, gr: 1 });
   });
 
   it("after they edited the message: their words stay and the new type's message goes after them", async () => {
@@ -181,7 +181,7 @@ describe("picking a type (block_actions → views.update)", () => {
     await flush();
     const view = slack.updatedViews[0]!.view;
     expect(block(view, "message_1")!.element!.initial_value).toBe(teamwork!.messages[0]);
-    expect(metadataOf(view)).toEqual({ source: "modal", typeId: TEAMWORK, msgIx: 0, rev: 1 });
+    expect(metadataOf(view)).toEqual({ source: "modal", typeId: TEAMWORK, msgIx: 0, rev: 1, gr: 1 });
     expect(ids(view)).toContain("type_wording");
   });
 
@@ -194,7 +194,7 @@ describe("picking a type (block_actions → views.update)", () => {
     expect(block(view, "card_type")!.element!.initial_option!.value).toBe("none");
     expect(ids(view)).not.toContain("type_wording");
     // The last message put in is still remembered: picking a type next replaces it.
-    expect(metadataOf(view)).toEqual({ source: "modal", typeId: TEAMWORK, msgIx: 0, rev: 1 });
+    expect(metadataOf(view)).toEqual({ source: "modal", typeId: TEAMWORK, msgIx: 0, rev: 1, gr: 1 });
   });
 
   it("the messages come from the store, not the payload (an admin's edit shows at once)", async () => {
