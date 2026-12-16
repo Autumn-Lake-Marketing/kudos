@@ -21,7 +21,7 @@ then read its report (below). Lint, typecheck, `npm test` and the build are fine
 | Multi-connection Postgres | `KUDOS_TEST_DATABASE_URL=… npm test` (CI: `postgres:16`) | locks and races in the points functions (`test/db-pg`) |
 | Built app | `npm run build && npm run test:built` | real 404s with one tab title; a signed-out visit goes to Sign in with Slack |
 | `e2e/specs/give-kudos.spec.ts` | `npm run e2e` | a signed Slack form submit not saving or showing a kudos; points moved twice or not at all; the giver's "left to give" not counting it; a resent form (same view id) making a second kudos; the channel card not posted; an unsigned request accepted |
-| `e2e/specs/redeem.spec.ts` | | balance or stock not moving (or moving twice); the request missing from My redemptions; a double click, the same checkout form sent again (twice at once), or two tabs at once on the last item making more than one request |
+| `e2e/specs/redeem.spec.ts` | | balance or stock not moving (or moving twice); the request missing from My redemptions; a double click, the same checkout form sent again (twice at once), or two tabs of one teammate making more than one request; two teammates both getting the last item |
 | `e2e/specs/admin-overview.spec.ts` | | an overview count that doesn't match the seeded requests, or doesn't move after Approve; a rewards manager seeing admin-only queues or reaching other admin pages; a member reaching admin |
 | `e2e/specs/admin-redemptions.spec.ts` | | Approve / Mark redeemed not changing the status; points spent twice (a resent "Mark redeemed"); a rewards manager losing what the request pages allow |
 | `e2e/specs/sign-in.spec.ts` | | a page opening signed out; a forged session cookie getting in; test sign-in working without its secret or for someone who isn't a seeded test teammate |
@@ -53,7 +53,8 @@ Every e2e helper refuses a database or Supabase URL that isn't `localhost` / `12
 
 ## Seed and reset
 
-- `npm run e2e:seed`: the fake seed again (harmless: every insert is "on conflict do nothing") plus
+- `npm run e2e:seed`: on a database an earlier run used, its snapshot is put back first (so last
+  run's leftovers don't become the new start); then the fake seed again (harmless: every insert is "on conflict do nothing") plus
   the e2e data (`e2e/seed.ts`): the test teammates (below), their starting points (member 1,000,
   receiver 400, admin 200), two prizes with known stock (**E2E Desk plant**, 120 points, 5 left;
   **E2E Concert tickets**, 200 points, 1 left) and four requests on fixed dates (two waiting, an
@@ -110,8 +111,9 @@ It's off (the route is a 404, everyone signs in with Slack) unless **all** of th
 6. `NEXT_PUBLIC_SUPABASE_URL` is a local Supabase (so it can never sign anyone in to the shared project)
 
 When `KUDOS_TEST_AUTH=1` is set but refused, the server logs one warning (never the secret).
-Test mode also sends the app's Slack calls to the local fake Slack API (`KUDOS_TEST_SLACK_API_URL`)
-instead of slack.com; a test can read what "was posted" from `GET http://127.0.0.1:4010/__calls`.
+Test mode also sends the app's Slack calls (and `response_url` replies) to the local fake Slack API
+(`KUDOS_TEST_SLACK_API_URL`) instead of Slack, and refuses every Slack call when that isn't a local URL
+(never a fallback to slack.com); a test can read what "was posted" from `GET http://127.0.0.1:4010/__calls`.
 
 ## Click through like a user
 

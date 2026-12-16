@@ -14,8 +14,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { TEST_SECRET_HEADER, TEST_USERS, testUser } from "../src/lib/test-mode";
 import { BASE_URL } from "./constants";
-import { resetDatabase, snapshotDatabase } from "./db";
-import { seedDatabase } from "./seed";
+import { resetDatabase } from "./db";
+import { freshSeed } from "./seed";
 
 async function signInState(who: string): Promise<void> {
   if (!testUser(who)) throw new Error(`Unknown test user "${who}". One of: ${Object.keys(TEST_USERS).join(", ")}.`);
@@ -38,8 +38,7 @@ async function signInState(who: string): Promise<void> {
 async function main(): Promise<void> {
   const [command, arg] = process.argv.slice(2);
   if (command === "seed") {
-    await seedDatabase();
-    await snapshotDatabase();
+    await freshSeed();
     console.log("Seeded the local database and saved the snapshot.");
   } else if (command === "reset") {
     await resetDatabase();

@@ -3,7 +3,8 @@
  * The app talks to it instead of slack.com only in test mode (KUDOS_TEST_SLACK_API_URL; see
  * src/lib/test-mode.ts), so a test run never reaches a real workspace. It answers like Slack for the
  * methods Kudos calls and remembers each call (method and arguments, never the token) so a test can
- * check what would have been posted: GET /__calls lists them, POST /__reset forgets them.
+ * check what would have been posted: GET /__calls lists them, POST /__reset forgets them. Replies
+ * to a response_url arrive as POST /api/response_url (the URL they were meant for in the body).
  */
 import { createServer, type IncomingMessage } from "node:http";
 import { E2E_TEAM_ID, SLACK_PORT, TEST_USERS } from "./constants";
@@ -91,7 +92,7 @@ const server = createServer(async (request, response) => {
     calls.length = 0;
     return send(200, { ok: true });
   }
-  const match = /^\/api\/([a-zA-Z.]+)$/.exec(url.pathname);
+  const match = /^\/api\/([a-zA-Z._]+)$/.exec(url.pathname);
   if (request.method !== "POST" || !match) return send(404, { ok: false, error: "unknown_method" });
   const method = match[1]!;
   const args = await readArgs(request);

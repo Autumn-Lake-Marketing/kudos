@@ -1,10 +1,11 @@
 /**
  * Redeem in the rewards store, as a member. Catches: points or stock not moving (or moving twice),
- * a request missing from My redemptions, and a double click, a resent checkout form or two tabs at
- * once making more than one request.
+ * a request missing from My redemptions, a double click, a resent checkout form or two tabs at once
+ * making more than one request, and two teammates both getting the last one.
  */
 import type { Request } from "@playwright/test";
-import { E2E_PRIZES } from "../constants";
+import { BASE_URL, E2E_PRIZES } from "../constants";
+import { query } from "../db";
 import { balanceOf, expect, redemptionsFor, signIn, stockOf, test } from "../fixtures";
 
 const { plant, tickets } = E2E_PRIZES;
@@ -83,7 +84,7 @@ test("the same checkout form sent again, even twice at once, makes one request",
   expect(await stockOf(plant.id)).toBe(plant.stock - 1);
 });
 
-test("two tabs asking for the last one at once get one request between them", async ({ page }) => {
+test("two tabs of one teammate asking at once get one request between them", async ({ page }) => {
   await signIn(page, "member");
   const before = await balanceOf("member");
   const other = await page.context().newPage();
@@ -101,4 +102,27 @@ test("two tabs asking for the last one at once get one request between them", as
   expect((await balanceOf("member")).available).toBe(before.available - tickets.points);
   expect(await stockOf(tickets.id)).toBe(0);
   await other.close();
+});
+
+test("two teammates asking for the last one at once: one gets it, the other is told it's gone", async ({ page, browser }) => {
+  // The member and the admin (who has exactly the 200 points it costs), each in their own browser.
+  const otherContext = await browser.newContext({ baseURL: BASE_URL, viewport: { width: 1440, height: 900 }, timezoneId: "Asia/Hebron", locale: "en-US" });
+  const other = await otherContext.newPage();
+  await signIn(page, "member");
+  await signIn(other, "admin");
+  const before = { member: await balanceOf("member"), admin: await balanceOf("admin") };
+  await Promise.all([page.goto(`/prizes/${tickets.id}/checkout`), other.goto(`/prizes/${tickets.id}/checkout`)]);
+  await Promise.all([page.getByRole("button", { name: requestLabel(tickets.points) }).click(), other.getByRole("button", { name: requestLabel(tickets.points) }).click()]);
+
+  const placedTab = (tab: typeof page) => /\/redemptions\/[0-9a-f-]{36}\?placed=1$/.test(tab.url());
+  await expect.poll(() => placedTab(page) || placedTab(other)).toBe(true);
+  const [winner, loser] = placedTab(page) ? (["member", "admin"] as const) : (["admin", "member"] as const);
+  await expect((loser === "member" ? page : other).locator(".checkout-error")).toContainText(/out of stock/i);
+
+  const placed = await query<{ n: number }>("select count(*)::int as n from public.redemptions where prize_id = $1", [tickets.id]);
+  expect(placed[0]!.n).toBe(1);
+  expect(await stockOf(tickets.id)).toBe(0);
+  expect((await balanceOf(winner)).available).toBe(before[winner].available - tickets.points);
+  expect((await balanceOf(loser)).available).toBe(before[loser].available);
+  await otherContext.close();
 });

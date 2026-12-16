@@ -20,7 +20,9 @@ test("signed out, pages go to Sign in with Slack", async ({ page }) => {
 test("a forged session cookie doesn't get in", async ({ page, context }) => {
   // The Supabase session cookie, with a token Supabase never issued.
   const forged = Buffer.from(JSON.stringify({ access_token: "e2e.forged.token", refresh_token: "e2e-forged", token_type: "bearer", expires_in: 3600, expires_at: 4102444800, user: { id: "e2e0a000-0000-4000-8000-000000000004", email: "e2e-admin@example.com" } })).toString("base64url");
-  await context.addCookies([{ name: "sb-127-auth-token", value: `base64-${forged}`, url: BASE_URL }]);
+  // Named as @supabase/ssr names it: sb-<first part of the Supabase host>-auth-token.
+  const name = `sb-${new URL(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "http://127.0.0.1:54321").hostname.split(".")[0]}-auth-token`;
+  await context.addCookies([{ name, value: `base64-${forged}`, url: BASE_URL }]);
   await page.goto("/admin/overview");
   await expect(page).toHaveURL(/\/login\?next=%2Fadmin%2Foverview$/);
 });
@@ -34,7 +36,7 @@ test("test sign-in needs the secret and a seeded test teammate", async ({ reques
   expect(nobody.headers()["set-cookie"]).toBeUndefined();
 });
 
-test("a test sign-in is a normal teammate session: their home page, and the sign-out works", async ({ page }) => {
+test("a test sign-in is a normal teammate session, and without its cookies pages go back to sign-in", async ({ page }) => {
   await signIn(page, "member");
   await page.goto("/");
   await expect(page).toHaveURL(/\/$/);

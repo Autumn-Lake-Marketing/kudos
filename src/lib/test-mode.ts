@@ -140,19 +140,20 @@ export function secretMatches(expected: string | undefined, given: string | null
 }
 
 /**
- * The fake Slack API's base URL (KUDOS_TEST_SLACK_API_URL, a local http(s) URL) while test mode is
- * on; null otherwise (the Slack client uses slack.com).
+ * The fake Slack API's base URL while test mode is on; null when it's off (the Slack client uses
+ * slack.com). In test mode KUDOS_TEST_SLACK_API_URL must be a local http(s) URL, or this throws:
+ * a test run never falls back to slack.com with whatever bot token the shell has.
  */
 export function testSlackApiUrl(env: Env = testModeEnv()): string | null {
-  const raw = env.KUDOS_TEST_SLACK_API_URL?.trim();
-  if (!raw || !isTestMode(env)) return null;
+  if (!isTestMode(env)) return null;
+  const refuse = () => new Error("Test mode is on, so Slack calls go only to the local fake Slack API: set KUDOS_TEST_SLACK_API_URL to it (a localhost URL).");
   let url: URL;
   try {
-    url = new URL(raw);
+    url = new URL(env.KUDOS_TEST_SLACK_API_URL?.trim() ?? "");
   } catch {
-    return null;
+    throw refuse();
   }
-  if ((url.protocol !== "http:" && url.protocol !== "https:") || !LOCAL_HOSTS.has(url.hostname)) return null;
+  if ((url.protocol !== "http:" && url.protocol !== "https:") || !LOCAL_HOSTS.has(url.hostname)) throw refuse();
   return url.toString().replace(/\/+$/, "");
 }
 

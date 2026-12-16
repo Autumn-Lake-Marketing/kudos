@@ -125,9 +125,28 @@ describe("the Slack client's address", () => {
     await new WebSlackClient("xoxb-test", off.fetchImpl).getTeamId();
     expect(off.urls).toEqual(["https://slack.com/api/auth.test"]);
 
-    for (const [name, value] of Object.entries(ON)) vi.stubEnv(name, value);
+    for (const [name, value] of Object.entries({ ...ON, KUDOS_TEST_SLACK_API_URL: "http://127.0.0.1:4010/api" })) vi.stubEnv(name, value);
     const on = capture();
     await new WebSlackClient("xoxb-test", on.fetchImpl).getTeamId();
     expect(on.urls).toEqual(["http://127.0.0.1:4010/api/auth.test"]);
+  });
+
+  it("sends a response_url reply to the fake in test mode, never to Slack", async () => {
+    const off = capture();
+    await new WebSlackClient("xoxb-test", off.fetchImpl).respond("https://hooks.slack.com/actions/T1/1/abc", { text: "Done" });
+    expect(off.urls).toEqual(["https://hooks.slack.com/actions/T1/1/abc"]);
+
+    for (const [name, value] of Object.entries({ ...ON, KUDOS_TEST_SLACK_API_URL: "http://127.0.0.1:4010/api" })) vi.stubEnv(name, value);
+    const on = capture();
+    await new WebSlackClient("xoxb-test", on.fetchImpl).respond("https://hooks.slack.com/actions/T1/1/abc", { text: "Done" });
+    expect(on.urls).toEqual(["http://127.0.0.1:4010/api/response_url"]);
+  });
+
+  it("refuses every Slack call in test mode without a local fake (no slack.com with a real token)", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    for (const [name, value] of Object.entries({ ...ON, KUDOS_TEST_SLACK_API_URL: "" })) vi.stubEnv(name, value);
+    const none = capture();
+    await expect(new WebSlackClient("xoxb-test", none.fetchImpl).getTeamId()).rejects.toThrow(/KUDOS_TEST_SLACK_API_URL/);
+    expect(none.urls).toEqual([]);
   });
 });

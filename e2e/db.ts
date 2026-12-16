@@ -25,7 +25,14 @@ export function assertLocalUrl(what: string, raw: string | undefined): string {
 }
 
 export function databaseUrl(): string {
-  return assertLocalUrl("E2E_DATABASE_URL", process.env.E2E_DATABASE_URL || DEFAULT_DATABASE_URL);
+  const url = assertLocalUrl("E2E_DATABASE_URL", process.env.E2E_DATABASE_URL || DEFAULT_DATABASE_URL);
+  // `pg` lets the query string choose the server (?host=…), so check the server it will really use.
+  const query = new URL(url).searchParams;
+  if (query.has("host") || query.has("hostaddr")) throw new Error("Refusing E2E_DATABASE_URL with a host in its query string: only a local Supabase is allowed.");
+  // The parameters pg itself connects with (not in @types/pg); making a Client doesn't connect.
+  const { host } = (new pg.Client({ connectionString: url }) as unknown as { connectionParameters: { host: string } }).connectionParameters;
+  if (!LOCAL_HOSTS.has(host)) throw new Error(`Refusing to run e2e against the database on ${host}: only a local Supabase (localhost / 127.0.0.1) is allowed.`);
+  return url;
 }
 
 /**
@@ -93,14 +100,30 @@ export async function snapshotDatabase(): Promise<void> {
  * Runs before every test, so no test depends on another's leftovers or order.
  */
 export async function resetDatabase(): Promise<void> {
-  try {
-    await restore();
-  } catch (error) {
-    // Switching triggers off for a transaction (session_replication_role) needs a superuser on
-    // some versions of the local stack; the local superuser then does the same.
-    if ((error as { code?: string }).code !== "42501") throw error;
-    await restore("supabase_admin");
+  let as: "supabase_admin" | undefined;
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await restore(as);
+    } catch (error) {
+      const code = (error as { code?: string }).code;
+      // Switching triggers off for a transaction (session_replication_role) needs a superuser on
+      // some versions of the local stack; the local superuser then does the same.
+      if (code === "42501" && !as) as = "supabase_admin";
+      // The previous test's after-the-response work (a DM, a follow-up write) can still be running
+      // and deadlock with the truncate: it's rolled back, so try again.
+      else if (code !== "40P01" || attempt >= 3) throw error;
+    }
   }
+}
+
+/** Whether a snapshot of every current `public` table exists (from an earlier run on this database). */
+export async function hasSnapshot(): Promise<boolean> {
+  return withDb(async (client) => {
+    const tables = await publicTables(client);
+    const { rows } = await client.query<{ table_name: string }>(`select table_name from information_schema.tables where table_schema = $1`, [SNAPSHOT_SCHEMA]);
+    const saved = new Set(rows.map((r) => r.table_name));
+    return tables.length > 0 && tables.every((t) => saved.has(t.table));
+  });
 }
 
 async function restore(as?: "supabase_admin"): Promise<void> {

@@ -228,10 +228,13 @@ export class WebSlackClient implements SlackClient {
   async respond(responseUrl: string, message: RespondMessage) {
     // response_url is always a hooks.slack.com URL handed to us in a verified request.
     if (!responseUrl.startsWith("https://hooks.slack.com/")) throw new Error("Unexpected response_url");
-    await this.fetchImpl(responseUrl, {
+    const payload = { response_type: "ephemeral", ...guardMessage(message, "response_url") };
+    // In test mode the reply goes to the local fake Slack API (with the URL it was meant for), never to Slack.
+    const fake = testSlackApiUrl();
+    await this.fetchImpl(fake ? `${fake}/response_url` : responseUrl, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ response_type: "ephemeral", ...guardMessage(message, "response_url") }),
+      body: JSON.stringify(fake ? { ...payload, response_url: responseUrl } : payload),
     });
   }
 }

@@ -77,7 +77,7 @@ describe("test mode (testModeDecision)", () => {
   });
 
   it("g: refuses any Supabase that isn't local (never the shared project)", () => {
-    for (const url of [undefined, "", "https://pfseytssjgkxajggjdsh.supabase.co", "https://example.supabase.co", "http://supabase.internal:54321"]) {
+    for (const url of [undefined, "", "https://example.supabase.co", "http://supabase.internal:54321"]) {
       expect(testModeDecision({ ...ON, NEXT_PUBLIC_SUPABASE_URL: url }), String(url)).toMatchObject({ on: false, refused: expect.stringContaining("NEXT_PUBLIC_SUPABASE_URL") });
     }
     // KUDOS_TEST_AUTH_HOSTS never makes a remote Supabase local.
@@ -163,11 +163,14 @@ describe("the test users", () => {
 describe("the fake Slack API (testSlackApiUrl)", () => {
   it("is used only in test mode, and only at a local address", () => {
     expect(testSlackApiUrl({ ...ON, KUDOS_TEST_SLACK_API_URL: "http://127.0.0.1:4010/api/" })).toBe("http://127.0.0.1:4010/api");
-    expect(testSlackApiUrl({ ...ON, KUDOS_TEST_SLACK_API_URL: undefined })).toBeNull();
     expect(testSlackApiUrl({ ...ON, KUDOS_ENVIRONMENT: "production", KUDOS_TEST_SLACK_API_URL: "http://127.0.0.1:4010/api" })).toBeNull();
     expect(testSlackApiUrl({ KUDOS_TEST_SLACK_API_URL: "http://127.0.0.1:4010/api" })).toBeNull();
-    for (const url of ["https://slack.com/api", "http://evil.example.com/api", "ftp://127.0.0.1/api", "not a url"]) {
-      expect(testSlackApiUrl({ ...ON, KUDOS_TEST_SLACK_API_URL: url }), url).toBeNull();
+    expect(testSlackApiUrl({})).toBeNull();
+  });
+
+  it("in test mode, refuses to fall back to slack.com when the fake's address is missing or not local", () => {
+    for (const url of [undefined, "", "https://slack.com/api", "http://evil.example.com/api", "ftp://127.0.0.1/api", "not a url"]) {
+      expect(() => testSlackApiUrl({ ...ON, KUDOS_TEST_SLACK_API_URL: url }), String(url)).toThrow(/KUDOS_TEST_SLACK_API_URL/);
     }
   });
 });
