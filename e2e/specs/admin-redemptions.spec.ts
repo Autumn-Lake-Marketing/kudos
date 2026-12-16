@@ -37,8 +37,10 @@ test("an admin marks an approved donation redeemed: the points are spent once, e
     if (r.method() === "POST" && r.url().includes(`/admin/redemptions/${donationApproved.id}`) && !sent) sent = r;
   });
   await page.getByRole("button", { name: `Mark redeemed (spends ${donationApproved.points} pts)` }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Marked redeemed." })).toBeVisible();
+  // What stays on the page (the form's own "Marked redeemed." note goes with the form when the page
+  // refreshes to the finished request, so it isn't always there to see).
   await expect(badge(page)).toHaveText("Redeemed");
+  await expect(page.getByRole("region", { name: "Next step" })).toContainText("Nothing left to do");
   expect(await statusOf(donationApproved.id)).toBe("delivered");
   expect(await ledgerFor(donationApproved.id)).toEqual({ hold: 1, spend: 1 });
   const after = await balanceOf("receiver");
