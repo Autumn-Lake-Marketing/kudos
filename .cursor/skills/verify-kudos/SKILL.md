@@ -61,6 +61,9 @@ Every e2e helper refuses a database or Supabase URL that isn't `localhost` / `12
   approved donation, an approved T-shirt). Then it saves a snapshot of every `public` table in the
   `e2e_snapshot` schema.
 - `npm run e2e:reset`: every `public` table back to that snapshot (one transaction).
+- After a new migration, the snapshot no longer matches the schema: the seed and the reset stop and
+  say so. Start from a clean local database with `npx supabase db reset` (migrations + fake seed), then
+  `npm run e2e:seed` (or just `npm run e2e`).
 - `npm run e2e` does both on its own: the seed once per run (global setup), the reset before
   **every** test, so no test depends on another's leftovers or order.
 - Test data is marked: emails `e2e-…@example.com`, names "E2E …", directory ids starting `e2e0`.

@@ -116,23 +116,27 @@ export async function resetDatabase(): Promise<void> {
   }
 }
 
-/** Whether a snapshot of every current `public` table exists (from an earlier run on this database). */
-export async function hasSnapshot(): Promise<boolean> {
-  return withDb(async (client) => {
-    const tables = await publicTables(client);
-    const { rows } = await client.query<{ table_name: string }>(`select table_name from information_schema.tables where table_schema = $1`, [SNAPSHOT_SCHEMA]);
-    const saved = new Set(rows.map((r) => r.table_name));
-    return tables.length > 0 && tables.every((t) => saved.has(t.table));
-  });
+export const STALE_SNAPSHOT_MESSAGE =
+  "The database schema changed since the last e2e snapshot (a new migration?), so it can't be restored or seeded over safely. Start from a clean local database: npx supabase db reset.";
+
+/**
+ * The e2e snapshot against the current schema: "none" (no snapshot yet: a fresh database), "ok"
+ * (every current `public` table and writable column is saved) or "stale" (the schema changed since).
+ */
+export async function snapshotState(client: pg.Client): Promise<"none" | "ok" | "stale"> {
+  const tables = await publicTables(client);
+  const { rows } = await client.query<{ table_name: string; column_name: string }>(`select table_name, column_name from information_schema.columns where table_schema = $1`, [SNAPSHOT_SCHEMA]);
+  if (rows.length === 0) return "none";
+  const saved = new Set(rows.map((r) => `${r.table_name}.${r.column_name}`));
+  return tables.every((t) => t.columns.every((c) => saved.has(`${t.table}.${c}`))) ? "ok" : "stale";
 }
 
 async function restore(as?: "supabase_admin"): Promise<void> {
   await withDb(async (client) => {
     const tables = await publicTables(client);
-    const { rows } = await client.query<{ table_name: string }>(`select table_name from information_schema.tables where table_schema = $1`, [SNAPSHOT_SCHEMA]);
-    const saved = new Set(rows.map((r) => r.table_name));
-    const missing = tables.filter((t) => !saved.has(t.table));
-    if (missing.length > 0) throw new Error(`No e2e snapshot of ${missing.map((t) => t.table).join(", ")}: run the e2e seed (global setup) first.`);
+    const state = await snapshotState(client);
+    if (state === "none") throw new Error("No e2e snapshot yet: run the e2e seed (global setup, or npm run e2e:seed) first.");
+    if (state === "stale") throw new Error(STALE_SNAPSHOT_MESSAGE);
     await client.query("begin");
     await client.query("set local session_replication_role = replica");
     await client.query(`truncate table ${tables.map((t) => `public.${ident(t.table)}`).join(", ")}`);

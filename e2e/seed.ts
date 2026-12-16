@@ -9,7 +9,7 @@ import path from "node:path";
 import { createClient } from "@supabase/supabase-js";
 import type pg from "pg";
 import { AUTH_USER_IDS, E2E_KUDOS_CHANNEL, E2E_PRIZES, E2E_REDEMPTIONS, E2E_TEAM_ID, PERSON_IDS, SEED_PRIZES, STARTING_POINTS, TEST_USERS, type TestUserKey } from "./constants";
-import { assertLocalUrl, hasSnapshot, resetDatabase, snapshotDatabase, withDb } from "./db";
+import { assertLocalUrl, resetDatabase, snapshotDatabase, snapshotState, STALE_SNAPSHOT_MESSAGE, withDb } from "./db";
 
 const root = path.resolve(import.meta.dirname, "..");
 const SEEDED_AT = "2026-11-01T09:00:00+02:00";
@@ -144,9 +144,12 @@ export async function seedDatabase(): Promise<void> {
  * The seed, then the snapshot every test starts from. On a database an earlier run used, its
  * snapshot is restored first: the seed only adds what's missing ("on conflict do nothing"), so the
  * last run's leftovers (stock used up, a request approved) would otherwise become the new start.
+ * When the schema changed since that snapshot it stops and says to reset the local database.
  */
 export async function freshSeed(): Promise<void> {
-  if (await hasSnapshot()) await resetDatabase();
+  const state = await withDb(snapshotState);
+  if (state === "stale") throw new Error(STALE_SNAPSHOT_MESSAGE);
+  if (state === "ok") await resetDatabase();
   await seedDatabase();
   await snapshotDatabase();
 }
