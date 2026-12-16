@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import type { ActionResult } from "@/app/admin/actions";
 import { assertAdmin } from "@/lib/auth/guards";
-import { approveAnnouncement, approveProposal, declineDraft } from "@/lib/coach/approve";
+import { approveAnnouncement, approveProposal, declineDraft, resolveUncertainPost } from "@/lib/coach/approve";
+import { checkGifUrl } from "@/lib/coach/gif";
 import { checkAudience, checkDraftText, checkSuggestedPoints, isUuid } from "@/lib/coach/drafts";
 import { MAX_DECLINE_REASON } from "@/lib/coach/limits";
 import { getCoachStore, getNotificationSlack } from "@/lib/data";
@@ -12,9 +13,11 @@ import { cleanMessage } from "@/lib/qr/text";
 
 /**
  * Admin > Recognition > Coach drafts (admins and super admins; assertAdmin() on every action, then
- * the service role): edit a waiting draft, decline it, or approve it. Approving an announcement
- * posts it once to the kudos channel; approving a proposal only marks it approved (no points, no
- * award: the admin carries it out on the existing pages).
+ * the service role): edit a waiting draft (an announcement's GIF link too: kept, removed or
+ * replaced by another checked link), decline it, or approve it. Approving an announcement posts it
+ * once to the kudos channel; approving a proposal only marks it approved (no points, no award: the
+ * admin carries it out on the existing pages). After a post Slack didn't confirm, an admin says
+ * whether it's in the channel (resolveCoachPostAction).
  */
 
 function refresh(id: string) {
@@ -44,13 +47,23 @@ export async function editCoachDraftAction(_prev: ActionResult, formData: FormDa
     const problem = checkSuggestedPoints(suggestedPoints);
     if (problem) return { ok: false, message: `${problem}.` };
   }
+  // The GIF (announcements only): removed, kept as it is, or replaced by a link that passes the checks.
+  let gifUrl: string | null = null;
+  if (draft.kind === "announcement" && formData.get("removeGif") !== "on") {
+    const raw = formData.get("gifUrl")?.toString().trim() ?? "";
+    if (raw && raw !== draft.gifUrl) {
+      const gif = await checkGifUrl(raw);
+      if (!gif.ok) return { ok: false, message: `${gif.error}.` };
+    }
+    gifUrl = raw || null;
+  }
   const [people, groups] = await Promise.all([store.listPeople(), store.listGroups()]);
   const who = checkAudience({ personIds: formData.getAll("personIds").map(String), groupIds: formData.getAll("groupIds").map(String) }, { people, groups });
   if (!who.ok) return { ok: false, message: `${who.error}. Reload the page and try again.` };
   try {
     const edited = await store.editCoachDraft(
       id,
-      { title: text.value.title, body: text.value.body, audiencePersonIds: who.personIds, audienceGroupIds: who.groupIds, suggestedPoints },
+      { title: text.value.title, body: text.value.body, gifUrl, audiencePersonIds: who.personIds, audienceGroupIds: who.groupIds, suggestedPoints },
       admin.email,
     );
     if (!edited) return { ok: false, message: "This draft isn't waiting any more (or is being posted right now). Nothing changed." };
@@ -99,5 +112,27 @@ export async function declineCoachDraftAction(_prev: ActionResult, formData: For
     if (error instanceof PointsRuleError) return { ok: false, message: `${error.message.replace(/\.$/, "")}.` };
     console.error("coach draft not declined", error instanceof Error ? error.name : typeof error);
     return { ok: false, message: "Couldn't decline the draft. Please try again." };
+  }
+}
+
+/**
+ * After a post Slack didn't confirm: "posted" (it's in the kudos channel: approved, nothing posted
+ * again) or "not_posted" (it isn't: posted now, once). Only one admin's answer counts.
+ */
+export async function resolveCoachPostAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  const admin = await assertAdmin();
+  const id = idOf(formData);
+  if (!id) return { ok: false, message: "That draft doesn't exist." };
+  const resolution = formData.get("resolution")?.toString();
+  if (resolution !== "posted" && resolution !== "not_posted") return { ok: false, message: "Say whether it's in the channel." };
+  try {
+    const result = await resolveUncertainPost({ store: getCoachStore(), slack: getNotificationSlack() }, { id, actor: admin.email, resolution });
+    refresh(id);
+    return result;
+  } catch (error) {
+    refresh(id);
+    if (error instanceof PointsRuleError) return { ok: false, message: `${error.message.replace(/\.$/, "")}.` };
+    console.error("coach post not resolved", error instanceof Error ? error.name : typeof error);
+    return { ok: false, message: "Couldn't save that. Reload the page to check the draft, then try again." };
   }
 }

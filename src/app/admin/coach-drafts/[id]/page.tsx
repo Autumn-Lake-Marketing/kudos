@@ -11,7 +11,8 @@ import { MAX_DECLINE_REASON, MAX_DRAFT_BODY, MAX_DRAFT_TITLE, MAX_SUGGESTED_POIN
 import { appTimezone } from "@/lib/config";
 import { getUserStore } from "@/lib/data";
 import { pickablePeople } from "@/lib/groups/form";
-import { approveCoachDraftAction, declineCoachDraftAction, editCoachDraftAction } from "../actions";
+import { MAX_GIF_URL } from "@/lib/coach/gif";
+import { approveCoachDraftAction, declineCoachDraftAction, editCoachDraftAction, resolveCoachPostAction } from "../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -61,10 +62,25 @@ export default async function CoachDraftPage({ params }: { params: Promise<{ id:
         <>
           <section className="card" aria-labelledby="approve-title">
             <h2 id="approve-title">Approve</h2>
-            {isAnnouncement ? (
+            {isAnnouncement && draft.postUncertain ? (
+              <>
+                <p className="notice warn">
+                  Slack didn&apos;t confirm the last post of this draft, so it may already be in the kudos channel. Nothing is posted again until
+                  you check the channel and say whether it&apos;s there.
+                </p>
+                <ActionForm action={resolveCoachPostAction} submitLabel="It's in the channel: mark approved" variant="secondary">
+                  <input type="hidden" name="id" value={draft.id} />
+                  <input type="hidden" name="resolution" value="posted" />
+                </ActionForm>
+                <ActionForm action={resolveCoachPostAction} submitLabel="It isn't there: post it now" confirmText="You checked the kudos channel and it isn't there? Post it now?">
+                  <input type="hidden" name="id" value={draft.id} />
+                  <input type="hidden" name="resolution" value="not_posted" />
+                </ActionForm>
+              </>
+            ) : isAnnouncement ? (
               <>
                 <p className="muted">
-                  Posts it once in the kudos channel. Edit it first if anything should change.
+                  Posts it once in the kudos channel{draft.gifUrl ? ", with its GIF" : ""}. Edit it first if anything should change.
                 </p>
                 {settings.kudosChannelId ? null : <p className="notice warn">Pick the kudos channel in Settings first: there&apos;s nowhere to post it yet.</p>}
                 <ActionForm action={approveCoachDraftAction} submitLabel="Approve and post" confirmText="Post this announcement in the kudos channel now?">
@@ -105,6 +121,20 @@ export default async function CoachDraftPage({ params }: { params: Promise<{ id:
                 <span>Text</span>
                 <textarea name="body" rows={6} required maxLength={MAX_DRAFT_BODY} defaultValue={draft.body} />
               </label>
+              {isAnnouncement ? (
+                <>
+                  <label className="field">
+                    <span>GIF link (optional)</span>
+                    <input name="gifUrl" type="url" maxLength={MAX_GIF_URL} defaultValue={draft.gifUrl ?? ""} placeholder="https://media.giphy.com/media/…/giphy.gif" />
+                  </label>
+                  <p className="muted small">A GIF or WebP link on media.giphy.com, i.giphy.com, media.tenor.com or static.klipy.com. Paste another to replace it.</p>
+                  {draft.gifUrl ? (
+                    <label className="check">
+                      <input type="checkbox" name="removeGif" /> Remove the GIF
+                    </label>
+                  ) : null}
+                </>
+              ) : null}
               {!isAnnouncement ? (
                 <label className="field">
                   <span>Suggested points (optional)</span>

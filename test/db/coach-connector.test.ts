@@ -43,7 +43,8 @@ const SERVICE_FUNCTIONS = [
   "kudos_coach_decide_draft(uuid, text, text, text)",
   "kudos_coach_claim_post(uuid, text)",
   "kudos_coach_finish_post(uuid, text, text, text)",
-  "kudos_coach_release_post(uuid, text, text)",
+  "kudos_coach_release_post(uuid, text, text, boolean)",
+  "kudos_coach_resolve_post(uuid, text, text)",
 ];
 
 describe("Kudos Coach migration (static)", () => {
@@ -81,6 +82,7 @@ describe("Kudos Coach migration (static)", () => {
       "kudos_coach_claim_post",
       "kudos_coach_finish_post",
       "kudos_coach_release_post",
+      "kudos_coach_resolve_post",
     ]);
     for (const sig of SERVICE_FUNCTIONS) {
       const name = sig.slice(0, sig.indexOf("("));
@@ -92,8 +94,11 @@ describe("Kudos Coach migration (static)", () => {
     expect(sql).not.toMatch(/grant\s+(insert|update|delete|all)[^;]*to\s+authenticated/i);
   });
 
-  it("has no GIF columns or GIF handling (GIFs aren't part of this build)", () => {
-    expect(sql).not.toMatch(/\bgif/i);
+  it("GIFs: only an announcement's optional gif_url (no GIF tables, no curated set)", () => {
+    // Every GIF word in the file is the column (or "GIF" in a comment).
+    expect([...sql.matchAll(/\b(gif\w*)/gi)].map((m) => m[1]!.toLowerCase()).filter((w) => w !== "gif_url" && w !== "gif")).toEqual([]);
+    expect([...sql.matchAll(/create\s+table\s+if\s+not\s+exists\s+public\.(\w+)/gi)].map((m) => m[1]).filter((t) => /gif/i.test(t!))).toEqual([]);
+    expect(sql).toContain("constraint kudos_coach_drafts_gif_check check (kind = 'announcement' or gif_url is null)");
   });
 
   it("the TS limits match the SQL (pending drafts per bot, refusals logged a minute, the posting lease)", () => {
@@ -134,7 +139,7 @@ describe("Kudos Coach migration (PGlite)", () => {
   }
   const draft = (over: Record<string, unknown> = {}) => ({ kind: "announcement", title: "Hello", body: "A note for everyone", ...over });
   const create = async (token: string, p: Record<string, unknown>) =>
-    (await asService<{ r: { created: boolean; id: string } }>("select public.kudos_coach_create_draft($1, $2::jsonb) as r", [token, JSON.stringify(p)]))[0]!.r;
+    (await asService<{ r: { created: boolean; id: string; status: string } }>("select public.kudos_coach_create_draft($1, $2::jsonb) as r", [token, JSON.stringify(p)]))[0]!.r;
 
   beforeAll(async () => {
     db = await createDatabase();
@@ -315,7 +320,7 @@ describe("Kudos Coach migration (PGlite)", () => {
     it("the same idempotency key returns the first draft", async () => {
       const first = await create(TOKEN, draft({ idempotency_key: "same-key-0001", body: "First" }));
       const again = await create(TOKEN, draft({ idempotency_key: "same-key-0001", body: "Second" }));
-      expect(again).toEqual({ created: false, id: first.id });
+      expect(again).toEqual({ created: false, id: first.id, status: "pending" });
       expect((await asSuper<{ body: string }>("select body from public.kudos_coach_drafts where id = $1", [first.id]))[0]!.body).toBe("First");
     });
 
@@ -366,9 +371,9 @@ describe("Kudos Coach migration (PGlite)", () => {
       expect(await errorOf(() => asService("select public.kudos_coach_decide_draft($1, 'decline', 'b@example.com', null)", [ann.id]))).toMatch(/being posted/);
       // Someone else can't finish or release it.
       expect((await asService<{ r: boolean }>("select public.kudos_coach_finish_post($1, 'b@example.com', 'C0KUDOS', '1700000000.000001') as r", [ann.id]))[0]!.r).toBe(false);
-      expect((await asService<{ r: boolean }>("select public.kudos_coach_release_post($1, 'b@example.com', 'x') as r", [ann.id]))[0]!.r).toBe(false);
+      expect((await asService<{ r: boolean }>("select public.kudos_coach_release_post($1, 'b@example.com', 'x', false) as r", [ann.id]))[0]!.r).toBe(false);
       // Released: waiting again, with the error.
-      expect((await asService<{ r: boolean }>("select public.kudos_coach_release_post($1, 'a@example.com', 'Slack refused the post (channel_not_found).') as r", [ann.id]))[0]!.r).toBe(true);
+      expect((await asService<{ r: boolean }>("select public.kudos_coach_release_post($1, 'a@example.com', 'Slack refused the post (channel_not_found).', false) as r", [ann.id]))[0]!.r).toBe(true);
       expect((await asSuper<Record<string, unknown>>("select status, posting_claimed_at, last_error from public.kudos_coach_drafts where id = $1", [ann.id]))[0]).toEqual({
         status: "pending",
         posting_claimed_at: null,
@@ -415,6 +420,77 @@ describe("Kudos Coach migration (PGlite)", () => {
       const ann = await create(TOKEN, draft());
       await asService("select public.kudos_coach_edit_draft($1, $2::jsonb, 'a@example.com')", [ann.id, JSON.stringify({ body: "y", suggested_points: "10" })]);
       expect((await asSuper<{ suggested_points: number | null }>("select suggested_points from public.kudos_coach_drafts where id = $1", [ann.id]))[0]!.suggested_points).toBeNull();
+    });
+  });
+
+  describe("GIF links and unconfirmed posts", () => {
+    const GIF = "https://media.giphy.com/media/3o7abKhOpu0NwenH3O/giphy.gif";
+
+    it("an announcement may carry a gif_url on the allowed hosts (https, ≤ 2,048); a proposal never; edits set and clear it", async () => {
+      const ok = await create(TOKEN, draft({ gif_url: GIF }));
+      expect((await asSuper<{ gif_url: string }>("select gif_url from public.kudos_coach_drafts where id = $1", [ok.id]))[0]!.gif_url).toBe(GIF);
+      for (const url of ["https://i.giphy.com/x.gif", "https://media3.giphy.com/media/x/giphy.webp", "https://media.tenor.com/abc/x.gif", "https://media1.tenor.com/m/x.gif", "https://static.klipy.com/ii/x.gif"]) {
+        expect((await create(TOKEN, draft({ gif_url: url }))).created, url).toBe(true);
+      }
+      for (const url of [
+        "http://media.giphy.com/media/x/giphy.gif",
+        "https://evil.example.com/x.gif",
+        "https://media.giphy.com.evil.example.com/x.gif",
+        "https://user@media.giphy.com/x.gif",
+        "https://media.giphy.com:8443/x.gif",
+        "https://static1.klipy.com/x.gif",
+        "https://media.giphy.com/x .gif",
+        `https://media.giphy.com/${"a".repeat(2030)}`,
+      ]) {
+        expect(await errorOf(() => create(TOKEN, draft({ gif_url: url }))), url).toMatch(/violates check constraint/);
+      }
+      expect(await errorOf(() => create(TOKEN, draft({ kind: "giveaway", gif_url: GIF })))).toMatch(/kudos_coach_drafts_gif_check/);
+      await asService("select public.kudos_coach_edit_draft($1, $2::jsonb, 'a@example.com')", [ok.id, JSON.stringify({ body: "Changed", gif_url: "https://media.tenor.com/abc/y.webp" })]);
+      expect((await asSuper<{ gif_url: string | null }>("select gif_url from public.kudos_coach_drafts where id = $1", [ok.id]))[0]!.gif_url).toBe("https://media.tenor.com/abc/y.webp");
+      await asService("select public.kudos_coach_edit_draft($1, $2::jsonb, 'a@example.com')", [ok.id, JSON.stringify({ body: "Changed", gif_url: "" })]);
+      expect((await asSuper<{ gif_url: string | null }>("select gif_url from public.kudos_coach_drafts where id = $1", [ok.id]))[0]!.gif_url).toBeNull();
+      const p = await create(TOKEN, draft({ kind: "incentive", title: "Walk" }));
+      await asService("select public.kudos_coach_edit_draft($1, $2::jsonb, 'a@example.com')", [p.id, JSON.stringify({ title: "Walk", body: "x", gif_url: GIF })]);
+      expect((await asSuper<{ gif_url: string | null }>("select gif_url from public.kudos_coach_drafts where id = $1", [p.id]))[0]!.gif_url).toBeNull();
+      await asSuper("delete from public.kudos_coach_drafts where token_id = $1 and status = 'pending'", [TOKEN]);
+    });
+
+    it("a post Slack didn't confirm holds the draft: no claim until an admin resolves it; 'posted' approves it with no message, 'not_posted' lets it be posted", async () => {
+      const ann = await create(TOKEN, draft());
+      const claim = async () => (await asService<{ r: Record<string, unknown> }>("select public.kudos_coach_claim_post($1, 'a@example.com') as r", [ann.id]))[0]!.r;
+      expect(await claim()).toMatchObject({ claimed: true });
+      await asService("select public.kudos_coach_release_post($1, 'a@example.com', 'Slack didn''t confirm the post.', true)", [ann.id]);
+      expect((await asSuper<Record<string, unknown>>("select post_uncertain, posting_claimed_at from public.kudos_coach_drafts where id = $1", [ann.id]))[0]).toEqual({ post_uncertain: true, posting_claimed_at: null });
+      expect(await claim()).toEqual({ claimed: false, reason: "uncertain", status: "pending", decided_by: null });
+      // Even long after: there's no lease to run out.
+      await asSuper("update public.kudos_coach_drafts set updated_at = now() - interval '2 days' where id = $1", [ann.id]);
+      expect(await claim()).toMatchObject({ claimed: false, reason: "uncertain" });
+      const resolve = async (r: string) => (await asService<{ r: boolean }>("select public.kudos_coach_resolve_post($1, 'CC.Head@example.com', $2) as r", [ann.id, r]))[0]!.r;
+      expect(await resolve("not_posted")).toBe(true);
+      expect(await resolve("not_posted")).toBe(false);
+      expect(await claim()).toMatchObject({ claimed: true });
+      await asService("select public.kudos_coach_release_post($1, 'a@example.com', 'again', true)", [ann.id]);
+      expect(await resolve("posted")).toBe(true);
+      expect((await asSuper<Record<string, unknown>>("select status, decided_by, post_uncertain, result_ts from public.kudos_coach_drafts where id = $1", [ann.id]))[0]).toEqual({
+        status: "approved",
+        decided_by: "cc.head@example.com",
+        post_uncertain: true,
+        result_ts: null,
+      });
+      expect(await resolve("not_posted")).toBe(false);
+      expect(await errorOf(() => asService("select public.kudos_coach_resolve_post($1, 'a@example.com', 'maybe')", [ann.id]))).toMatch(/Posted or not posted/);
+      // Only an announcement can be held.
+      const p = await create(TOKEN, draft({ kind: "giveaway", title: "Raffle" }));
+      expect(await errorOf(() => asSuper("update public.kudos_coach_drafts set post_uncertain = true where id = $1", [p.id]))).toMatch(/kudos_coach_drafts_uncertain_check/);
+    });
+
+    it("a retried key answers with the draft's status now; the call log keeps 90 days", async () => {
+      const first = await create(TOKEN, draft({ kind: "giveaway", title: "Raffle", idempotency_key: "status-key-0001" }));
+      await asService("select public.kudos_coach_decide_draft($1, 'decline', 'a@example.com', null)", [first.id]);
+      expect(await create(TOKEN, draft({ kind: "giveaway", title: "Raffle", idempotency_key: "status-key-0001" }))).toEqual({ created: false, id: first.id, status: "declined" });
+      await asSuper("insert into public.kudos_bot_calls (token_id, tool, outcome, created_at) values ($1, 'old', 'ok', now() - interval '91 days'), ($1, 'recent', 'ok', now() - interval '89 days')", [TOKEN]);
+      await asService("select public.kudos_bot_log_call($1, 'ping', 'ok', '', 1)", [TOKEN]);
+      expect((await asSuper<{ tool: string }>("select tool from public.kudos_bot_calls where tool in ('old', 'recent')")).map((r) => r.tool)).toEqual(["recent"]);
     });
   });
 

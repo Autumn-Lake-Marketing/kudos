@@ -58,7 +58,24 @@ export function checkDraftText(input: { title?: string | null; body: string; rat
   if (!body) return { ok: false, error: "Write the text" };
   if (charLength(body) > MAX_DRAFT_BODY) return { ok: false, error: `Keep the text to ${MAX_DRAFT_BODY.toLocaleString("en-US")} characters` };
   if (charLength(rationale) > MAX_DRAFT_RATIONALE) return { ok: false, error: `Keep the reason to ${MAX_DRAFT_RATIONALE.toLocaleString("en-US")} characters` };
+  const tooLong = announcementProblem({ title: title || null, body });
+  if (tooLong) return { ok: false, error: tooLong };
   return { ok: true, value: { title: title || null, body, rationale: rationale || null } };
+}
+
+/** Slack's limit on a section's text (in UTF-16 units, as Slack counts). */
+const SLACK_SECTION_TEXT = 3000;
+export const TOO_LONG_FOR_SLACK_TEXT = "That text is too long once it's formatted for Slack. Please shorten it";
+
+/**
+ * Why the text can't be posted whole (escaping and emoji make it longer than Slack takes), or
+ * null. Checked when the bot drafts, when an admin edits and again before posting, so a post is
+ * never cut short.
+ */
+export function announcementProblem(draft: Pick<CoachDraft, "title" | "body">): string | null {
+  if (slackSafe(draft.body).length > SLACK_SECTION_TEXT) return TOO_LONG_FOR_SLACK_TEXT;
+  if (draft.title && `*${slackSafeName(draft.title)}*`.length > SLACK_SECTION_TEXT) return TOO_LONG_FOR_SLACK_TEXT;
+  return null;
 }
 
 /** Suggested points: a whole number 1–100,000, or none. */

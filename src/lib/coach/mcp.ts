@@ -33,11 +33,25 @@ export interface McpDeps {
   store: KudosStore;
   now: () => Date;
   timeZone: string;
+  /** For checking a draft's GIF link (tests pass a mock). */
+  fetchImpl?: typeof fetch;
   /** This site's origin (https://kudos.example.com), or null when unknown. */
   siteOrigin: string | null;
 }
 
 type JsonRpcId = string | number;
+
+/** The MCP methods the call log names as they are. */
+const KNOWN_METHODS: ReadonlySet<string> = new Set([
+  "initialize",
+  "ping",
+  "tools/list",
+  "tools/call",
+  "notifications/initialized",
+  "notifications/cancelled",
+  "notifications/progress",
+  "notifications/roots/list_changed",
+]);
 type Json = Record<string, unknown>;
 
 const HEADERS = { "content-type": "application/json", "cache-control": "no-store", "x-robots-tag": "noindex" };
@@ -174,6 +188,8 @@ export async function handleMcpPost(request: Request, deps: McpDeps): Promise<Re
   const msg = message as Json;
   const method = typeof msg.method === "string" ? msg.method.slice(0, 80) : null;
   const hasId = Object.hasOwn(msg, "id");
+  // The log names only methods we know; anything else the client sent isn't written down.
+  const logName = method && KNOWN_METHODS.has(method) ? method : hasId ? "unknown method" : "notification";
 
   // A response or a notification from the client: accepted, nothing to answer.
   if (!method) {
@@ -181,11 +197,11 @@ export async function handleMcpPost(request: Request, deps: McpDeps): Promise<Re
     return new Response(null, { status: 202, headers: { "cache-control": "no-store" } });
   }
   if (!hasId) {
-    await log(method, "ok");
+    await log(logName, "ok");
     return new Response(null, { status: 202, headers: { "cache-control": "no-store" } });
   }
   if (!isId(msg.id)) {
-    await log(method, "error", "bad id");
+    await log(logName, "error", "bad id");
     return reply(rpcError(null, -32600, "Invalid request id"), 400);
   }
   const id = msg.id;
@@ -194,12 +210,12 @@ export async function handleMcpPost(request: Request, deps: McpDeps): Promise<Re
   // After initialize, clients send the version they agreed; one we don't speak is a 400.
   const headerVersion = request.headers.get("mcp-protocol-version");
   if (method !== "initialize" && headerVersion !== null && !(SUPPORTED_PROTOCOL_VERSIONS as readonly string[]).includes(headerVersion)) {
-    await log(method, "error", "unsupported protocol version");
+    await log(logName, "error", "unsupported protocol version");
     return reply(rpcError(id, -32600, `Unsupported MCP-Protocol-Version. Supported: ${SUPPORTED_PROTOCOL_VERSIONS.join(", ")}.`), 400);
   }
 
   if (method === "initialize") {
-    await log(method, "ok");
+    await log(logName, "ok");
     return reply(
       rpcResult(id, {
         protocolVersion: negotiateVersion(params.protocolVersion),
@@ -209,11 +225,11 @@ export async function handleMcpPost(request: Request, deps: McpDeps): Promise<Re
     );
   }
   if (method === "ping") {
-    await log(method, "ok");
+    await log(logName, "ok");
     return reply(rpcResult(id, {}));
   }
   if (method === "tools/list") {
-    await log(method, "ok");
+    await log(logName, "ok");
     return reply(
       rpcResult(id, {
         tools: COACH_TOOLS.map((t) => ({ name: t.name, title: t.title, description: `${t.description} Needs the ${t.scope} scope.`, inputSchema: t.inputSchema, annotations: { title: t.title, ...t.annotations } })),
@@ -232,7 +248,7 @@ export async function handleMcpPost(request: Request, deps: McpDeps): Promise<Re
       return reply(rpcResult(id, toolError(`This bot's token doesn't have the ${tool.scope} scope.`)));
     }
     try {
-      const outcome = await runTool(tool, { store: deps.store, now: deps.now(), timeZone: deps.timeZone, tokenId: auth.id }, params.arguments);
+      const outcome = await runTool(tool, { store: deps.store, now: deps.now(), timeZone: deps.timeZone, fetchImpl: deps.fetchImpl, tokenId: auth.id }, params.arguments);
       if (!outcome.ok) {
         await log(tool.name, "error", summary);
         return reply(rpcResult(id, toolError(outcome.error)));
@@ -245,6 +261,6 @@ export async function handleMcpPost(request: Request, deps: McpDeps): Promise<Re
       return reply(rpcResult(id, toolError("Something went wrong on the Kudos side. Try again later.")));
     }
   }
-  await log(method, "error", "method not found");
+  await log(logName, "error", "method not found");
   return reply(rpcError(id, -32601, "Method not found"));
 }

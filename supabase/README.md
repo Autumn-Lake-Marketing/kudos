@@ -269,12 +269,14 @@
     a revoked one revoked), `kudos_bot_calls` (the MCP call log), `kudos_bot_rate_events` (rate
     counters, service role only), `kudos_special_dates` (custom dates and hidden built-ins; checks
     for a real month and day, Feb 29 only repeating or in a leap year) and `kudos_coach_drafts`
-    (the bot's drafts; a decided draft never changes; an approved announcement always has its
-    Slack message). RLS on every one: admins read (never `token_hash`), members, rewards managers
+    (the bot's drafts; an announcement's optional `gif_url`, checked to be https on a GIF service's
+    media host, ≤ 2,048; `post_uncertain` holds a post Slack didn't confirm until an admin resolves
+    it; a decided draft never changes; an approved announcement has its Slack message, or an admin
+    said it's in the channel). RLS on every one: admins read (never `token_hash`), members, rewards managers
     and anon nothing; writes only through the service role. Service-role functions:
     `kudos_bot_auth()`, `kudos_bot_take()`, `kudos_bot_log_call()`, `kudos_coach_create_draft()`,
     `kudos_coach_edit_draft()`, `kudos_coach_decide_draft()`, `kudos_coach_claim_post()`,
-    `kudos_coach_finish_post()`, `kudos_coach_release_post()`. No existing table, row, policy or
+    `kudos_coach_finish_post()`, `kudos_coach_release_post()`, `kudos_coach_resolve_post()`. No existing table, row, policy or
     function changes. Safe to run twice. Decisions: `COACH-TODOS.md`.
 - `seed.sql` — **fake** staging/local data (15 fictional example.com employees, birthdays,
   work anniversaries, ~8 weeks of kudos, and for Phase 2 the example prize catalogue, a points

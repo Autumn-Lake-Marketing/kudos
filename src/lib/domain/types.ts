@@ -1099,6 +1099,8 @@ export interface CoachDraft {
   title: string | null;
   /** 1–2000 characters, plain text. */
   body: string;
+  /** Announcements only: the bot's GIF link (https, a GIF service's media host; gifUrlProblem()), or null. */
+  gifUrl: string | null;
   audiencePersonIds: string[];
   audienceGroupIds: string[];
   /** Proposals only: points the bot suggests (never dollars). */
@@ -1123,6 +1125,11 @@ export interface CoachDraft {
   postingClaimedBy: string | null;
   /** The last posting error (short, no secrets). */
   lastError: string | null;
+  /**
+   * Slack didn't confirm a post (it may be in the channel): nothing is posted again until an admin
+   * says whether it's there. On an approved announcement: an admin said it was (no saved message).
+   */
+  postUncertain: boolean;
   createdAt: Date;
   updatedAt: Date;
 }

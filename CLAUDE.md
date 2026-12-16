@@ -516,14 +516,19 @@ lists, nothing from its "Out of scope".
   `draft` (a missing scope = a tool error, logged "denied"). Tools in `COACH_TOOLS` (schemas checked
   by `checkArgs()`): five read tools (points only: never "$", costs, codes, emails or Slack ids;
   birthdays month and day only; opt-outs left out) and two draft tools whose ONLY write is
-  `kudos_coach_create_draft()` (idempotency key, 50 waiting per bot). No tool posts, DMs, moves
+  `kudos_coach_create_draft()` (idempotency key, 50 waiting per bot). An announcement may carry one
+  `gif_url` (`checkGifUrl()` in `src/lib/coach/gif.ts`: https, media*.giphy.com / i.giphy.com /
+  media*.tenor.com / static.klipy.com, ≤ 2,048, a HEAD answer of image/gif or image/webp, no
+  redirects; the table's check mirrors the URL rule); no GIF search, curated set or GIF read tool. No tool posts, DMs, moves
   points, gives or makes awards or challenges, or changes settings; tool output never carries
   instructions of ours. Admin > Recognition > Coach drafts (`/admin/coach-drafts`, badge
   `coachDraftsWaitingCount()`): edit / decline / approve, admins and super admins only
   (`assertAdmin()`). Approving an announcement is the only post: `approveAnnouncement()` claims it
-  (`kudos_coach_claim_post()`, a 5-minute lease), posts through the SlackClient (Slack-safe text, no picture),
-  then `kudos_coach_finish_post()` (a failed save takes the post down); a refusal or an unconfirmed
-  post keeps it waiting with the error. Approving a proposal only marks it approved
+  (`kudos_coach_claim_post()`, a 5-minute lease), posts through `postWithGif()` (Slack-safe text, the GIF as an
+  image block with alt text), then `kudos_coach_finish_post()`; a Slack refusal keeps it waiting
+  with the error; an unconfirmed post (or a lost save whose post can't be taken down) sets
+  `post_uncertain` and nothing is posted again until an admin resolves it (`resolveUncertainPost()`,
+  `kudos_coach_resolve_post()`: in the channel = approved, not there = posted now). Approving a proposal only marks it approved
   (`kudos_coach_decide_draft()`; links via `carryOutLinks()`). Special dates
   (`/admin/special-dates`): built-ins computed each year (`BUILTIN_DATES`; the Jewish holidays from
   the tested arithmetic in `src/lib/dates/hebrew.ts`), hidden through a `builtin_key` row; custom

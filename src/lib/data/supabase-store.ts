@@ -1670,6 +1670,7 @@ interface CoachDraftRow {
   kind: CoachDraft["kind"];
   title: string | null;
   body: string;
+  gif_url: string | null;
   audience_person_ids: string[] | null;
   audience_group_ids: string[] | null;
   suggested_points: number | null;
@@ -1687,13 +1688,14 @@ interface CoachDraftRow {
   posting_claimed_at: string | null;
   posting_claimed_by: string | null;
   last_error: string | null;
+  post_uncertain: boolean;
   created_at: string;
   updated_at: string;
 }
 
 /** kudos_coach_drafts without the bot's idempotency key. */
 const COACH_DRAFT_COLUMNS =
-  "id, token_id, kind, title, body, audience_person_ids, audience_group_ids, suggested_points, award_id, proposed_date, rationale, status, edited, edited_by, decided_by, decided_at, decline_reason, result_channel, result_ts, posting_claimed_at, posting_claimed_by, last_error, created_at, updated_at";
+  "id, token_id, kind, title, body, gif_url, audience_person_ids, audience_group_ids, suggested_points, award_id, proposed_date, rationale, status, edited, edited_by, decided_by, decided_at, decline_reason, result_channel, result_ts, posting_claimed_at, posting_claimed_by, last_error, post_uncertain, created_at, updated_at";
 
 function toCoachDraft(r: CoachDraftRow): CoachDraft {
   return {
@@ -1702,6 +1704,7 @@ function toCoachDraft(r: CoachDraftRow): CoachDraft {
     kind: r.kind,
     title: r.title,
     body: r.body,
+    gifUrl: r.gif_url,
     audiencePersonIds: r.audience_person_ids ?? [],
     audienceGroupIds: r.audience_group_ids ?? [],
     suggestedPoints: r.suggested_points,
@@ -1719,6 +1722,7 @@ function toCoachDraft(r: CoachDraftRow): CoachDraft {
     postingClaimedAt: dateOrNull(r.posting_claimed_at),
     postingClaimedBy: r.posting_claimed_by,
     lastError: r.last_error,
+    postUncertain: r.post_uncertain === true,
     createdAt: new Date(r.created_at),
     updatedAt: new Date(r.updated_at),
   };
@@ -1729,6 +1733,7 @@ function draftJson(input: CoachDraftPatch & Partial<CoachDraftInput>) {
     ...(input.kind ? { kind: input.kind } : {}),
     title: input.title ?? "",
     body: input.body,
+    gif_url: input.gifUrl ?? "",
     audience_person_ids: input.audiencePersonIds,
     audience_group_ids: input.audienceGroupIds,
     suggested_points: input.suggestedPoints === null ? "" : String(input.suggestedPoints),
@@ -3866,23 +3871,28 @@ export class SupabaseStore implements KudosStore {
   }
 
   async createCoachDraft(tokenId: string, input: CoachDraftInput) {
-    const r = rpcResult<{ created: boolean; id: string }>(await this.db.rpc("kudos_coach_create_draft", { p_token: tokenId, p: draftJson(input) }), "create coach draft");
-    return { created: r.created === true, id: r.id };
+    const r = rpcResult<{ created: boolean; id: string; status: CoachDraftStatus }>(await this.db.rpc("kudos_coach_create_draft", { p_token: tokenId, p: draftJson(input) }), "create coach draft");
+    return { created: r.created === true, id: r.id, status: r.status };
   }
 
   async listCoachDrafts(query: { statuses?: CoachDraftStatus[]; tokenId?: string; limit?: number } = {}) {
-    const limit = Math.max(1, Math.min(query.limit ?? 200, PAGE_SIZE));
-    const read = async (statuses: CoachDraftStatus[], order: "created_at" | "decided_at") => {
+    const build = (statuses: CoachDraftStatus[], order: "created_at" | "decided_at") => () => {
       let q = this.db.from("kudos_coach_drafts").select(COACH_DRAFT_COLUMNS).in("status", statuses);
       if (query.tokenId) q = q.eq("token_id", query.tokenId);
-      const res = await q.order(order, { ascending: false }).order("created_at", { ascending: false }).order("id").limit(limit);
+      return q.order(order, { ascending: false }).order("created_at", { ascending: false }).order("id");
+    };
+    const read = async (statuses: CoachDraftStatus[], order: "created_at" | "decided_at") => {
+      // Every row (a page at a time) unless a limit is asked for, like MemoryStore.
+      if (!query.limit) return (await allRows<CoachDraftRow>("list coach drafts", build(statuses, order))).map(toCoachDraft);
+      const res = await build(statuses, order)().limit(Math.max(1, Math.min(query.limit, PAGE_SIZE)));
       return (check(res, "list coach drafts") as CoachDraftRow[]).map(toCoachDraft);
     };
     const wanted = query.statuses ?? ["pending", "approved", "declined"];
     const pending = wanted.includes("pending") ? await read(["pending"], "created_at") : [];
     const decidedStatuses = wanted.filter((s) => s !== "pending");
     const decided = decidedStatuses.length > 0 ? await read(decidedStatuses, "decided_at") : [];
-    return [...pending, ...decided].slice(0, limit);
+    const all = [...pending, ...decided];
+    return query.limit ? all.slice(0, query.limit) : all;
   }
 
   async getCoachDraft(id: string) {
@@ -3921,8 +3931,14 @@ export class SupabaseStore implements KudosStore {
     return rpcResult<boolean>(await this.db.rpc("kudos_coach_finish_post", { p_id: input.id, p_actor: input.actor, p_channel: input.channel, p_ts: input.ts }), "finish coach post") === true;
   }
 
-  async releaseCoachPost(input: { id: string; actor: string; error: string | null }) {
-    return rpcResult<boolean>(await this.db.rpc("kudos_coach_release_post", { p_id: input.id, p_actor: input.actor, p_error: input.error }), "release coach post") === true;
+  async releaseCoachPost(input: { id: string; actor: string; error: string | null; uncertain: boolean }) {
+    return (
+      rpcResult<boolean>(await this.db.rpc("kudos_coach_release_post", { p_id: input.id, p_actor: input.actor, p_error: input.error, p_uncertain: input.uncertain }), "release coach post") === true
+    );
+  }
+
+  async resolveCoachPost(input: { id: string; actor: string; resolution: "posted" | "not_posted" }) {
+    return rpcResult<boolean>(await this.db.rpc("kudos_coach_resolve_post", { p_id: input.id, p_actor: input.actor, p_resolution: input.resolution }), "resolve coach post") === true;
   }
 
   async listSpecialDates() {

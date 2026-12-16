@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BOT_LIMITS, MAX_PENDING_DRAFTS_PER_BOT } from "@/lib/coach/limits";
 import { handleMcpPost, LATEST_PROTOCOL_VERSION, methodNotAllowed, negotiateVersion, SUPPORTED_PROTOCOL_VERSIONS, type McpDeps } from "@/lib/coach/mcp";
 import { bearerToken, hashToken, newBotToken, sameHash, tokenDisplayPrefix } from "@/lib/coach/tokens";
@@ -19,6 +19,9 @@ const DOLLARS = /\$|\bUSD\b|dollar/i;
 let store: MemoryStore;
 let slack: FakeSlackClient;
 let counter = 0;
+/** The GIF link check's HEAD requests (always mocked): image/gif unless a test says otherwise. */
+let gifFetch: ReturnType<typeof vi.fn>;
+const GIF = "https://media.giphy.com/media/3o7abKhOpu0NwenH3O/giphy.gif";
 
 /** A fake token for this test (crypto random, like the real ones), saved as a hash only. */
 async function makeToken(scopes: BotScope[] = ["read", "draft"], name = "Kudos Coach") {
@@ -28,7 +31,7 @@ async function makeToken(scopes: BotScope[] = ["read", "draft"], name = "Kudos C
 }
 
 function deps(over: Partial<McpDeps> = {}): McpDeps {
-  return { store, now: () => store.now(), timeZone: "Asia/Hebron", siteOrigin: SITE, ...over };
+  return { store, now: () => store.now(), timeZone: "Asia/Hebron", siteOrigin: SITE, fetchImpl: gifFetch as unknown as typeof fetch, ...over };
 }
 
 function post(body: unknown, token: string | null, headers: Record<string, string> = {}) {
@@ -74,6 +77,7 @@ beforeEach(() => {
   store.now = () => NOW;
   slack = new FakeSlackClient();
   counter = 0;
+  gifFetch = vi.fn(async () => new Response(null, { status: 200, headers: { "content-type": "image/gif" } }));
 });
 
 describe("tokens", () => {
@@ -218,7 +222,7 @@ describe("the protocol", () => {
     expect(route.DELETE().status).toBe(405);
   });
 
-  it("tools/list: the seven tools (five read, two draft; no GIF tool) with their schemas, scopes and hints", async () => {
+  it("tools/list: the seven tools (five read, two draft; no GIF read tool) with their schemas, scopes and hints", async () => {
     const { token } = await makeToken(["read"]);
     const tools = (await rpc(token, "tools/list")).json!.result.tools as { name: string; description: string; inputSchema: { type: string }; annotations: { readOnlyHint: boolean } }[];
     expect(tools.map((t) => t.name)).toEqual([
@@ -235,8 +239,11 @@ describe("the protocol", () => {
       expect(t.annotations.readOnlyHint, t.name).toBe(!t.name.startsWith("kudos_draft_"));
     }
     expect(tools.find((t) => t.name === "kudos_draft_proposal")!.description).toMatch(/Needs the draft scope/);
-    // No GIF anywhere: no GIF tool, no GIF argument.
-    expect(JSON.stringify(tools)).not.toMatch(/\bgif/i);
+    // No GIF search or curated GIFs: only the announcement draft takes a gif_url.
+    expect(tools.map((t) => t.name).filter((n) => /gif/i.test(n))).toEqual([]);
+    const props = (name: string) => Object.keys((tools.find((t) => t.name === name)!.inputSchema as unknown as { properties: Record<string, unknown> }).properties);
+    expect(props("kudos_draft_announcement")).toContain("gif_url");
+    for (const t of tools.filter((x) => x.name !== "kudos_draft_announcement")) expect(props(t.name).filter((k) => /gif/i.test(k)), t.name).toEqual([]);
   });
 });
 
@@ -248,6 +255,9 @@ describe("every call is logged", () => {
     await call(token, "kudos_draft_announcement", { body: "A secret plan for Friday", idempotency_key: "log-check-0001" });
     await call(token, "kudos_quiet_people", { days: 0 });
     await call(token, "no_such_tool");
+    await call(token, "kudos_draft_proposal", { kind: "giveaway", title: "thanks", body: "good_work", rationale: "secret_word" });
+    await rpc(token, "my/secret_method_name");
+    await handleMcpPost(post({ jsonrpc: "2.0", method: "notifications/my_secret_note" }, token), deps());
     const log = (await store.listBotCalls()).reverse();
     expect(log.map((c) => [c.tool, c.outcome])).toEqual([
       ["initialize", "ok"],
@@ -255,11 +265,17 @@ describe("every call is logged", () => {
       ["kudos_draft_announcement", "ok"],
       ["kudos_quiet_people", "error"],
       ["tools/call", "error"],
+      ["kudos_draft_proposal", "ok"],
+      ["unknown method", "error"],
+      ["notification", "ok"],
     ]);
     for (const c of log) expect(c.tokenId).toBe(id);
     expect(log[1]!.summary).toBe("days=7");
     expect(log[2]!.summary).toBe("body=24 chars; idempotency_key=14 chars");
     expect(JSON.stringify(log)).not.toContain("secret plan");
+    // Only `kind` is written as it is; every other string (even a short word) is a length.
+    expect(log[5]!.summary).toBe("kind=giveaway; title=6 chars; body=9 chars; rationale=11 chars");
+    expect(JSON.stringify(log)).not.toMatch(/thanks|good_work|secret_word|secret_method|secret_note/);
   });
 });
 
@@ -303,8 +319,19 @@ describe("argument checks", () => {
     expect(await err("kudos_draft_announcement", { body: "Hi", proposed_date: "2026-12-15" })).toBe("proposed_date must be from today to a year ahead");
     expect(await err("kudos_draft_announcement", { body: "Hi", audience_person_ids: Array.from({ length: 51 }, () => "97000000-0000-4000-8000-000000000001") })).toMatch(/at most 50 items/);
     expect(await err("kudos_draft_announcement", { body: "Hi", audience_person_ids: ["97000000-0000-4000-8000-999999999999"] })).toBe("Someone in the audience isn't an active teammate");
-    // GIFs aren't part of this build: a gif argument is refused like any unknown one.
-    expect(await err("kudos_draft_announcement", { body: "Hi", gif: "https://media.giphy.com/media/a/giphy.gif" })).toBe("Unknown argument: gif");
+    // gif_url: on an announcement only, checked (the HEAD request only for a link that passes the rules).
+    expect(await err("kudos_draft_announcement", { body: "Hi", gif: GIF })).toBe("Unknown argument: gif");
+    expect(await err("kudos_draft_proposal", { kind: "giveaway", title: "x", body: "y", gif_url: GIF })).toBe("Unknown argument: gif_url");
+    expect(await err("kudos_draft_announcement", { body: "Hi", gif_url: "http://media.giphy.com/media/a/giphy.gif" })).toMatch(/^gif_url must be an https link to a GIF on media\.giphy\.com/);
+    expect(await err("kudos_draft_announcement", { body: "Hi", gif_url: "https://evil.example.com/a.gif" })).toMatch(/^gif_url must be/);
+    expect(await err("kudos_draft_announcement", { body: "Hi", gif_url: `https://media.giphy.com/${"a".repeat(2048)}` })).toMatch(/gif_url must be 0 to 2048 characters/);
+    expect(gifFetch).not.toHaveBeenCalled();
+    gifFetch.mockResolvedValueOnce(new Response(null, { status: 200, headers: { "content-type": "text/html" } }));
+    expect(await err("kudos_draft_announcement", { body: "Hi", gif_url: GIF })).toBe("gif_url link isn't a GIF or WebP image");
+    gifFetch.mockRejectedValueOnce(new TypeError("fetch failed"));
+    expect(await err("kudos_draft_announcement", { body: "Hi", gif_url: GIF })).toMatch(/Couldn't load the GIF/);
+    // Text that grows past Slack's limit once escaped (2,000 emoji = 4,000 UTF-16 units) is refused, not cut.
+    expect(await err("kudos_draft_announcement", { body: "🎉".repeat(2000) })).toBe("That text is too long once it's formatted for Slack. Please shorten it");
     expect(await err("kudos_draft_proposal", { kind: "giveaway", title: "x", body: "y", award_id: "97000000-0000-4000-8000-999999999999" })).toBe("award_id is only for a spot_award proposal");
     expect(await err("kudos_draft_proposal", { kind: "spot_award", title: "x", body: "y", award_id: "97000000-0000-4000-8000-999999999999" })).toBe("award_id isn't an active spot award");
     // An unknown tool is a protocol error.
@@ -339,7 +366,13 @@ describe("read tools", () => {
   it("kudos_recent_activity: totals, by type and group, top givers and receivers, recent kudos (newest first, plain text)", async () => {
     const { token } = await makeToken(["read"]);
     const group = await store.saveGroup(null, { name: "Design", memberIds: store.people.slice(0, 3).map((p) => p.id) });
+    // An older kudos that only has its message template: counted under the type that replaced it.
+    const legacy = store.kudosTypes.find((t) => t.legacyValueId)!;
+    const old = store.kudos.find((k) => k.createdAt >= new Date("2026-12-12T00:00:00Z"))!;
+    Object.assign(old, { typeId: null, templateId: legacy.legacyValueId, createdAt: new Date("2026-12-16T09:59:00Z") });
     const r = (await call(token, "kudos_recent_activity", { days: 7, limit: 5 })).result.structuredContent!;
+    expect(r.recent[0]).toMatchObject({ kudos_id: old.id, type: legacy.title });
+    expect(r.by_type.find((t: { type: string }) => t.type === legacy.title).count).toBeGreaterThanOrEqual(1);
     expect(r.window).toEqual({ from: "2026-12-10", to: "2026-12-16", days: 7, time_zone: "Asia/Hebron" });
     const inWindow = store.kudos.filter((k) => k.createdAt >= new Date("2026-12-09T22:00:00Z"));
     expect(r.totals.kudos).toBe(inWindow.length);
@@ -406,6 +439,10 @@ describe("read tools", () => {
     const group = await store.saveGroup(null, { name: "Two", memberIds: [people[2]!.id, people[3]!.id] });
     const g = (await call(token, "kudos_point_budget", { group_id: group })).result.structuredContent!;
     expect(g.people.map((p: { person_id: string }) => p.person_id).sort()).toEqual([people[2]!.id, people[3]!.id].sort());
+    // The company's totals stay the whole company's; the group's are on `group`.
+    expect(g.company).toEqual(r.company);
+    const mine = g.people.filter((p: { can_give: boolean; unlimited: boolean }) => p.can_give && !p.unlimited);
+    expect(g.group).toMatchObject({ group_id: group, group: "Two", allowance: mine.reduce((n: number, p: { allowance: number }) => n + p.allowance, 0), used: mine.reduce((n: number, p: { used: number }) => n + p.used, 0) });
     store.settings.pointsEnabled = false;
     expect((await call(token, "kudos_point_budget")).result.structuredContent).toEqual({ points_enabled: false });
   });
@@ -438,7 +475,7 @@ describe("draft tools: drafts only", () => {
     const group = await store.saveGroup(null, { name: "Ops", memberIds: [people[0]!.id] });
     const awardId = await store.saveAward(null, { name: "Hero", emoji: "", description: "", points: 25, budgetCount: null, period: "monthly", active: true, actor: ADMIN });
     const beforeDrafts = sideEffects();
-    const a = await call(token, "kudos_draft_announcement", { title: "Happy Hanukkah!", body: "Lights all week.\n\n@channel", audience_group_ids: [group], proposed_date: "2026-12-20", rationale: "Holiday" });
+    const a = await call(token, "kudos_draft_announcement", { title: "Happy Hanukkah!", body: "Lights all week.\n\n@channel", gif_url: GIF, audience_group_ids: [group], proposed_date: "2026-12-20", rationale: "Holiday" });
     expect(a.result.content[0]!.text).toContain("draft_id");
     expect(a.result.structuredContent).toEqual({ draft_id: expect.any(String), status: "pending", created: true, message: "Waiting for admin approval" });
     for (const kind of ["giveaway", "incentive"]) {
@@ -457,8 +494,11 @@ describe("draft tools: drafts only", () => {
       ["spot_award", "pending", id],
     ]);
     const ann = drafts.find((d) => d.kind === "announcement")!;
-    expect(ann).toMatchObject({ title: "Happy Hanukkah!", body: "Lights all week.\n\n@channel", audienceGroupIds: [group], proposedDate: "2026-12-20", rationale: "Holiday" });
-    expect(Object.keys(ann).filter((k) => /gif/i.test(k))).toEqual([]);
+    expect(ann).toMatchObject({ title: "Happy Hanukkah!", body: "Lights all week.\n\n@channel", gifUrl: GIF, audienceGroupIds: [group], proposedDate: "2026-12-20", rationale: "Holiday" });
+    // The link was checked with one HEAD request, no redirects followed; proposals carry no GIF.
+    expect(gifFetch).toHaveBeenCalledTimes(1);
+    expect(gifFetch.mock.calls[0]).toEqual([GIF, expect.objectContaining({ method: "HEAD", redirect: "manual" })]);
+    for (const d of drafts.filter((x) => x.kind !== "announcement")) expect(d.gifUrl).toBeNull();
     expect(drafts.find((d) => d.kind === "spot_award")).toMatchObject({ awardId, suggestedPoints: null });
   });
 
@@ -468,7 +508,16 @@ describe("draft tools: drafts only", () => {
     const again = await call(token, "kudos_draft_announcement", { body: "Once more", idempotency_key: "retry-key-0001" });
     expect(again.result.structuredContent).toEqual({ ...first.result.structuredContent, created: false });
     expect(store.coachDrafts).toHaveLength(1);
-    for (let i = 1; i < MAX_PENDING_DRAFTS_PER_BOT; i++) expect((await call(token, "kudos_draft_announcement", { body: `Note ${i}` })).result.isError).toBe(false);
+    // Once an admin decided, a retry with the key says so.
+    await store.decideCoachDraft({ id: first.result.structuredContent!.draft_id, decision: "decline", actor: ADMIN, reason: null });
+    expect((await call(token, "kudos_draft_announcement", { body: "Once", idempotency_key: "retry-key-0001" })).result.structuredContent).toEqual({
+      draft_id: first.result.structuredContent!.draft_id,
+      status: "declined",
+      created: false,
+      message: "Declined by an admin",
+    });
+    // The declined one doesn't count: 50 more may wait.
+    for (let i = 0; i < MAX_PENDING_DRAFTS_PER_BOT; i++) expect((await call(token, "kudos_draft_announcement", { body: `Note ${i}` })).result.isError).toBe(false);
     const over = await call(token, "kudos_draft_announcement", { body: "One too many" });
     expect(over.result).toEqual({ isError: true, content: [{ type: "text", text: "This bot already has 50 drafts waiting for an admin" }] });
     // Another bot has its own 50.

@@ -27,7 +27,7 @@ Ticked after every step with its commit and tests.
   bearer token (hash + constant-time) → rate limit (60/min, 1,000/day; 429) → body (64 KB) →
   initialize / ping / tools/list / tools/call; every request logged; GET / DELETE 405
 - [x] 5. Read tools (`src/lib/coach/read-tools.ts`): recent activity, quiet people, quiet teams,
-  point budget, upcoming dates (points only). The curated GIFs tool was dropped (scope change, below)
+  point budget, upcoming dates (points only). No GIF read tool (scope changes 19–20, below)
 - [x] 6. Draft tools: `kudos_draft_announcement`, `kudos_draft_proposal` (idempotency key, 50
   waiting per bot); the only write is `kudos_coach_create_draft()`
 - [x] 7. Coach drafts (`/admin/coach-drafts`, `/admin/coach-drafts/[id]`): edit, decline, approve
@@ -45,6 +45,21 @@ Ticked after every step with its commit and tests.
   covers the three new action files
 - [ ] 12. lint, typecheck, test, build, test:built (all pass locally); vercel.json; PR; CI green
 - [ ] 13. Review stack (council, security change, up to 5 rounds)
+  - Round 1: cancelled before any result (scope change 19: the diff changed under review).
+  - Round 2: Opus 8 (approve), Codex 6, Grok 7; Gemini Neon skipped (forced, kudos). Fixed: an
+    announcement Slack didn't confirm is **held** (`post_uncertain`): nothing is posted again, even
+    after the lease, until an admin says whether it's in the channel (`kudos_coach_resolve_post()`;
+    Codex F1, blocker); a save whose answer was lost is checked before any clean-up, and a post that
+    can't be taken down holds the draft instead of claiming it was (Codex F2, Opus F1, Grok F5); old
+    kudos count under the type that replaced their template (`typeOfKudos()`, Codex F3); text that
+    grows past Slack's 3,000 once escaped is refused at draft, edit and approve, never cut (Codex F4,
+    Opus F4); the queue lists every waiting draft (paged reads; Codex F5, Grok F3, Opus F6); a
+    retried key answers with the draft's status now (Grok F1); the call log keeps `kind` and lengths
+    only and names only known MCP methods (Grok F2, Opus F2); with `group_id` the budget tool keeps
+    the company's totals and puts the group's on `group` (Grok F4); the call log keeps 90 days (Opus
+    F5). Declined: a `test/db-pg` suite (Opus F3): the PGlite suite runs every new function (claim,
+    finish, release, resolve, the key, the 50 cap, the rate limit, the log cap); the locks are plain
+    row locks and advisory locks like the existing QR / reminder ones.
 
 ## Decisions
 1. **Routes:** tokens at `/admin/settings/coach` (lit as Settings), the queue at `/admin/coach-drafts`
@@ -99,3 +114,16 @@ Ticked after every step with its commit and tests.
     announcements post as text through the SlackClient). No GIF data was added or seeded. The
     `/kudos-gifs` public-path fix (step 9) was already done, so it stays. Round 1 of the review
     stack was cancelled before any result and recorded as such; the next round reviews the new diff.
+20. **Scope update (Avi, Dec 16): an announcement draft may carry a GIF link** (`gif_url`, overrides
+    part of 19). Https only; host media*.giphy.com, i.giphy.com, media*.tenor.com or static.klipy.com
+    (`media*` = `media` plus optional digits, e.g. media0–4.giphy.com, media1.tenor.com); at most
+    2,048 characters; the host must answer a HEAD request (3 s, no redirects followed) as image/gif or
+    image/webp (`checkGifUrl()`; tests mock fetch). Stored on the draft row (the table's check repeats
+    the URL rule; a proposal never has one). Shown as a preview in the queue and on the draft; the
+    edit form keeps it, removes it, or replaces it with a checked link. On approval it goes into the
+    Slack post as an image block with alt text (the draft's title, else "GIF") through the existing
+    `postWithGif()`: if Slack refuses the picture (nothing posted), the text goes alone. Still no GIF
+    search, curated set or GIF read tool.
+21. **Held posts** (round 2): a post Slack didn't confirm sets `post_uncertain`; the claim refuses it
+    with no lease to run out; an admin resolves it as "in the channel" (approved, no saved message;
+    the posted check allows that) or "not there" (posted now, once). Decline stays open.

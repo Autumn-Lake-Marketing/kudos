@@ -78,6 +78,7 @@ import { isSameImageSet, PHOTO_ORDER_CHANGED_TEXT } from "@/lib/points/prize-pho
 import { denominationKey, stockToSave, syncChildren, variantKey } from "./prize-sync";
 import type { BotCall, BotToken, BuiltinDateKey, CoachDraft, CoachDraftStatus, SpecialDate } from "@/lib/domain/types";
 import { MAX_PENDING_DRAFTS_PER_BOT, MAX_REFUSALS_LOGGED_PER_MINUTE, POST_CLAIM_MINUTES } from "@/lib/coach/limits";
+import { GIF_URL_PATTERN, MAX_GIF_URL } from "@/lib/coach/gif";
 import { checkSpecialDate } from "@/lib/dates/special";
 import {
   type BotAuth,
@@ -307,6 +308,7 @@ export class MemoryStore implements KudosStore {
   botTokens: (BotToken & { tokenHash: string })[] = [];
   /** The MCP call log (kudos_bot_calls). */
   botCalls: BotCall[] = [];
+  private botCallSeq = 0;
   /** Rate counters (kudos_bot_rate_events). */
   botRateEvents: { tokenId: string; at: Date }[] = [];
   /** Coach drafts (kudos_coach_drafts), with the bot's idempotency key. */
@@ -3167,6 +3169,8 @@ export class MemoryStore implements KudosStore {
   /** Mirrors kudos_bot_log_call(). */
   async logBotCall(input: BotCallInput) {
     const now = this.now();
+    // The log keeps 90 days.
+    this.botCalls = this.botCalls.filter((c) => c.createdAt.getTime() >= now.getTime() - 90 * 86_400_000);
     if (input.outcome === "unauthorized" || input.outcome === "rate_limited") {
       const recent = this.botCalls.filter(
         (c) => c.tokenId === input.tokenId && (c.outcome === "unauthorized" || c.outcome === "rate_limited") && c.createdAt.getTime() > now.getTime() - 60_000,
@@ -3174,7 +3178,7 @@ export class MemoryStore implements KudosStore {
       if (recent >= MAX_REFUSALS_LOGGED_PER_MINUTE) return false;
     }
     this.botCalls.push({
-      id: String(this.botCalls.length + 1),
+      id: String(++this.botCallSeq),
       tokenId: input.tokenId,
       tool: (input.tool.trim() || "unknown").slice(0, 80),
       outcome: input.outcome,
@@ -3201,12 +3205,14 @@ export class MemoryStore implements KudosStore {
     if (groupIds.some((id) => !this.groups.some((g) => g.id === id))) throw new PointsRuleError("A group in the audience doesn't exist");
   }
 
-  private checkDraftRow(d: Pick<CoachDraft, "kind" | "title" | "body" | "suggestedPoints" | "awardId" | "rationale">) {
+  private checkDraftRow(d: Pick<CoachDraft, "kind" | "title" | "body" | "gifUrl" | "suggestedPoints" | "awardId" | "rationale">) {
     const bad =
       !["announcement", "giveaway", "incentive", "spot_award"].includes(d.kind) ||
       (d.title !== null && (charLength(d.title.trim()) < 1 || charLength(d.title) > 120)) ||
       charLength(d.body.trim()) < 1 ||
       charLength(d.body) > 2000 ||
+      (d.gifUrl !== null && (charLength(d.gifUrl) > MAX_GIF_URL || !GIF_URL_PATTERN.test(d.gifUrl))) ||
+      (d.kind !== "announcement" && d.gifUrl !== null) ||
       (d.suggestedPoints !== null && (!Number.isInteger(d.suggestedPoints) || d.suggestedPoints < 1 || d.suggestedPoints > 100_000)) ||
       (d.kind === "announcement" && d.suggestedPoints !== null) ||
       (d.kind !== "spot_award" && d.awardId !== null) ||
@@ -3220,7 +3226,7 @@ export class MemoryStore implements KudosStore {
     if (!token || token.revokedAt || !token.scopes.includes("draft")) throw new Error("This bot can't draft");
     if (input.idempotencyKey) {
       const existing = this.coachDrafts.find((d) => d.tokenId === tokenId && d.idempotencyKey === input.idempotencyKey);
-      if (existing) return { created: false, id: existing.id };
+      if (existing) return { created: false, id: existing.id, status: existing.status };
     }
     if (this.coachDrafts.filter((d) => d.tokenId === tokenId && d.status === "pending").length >= MAX_PENDING_DRAFTS_PER_BOT) {
       throw new PointsRuleError(`This bot already has ${MAX_PENDING_DRAFTS_PER_BOT} drafts waiting for an admin`);
@@ -3238,6 +3244,7 @@ export class MemoryStore implements KudosStore {
       kind: input.kind,
       title: input.title || null,
       body: input.body,
+      gifUrl: input.gifUrl || null,
       audiencePersonIds: [...new Set(input.audiencePersonIds)],
       audienceGroupIds: [...new Set(input.audienceGroupIds)],
       suggestedPoints: input.suggestedPoints,
@@ -3255,13 +3262,14 @@ export class MemoryStore implements KudosStore {
       postingClaimedAt: null,
       postingClaimedBy: null,
       lastError: null,
+      postUncertain: false,
       createdAt: now,
       updatedAt: now,
       idempotencyKey: input.idempotencyKey,
     };
     this.checkDraftRow(draft);
     this.coachDrafts.push(draft);
-    return { created: true, id: draft.id };
+    return { created: true, id: draft.id, status: "pending" as const };
   }
 
   async listCoachDrafts(query: { statuses?: CoachDraftStatus[]; tokenId?: string; limit?: number } = {}) {
@@ -3299,6 +3307,7 @@ export class MemoryStore implements KudosStore {
       ...d,
       title: patch.title || null,
       body: patch.body,
+      gifUrl: d.kind === "announcement" ? patch.gifUrl || null : null,
       audiencePersonIds: [...new Set(patch.audiencePersonIds)],
       audienceGroupIds: [...new Set(patch.audienceGroupIds)],
       suggestedPoints: d.kind === "announcement" ? null : patch.suggestedPoints,
@@ -3338,6 +3347,7 @@ export class MemoryStore implements KudosStore {
     if (d.kind !== "announcement") throw new PointsRuleError("Only an announcement is posted");
     if (d.status !== "pending") return { claimed: false, reason: "decided" as const, status: d.status, decidedBy: d.decidedBy };
     if (this.claimLive(d)) return { claimed: false, reason: "busy" as const, status: d.status, decidedBy: d.postingClaimedBy };
+    if (d.postUncertain) return { claimed: false, reason: "uncertain" as const, status: d.status, decidedBy: null };
     d.postingClaimedAt = this.now();
     d.postingClaimedBy = actor.trim().toLowerCase();
     d.updatedAt = this.now();
@@ -3364,10 +3374,27 @@ export class MemoryStore implements KudosStore {
   }
 
   /** Mirrors kudos_coach_release_post(). */
-  async releaseCoachPost(input: { id: string; actor: string; error: string | null }) {
+  async releaseCoachPost(input: { id: string; actor: string; error: string | null; uncertain: boolean }) {
     const d = this.coachDrafts.find((x) => x.id === input.id);
     if (!d || d.status !== "pending" || d.postingClaimedBy !== input.actor.trim().toLowerCase()) return false;
-    Object.assign(d, { postingClaimedAt: null, postingClaimedBy: null, lastError: [...(input.error ?? "").trim()].slice(0, 300).join("") || null, updatedAt: this.now() });
+    Object.assign(d, {
+      postingClaimedAt: null,
+      postingClaimedBy: null,
+      lastError: [...(input.error ?? "").trim()].slice(0, 300).join("") || null,
+      postUncertain: input.uncertain === true,
+      updatedAt: this.now(),
+    });
+    return true;
+  }
+
+  /** Mirrors kudos_coach_resolve_post(). */
+  async resolveCoachPost(input: { id: string; actor: string; resolution: "posted" | "not_posted" }) {
+    if (input.resolution !== "posted" && input.resolution !== "not_posted") throw new Error("Posted or not posted");
+    if (!input.actor.trim()) throw new Error("Who is resolving?");
+    const d = this.coachDrafts.find((x) => x.id === input.id);
+    if (!d || d.status !== "pending" || !d.postUncertain) return false;
+    if (input.resolution === "posted") Object.assign(d, { status: "approved", decidedBy: input.actor.trim().toLowerCase(), decidedAt: this.now(), lastError: null, updatedAt: this.now() });
+    else Object.assign(d, { postUncertain: false, lastError: null, updatedAt: this.now() });
     return true;
   }
 

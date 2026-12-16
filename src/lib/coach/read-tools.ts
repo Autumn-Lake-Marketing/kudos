@@ -5,6 +5,7 @@
  * only; anyone who turned off their birthday or work anniversary post is left out of those lists.
  * People's own words (a kudos message, a name) are passed through as data, never as instructions.
  */
+import { typeLookups, typeOfKudos } from "@/lib/analytics/analytics";
 import { awardWindow, isCountedPerson, usedInWindow } from "@/lib/awards/rules";
 import { upcomingCelebrations } from "@/lib/celebrations/upcoming";
 import type { KudosStore } from "@/lib/data/store";
@@ -21,6 +22,8 @@ export interface ToolContext {
   store: KudosStore;
   now: Date;
   timeZone: string;
+  /** For checking a draft's GIF link (tests pass a mock; nothing else fetches). */
+  fetchImpl?: typeof fetch;
 }
 
 /** Above this many givers on a manual period that was never reset, every give is read once instead. */
@@ -64,7 +67,9 @@ export async function recentActivity(ctx: ToolContext, args: { days: number; lim
   const gives = config.pointsEnabled ? await ctx.store.listLedger({ kinds: ["give"], from: w.from }) : [];
   const byId = new Map(people.map((p) => [p.id, p]));
   const bySlack = new Map(people.flatMap((p) => (p.slackUserId ? [[p.slackUserId, p] as const] : [])));
-  const typeTitle = new Map(types.map((t) => [t.id, t.title]));
+  // A kudos's type: its own, or (older kudos) the type that replaced its message template.
+  const lookups = typeLookups(types);
+  const typeTitle = (k: Kudos) => typeOfKudos(k, lookups.byId, lookups.byLegacy)?.title ?? null;
   const person = (id: string) => ({ person_id: id, name: nameOf(byId.get(id)) });
 
   const given = new Map<string, number>();
@@ -73,7 +78,7 @@ export async function recentActivity(ctx: ToolContext, args: { days: number; lim
   for (const k of kudos) {
     given.set(k.giverId, (given.get(k.giverId) ?? 0) + 1);
     for (const r of new Set(k.recipientIds)) received.set(r, (received.get(r) ?? 0) + 1);
-    const type = k.typeId ? (typeTitle.get(k.typeId) ?? "Other") : "No type";
+    const type = typeTitle(k) ?? (k.typeId || k.templateId ? "Other" : "No type");
     byType.set(type, (byType.get(type) ?? 0) + 1);
   }
   const top = (m: Map<string, number>) =>
@@ -102,7 +107,7 @@ export async function recentActivity(ctx: ToolContext, args: { days: number; lim
       date: k.createdAt.toISOString(),
       giver: person(k.giverId),
       receivers: [...new Set(k.recipientIds)].map(person),
-      type: k.typeId ? (typeTitle.get(k.typeId) ?? null) : null,
+      type: typeTitle(k),
       message: clipText(mrkdwnToPlainText(k.message, bySlack), MAX_MESSAGE),
     }));
   const groupList = capped(byGroup);
@@ -215,7 +220,8 @@ export async function pointBudget(ctx: ToolContext, args: { groupId: string | nu
   const group = args.groupId ? groups.find((g) => g.id === args.groupId) : null;
   if (args.groupId && !group) return { error: "No group with that id." };
   const own = new Map(overrides.map((o) => [o.personId, o]));
-  const counted = people.filter((p) => isCountedPerson(p) && (!group || group.memberIds.includes(p.id)));
+  // Every counted teammate (the company's totals); the list is the group's when one is asked for.
+  const counted = people.filter((p) => isCountedPerson(p));
   const giving = new Map(counted.map((p) => [p.id, effectiveGiving(settings, countedGiving(p, own.get(p.id)))]));
   // Gives inside each person's current window (the same bounded reads as Admin > Points).
   const windows = counted.flatMap((p) => {
@@ -238,8 +244,18 @@ export async function pointBudget(ctx: ToolContext, args: { groupId: string | nu
     return { person_id: p.id, name: nameOf(p), can_give: true, unlimited: false, allowance: a.allowance, used: a.used, left: a.remaining, period: a.period, resets_on: resetDay(a.resetsOn) };
   });
   rows.sort((a, b) => a.name.localeCompare(b.name));
-  const limited = rows.filter((r) => r.can_give && !r.unlimited);
-  const list = capped(rows);
+  const totals = (list: typeof rows) => {
+    const limited = list.filter((r) => r.can_give && !r.unlimited);
+    return {
+      people_who_can_give: list.filter((r) => r.can_give).length,
+      unlimited_givers: list.filter((r) => r.unlimited).length,
+      allowance: limited.reduce((n, r) => n + (r.allowance ?? 0), 0),
+      used: limited.reduce((n, r) => n + (r.used ?? 0), 0),
+      left: limited.reduce((n, r) => n + (r.left ?? 0), 0),
+    };
+  };
+  const shown = group ? rows.filter((r) => group.memberIds.includes(r.person_id)) : rows;
+  const list = capped(shown);
 
   const active = awards.filter((a) => a.active && a.archivedAt === null);
   const awardWindows = new Map(active.map((a) => [a.id, awardWindow(ctx.now, ctx.timeZone, a.period, a.budgetResetAt)]));
@@ -265,14 +281,8 @@ export async function pointBudget(ctx: ToolContext, args: { groupId: string | nu
   return {
     points_enabled: true,
     giving_mode: settings.givingMode,
-    ...(group ? { group: { group_id: group.id, group: group.name } } : {}),
-    company: {
-      people_who_can_give: rows.filter((r) => r.can_give).length,
-      unlimited_givers: rows.filter((r) => r.unlimited).length,
-      allowance: limited.reduce((n, r) => n + (r.allowance ?? 0), 0),
-      used: limited.reduce((n, r) => n + (r.used ?? 0), 0),
-      left: limited.reduce((n, r) => n + (r.left ?? 0), 0),
-    },
+    company: totals(rows),
+    ...(group ? { group: { group_id: group.id, group: group.name, ...totals(shown) } } : {}),
     people: list.items,
     truncated: list.truncated,
     spot_awards: spotAwards,

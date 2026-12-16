@@ -1982,23 +1982,27 @@ Tools (points only: never dollars, costs, gift card codes or emails):
 | `kudos_quiet_teams` | Read | Groups with no kudos in N days (default 14), with their last kudos day. |
 | `kudos_point_budget` | Read | Each teammate's giving allowance this period (allowance, used, left; super admins "unlimited"), company totals, and each active spot award's budget used and left. Nothing while points are off. |
 | `kudos_upcoming_dates` | Read | Special dates (built-in and custom, not hidden) in the next N days (default 30), birthdays (month and day only) and work anniversaries, leaving out anyone who turned their post off. |
-| `kudos_draft_announcement` | Drafts | Saves a draft announcement (title, plain text, audience). |
+| `kudos_draft_announcement` | Drafts | Saves a draft announcement (title, text, audience, and an optional `gif_url`: an https GIF or WebP link on media.giphy.com, i.giphy.com, media.tenor.com or static.klipy.com, up to 2,048 characters, checked with a HEAD request). |
 | `kudos_draft_proposal` | Drafts | Saves a giveaway, incentive or spot award proposal (suggested points, audience, a spot award, a day, the reason). |
 
 The draft tools answer with the draft's id and "Waiting for admin approval". An optional
-`idempotency_key` makes a retried call return the same draft instead of a second one; a bot can
-have at most 50 drafts waiting.
+`idempotency_key` makes a retried call return the same draft (and its status now) instead of a
+second one; a bot can have at most 50 drafts waiting. There's no GIF search and no curated GIF set:
+the only GIF is the link the bot puts on an announcement.
 
 ### Coach drafts (the approval queue)
 
 **Admin → Recognition → Coach drafts** (`/admin/coach-drafts`, admins and super admins; the badge
-counts drafts waiting) lists waiting drafts first, then decided ones. On a draft's page an admin
-can **Edit** it (title, text, audience, suggested points), **Decline** it (with an optional
-reason) or **Approve** it:
+counts drafts waiting) lists every waiting draft first (with its GIF, if it has one), then the
+latest decided ones. On a draft's page an admin can **Edit** it (title, text, the GIF link:
+remove it or paste another, audience, suggested points), **Decline** it (with an optional reason)
+or **Approve** it:
 
-- **An announcement** is posted once in the kudos channel, as text. Two clicks never post
-  twice. If Slack refuses, nothing is posted and the draft keeps waiting with the error; if Slack
-  doesn't confirm (a timeout), the draft keeps waiting and asks you to check the channel first.
+- **An announcement** is posted once in the kudos channel, with its GIF as a picture (if Slack
+  can't show the picture, the text goes alone). Two clicks never post twice. If Slack refuses,
+  nothing is posted and the draft keeps waiting with the error. If Slack doesn't confirm (a
+  timeout), the draft is **held**: nothing is posted again until an admin checks the channel and
+  clicks **It's in the channel** (approved) or **It isn't there: post it now**.
 - **A giveaway, incentive or spot award** is only marked approved: no points, award or post. Carry
   it out yourself with the links on the page (Give a spot award, New challenge, or Admin → Points
   for super admins).

@@ -1,5 +1,6 @@
 import type { Award, CoachDraft, KudosGroup, Person } from "@/lib/domain/types";
 import { KIND_LABELS, STATUS_LABELS } from "@/lib/coach/drafts";
+import { gifAltText, gifUrlProblem } from "@/lib/coach/gif";
 import { formatDateTime } from "@/lib/format";
 import { formatCalendarDate, parseIsoDate } from "@/lib/time/zoned";
 
@@ -27,7 +28,8 @@ export function audienceText(draft: Pick<CoachDraft, "audiencePersonIds" | "audi
 }
 
 /**
- * One Coach draft as an admin reads it: which bot, the kind, the text, who it's for,
+ * One Coach draft as an admin reads it: which bot, the kind, the text, its GIF (a preview, only for
+ * a link on the allowed hosts), who it's for,
  * suggested points, the award, the proposed day, the bot's reason, and what happened to it. All of
  * it is the bot's text, shown as plain text (React escapes it).
  */
@@ -48,6 +50,12 @@ export function CoachDraftView({ draft, lookups, headingLevel = 2 }: { draft: Co
       </p>
       <Heading>{draft.title ?? (draft.kind === "announcement" ? "Announcement (no title)" : KIND_LABELS[draft.kind])}</Heading>
       <p className="coach-draft-body">{draft.body}</p>
+      {draft.gifUrl && gifUrlProblem(draft.gifUrl) === null ? (
+        <figure className="kudos-gif">
+          {/* eslint-disable-next-line @next/next/no-img-element -- a GIF service's media host; next/image would re-host it. */}
+          <img src={draft.gifUrl} alt={gifAltText(draft)} loading="lazy" referrerPolicy="no-referrer" />
+        </figure>
+      ) : null}
       <dl className="coach-draft-facts">
         {who ? (
           <>
@@ -85,7 +93,7 @@ export function CoachDraftView({ draft, lookups, headingLevel = 2 }: { draft: Co
             <dd>
               {formatDateTime(draft.decidedAt, lookups.timeZone)}
               {draft.decidedBy ? ` by ${draft.decidedBy}` : ""}
-              {draft.resultTs ? " · posted in the kudos channel" : ""}
+              {draft.resultTs ? " · posted in the kudos channel" : draft.kind === "announcement" && draft.status === "approved" && draft.postUncertain ? " · an admin found it in the kudos channel" : ""}
             </dd>
           </>
         ) : null}
@@ -97,6 +105,7 @@ export function CoachDraftView({ draft, lookups, headingLevel = 2 }: { draft: Co
         ) : null}
       </dl>
       {draft.status === "pending" && draft.lastError ? <p className="notice warn">Last try: {draft.lastError}</p> : null}
+      {draft.status === "pending" && draft.postUncertain ? <p className="notice warn">Held: check the kudos channel before it can be posted.</p> : null}
     </article>
   );
 }

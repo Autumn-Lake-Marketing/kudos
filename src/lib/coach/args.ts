@@ -25,7 +25,6 @@ export interface ToolSchema {
   additionalProperties: false;
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const charLength = (text: string) => [...text].length;
 
@@ -70,8 +69,9 @@ export function checkArgs(schema: ToolSchema, args: unknown): { ok: true; value:
 }
 
 /**
- * A short summary of a call's arguments for the call log: numbers, ids and short enum-like values
- * as they are; text only as its length; never more than 200 characters. Never the token.
+ * A short summary of a call's arguments for the call log: numbers and booleans as they are, `kind`
+ * (an enum) as it is, every other string only as its length, lists as their size; never more than
+ * 200 characters. Never the text, never the token.
  */
 export function argsSummary(args: unknown): string {
   if (!args || typeof args !== "object" || Array.isArray(args)) return "";
@@ -80,7 +80,7 @@ export function argsSummary(args: unknown): string {
     const k = key.slice(0, 30).replace(/[^\w-]/g, "?");
     if (typeof v === "number" && Number.isFinite(v)) parts.push(`${k}=${v}`);
     else if (typeof v === "boolean") parts.push(`${k}=${v}`);
-    else if (typeof v === "string") parts.push(/^[a-z_]{1,20}$/.test(v) || DATE.test(v) || UUID.test(v) ? `${k}=${v}` : `${k}=${charLength(v)} chars`);
+    else if (typeof v === "string") parts.push(key === "kind" && /^[a-z_]{1,20}$/.test(v) ? `${k}=${v}` : `${k}=${charLength(v)} chars`);
     else if (Array.isArray(v)) parts.push(`${k}=${v.length} items`);
     else parts.push(`${k}=…`);
   }

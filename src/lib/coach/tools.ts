@@ -9,6 +9,7 @@ import type { BotScope } from "@/lib/domain/types";
 import { addDays, parseIsoDate, toIsoDate, zonedDate } from "@/lib/time/zoned";
 import { checkArgs, ID_PATTERN, idArg, type ArgValues, type ToolSchema } from "./args";
 import { checkAudience, checkDraftText, checkSuggestedPoints, PROPOSAL_KINDS, WAITING_TEXT } from "./drafts";
+import { checkGifUrl, MAX_GIF_URL } from "./gif";
 import {
   ACTIVITY_DAYS,
   MAX_AUDIENCE_GROUPS,
@@ -92,6 +93,11 @@ async function saveDraft(ctx: ToolContext & { tokenId: string }, input: Omit<Coa
     const award = await ctx.store.getAward(input.awardId);
     if (!award || !award.active || award.archivedAt) return { ok: false, error: "award_id isn't an active spot award" };
   }
+  if (input.gifUrl) {
+    // The link's rules, then the host must answer it as a GIF or WebP image (no redirects).
+    const gif = await checkGifUrl(input.gifUrl, ctx.fetchImpl);
+    if (!gif.ok) return { ok: false, error: gif.error.replace(/^The GIF/, "gif_url") };
+  }
   try {
     const saved = await ctx.store.createCoachDraft(ctx.tokenId, {
       ...input,
@@ -99,7 +105,9 @@ async function saveDraft(ctx: ToolContext & { tokenId: string }, input: Omit<Coa
       audienceGroupIds: who.groupIds,
       proposedDate: date.value,
     });
-    return { ok: true, data: { draft_id: saved.id, status: "pending", created: saved.created, message: WAITING_TEXT } };
+    // A retry with the same key answers with the draft as it is now.
+    const message = saved.status === "pending" ? WAITING_TEXT : saved.status === "approved" ? "Already approved by an admin" : "Declined by an admin";
+    return { ok: true, data: { draft_id: saved.id, status: saved.status, created: saved.created, message } };
   } catch (error) {
     if (error instanceof PointsRuleError) return { ok: false, error: error.message };
     throw error;
@@ -173,12 +181,17 @@ export const COACH_TOOLS: readonly CoachTool[] = [
     name: "kudos_draft_announcement",
     title: "Draft an announcement",
     description:
-      "Saves a draft announcement for the kudos channel (plain text, no picture). Nothing is posted: the draft waits in Admin > Coach drafts until an admin edits, approves (then it's posted once) or declines it.",
+      "Saves a draft announcement for the kudos channel (text, and an optional GIF link). Nothing is posted: the draft waits in Admin > Coach drafts until an admin edits, approves (then it's posted once) or declines it.",
     scope: "draft",
     inputSchema: {
       type: "object",
       properties: {
         title: { type: "string", description: `A short title (optional; up to ${MAX_DRAFT_TITLE} characters).`, maxLength: MAX_DRAFT_TITLE },
+        gif_url: {
+          type: "string",
+          description: `Optional GIF shown under the announcement: an https link (up to ${MAX_GIF_URL.toLocaleString("en-US")} characters) to a GIF or WebP image on media.giphy.com (or media0–4), i.giphy.com, media.tenor.com (or media1…) or static.klipy.com.`,
+          maxLength: MAX_GIF_URL,
+        },
         body: { type: "string", description: `The announcement's text (plain text; up to ${MAX_DRAFT_BODY.toLocaleString("en-US")} characters).`, minLength: 1, maxLength: MAX_DRAFT_BODY },
         ...audience,
         ...shared,
@@ -195,6 +208,7 @@ export const COACH_TOOLS: readonly CoachTool[] = [
         ...text.value,
         audiencePersonIds: ids(a.audience_person_ids),
         audienceGroupIds: ids(a.audience_group_ids),
+        gifUrl: str(a.gif_url) ?? null,
         suggestedPoints: null,
         awardId: null,
         proposedDate: str(a.proposed_date),
@@ -232,6 +246,7 @@ export const COACH_TOOLS: readonly CoachTool[] = [
       return saveDraft(ctx, {
         kind: kind as (typeof PROPOSAL_KINDS)[number],
         ...text.value,
+        gifUrl: null,
         audiencePersonIds: ids(a.audience_person_ids),
         audienceGroupIds: ids(a.audience_group_ids),
         suggestedPoints: num(a.suggested_points) ?? null,

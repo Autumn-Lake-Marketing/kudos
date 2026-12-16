@@ -83,6 +83,7 @@ async function draft(over: Partial<CoachDraftInput> = {}) {
     kind: "announcement",
     title: "Happy Hanukkah!",
     body: "Lights all week. @channel <b>",
+    gifUrl: null,
     audiencePersonIds: [],
     audienceGroupIds: [],
     suggestedPoints: null,
@@ -95,8 +96,15 @@ async function draft(over: Partial<CoachDraftInput> = {}) {
   return (await ctx.store.createCoachDraft(tokenId, input)).id;
 }
 
+const GIF = "https://media.giphy.com/media/3o7abKhOpu0NwenH3O/giphy.gif";
+const GIF2 = "https://media.tenor.com/abcDEF/party.webp";
+/** The GIF link check's HEAD requests (always mocked): image/gif unless a test says otherwise. */
+let gifFetch: ReturnType<typeof vi.fn>;
+
 beforeEach(async () => {
   vi.stubEnv("NEXT_PUBLIC_SITE_URL", SITE);
+  gifFetch = vi.fn(async () => new Response(null, { status: 200, headers: { "content-type": "image/webp" } }));
+  vi.stubGlobal("fetch", gifFetch);
   ctx.store = MemoryStore.fromFakeData(buildFakeData(), new Date(), { kudosChannelId: "C0KUDOS" });
   ctx.slack = new FakeSlackClient();
   const people = ctx.store.people.filter((p) => p.email && p.isActive && !p.isGuest && !p.isBot && !ADMIN_EMAILS.includes(p.email));
@@ -220,13 +228,20 @@ describe("Coach drafts", () => {
     expect(list).not.toMatch(/\$/);
   });
 
-  it("a draft's page: Approve (and post), Edit, Decline; no GIF anywhere; unknown ids are 404", async () => {
-    const id = await draft();
+  it("a draft's page: Approve (and post), Edit (with the GIF link), Decline; the GIF preview; unknown ids are 404", async () => {
+    const id = await draft({ gifUrl: GIF });
     const p = await html(page(id));
     expect(p).toContain("Approve and post");
+    expect(p).toContain("Posts it once in the kudos channel, with its GIF.");
     expect(p).toContain("Save changes");
     expect(p).toContain(">Decline<");
-    expect(p).not.toMatch(/<img|name="gif"|\bGIF\b/);
+    expect(p).toContain(`<img src="${GIF}" alt="Happy Hanukkah!" loading="lazy" referrerPolicy="no-referrer"/>`);
+    expect(p).toContain(`name="gifUrl" value="${GIF}"`);
+    expect(p).toContain('name="removeGif"');
+    // The queue shows the preview too; a proposal has no GIF field.
+    expect(await html(CoachDraftsPage())).toContain(`<img src="${GIF}"`);
+    const proposal = await draft({ kind: "giveaway", title: "Raffle", body: "A raffle" });
+    expect(await html(page(proposal))).not.toContain('name="gifUrl"');
     await expect(page("not-a-uuid")).rejects.toThrow("NOT_FOUND");
     await expect(page("8c2f0d4e-1b2a-4c3d-9e8f-0a1b2c3d4e5f")).rejects.toThrow("NOT_FOUND");
   });
@@ -253,6 +268,32 @@ describe("Coach drafts", () => {
     expect(await draftActions.editCoachDraftAction(null, form({ id, title: "", body: "y" }))).toMatchObject({ ok: false, message: "Give it a title." });
     expect(await draftActions.editCoachDraftAction(null, form({ id, title: "Fine", body: "y" }))).toEqual({ ok: true, message: "Saved." });
     expect(await ctx.store.getCoachDraft(id)).toMatchObject({ title: "Fine", body: "y", suggestedPoints: null, audiencePersonIds: [], audienceGroupIds: [] });
+    // A proposal never takes a GIF, whatever the form sends.
+    await draftActions.editCoachDraftAction(null, form({ id, title: "Fine", body: "y", gifUrl: GIF }));
+    expect((await ctx.store.getCoachDraft(id))!.gifUrl).toBeNull();
+    expect(gifFetch).not.toHaveBeenCalled();
+  });
+
+  it("edit an announcement's GIF: kept as it is (not fetched again), replaced by a checked link, removed; a bad link refused", async () => {
+    const id = await draft({ gifUrl: GIF });
+    const fields = { id, title: "Happy Hanukkah!", body: "Lights all week." };
+    expect(await draftActions.editCoachDraftAction(null, form({ ...fields, gifUrl: GIF }))).toEqual({ ok: true, message: "Saved." });
+    expect(gifFetch).not.toHaveBeenCalled();
+    expect(await draftActions.editCoachDraftAction(null, form({ ...fields, gifUrl: GIF2 }))).toEqual({ ok: true, message: "Saved." });
+    expect(gifFetch).toHaveBeenCalledTimes(1);
+    expect(gifFetch.mock.calls[0]).toEqual([GIF2, expect.objectContaining({ method: "HEAD", redirect: "manual" })]);
+    expect((await ctx.store.getCoachDraft(id))!.gifUrl).toBe(GIF2);
+    expect(await draftActions.editCoachDraftAction(null, form({ ...fields, gifUrl: "https://evil.example.com/x.gif" }))).toMatchObject({ ok: false, message: expect.stringContaining("media.giphy.com") });
+    gifFetch.mockResolvedValueOnce(new Response(null, { status: 200, headers: { "content-type": "image/png" } }));
+    expect(await draftActions.editCoachDraftAction(null, form({ ...fields, gifUrl: GIF }))).toEqual({ ok: false, message: "The GIF link isn't a GIF or WebP image." });
+    expect((await ctx.store.getCoachDraft(id))!.gifUrl).toBe(GIF2);
+    expect(await draftActions.editCoachDraftAction(null, form({ ...fields, gifUrl: GIF2, removeGif: "on" }))).toEqual({ ok: true, message: "Saved." });
+    expect((await ctx.store.getCoachDraft(id))!.gifUrl).toBeNull();
+    expect(await draftActions.editCoachDraftAction(null, form({ ...fields, gifUrl: GIF }))).toEqual({ ok: true, message: "Saved." });
+    expect(await draftActions.editCoachDraftAction(null, form({ ...fields, gifUrl: "" }))).toEqual({ ok: true, message: "Saved." });
+    expect((await ctx.store.getCoachDraft(id))!.gifUrl).toBeNull();
+    // Text that's too long once formatted for Slack is refused, not cut.
+    expect(await draftActions.editCoachDraftAction(null, form({ ...fields, body: "&".repeat(700) }))).toEqual({ ok: false, message: "That text is too long once it's formatted for Slack. Please shorten it." });
   });
 
   it("decline: with an optional reason; a second decision changes nothing", async () => {
@@ -265,7 +306,7 @@ describe("Coach drafts", () => {
     expect(ctx.slack!.posted).toHaveLength(0);
   });
 
-  it("approve an announcement: posted once to the kudos channel (Slack-safe text with its audience, no picture), the ts saved; a second click posts nothing", async () => {
+  it("approve an announcement: posted once to the kudos channel (Slack-safe text with its audience), the ts saved; a second click posts nothing", async () => {
     const group = await ctx.store.saveGroup(null, { name: "Design", memberIds: [member.id] });
     member.slackUserId = "U0MEMBER1";
     const id = await draft({ audiencePersonIds: [member.id], audienceGroupIds: [group] });
@@ -288,6 +329,23 @@ describe("Coach drafts", () => {
     expect(ctx.slack!.posted).toHaveLength(1);
   });
 
+  it("approve an announcement with a GIF: an image block with alt text; if Slack refuses the picture, the text alone (one post)", async () => {
+    const id = await draft({ gifUrl: GIF });
+    expect(await draftActions.approveCoachDraftAction(null, form({ id }))).toEqual({ ok: true, message: "Approved and posted in the kudos channel." });
+    expect(ctx.slack!.posted).toHaveLength(1);
+    expect(ctx.slack!.posted[0]!.blocks!.filter((b) => b.type === "image")).toEqual([{ type: "image", image_url: GIF, alt_text: "Happy Hanukkah!" }]);
+    const refused = await draft({ title: null, gifUrl: GIF2 });
+    ctx.slack!.refusedImages.add(GIF2);
+    expect(await draftActions.approveCoachDraftAction(null, form({ id: refused }))).toMatchObject({ ok: true });
+    expect(ctx.slack!.posted).toHaveLength(2);
+    expect(ctx.slack!.posted[1]!.blocks!.some((b) => b.type === "image")).toBe(false);
+    expect(await ctx.store.getCoachDraft(refused)).toMatchObject({ status: "approved", resultTs: ctx.slack!.posted[1]!.ts });
+    // Its alt text without a title is "GIF".
+    const untitled = await draft({ title: null, gifUrl: GIF });
+    await draftActions.approveCoachDraftAction(null, form({ id: untitled }));
+    expect(ctx.slack!.posted[2]!.blocks!.find((b) => b.type === "image")).toMatchObject({ alt_text: "GIF" });
+  });
+
   it("two admins approving at once: one post", async () => {
     const id = await draft();
     const [a, b] = await Promise.all([draftActions.approveCoachDraftAction(null, form({ id })), draftActions.approveCoachDraftAction(null, form({ id }))]);
@@ -305,15 +363,61 @@ describe("Coach drafts", () => {
     expect(refused).toEqual({ ok: false, message: "Slack refused the post (not_in_channel). Nothing was posted. The draft is still waiting." });
     expect(await ctx.store.getCoachDraft(id)).toMatchObject({ status: "pending", postingClaimedAt: null, lastError: "Slack refused the post (not_in_channel). Nothing was posted." });
     expect(await html(page(id))).toContain("Last try: Slack refused the post (not_in_channel)");
-    // A failure that may have gone out: the admin is asked to check the channel.
-    ctx.slack!.postMessage = async () => {
-      throw new SlackApiError("chat.postMessage", "http_503");
-    };
-    expect((await draftActions.approveCoachDraftAction(null, form({ id })))!.message).toMatch(/Slack didn't confirm the post \(http_503\)\. Check the kudos channel before approving again/);
     ctx.slack!.postMessage = real;
     expect(await draftActions.approveCoachDraftAction(null, form({ id }))).toMatchObject({ ok: true });
     expect(ctx.slack!.posted).toHaveLength(1);
     expect((await ctx.store.getCoachDraft(id))!.lastError).toBeNull();
+  });
+
+  it("Slack doesn't confirm (it may have posted): the draft is held, Approve posts nothing until an admin checks the channel", async () => {
+    const id = await draft();
+    const real = ctx.slack!.postMessage.bind(ctx.slack!);
+    // Slack took the post but the answer was lost.
+    ctx.slack!.postMessage = async (m) => {
+      await real(m);
+      throw new SlackApiError("chat.postMessage", "http_503");
+    };
+    const lost = await draftActions.approveCoachDraftAction(null, form({ id }));
+    expect(lost!.message).toBe("Slack didn't confirm the post (http_503). It may be in the kudos channel. Check the channel, then say whether it's there on this page.");
+    expect(await ctx.store.getCoachDraft(id)).toMatchObject({ status: "pending", postUncertain: true, postingClaimedAt: null });
+    ctx.slack!.postMessage = real;
+    // Approving again (even after the lease would have run out) posts nothing.
+    for (let i = 0; i < 2; i++) expect((await draftActions.approveCoachDraftAction(null, form({ id })))!.message).toMatch(/didn't confirm an earlier post/);
+    expect(ctx.slack!.posted).toHaveLength(1);
+    const p = await html(page(id));
+    expect(p).toContain("It&#x27;s in the channel: mark approved");
+    expect(p).toContain("It isn&#x27;t there: post it now");
+    expect(p).not.toContain("Approve and post");
+    // The admin finds it there: approved, nothing posted again.
+    expect(await draftActions.resolveCoachPostAction(null, form({ id, resolution: "posted" }))).toEqual({ ok: true, message: "Marked approved: it's in the kudos channel. Nothing was posted again." });
+    expect(await ctx.store.getCoachDraft(id)).toMatchObject({ status: "approved", postUncertain: true, resultTs: null, decidedBy: admin.email });
+    expect(ctx.slack!.posted).toHaveLength(1);
+    expect(await draftActions.resolveCoachPostAction(null, form({ id, resolution: "not_posted" }))).toMatchObject({ ok: false, message: expect.stringContaining("already approved") });
+    expect(ctx.slack!.posted).toHaveLength(1);
+  });
+
+  it("…or doesn't find it: posted now, once (two admins answering at once post once)", async () => {
+    const id = await draft();
+    ctx.slack!.postMessage = async () => {
+      throw new SlackApiError("chat.postMessage", "request_timeout");
+    };
+    await draftActions.approveCoachDraftAction(null, form({ id }));
+    expect(ctx.slack!.posted).toHaveLength(0);
+    ctx.slack = new FakeSlackClient();
+    const [a, b] = await Promise.all([
+      draftActions.resolveCoachPostAction(null, form({ id, resolution: "not_posted" })),
+      draftActions.resolveCoachPostAction(null, form({ id, resolution: "not_posted" })),
+    ]);
+    expect([a!.ok, b!.ok].sort()).toEqual([false, true]);
+    expect(ctx.slack.posted).toHaveLength(1);
+    expect(await ctx.store.getCoachDraft(id)).toMatchObject({ status: "approved", postUncertain: false, resultTs: ctx.slack.posted[0]!.ts });
+    // Decline is still open to a held draft.
+    const held = await draft();
+    ctx.slack.postMessage = async () => {
+      throw new SlackApiError("chat.postMessage", "internal_error");
+    };
+    await draftActions.approveCoachDraftAction(null, form({ id: held }));
+    expect(await draftActions.declineCoachDraftAction(null, form({ id: held, reason: "Already posted by hand" }))).toEqual({ ok: true, message: "Declined." });
   });
 
   it("no kudos channel or no Slack: nothing posted, nothing claimed", async () => {
@@ -335,7 +439,32 @@ describe("Coach drafts", () => {
     expect(r).toMatchObject({ ok: false, message: expect.stringContaining("the post was taken down") });
     expect(ctx.slack!.deletedMessages).toHaveLength(1);
     expect(ctx.slack!.posted).toHaveLength(0);
-    expect(await ctx.store.getCoachDraft(id)).toMatchObject({ status: "pending", postingClaimedAt: null });
+    expect(await ctx.store.getCoachDraft(id)).toMatchObject({ status: "pending", postingClaimedAt: null, postUncertain: false });
+  });
+
+  it("…a save whose answer was lost is kept (the post stays); a post that can't be taken down holds the draft", async () => {
+    const real = MemoryStore.prototype.finishCoachPost;
+    const id = await draft();
+    // Saved, but the answer never came back.
+    ctx.store.finishCoachPost = async function (this: MemoryStore, input) {
+      await real.call(this, input);
+      throw new Error("connection reset");
+    };
+    expect(await draftActions.approveCoachDraftAction(null, form({ id }))).toEqual({ ok: true, message: "Approved and posted in the kudos channel." });
+    expect(ctx.slack!.deletedMessages).toHaveLength(0);
+    expect(ctx.slack!.posted).toHaveLength(1);
+    expect(await ctx.store.getCoachDraft(id)).toMatchObject({ status: "approved", resultTs: ctx.slack!.posted[0]!.ts });
+    // Not saved, and Slack won't delete it: held, never posted twice.
+    const other = await draft();
+    ctx.store.finishCoachPost = async () => false;
+    ctx.slack!.deleteMessage = async () => {
+      throw new SlackApiError("chat.delete", "message_not_found");
+    };
+    const r = await draftActions.approveCoachDraftAction(null, form({ id: other }));
+    expect(r!.message).toMatch(/couldn't be taken down\. It's in the kudos channel/);
+    expect(await ctx.store.getCoachDraft(other)).toMatchObject({ status: "pending", postUncertain: true });
+    expect((await draftActions.approveCoachDraftAction(null, form({ id: other })))!.message).toMatch(/didn't confirm an earlier post/);
+    expect(ctx.slack!.posted).toHaveLength(2);
   });
 
   it("approve a proposal: only marked approved; no ledger rows, no awards given, no Slack; the page links to where it's carried out", async () => {

@@ -15,10 +15,12 @@
 --   4. kudos_special_dates: the Special dates calendar's custom dates (name, month, day, a year
 --      when it doesn't repeat, a note) and the built-in dates an admin hid (builtin_key, hidden).
 --      Built-in dates themselves are computed in the app, never stored.
---   5. kudos_coach_drafts: what the bot drafted (an announcement, or a giveaway / incentive / spot
---      award proposal). A draft does nothing until an admin approves it on the site: an approved
---      announcement is posted once by the server (kudos_coach_claim_post() / _finish_post());
---      an approved proposal is only marked approved (points and awards stay with their own pages).
+--   5. kudos_coach_drafts: what the bot drafted (an announcement, with an optional GIF link on a GIF
+--      service's media host, or a giveaway / incentive / spot award proposal). A draft does nothing
+--      until an admin approves it on the site: an approved announcement is posted once by the server
+--      (kudos_coach_claim_post() / _finish_post(); a post Slack didn't confirm is held until an admin
+--      says whether it's in the channel, kudos_coach_resolve_post()); an approved proposal is only
+--      marked approved (points and awards stay with their own pages).
 --
 -- Row level security on every new table; nothing for anon. Admins (is_admin()) read the tokens
 -- (never the hash column), the call log, special dates and drafts; members and rewards managers
@@ -158,6 +160,14 @@ create table if not exists public.kudos_coach_drafts (
   kind text not null check (kind in ('announcement', 'giveaway', 'incentive', 'spot_award')),
   title text check (title is null or char_length(btrim(title)) between 1 and 120),
   body text not null check (char_length(btrim(body)) between 1 and 2000),
+  -- An announcement's optional GIF: the bot's https link on a GIF service's media host (never
+  -- searched or picked by Kudos). The server also checks it answers as image/gif or image/webp.
+  gif_url text check (
+    gif_url is null or (
+      char_length(gif_url) <= 2048
+      and gif_url ~ '^https://(media[0-9]*\.giphy\.com|i\.giphy\.com|media[0-9]*\.tenor\.com|static\.klipy\.com)/[^\s]*$'
+    )
+  ),
   audience_person_ids uuid[] not null default '{}' check (cardinality(audience_person_ids) <= 50),
   audience_group_ids uuid[] not null default '{}' check (cardinality(audience_group_ids) <= 20),
   suggested_points integer check (suggested_points is null or suggested_points between 1 and 100000),
@@ -176,17 +186,22 @@ create table if not exists public.kudos_coach_drafts (
   posting_claimed_at timestamptz,
   posting_claimed_by text check (posting_claimed_by is null or char_length(posting_claimed_by) between 1 and 320),
   last_error text check (last_error is null or char_length(last_error) <= 300),
+  -- Slack didn't confirm a post (a timeout, a server error): no new post until an admin checks the
+  -- channel and says whether it's there (kudos_coach_resolve_post()).
+  post_uncertain boolean not null default false,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   constraint kudos_coach_drafts_decided_check check ((status = 'pending') = (decided_at is null) and (status = 'pending') = (decided_by is null)),
   constraint kudos_coach_drafts_award_check check (kind = 'spot_award' or award_id is null),
   constraint kudos_coach_drafts_points_check check (kind <> 'announcement' or suggested_points is null),
-  -- An approved announcement is one that was posted (its Slack message is saved); nothing else
-  -- is ever posted.
+  -- An approved announcement is one that was posted: its Slack message is saved, or (Slack didn't
+  -- confirm) an admin said it's in the channel. Nothing else is ever posted.
   constraint kudos_coach_drafts_posted_check check (
-    case when kind = 'announcement' and status = 'approved' then result_ts is not null and result_channel is not null
+    case when kind = 'announcement' and status = 'approved' then (result_ts is not null and result_channel is not null) or (post_uncertain and result_ts is null and result_channel is null)
          else result_ts is null and result_channel is null end
   ),
+  constraint kudos_coach_drafts_gif_check check (kind = 'announcement' or gif_url is null),
+  constraint kudos_coach_drafts_uncertain_check check (not post_uncertain or (kind = 'announcement' and posting_claimed_at is null)),
   constraint kudos_coach_drafts_decline_check check (status = 'declined' or decline_reason is null),
   constraint kudos_coach_drafts_claim_check check ((posting_claimed_at is null) = (posting_claimed_by is null) and (posting_claimed_at is null or (status = 'pending' and kind = 'announcement')))
 );
@@ -344,7 +359,7 @@ grant execute on function public.kudos_bot_take(uuid, integer, integer) to servi
 
 -- Writes one call log row. Refusals that cost a caller nothing (unauthorized, rate limited) are
 -- logged at most 20 a minute per token (and 20 a minute for calls with no valid token), so nobody
--- can fill the log; returns whether it was written.
+-- can fill the log; rows older than 90 days are dropped on the way. Returns whether it was written.
 create or replace function public.kudos_bot_log_call(p_token uuid, p_tool text, p_outcome text, p_summary text, p_duration_ms integer)
 returns boolean
 language plpgsql
@@ -362,6 +377,8 @@ begin
       return false;
     end if;
   end if;
+  -- The log keeps 90 days.
+  delete from public.kudos_bot_calls where created_at < now() - interval '90 days';
   insert into public.kudos_bot_calls (token_id, tool, outcome, summary, duration_ms)
   values (
     p_token,
@@ -377,9 +394,10 @@ $$;
 revoke execute on function public.kudos_bot_log_call(uuid, text, text, text, integer) from public, anon, authenticated;
 grant execute on function public.kudos_bot_log_call(uuid, text, text, text, integer) to service_role;
 
--- Inserts a draft for a bot (p: kind, title, body, audience_person_ids, audience_group_ids,
--- suggested_points, award_id, proposed_date, rationale, idempotency_key). The token must be valid with the draft scope. The same idempotency key again
--- returns the first draft (created false). At most 50 pending drafts per bot. Every person must be
+-- Inserts a draft for a bot (p: kind, title, body, gif_url, audience_person_ids, audience_group_ids,
+-- suggested_points, award_id, proposed_date, rationale, idempotency_key). The token must be valid
+-- with the draft scope. The same idempotency key again returns the first draft (created false) and
+-- its status now. At most 50 pending drafts per bot. Every person must be
 -- a counted teammate, every group must exist, and a spot award proposal's award must be active.
 -- Nothing else is written: no Slack post, no points, no award.
 create or replace function public.kudos_coach_create_draft(p_token uuid, p jsonb)
@@ -390,7 +408,7 @@ set search_path = ''
 as $$
 declare
   t public.kudos_bot_tokens%rowtype;
-  existing uuid;
+  existing public.kudos_coach_drafts%rowtype;
   pending integer;
   v_kind text := p ->> 'kind';
   v_key text := nullif(p ->> 'idempotency_key', '');
@@ -405,9 +423,9 @@ begin
     raise exception 'This bot can''t draft' using errcode = '42501';
   end if;
   if v_key is not null then
-    select id into existing from public.kudos_coach_drafts where token_id = p_token and idempotency_key = v_key;
+    select * into existing from public.kudos_coach_drafts where token_id = p_token and idempotency_key = v_key;
     if found then
-      return jsonb_build_object('created', false, 'id', existing);
+      return jsonb_build_object('created', false, 'id', existing.id, 'status', existing.status);
     end if;
   end if;
   select count(*) into pending from public.kudos_coach_drafts where token_id = p_token and status = 'pending';
@@ -427,23 +445,24 @@ begin
     raise exception 'That spot award isn''t active' using errcode = 'P0001';
   end if;
   insert into public.kudos_coach_drafts (
-    token_id, kind, title, body, audience_person_ids, audience_group_ids,
+    token_id, kind, title, body, gif_url, audience_person_ids, audience_group_ids,
     suggested_points, award_id, proposed_date, rationale, idempotency_key
   ) values (
-    p_token, v_kind, nullif(p ->> 'title', ''), p ->> 'body', (select coalesce(array_agg(distinct x), '{}') from unnest(v_people) x),
+    p_token, v_kind, nullif(p ->> 'title', ''), p ->> 'body', nullif(p ->> 'gif_url', ''), (select coalesce(array_agg(distinct x), '{}') from unnest(v_people) x),
     (select coalesce(array_agg(distinct x), '{}') from unnest(v_groups) x),
     nullif(p ->> 'suggested_points', '')::integer, v_award, nullif(p ->> 'proposed_date', '')::date, nullif(p ->> 'rationale', ''), v_key
   )
   returning id into v_id;
-  return jsonb_build_object('created', true, 'id', v_id);
+  return jsonb_build_object('created', true, 'id', v_id, 'status', 'pending');
 end;
 $$;
 
 revoke execute on function public.kudos_coach_create_draft(uuid, jsonb) from public, anon, authenticated;
 grant execute on function public.kudos_coach_create_draft(uuid, jsonb) to service_role;
 
--- An admin's edit of a waiting draft (p: title, body, audience_person_ids, audience_group_ids,
--- suggested_points), not while it's being posted.
+-- An admin's edit of a waiting draft (p: title, body, gif_url (announcements only),
+-- audience_person_ids, audience_group_ids, suggested_points (proposals only)), not while it's being
+-- posted.
 -- Returns false when it isn't waiting any more (decided, or being posted).
 create or replace function public.kudos_coach_edit_draft(p_id uuid, p jsonb, p_actor text)
 returns boolean
@@ -478,6 +497,7 @@ begin
   update public.kudos_coach_drafts set
     title = nullif(p ->> 'title', ''),
     body = p ->> 'body',
+    gif_url = case when d.kind = 'announcement' then nullif(p ->> 'gif_url', '') else null end,
     audience_person_ids = (select coalesce(array_agg(distinct x), '{}') from unnest(v_people) x),
     audience_group_ids = (select coalesce(array_agg(distinct x), '{}') from unnest(v_groups) x),
     suggested_points = case when d.kind = 'announcement' then null else nullif(p ->> 'suggested_points', '')::integer end,
@@ -543,7 +563,8 @@ revoke execute on function public.kudos_coach_decide_draft(uuid, text, text, tex
 grant execute on function public.kudos_coach_decide_draft(uuid, text, text, text) to service_role;
 
 -- Claims a waiting announcement for posting (a 5-minute lease, so two clicks never post twice):
--- claimed true, or false with why ('decided' + who, or 'busy').
+-- claimed true, or false with why ('decided' + who, 'busy' + who, or 'uncertain': Slack didn't
+-- confirm an earlier post, so nothing is posted until an admin resolves it).
 create or replace function public.kudos_coach_claim_post(p_id uuid, p_actor text)
 returns jsonb
 language plpgsql
@@ -568,6 +589,9 @@ begin
   end if;
   if d.posting_claimed_at is not null and d.posting_claimed_at > now() - interval '5 minutes' then
     return jsonb_build_object('claimed', false, 'reason', 'busy', 'status', d.status, 'decided_by', d.posting_claimed_by);
+  end if;
+  if d.post_uncertain then
+    return jsonb_build_object('claimed', false, 'reason', 'uncertain', 'status', d.status, 'decided_by', null);
   end if;
   update public.kudos_coach_drafts set posting_claimed_at = now(), posting_claimed_by = lower(btrim(p_actor)), updated_at = now() where id = p_id;
   return jsonb_build_object('claimed', true, 'reason', null, 'status', 'pending', 'decided_by', null);
@@ -610,9 +634,10 @@ $$;
 revoke execute on function public.kudos_coach_finish_post(uuid, text, text, text) from public, anon, authenticated;
 grant execute on function public.kudos_coach_finish_post(uuid, text, text, text) to service_role;
 
--- Posting didn't happen: the claim is given back and the draft stays waiting, with the error
--- (a short message, no secrets) for the page.
-create or replace function public.kudos_coach_release_post(p_id uuid, p_actor text, p_error text)
+-- The post didn't go through as planned: the claim is given back and the draft stays waiting, with
+-- the error (a short message, no secrets) for the page. p_uncertain: Slack didn't confirm (it may
+-- be in the channel), so no new post until an admin resolves it (kudos_coach_resolve_post()).
+create or replace function public.kudos_coach_release_post(p_id uuid, p_actor text, p_error text, p_uncertain boolean)
 returns boolean
 language plpgsql
 security definer
@@ -629,11 +654,52 @@ begin
     posting_claimed_at = null,
     posting_claimed_by = null,
     last_error = nullif(left(btrim(coalesce(p_error, '')), 300), ''),
+    post_uncertain = coalesce(p_uncertain, false),
     updated_at = now()
   where id = p_id;
   return true;
 end;
 $$;
 
-revoke execute on function public.kudos_coach_release_post(uuid, text, text) from public, anon, authenticated;
-grant execute on function public.kudos_coach_release_post(uuid, text, text) to service_role;
+revoke execute on function public.kudos_coach_release_post(uuid, text, text, boolean) from public, anon, authenticated;
+grant execute on function public.kudos_coach_release_post(uuid, text, text, boolean) to service_role;
+
+-- An admin checked the kudos channel after Slack didn't confirm a post: 'posted' (it's there:
+-- approved, with no saved message) or 'not_posted' (it isn't: the draft can be approved, and
+-- posted, again). False when there's nothing to resolve (already resolved or decided).
+create or replace function public.kudos_coach_resolve_post(p_id uuid, p_actor text, p_resolution text)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  d public.kudos_coach_drafts%rowtype;
+begin
+  if p_resolution is null or p_resolution not in ('posted', 'not_posted') then
+    raise exception 'Posted or not posted';
+  end if;
+  if p_actor is null or btrim(p_actor) = '' then
+    raise exception 'Who is resolving?';
+  end if;
+  select * into d from public.kudos_coach_drafts where id = p_id for update;
+  if not found or d.status <> 'pending' or not d.post_uncertain then
+    return false;
+  end if;
+  if p_resolution = 'posted' then
+    update public.kudos_coach_drafts set
+      status = 'approved',
+      decided_by = lower(btrim(p_actor)),
+      decided_at = now(),
+      last_error = null,
+      updated_at = now()
+    where id = p_id;
+  else
+    update public.kudos_coach_drafts set post_uncertain = false, last_error = null, updated_at = now() where id = p_id;
+  end if;
+  return true;
+end;
+$$;
+
+revoke execute on function public.kudos_coach_resolve_post(uuid, text, text) from public, anon, authenticated;
+grant execute on function public.kudos_coach_resolve_post(uuid, text, text) to service_role;
