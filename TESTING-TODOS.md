@@ -21,9 +21,13 @@ already merged there; worktree `/workspace/kudos-app-feat-kudos-testing-wt`). ON
 - [x] 6. CI job `e2e` (same triggers as `checks`), report + diffs uploaded; docs/ci-required-checks.md
 - [x] 7. Screenshot comparisons: the rewards store (member) and the admin overview (admin, rewards manager)
 - [x] 8. Verification guide `.cursor/skills/verify-kudos/SKILL.md`; CLAUDE.md Tests line and README
-- [ ] 9. Fleet build rule: acceptance checklist in the PR, screenshots attached, each item pass / fail
-- [ ] 10. Local checks (lint, typecheck, test, build, test:built), push, ONE PR, CI green (checks + e2e)
-- [ ] 11. Review stack (security / auth / CI change: up to 5 rounds), verdict in the PR; stop at ready-to-merge
+- [x] 9. Fleet build rule: acceptance checklist in the PR (before coding), screenshots and flow videos
+  attached (`docs/screenshots/testing/`), each item marked pass
+- [x] 10. Local checks (lint, typecheck, test, build, test:built), push, ONE PR (#32), CI green (checks + e2e 20/20)
+- [x] 11. Review stack (security / auth / CI change: up to 5 rounds): **passed in round 3**, Fable 9 ·
+  Codex 10 · Grok 9 (all APPROVE; round 2 had met the pass rule, round 3 reviewed the shared nit's fix);
+  Gemini Neon skipped every round (forced by the picker). Verdict recorded with `review_pick.py`; table
+  in the PR description; stopped at ready-to-merge, never merged
 
 ## Decisions
 - **Test sign-in mints a real Supabase session** on the local stack (admin magic link, verified
