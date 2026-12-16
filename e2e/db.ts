@@ -10,7 +10,9 @@ export const DEFAULT_DATABASE_URL = "postgresql://postgres:postgres@127.0.0.1:54
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 
 /** Throws unless `url` points at this machine (the local Supabase or a local Postgres). */
-export function assertLocalUrl(what: string, url: string | undefined): string {
+export function assertLocalUrl(what: string, raw: string | undefined): string {
+  // A value copied from an env file may still have its quotes.
+  const url = raw?.trim().replace(/^(["'])(.*)\1$/, "$2");
   if (!url?.trim()) throw new Error(`${what} is not set. Start the local Supabase (npx supabase start) and export its values; see .cursor/skills/verify-kudos/SKILL.md.`);
   let host: string;
   try {

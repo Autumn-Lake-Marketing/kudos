@@ -85,15 +85,10 @@ jobs:
         run: supabase start -x realtime,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
       - name: Point the app and the tests at it
         run: |
-          supabase status -o env \
-            --override-name api.url=NEXT_PUBLIC_SUPABASE_URL \
-            --override-name auth.anon_key=NEXT_PUBLIC_SUPABASE_ANON_KEY \
-            --override-name auth.service_role_key=SUPABASE_SERVICE_ROLE_KEY \
-            --override-name db.url=E2E_DATABASE_URL \
-            | grep -E '^(NEXT_PUBLIC_SUPABASE_URL|NEXT_PUBLIC_SUPABASE_ANON_KEY|SUPABASE_SERVICE_ROLE_KEY|E2E_DATABASE_URL)=' \
-            | sed -E 's/^([A-Z_]+)="(.*)"$/\1=\2/' > "$RUNNER_TEMP/supabase.env"
+          supabase status -o json > "$RUNNER_TEMP/supabase.json"
+          jq -r '"NEXT_PUBLIC_SUPABASE_URL=\(.API_URL)", "NEXT_PUBLIC_SUPABASE_ANON_KEY=\(.ANON_KEY)", "SUPABASE_SERVICE_ROLE_KEY=\(.SERVICE_ROLE_KEY)", "E2E_DATABASE_URL=\(.DB_URL)"' "$RUNNER_TEMP/supabase.json" > "$RUNNER_TEMP/supabase.env"
+          if grep -q '=null$' "$RUNNER_TEMP/supabase.env"; then echo "supabase status is missing a value:"; cut -d= -f1,2 "$RUNNER_TEMP/supabase.env" | grep '=null$'; exit 1; fi
           cut -d= -f1 "$RUNNER_TEMP/supabase.env"
-          test "$(wc -l < "$RUNNER_TEMP/supabase.env")" -eq 4
           cat "$RUNNER_TEMP/supabase.env" >> "$GITHUB_ENV"
       - name: Make this run's test secrets (random, CI only; not credentials)
         run: |
