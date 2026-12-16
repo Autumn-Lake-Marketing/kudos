@@ -158,9 +158,6 @@ create table if not exists public.kudos_coach_drafts (
   kind text not null check (kind in ('announcement', 'giveaway', 'incentive', 'spot_award')),
   title text check (title is null or char_length(btrim(title)) between 1 and 120),
   body text not null check (char_length(btrim(body)) between 1 and 2000),
-  gif_url text check (gif_url is null or (char_length(gif_url) <= 1000 and gif_url ~ '^https://[^\s]+$')),
-  gif_alt text check (gif_alt is null or char_length(gif_alt) <= 200),
-  gif_curated_id uuid,
   audience_person_ids uuid[] not null default '{}' check (cardinality(audience_person_ids) <= 50),
   audience_group_ids uuid[] not null default '{}' check (cardinality(audience_group_ids) <= 20),
   suggested_points integer check (suggested_points is null or suggested_points between 1 and 100000),
@@ -380,9 +377,8 @@ $$;
 revoke execute on function public.kudos_bot_log_call(uuid, text, text, text, integer) from public, anon, authenticated;
 grant execute on function public.kudos_bot_log_call(uuid, text, text, text, integer) to service_role;
 
--- Inserts a draft for a bot (p: kind, title, body, gif_url, gif_alt, gif_curated_id,
--- audience_person_ids, audience_group_ids, suggested_points, award_id, proposed_date, rationale,
--- idempotency_key). The token must be valid with the draft scope. The same idempotency key again
+-- Inserts a draft for a bot (p: kind, title, body, audience_person_ids, audience_group_ids,
+-- suggested_points, award_id, proposed_date, rationale, idempotency_key). The token must be valid with the draft scope. The same idempotency key again
 -- returns the first draft (created false). At most 50 pending drafts per bot. Every person must be
 -- a counted teammate, every group must exist, and a spot award proposal's award must be active.
 -- Nothing else is written: no Slack post, no points, no award.
@@ -431,11 +427,10 @@ begin
     raise exception 'That spot award isn''t active' using errcode = 'P0001';
   end if;
   insert into public.kudos_coach_drafts (
-    token_id, kind, title, body, gif_url, gif_alt, gif_curated_id, audience_person_ids, audience_group_ids,
+    token_id, kind, title, body, audience_person_ids, audience_group_ids,
     suggested_points, award_id, proposed_date, rationale, idempotency_key
   ) values (
-    p_token, v_kind, nullif(p ->> 'title', ''), p ->> 'body', nullif(p ->> 'gif_url', ''), nullif(p ->> 'gif_alt', ''),
-    nullif(p ->> 'gif_curated_id', '')::uuid, (select coalesce(array_agg(distinct x), '{}') from unnest(v_people) x),
+    p_token, v_kind, nullif(p ->> 'title', ''), p ->> 'body', (select coalesce(array_agg(distinct x), '{}') from unnest(v_people) x),
     (select coalesce(array_agg(distinct x), '{}') from unnest(v_groups) x),
     nullif(p ->> 'suggested_points', '')::integer, v_award, nullif(p ->> 'proposed_date', '')::date, nullif(p ->> 'rationale', ''), v_key
   )
@@ -447,8 +442,8 @@ $$;
 revoke execute on function public.kudos_coach_create_draft(uuid, jsonb) from public, anon, authenticated;
 grant execute on function public.kudos_coach_create_draft(uuid, jsonb) to service_role;
 
--- An admin's edit of a waiting draft (p: title, body, gif_url, gif_alt, gif_curated_id,
--- audience_person_ids, audience_group_ids, suggested_points), not while it's being posted.
+-- An admin's edit of a waiting draft (p: title, body, audience_person_ids, audience_group_ids,
+-- suggested_points), not while it's being posted.
 -- Returns false when it isn't waiting any more (decided, or being posted).
 create or replace function public.kudos_coach_edit_draft(p_id uuid, p jsonb, p_actor text)
 returns boolean
@@ -483,9 +478,6 @@ begin
   update public.kudos_coach_drafts set
     title = nullif(p ->> 'title', ''),
     body = p ->> 'body',
-    gif_url = nullif(p ->> 'gif_url', ''),
-    gif_alt = nullif(p ->> 'gif_alt', ''),
-    gif_curated_id = nullif(p ->> 'gif_curated_id', '')::uuid,
     audience_person_ids = (select coalesce(array_agg(distinct x), '{}') from unnest(v_people) x),
     audience_group_ids = (select coalesce(array_agg(distinct x), '{}') from unnest(v_groups) x),
     suggested_points = case when d.kind = 'announcement' then null else nullif(p ->> 'suggested_points', '')::integer end,

@@ -3201,14 +3201,12 @@ export class MemoryStore implements KudosStore {
     if (groupIds.some((id) => !this.groups.some((g) => g.id === id))) throw new PointsRuleError("A group in the audience doesn't exist");
   }
 
-  private checkDraftRow(d: Pick<CoachDraft, "kind" | "title" | "body" | "gifUrl" | "gifAlt" | "suggestedPoints" | "awardId" | "rationale">) {
+  private checkDraftRow(d: Pick<CoachDraft, "kind" | "title" | "body" | "suggestedPoints" | "awardId" | "rationale">) {
     const bad =
       !["announcement", "giveaway", "incentive", "spot_award"].includes(d.kind) ||
       (d.title !== null && (charLength(d.title.trim()) < 1 || charLength(d.title) > 120)) ||
       charLength(d.body.trim()) < 1 ||
       charLength(d.body) > 2000 ||
-      (d.gifUrl !== null && (charLength(d.gifUrl) > 1000 || !/^https:\/\/[^\s]+$/.test(d.gifUrl))) ||
-      (d.gifAlt !== null && charLength(d.gifAlt) > 200) ||
       (d.suggestedPoints !== null && (!Number.isInteger(d.suggestedPoints) || d.suggestedPoints < 1 || d.suggestedPoints > 100_000)) ||
       (d.kind === "announcement" && d.suggestedPoints !== null) ||
       (d.kind !== "spot_award" && d.awardId !== null) ||
@@ -3240,9 +3238,6 @@ export class MemoryStore implements KudosStore {
       kind: input.kind,
       title: input.title || null,
       body: input.body,
-      gifUrl: input.gifUrl || null,
-      gifAlt: input.gifAlt || null,
-      gifCuratedId: input.gifCuratedId || null,
       audiencePersonIds: [...new Set(input.audiencePersonIds)],
       audienceGroupIds: [...new Set(input.audienceGroupIds)],
       suggestedPoints: input.suggestedPoints,
@@ -3304,9 +3299,6 @@ export class MemoryStore implements KudosStore {
       ...d,
       title: patch.title || null,
       body: patch.body,
-      gifUrl: patch.gifUrl || null,
-      gifAlt: patch.gifAlt || null,
-      gifCuratedId: patch.gifCuratedId || null,
       audiencePersonIds: [...new Set(patch.audiencePersonIds)],
       audienceGroupIds: [...new Set(patch.audienceGroupIds)],
       suggestedPoints: d.kind === "announcement" ? null : patch.suggestedPoints,

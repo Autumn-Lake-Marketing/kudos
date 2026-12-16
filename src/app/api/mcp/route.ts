@@ -1,7 +1,6 @@
 import { handleMcpPost, methodNotAllowed } from "@/lib/coach/mcp";
 import { appTimezone, siteUrl } from "@/lib/config";
 import { getCoachStore } from "@/lib/data";
-import { publicGifEnv } from "@/lib/gifs/hosts";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -24,7 +23,7 @@ function siteOrigin(): string | null {
  * draft tools only: nothing here posts to Slack or moves points.
  */
 export async function POST(request: Request) {
-  return handleMcpPost(request, { store: getCoachStore(), now: () => new Date(), timeZone: appTimezone(), env: publicGifEnv(), siteOrigin: siteOrigin() });
+  return handleMcpPost(request, { store: getCoachStore(), now: () => new Date(), timeZone: appTimezone(), siteOrigin: siteOrigin() });
 }
 
 /** No server-sent event stream is offered. */

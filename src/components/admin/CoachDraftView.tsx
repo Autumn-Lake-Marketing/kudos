@@ -1,6 +1,5 @@
 import type { Award, CoachDraft, KudosGroup, Person } from "@/lib/domain/types";
 import { KIND_LABELS, STATUS_LABELS } from "@/lib/coach/drafts";
-import { feedGifSrc, publicGifEnv } from "@/lib/gifs/hosts";
 import { formatDateTime } from "@/lib/format";
 import { formatCalendarDate, parseIsoDate } from "@/lib/time/zoned";
 
@@ -28,13 +27,12 @@ export function audienceText(draft: Pick<CoachDraft, "audiencePersonIds" | "audi
 }
 
 /**
- * One Coach draft as an admin reads it: which bot, the kind, the text, the GIF, who it's for,
+ * One Coach draft as an admin reads it: which bot, the kind, the text, who it's for,
  * suggested points, the award, the proposed day, the bot's reason, and what happened to it. All of
  * it is the bot's text, shown as plain text (React escapes it).
  */
 export function CoachDraftView({ draft, lookups, headingLevel = 2 }: { draft: CoachDraft; lookups: DraftLookups; headingLevel?: 2 | 3 }) {
   const Heading = headingLevel === 2 ? "h2" : "h3";
-  const gifSrc = draft.gifUrl ? feedGifSrc(draft.gifUrl, publicGifEnv()) : null;
   const who = audienceText(draft, lookups);
   const award = draft.awardId ? lookups.awards.get(draft.awardId) : null;
   const day = draft.proposedDate ? parseIsoDate(draft.proposedDate) : null;
@@ -50,16 +48,6 @@ export function CoachDraftView({ draft, lookups, headingLevel = 2 }: { draft: Co
       </p>
       <Heading>{draft.title ?? (draft.kind === "announcement" ? "Announcement (no title)" : KIND_LABELS[draft.kind])}</Heading>
       <p className="coach-draft-body">{draft.body}</p>
-      {draft.gifUrl ? (
-        gifSrc ? (
-          <figure className="kudos-gif">
-            {/* eslint-disable-next-line @next/next/no-img-element -- an allowlisted GIF host; next/image would re-host it. */}
-            <img src={gifSrc} alt={draft.gifAlt?.trim() || "GIF"} loading="lazy" referrerPolicy="no-referrer" />
-          </figure>
-        ) : (
-          <p className="notice warn">Its GIF isn&apos;t on the allowed GIF hosts, so it isn&apos;t shown. Pick another GIF or none before approving.</p>
-        )
-      ) : null}
       <dl className="coach-draft-facts">
         {who ? (
           <>

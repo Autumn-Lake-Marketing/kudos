@@ -92,6 +92,10 @@ describe("Kudos Coach migration (static)", () => {
     expect(sql).not.toMatch(/grant\s+(insert|update|delete|all)[^;]*to\s+authenticated/i);
   });
 
+  it("has no GIF columns or GIF handling (GIFs aren't part of this build)", () => {
+    expect(sql).not.toMatch(/\bgif/i);
+  });
+
   it("the TS limits match the SQL (pending drafts per bot, refusals logged a minute, the posting lease)", () => {
     expect(sql).toContain(`if pending >= ${MAX_PENDING_DRAFTS_PER_BOT} then`);
     expect(sql).toContain(`if recent >= ${MAX_REFUSALS_LOGGED_PER_MINUTE} then`);
@@ -324,7 +328,6 @@ describe("Kudos Coach migration (PGlite)", () => {
       expect(await errorOf(() => create(TOKEN, draft({ suggested_points: 10 })))).toMatch(/violates check constraint/);
       expect(await errorOf(() => create(TOKEN, draft({ kind: "giveaway", award_id: AWARD })))).toMatch(/violates check constraint/);
       expect(await errorOf(() => create(TOKEN, draft({ body: "" })))).toMatch(/violates check constraint/);
-      expect(await errorOf(() => create(TOKEN, draft({ gif_url: "http://example.com/a.gif" })))).toMatch(/violates check constraint/);
     });
 
     it(`at most ${MAX_PENDING_DRAFTS_PER_BOT} waiting drafts per bot`, async () => {
@@ -393,17 +396,16 @@ describe("Kudos Coach migration (PGlite)", () => {
       expect(await errorOf(() => asSuper("update public.kudos_coach_drafts set status = 'approved', decided_at = now(), decided_by = 'x@example.com' where id = $1", [other.id]))).toMatch(/kudos_coach_drafts_posted_check/);
     });
 
-    it("edit: a waiting draft's text, GIF, audience and points (never an announcement's points); marked edited", async () => {
+    it("edit: a waiting draft's text, audience and points (never an announcement's points); marked edited", async () => {
       const p = await create(TOKEN, draft({ kind: "incentive", title: "Walk more", suggested_points: 20 }));
       const ok = await asService<{ r: boolean }>("select public.kudos_coach_edit_draft($1, $2::jsonb, 'CC.Head@example.com') as r", [
         p.id,
-        JSON.stringify({ title: "Walk more!", body: "New text", gif_url: "https://media.giphy.com/media/x/giphy.gif", gif_alt: "Walking", audience_person_ids: [MEMBER], audience_group_ids: [], suggested_points: "40" }),
+        JSON.stringify({ title: "Walk more!", body: "New text", audience_person_ids: [MEMBER], audience_group_ids: [], suggested_points: "40" }),
       ]);
       expect(ok[0]!.r).toBe(true);
-      expect((await asSuper<Record<string, unknown>>("select title, body, gif_url, suggested_points, edited, edited_by, audience_person_ids from public.kudos_coach_drafts where id = $1", [p.id]))[0]).toEqual({
+      expect((await asSuper<Record<string, unknown>>("select title, body, suggested_points, edited, edited_by, audience_person_ids from public.kudos_coach_drafts where id = $1", [p.id]))[0]).toEqual({
         title: "Walk more!",
         body: "New text",
-        gif_url: "https://media.giphy.com/media/x/giphy.gif",
         suggested_points: 40,
         edited: true,
         edited_by: "cc.head@example.com",

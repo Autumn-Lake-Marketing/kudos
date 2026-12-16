@@ -36,7 +36,7 @@ export default async function CoachSettingsPage() {
       <h1>Kudos Coach</h1>
       <p className="muted">
         The Kudos Coach bot connects to Kudos through its MCP server with a token made here. It can read kudos activity, quiet teammates and teams,
-        point budgets, upcoming dates and curated GIFs, and it can draft announcements and proposals. It can&apos;t post, DM anyone or give points:
+        point budgets and upcoming dates, and it can draft announcements and proposals. It can&apos;t post, DM anyone or give points:
         its drafts wait in <Link href="/admin/coach-drafts">Coach drafts</Link> until an admin approves them.
       </p>
 

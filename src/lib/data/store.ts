@@ -806,9 +806,6 @@ export interface CoachDraftInput {
   kind: CoachDraftKind;
   title: string | null;
   body: string;
-  gifUrl: string | null;
-  gifAlt: string | null;
-  gifCuratedId: string | null;
   audiencePersonIds: string[];
   audienceGroupIds: string[];
   suggestedPoints: number | null;
@@ -819,7 +816,7 @@ export interface CoachDraftInput {
 }
 
 /** What an admin may change on a waiting draft. */
-export type CoachDraftPatch = Pick<CoachDraftInput, "title" | "body" | "gifUrl" | "gifAlt" | "gifCuratedId" | "audiencePersonIds" | "audienceGroupIds" | "suggestedPoints">;
+export type CoachDraftPatch = Pick<CoachDraftInput, "title" | "body" | "audiencePersonIds" | "audienceGroupIds" | "suggestedPoints">;
 
 /** A custom special date to save. */
 export interface SpecialDateSave {

@@ -17,7 +17,6 @@
  */
 import type { KudosStore } from "@/lib/data/store";
 import type { BotCallOutcome } from "@/lib/domain/types";
-import type { GifEnv } from "@/lib/gifs/types";
 import { argsSummary } from "./args";
 import { BOT_LIMITS, MAX_MCP_BODY_BYTES } from "./limits";
 import { bearerToken, hashToken, sameHash } from "./tokens";
@@ -34,8 +33,6 @@ export interface McpDeps {
   store: KudosStore;
   now: () => Date;
   timeZone: string;
-  /** The site and Storage hosts (GIF allowlist). */
-  env: GifEnv;
   /** This site's origin (https://kudos.example.com), or null when unknown. */
   siteOrigin: string | null;
 }
@@ -235,7 +232,7 @@ export async function handleMcpPost(request: Request, deps: McpDeps): Promise<Re
       return reply(rpcResult(id, toolError(`This bot's token doesn't have the ${tool.scope} scope.`)));
     }
     try {
-      const outcome = await runTool(tool, { store: deps.store, now: deps.now(), timeZone: deps.timeZone, env: deps.env, tokenId: auth.id }, params.arguments);
+      const outcome = await runTool(tool, { store: deps.store, now: deps.now(), timeZone: deps.timeZone, tokenId: auth.id }, params.arguments);
       if (!outcome.ok) {
         await log(tool.name, "error", summary);
         return reply(rpcResult(id, toolError(outcome.error)));

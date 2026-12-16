@@ -6,10 +6,8 @@ import { assertAdmin } from "@/lib/auth/guards";
 import { approveAnnouncement, approveProposal, declineDraft } from "@/lib/coach/approve";
 import { checkAudience, checkDraftText, checkSuggestedPoints, isUuid } from "@/lib/coach/drafts";
 import { MAX_DECLINE_REASON } from "@/lib/coach/limits";
-import { curatedGifIndex } from "@/lib/coach/read-tools";
 import { getCoachStore, getNotificationSlack } from "@/lib/data";
 import { PointsRuleError } from "@/lib/data/store";
-import { isAllowedGifUrl, publicGifEnv } from "@/lib/gifs/hosts";
 import { cleanMessage } from "@/lib/qr/text";
 
 /**
@@ -49,21 +47,10 @@ export async function editCoachDraftAction(_prev: ActionResult, formData: FormDa
   const [people, groups] = await Promise.all([store.listPeople(), store.listGroups()]);
   const who = checkAudience({ personIds: formData.getAll("personIds").map(String), groupIds: formData.getAll("groupIds").map(String) }, { people, groups });
   if (!who.ok) return { ok: false, message: `${who.error}. Reload the page and try again.` };
-  // The GIF: keep it, none, or one of the curated GIFs (checked against the allowlist again).
-  const env = publicGifEnv();
-  const pick = formData.get("gif")?.toString() ?? "keep";
-  let gif = { gifUrl: draft.gifUrl, gifAlt: draft.gifAlt, gifCuratedId: draft.gifCuratedId };
-  if (pick === "none") gif = { gifUrl: null, gifAlt: null, gifCuratedId: null };
-  else if (pick.startsWith("curated:")) {
-    const found = (await curatedGifIndex({ store, env })).get(pick.slice("curated:".length));
-    if (!found) return { ok: false, message: "That GIF isn't one of the curated GIFs any more. Pick another." };
-    gif = { gifUrl: found.url, gifAlt: found.alt, gifCuratedId: pick.slice("curated:".length) };
-  } else if (pick !== "keep") return { ok: false, message: "Pick a GIF from the list." };
-  if (gif.gifUrl && !isAllowedGifUrl(gif.gifUrl, env)) return { ok: false, message: "Its GIF isn't on the allowed list any more. Pick another GIF or none." };
   try {
     const edited = await store.editCoachDraft(
       id,
-      { title: text.value.title, body: text.value.body, ...gif, audiencePersonIds: who.personIds, audienceGroupIds: who.groupIds, suggestedPoints },
+      { title: text.value.title, body: text.value.body, audiencePersonIds: who.personIds, audienceGroupIds: who.groupIds, suggestedPoints },
       admin.email,
     );
     if (!edited) return { ok: false, message: "This draft isn't waiting any more (or is being posted right now). Nothing changed." };
@@ -86,7 +73,7 @@ export async function approveCoachDraftAction(_prev: ActionResult, formData: For
     if (!draft) return { ok: false, message: "That draft doesn't exist." };
     const result =
       draft.kind === "announcement"
-        ? await approveAnnouncement({ store, slack: getNotificationSlack(), env: publicGifEnv() }, { id, actor: admin.email })
+        ? await approveAnnouncement({ store, slack: getNotificationSlack() }, { id, actor: admin.email })
         : await approveProposal(store, { draft, actor: admin.email });
     refresh(id);
     return result;

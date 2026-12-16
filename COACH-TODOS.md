@@ -27,7 +27,7 @@ Ticked after every step with its commit and tests.
   bearer token (hash + constant-time) → rate limit (60/min, 1,000/day; 429) → body (64 KB) →
   initialize / ping / tools/list / tools/call; every request logged; GET / DELETE 405
 - [x] 5. Read tools (`src/lib/coach/read-tools.ts`): recent activity, quiet people, quiet teams,
-  point budget, upcoming dates, curated GIFs (points only)
+  point budget, upcoming dates (points only). The curated GIFs tool was dropped (scope change, below)
 - [x] 6. Draft tools: `kudos_draft_announcement`, `kudos_draft_proposal` (idempotency key, 50
   waiting per bot); the only write is `kudos_coach_create_draft()`
 - [x] 7. Coach drafts (`/admin/coach-drafts`, `/admin/coach-drafts/[id]`): edit, decline, approve
@@ -84,8 +84,7 @@ Ticked after every step with its commit and tests.
     the post is deleted and the claim given back.
 13. **Proposals:** approving only marks them approved; the page links to Give a spot award / Spot
     awards (spot award), New challenge (incentive, giveaway) and Admin > Points (super admins only).
-14. **Edit:** the GIF can be kept, removed or swapped for a curated one (no free URLs from the
-    admin form); the audience is the counted teammates and groups.
+14. **Edit:** title, text, audience (counted teammates and groups) and, for proposals, points.
 15. **Special dates:** built-ins are never stored, only a `builtin_key` row saying hidden; a custom
     date can't be hidden (delete it). The admin page lists every date at its next occurrence (not only
     a year ahead: Hanukkah can be 374 days away).
@@ -94,3 +93,9 @@ Ticked after every step with its commit and tests.
     2000–2080 and against known dates.
 17. **Tab titles:** the draft page's tab is "Coach draft" (bot-written titles never in the tab).
 18. **Commits** use the repo's existing author identity per command (no git config change).
+19. **Scope change (Avi, Dec 16): no GIF work in this build.** Removed the `kudos_curated_gifs` read
+    tool and the optional GIF on announcement drafts (the tool argument, the `gif_*` draft columns in
+    the not-yet-applied migration, the edit picker, the preview and the GIF on the approved post:
+    announcements post as text through the SlackClient). No GIF data was added or seeded. The
+    `/kudos-gifs` public-path fix (step 9) was already done, so it stays. Round 1 of the review
+    stack was cancelled before any result and recorded as such; the next round reviews the new diff.

@@ -1670,9 +1670,6 @@ interface CoachDraftRow {
   kind: CoachDraft["kind"];
   title: string | null;
   body: string;
-  gif_url: string | null;
-  gif_alt: string | null;
-  gif_curated_id: string | null;
   audience_person_ids: string[] | null;
   audience_group_ids: string[] | null;
   suggested_points: number | null;
@@ -1696,7 +1693,7 @@ interface CoachDraftRow {
 
 /** kudos_coach_drafts without the bot's idempotency key. */
 const COACH_DRAFT_COLUMNS =
-  "id, token_id, kind, title, body, gif_url, gif_alt, gif_curated_id, audience_person_ids, audience_group_ids, suggested_points, award_id, proposed_date, rationale, status, edited, edited_by, decided_by, decided_at, decline_reason, result_channel, result_ts, posting_claimed_at, posting_claimed_by, last_error, created_at, updated_at";
+  "id, token_id, kind, title, body, audience_person_ids, audience_group_ids, suggested_points, award_id, proposed_date, rationale, status, edited, edited_by, decided_by, decided_at, decline_reason, result_channel, result_ts, posting_claimed_at, posting_claimed_by, last_error, created_at, updated_at";
 
 function toCoachDraft(r: CoachDraftRow): CoachDraft {
   return {
@@ -1705,9 +1702,6 @@ function toCoachDraft(r: CoachDraftRow): CoachDraft {
     kind: r.kind,
     title: r.title,
     body: r.body,
-    gifUrl: r.gif_url,
-    gifAlt: r.gif_alt,
-    gifCuratedId: r.gif_curated_id,
     audiencePersonIds: r.audience_person_ids ?? [],
     audienceGroupIds: r.audience_group_ids ?? [],
     suggestedPoints: r.suggested_points,
@@ -1735,9 +1729,6 @@ function draftJson(input: CoachDraftPatch & Partial<CoachDraftInput>) {
     ...(input.kind ? { kind: input.kind } : {}),
     title: input.title ?? "",
     body: input.body,
-    gif_url: input.gifUrl ?? "",
-    gif_alt: input.gifAlt ?? "",
-    gif_curated_id: input.gifCuratedId ?? "",
     audience_person_ids: input.audiencePersonIds,
     audience_group_ids: input.audienceGroupIds,
     suggested_points: input.suggestedPoints === null ? "" : String(input.suggestedPoints),

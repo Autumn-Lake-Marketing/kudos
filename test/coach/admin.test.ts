@@ -83,9 +83,6 @@ async function draft(over: Partial<CoachDraftInput> = {}) {
     kind: "announcement",
     title: "Happy Hanukkah!",
     body: "Lights all week. @channel <b>",
-    gifUrl: null,
-    gifAlt: null,
-    gifCuratedId: null,
     audiencePersonIds: [],
     audienceGroupIds: [],
     suggestedPoints: null,
@@ -191,7 +188,6 @@ describe("bot tokens", () => {
         store: ctx.store,
         now: () => new Date(),
         timeZone: "Asia/Hebron",
-        env: { NEXT_PUBLIC_SITE_URL: SITE },
         siteOrigin: SITE,
       });
     expect((await mcp(made!.token!)).status).toBe(200);
@@ -224,24 +220,23 @@ describe("Coach drafts", () => {
     expect(list).not.toMatch(/\$/);
   });
 
-  it("a draft's page: Approve (and post), Edit, Decline; a GIF preview; unknown ids are 404", async () => {
-    const id = await draft({ gifUrl: `${SITE}/kudos-gifs/confetti.gif`, gifAlt: "Confetti" });
+  it("a draft's page: Approve (and post), Edit, Decline; no GIF anywhere; unknown ids are 404", async () => {
+    const id = await draft();
     const p = await html(page(id));
     expect(p).toContain("Approve and post");
     expect(p).toContain("Save changes");
     expect(p).toContain(">Decline<");
-    expect(p).toContain('src="/kudos-gifs/confetti.gif"');
+    expect(p).not.toMatch(/<img|name="gif"|\bGIF\b/);
     await expect(page("not-a-uuid")).rejects.toThrow("NOT_FOUND");
     await expect(page("8c2f0d4e-1b2a-4c3d-9e8f-0a1b2c3d4e5f")).rejects.toThrow("NOT_FOUND");
   });
 
-  it("edit: title, text, points, audience and GIF; marked edited; checks the audience and the GIF", async () => {
+  it("edit: title, text, points and audience; marked edited; checks the audience", async () => {
     const id = await draft({ kind: "incentive", title: "Walk more", body: "Steps", suggestedPoints: 20 });
-    const gif = await ctx.store.addCuratedGif({ kind: "announcement" }, { imagePath: null, imageUrl: "/kudos-gifs/confetti.gif", alt: "Confetti", actor: "x@example.com" });
     const group = await ctx.store.saveGroup(null, { name: "Ops", memberIds: [member.id] });
     const saved = await draftActions.editCoachDraftAction(
       null,
-      form({ id, title: "Walk more!", body: "10k steps a day", suggestedPoints: "1,500", personIds: [member.id], groupIds: [group], gif: `curated:${gif.id}` }),
+      form({ id, title: "Walk more!", body: "10k steps a day", suggestedPoints: "1,500", personIds: [member.id], groupIds: [group] }),
     );
     expect(saved).toEqual({ ok: true, message: "Saved." });
     expect(await ctx.store.getCoachDraft(id)).toMatchObject({
@@ -250,18 +245,14 @@ describe("Coach drafts", () => {
       suggestedPoints: 1500,
       audiencePersonIds: [member.id],
       audienceGroupIds: [group],
-      gifUrl: `${SITE}/kudos-gifs/confetti.gif`,
-      gifCuratedId: gif.id,
       edited: true,
       editedBy: admin.email,
     });
-    expect(await draftActions.editCoachDraftAction(null, form({ id, title: "x", body: "y", gif: "none", personIds: ["someone-else"] }))).toMatchObject({ ok: false, message: expect.stringContaining("isn't an active teammate") });
-    expect(await draftActions.editCoachDraftAction(null, form({ id, title: "x", body: "y", gif: "curated:nope" }))).toMatchObject({ ok: false, message: expect.stringContaining("isn't one of the curated GIFs") });
-    expect(await draftActions.editCoachDraftAction(null, form({ id, title: "x", body: "y", gif: "https://evil.example.com/a.gif" }))).toMatchObject({ ok: false });
+    expect(await draftActions.editCoachDraftAction(null, form({ id, title: "x", body: "y", personIds: ["someone-else"] }))).toMatchObject({ ok: false, message: expect.stringContaining("isn't an active teammate") });
     expect(await draftActions.editCoachDraftAction(null, form({ id, title: "x", body: "y", suggestedPoints: "0" }))).toMatchObject({ ok: false, message: expect.stringContaining("1 to 100,000") });
     expect(await draftActions.editCoachDraftAction(null, form({ id, title: "", body: "y" }))).toMatchObject({ ok: false, message: "Give it a title." });
-    expect(await draftActions.editCoachDraftAction(null, form({ id, title: "Fine", body: "y", gif: "none" }))).toEqual({ ok: true, message: "Saved." });
-    expect((await ctx.store.getCoachDraft(id))!.gifUrl).toBeNull();
+    expect(await draftActions.editCoachDraftAction(null, form({ id, title: "Fine", body: "y" }))).toEqual({ ok: true, message: "Saved." });
+    expect(await ctx.store.getCoachDraft(id)).toMatchObject({ title: "Fine", body: "y", suggestedPoints: null, audiencePersonIds: [], audienceGroupIds: [] });
   });
 
   it("decline: with an optional reason; a second decision changes nothing", async () => {
@@ -274,10 +265,10 @@ describe("Coach drafts", () => {
     expect(ctx.slack!.posted).toHaveLength(0);
   });
 
-  it("approve an announcement: posted once to the kudos channel (Slack-safe, with its GIF and audience), the ts saved; a second click posts nothing", async () => {
+  it("approve an announcement: posted once to the kudos channel (Slack-safe text with its audience, no picture), the ts saved; a second click posts nothing", async () => {
     const group = await ctx.store.saveGroup(null, { name: "Design", memberIds: [member.id] });
     member.slackUserId = "U0MEMBER1";
-    const id = await draft({ gifUrl: "https://media.giphy.com/media/abc/giphy.gif", gifAlt: "Lights", audiencePersonIds: [member.id], audienceGroupIds: [group] });
+    const id = await draft({ audiencePersonIds: [member.id], audienceGroupIds: [group] });
     const ledger = ctx.store.ledger.length;
     expect(await draftActions.approveCoachDraftAction(null, form({ id }))).toEqual({ ok: true, message: "Approved and posted in the kudos channel." });
     expect(ctx.slack!.posted).toHaveLength(1);
@@ -289,7 +280,7 @@ describe("Coach drafts", () => {
     expect(blocks).toContain("@\u200bchannel");
     expect(blocks).not.toContain("@channel");
     expect(blocks).toContain("&lt;b&gt;");
-    expect(blocks).toContain('"image_url":"https://media.giphy.com/media/abc/giphy.gif"');
+    expect(post.blocks!.some((b) => b.type === "image")).toBe(false);
     expect(blocks).toContain("For <@U0MEMBER1> and *Design*");
     expect(await ctx.store.getCoachDraft(id)).toMatchObject({ status: "approved", decidedBy: admin.email, resultChannel: "C0KUDOS", resultTs: post.ts });
     expect(ctx.store.ledger.length).toBe(ledger);

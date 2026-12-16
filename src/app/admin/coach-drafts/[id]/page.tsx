@@ -8,10 +8,8 @@ import { canManageGiving } from "@/lib/auth/authorize";
 import { requireAdminPage } from "@/lib/auth/guards";
 import { carryOutLinks, isUuid, KIND_LABELS } from "@/lib/coach/drafts";
 import { MAX_DECLINE_REASON, MAX_DRAFT_BODY, MAX_DRAFT_TITLE, MAX_SUGGESTED_POINTS } from "@/lib/coach/limits";
-import { curatedGifOptions } from "@/lib/coach/read-tools";
 import { appTimezone } from "@/lib/config";
 import { getUserStore } from "@/lib/data";
-import { publicGifEnv } from "@/lib/gifs/hosts";
 import { pickablePeople } from "@/lib/groups/form";
 import { approveCoachDraftAction, declineCoachDraftAction, editCoachDraftAction } from "../actions";
 
@@ -31,13 +29,12 @@ export default async function CoachDraftPage({ params }: { params: Promise<{ id:
   const store = await getUserStore();
   const draft = await store.getCoachDraft(id.toLowerCase());
   if (!draft) notFound();
-  const [people, groups, awards, tokens, settings, gifs] = await Promise.all([
+  const [people, groups, awards, tokens, settings] = await Promise.all([
     store.listPeople(),
     store.listGroups(),
     store.listAwards({ includeArchived: true }),
     store.listBotTokens(),
     store.getSettings(),
-    draft.status === "pending" ? curatedGifOptions({ store, env: publicGifEnv() }).catch(() => []) : Promise.resolve([]),
   ]);
   const lookups: DraftLookups = {
     people: new Map(people.map((p) => [p.id, p])),
@@ -49,7 +46,6 @@ export default async function CoachDraftPage({ params }: { params: Promise<{ id:
   const isAnnouncement = draft.kind === "announcement";
   const links = carryOutLinks(draft.kind, { canManagePoints: canManageGiving(admin), awardId: draft.awardId });
   const ticked = new Set(draft.audienceGroupIds);
-  const currentGifIsCurated = draft.gifCuratedId !== null && gifs.some((g) => g.id === draft.gifCuratedId);
 
   return (
     <main>
@@ -68,7 +64,7 @@ export default async function CoachDraftPage({ params }: { params: Promise<{ id:
             {isAnnouncement ? (
               <>
                 <p className="muted">
-                  Posts it once in the kudos channel{draft.gifUrl ? ", with its GIF" : ""}. Edit it first if anything should change.
+                  Posts it once in the kudos channel. Edit it first if anything should change.
                 </p>
                 {settings.kudosChannelId ? null : <p className="notice warn">Pick the kudos channel in Settings first: there&apos;s nowhere to post it yet.</p>}
                 <ActionForm action={approveCoachDraftAction} submitLabel="Approve and post" confirmText="Post this announcement in the kudos channel now?">
@@ -108,18 +104,6 @@ export default async function CoachDraftPage({ params }: { params: Promise<{ id:
               <label className="field">
                 <span>Text</span>
                 <textarea name="body" rows={6} required maxLength={MAX_DRAFT_BODY} defaultValue={draft.body} />
-              </label>
-              <label className="field">
-                <span>GIF</span>
-                <select name="gif" defaultValue={currentGifIsCurated ? `curated:${draft.gifCuratedId}` : draft.gifUrl ? "keep" : "none"}>
-                  <option value="none">No GIF</option>
-                  {draft.gifUrl && !currentGifIsCurated ? <option value="keep">Keep the bot&apos;s GIF</option> : null}
-                  {gifs.map((g) => (
-                    <option key={g.id} value={`curated:${g.id}`}>
-                      {g.from}: {g.alt}
-                    </option>
-                  ))}
-                </select>
               </label>
               {!isAnnouncement ? (
                 <label className="field">

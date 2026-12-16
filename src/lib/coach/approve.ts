@@ -2,7 +2,7 @@
  * An admin's decisions on Coach drafts (server-side; the actions call assertAdmin() first and pass
  * the service-role store). The only paths that carry out a draft:
  *
- * - an announcement is posted once to the kudos channel (claimed first, so two clicks never post
+ * - an announcement is posted once to the kudos channel as plain text (claimed first, so two clicks never post
  *   twice; the post's ts is saved with the approval). If Slack refuses, nothing was posted and the
  *   draft keeps waiting with the error; if Slack didn't confirm (a timeout, a server error), the
  *   draft keeps waiting too and the admin is asked to check the channel before trying again;
@@ -11,9 +11,6 @@
  */
 import type { KudosStore } from "@/lib/data/store";
 import type { CoachDraft } from "@/lib/domain/types";
-import { postWithGif } from "@/lib/gifs/announce";
-import { isAllowedGifUrl } from "@/lib/gifs/hosts";
-import type { GifEnv } from "@/lib/gifs/types";
 import type { SlackClient } from "@/lib/slack/client";
 import { announcementMessage, KIND_LABELS, slackDefinitelyRefused } from "./drafts";
 
@@ -28,7 +25,7 @@ function codeOf(error: unknown): string {
 }
 
 export async function approveAnnouncement(
-  deps: { store: KudosStore; slack: SlackClient | null; env: GifEnv },
+  deps: { store: KudosStore; slack: SlackClient | null },
   input: { id: string; actor: string },
 ): Promise<DecisionResult> {
   const draft = await deps.store.getCoachDraft(input.id);
@@ -38,7 +35,6 @@ export async function approveAnnouncement(
   const settings = await deps.store.getSettings();
   if (!settings.kudosChannelId) return { ok: false, message: "Pick the kudos channel in Settings first. Nothing was posted." };
   if (!deps.slack) return { ok: false, message: "Slack isn't connected (no bot token), so nothing was posted." };
-  if (draft.gifUrl && !isAllowedGifUrl(draft.gifUrl, deps.env)) return { ok: false, message: "Its GIF isn't on the allowed list any more. Edit the draft to pick another GIF or none. Nothing was posted." };
 
   const claim = await deps.store.claimCoachPost(draft.id, input.actor);
   if (!claim.claimed) {
@@ -52,9 +48,7 @@ export async function approveAnnouncement(
       current.audiencePersonIds.length > 0 ? deps.store.listPeople() : Promise.resolve([]),
       current.audienceGroupIds.length > 0 ? deps.store.listGroups() : Promise.resolve([]),
     ]);
-    const message = announcementMessage(current, { people, groups });
-    const gif = current.gifUrl ? { id: current.gifCuratedId ?? "coach", url: current.gifUrl, alt: current.gifAlt ?? "GIF" } : null;
-    posted = await postWithGif(deps.slack, { channel: settings.kudosChannelId, ...message }, gif);
+    posted = await deps.slack.postMessage({ channel: settings.kudosChannelId, ...announcementMessage(current, { people, groups }) });
   } catch (error) {
     const code = codeOf(error);
     const text = slackDefinitelyRefused(error)

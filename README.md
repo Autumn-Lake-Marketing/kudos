@@ -1982,8 +1982,7 @@ Tools (points only: never dollars, costs, gift card codes or emails):
 | `kudos_quiet_teams` | Read | Groups with no kudos in N days (default 14), with their last kudos day. |
 | `kudos_point_budget` | Read | Each teammate's giving allowance this period (allowance, used, left; super admins "unlimited"), company totals, and each active spot award's budget used and left. Nothing while points are off. |
 | `kudos_upcoming_dates` | Read | Special dates (built-in and custom, not hidden) in the next N days (default 30), birthdays (month and day only) and work anniversaries, leaving out anyone who turned their post off. |
-| `kudos_curated_gifs` | Read | The curated GIFs per kudos type and for announcements, with alt text and a full URL. |
-| `kudos_draft_announcement` | Drafts | Saves a draft announcement (title, text, an optional curated GIF or allowed GIF URL, audience). |
+| `kudos_draft_announcement` | Drafts | Saves a draft announcement (title, plain text, audience). |
 | `kudos_draft_proposal` | Drafts | Saves a giveaway, incentive or spot award proposal (suggested points, audience, a spot award, a day, the reason). |
 
 The draft tools answer with the draft's id and "Waiting for admin approval". An optional
@@ -1994,10 +1993,10 @@ have at most 50 drafts waiting.
 
 **Admin → Recognition → Coach drafts** (`/admin/coach-drafts`, admins and super admins; the badge
 counts drafts waiting) lists waiting drafts first, then decided ones. On a draft's page an admin
-can **Edit** it (title, text, GIF, audience, suggested points), **Decline** it (with an optional
+can **Edit** it (title, text, audience, suggested points), **Decline** it (with an optional
 reason) or **Approve** it:
 
-- **An announcement** is posted once in the kudos channel, with its GIF. Two clicks never post
+- **An announcement** is posted once in the kudos channel, as text. Two clicks never post
   twice. If Slack refuses, nothing is posted and the draft keeps waiting with the error; if Slack
   doesn't confirm (a timeout), the draft keeps waiting and asks you to check the channel first.
 - **A giveaway, incentive or spot award** is only marked approved: no points, award or post. Carry

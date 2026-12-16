@@ -22,7 +22,7 @@ const TOKEN_SHAPE = /^kudos_coach_[A-Za-z0-9_-]{43}$/;
 export const BOT_SCOPES: readonly BotScope[] = ["read", "draft"];
 export const SCOPE_LABELS: Readonly<Record<BotScope, string>> = { read: "Read", draft: "Drafts" };
 export const SCOPE_HELP: Readonly<Record<BotScope, string>> = {
-  read: "Read kudos activity, quiet people and teams, point budgets, upcoming dates and curated GIFs.",
+  read: "Read kudos activity, quiet people and teams, point budgets and upcoming dates.",
   draft: "Make drafts (announcements and proposals) that wait here for an admin to approve.",
 };
 

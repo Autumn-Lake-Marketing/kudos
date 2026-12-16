@@ -13,7 +13,6 @@ import { FakeSlackClient } from "@/lib/slack/fake-client";
 
 const NOW = new Date("2026-12-16T10:00:00Z");
 const SITE = "https://kudos.example.com";
-const ENV = { NEXT_PUBLIC_SITE_URL: SITE, NEXT_PUBLIC_SUPABASE_URL: "https://project.supabase.example.com" };
 const ADMIN = "avi.admin@example.com";
 const DOLLARS = /\$|\bUSD\b|dollar/i;
 
@@ -29,7 +28,7 @@ async function makeToken(scopes: BotScope[] = ["read", "draft"], name = "Kudos C
 }
 
 function deps(over: Partial<McpDeps> = {}): McpDeps {
-  return { store, now: () => store.now(), timeZone: "Asia/Hebron", env: ENV, siteOrigin: SITE, ...over };
+  return { store, now: () => store.now(), timeZone: "Asia/Hebron", siteOrigin: SITE, ...over };
 }
 
 function post(body: unknown, token: string | null, headers: Record<string, string> = {}) {
@@ -219,7 +218,7 @@ describe("the protocol", () => {
     expect(route.DELETE().status).toBe(405);
   });
 
-  it("tools/list: the seven tools with their schemas, scopes and hints", async () => {
+  it("tools/list: the seven tools (five read, two draft; no GIF tool) with their schemas, scopes and hints", async () => {
     const { token } = await makeToken(["read"]);
     const tools = (await rpc(token, "tools/list")).json!.result.tools as { name: string; description: string; inputSchema: { type: string }; annotations: { readOnlyHint: boolean } }[];
     expect(tools.map((t) => t.name)).toEqual([
@@ -228,7 +227,6 @@ describe("the protocol", () => {
       "kudos_quiet_teams",
       "kudos_point_budget",
       "kudos_upcoming_dates",
-      "kudos_curated_gifs",
       "kudos_draft_announcement",
       "kudos_draft_proposal",
     ]);
@@ -237,6 +235,8 @@ describe("the protocol", () => {
       expect(t.annotations.readOnlyHint, t.name).toBe(!t.name.startsWith("kudos_draft_"));
     }
     expect(tools.find((t) => t.name === "kudos_draft_proposal")!.description).toMatch(/Needs the draft scope/);
+    // No GIF anywhere: no GIF tool, no GIF argument.
+    expect(JSON.stringify(tools)).not.toMatch(/\bgif/i);
   });
 });
 
@@ -303,8 +303,8 @@ describe("argument checks", () => {
     expect(await err("kudos_draft_announcement", { body: "Hi", proposed_date: "2026-12-15" })).toBe("proposed_date must be from today to a year ahead");
     expect(await err("kudos_draft_announcement", { body: "Hi", audience_person_ids: Array.from({ length: 51 }, () => "97000000-0000-4000-8000-000000000001") })).toMatch(/at most 50 items/);
     expect(await err("kudos_draft_announcement", { body: "Hi", audience_person_ids: ["97000000-0000-4000-8000-999999999999"] })).toBe("Someone in the audience isn't an active teammate");
-    expect(await err("kudos_draft_announcement", { body: "Hi", gif: "https://evil.example.com/a.gif" })).toMatch(/allowed GIF hosts/);
-    expect(await err("kudos_draft_announcement", { body: "Hi", gif: "97000000-0000-4000-8000-999999999999" })).toMatch(/isn't one of the curated GIFs/);
+    // GIFs aren't part of this build: a gif argument is refused like any unknown one.
+    expect(await err("kudos_draft_announcement", { body: "Hi", gif: "https://media.giphy.com/media/a/giphy.gif" })).toBe("Unknown argument: gif");
     expect(await err("kudos_draft_proposal", { kind: "giveaway", title: "x", body: "y", award_id: "97000000-0000-4000-8000-999999999999" })).toBe("award_id is only for a spot_award proposal");
     expect(await err("kudos_draft_proposal", { kind: "spot_award", title: "x", body: "y", award_id: "97000000-0000-4000-8000-999999999999" })).toBe("award_id isn't an active spot award");
     // An unknown tool is a protocol error.
@@ -429,19 +429,6 @@ describe("read tools", () => {
     expect(JSON.stringify(r.birthdays)).not.toMatch(/20(2\d|1\d)|year|age/i);
     expect(r.work_anniversaries).toEqual([{ person_id: c!.id, name: c!.realName ?? c!.displayName, date: "2026-12-22", in_days: 6, years: 6 }]);
   });
-
-  it("kudos_curated_gifs: active GIFs per active type and the announcement pool, absolute allowlisted URLs with alt text", async () => {
-    const { token } = await makeToken(["read"]);
-    const type = store.kudosTypes[0]!;
-    await store.addCuratedGif({ kind: "type", typeId: type.id }, { imagePath: null, imageUrl: "/kudos-gifs/confetti.gif", alt: "Confetti", actor: ADMIN });
-    const off = await store.addCuratedGif({ kind: "type", typeId: type.id }, { imagePath: null, imageUrl: "https://media.giphy.com/media/a/giphy.gif", alt: "Off", actor: ADMIN });
-    await store.updateCuratedGif({ kind: "type", typeId: type.id }, off.id, { isActive: false });
-    const pool = await store.addCuratedGif({ kind: "announcement" }, { imagePath: null, imageUrl: "https://media.giphy.com/media/b/giphy.gif", alt: "Party", actor: ADMIN });
-    const r = (await call(token, "kudos_curated_gifs")).result.structuredContent!;
-    const mine = r.kudos_types.find((t: { type_id: string }) => t.type_id === type.id);
-    expect(mine.gifs).toEqual([{ gif_id: expect.any(String), url: `${SITE}/kudos-gifs/confetti.gif`, alt: "Confetti" }]);
-    expect(r.announcement_gifs).toEqual([{ gif_id: pool.id, url: "https://media.giphy.com/media/b/giphy.gif", alt: "Party" }]);
-  });
 });
 
 describe("draft tools: drafts only", () => {
@@ -451,8 +438,7 @@ describe("draft tools: drafts only", () => {
     const group = await store.saveGroup(null, { name: "Ops", memberIds: [people[0]!.id] });
     const awardId = await store.saveAward(null, { name: "Hero", emoji: "", description: "", points: 25, budgetCount: null, period: "monthly", active: true, actor: ADMIN });
     const beforeDrafts = sideEffects();
-    const gif = await store.addCuratedGif({ kind: "announcement" }, { imagePath: null, imageUrl: "/kudos-gifs/confetti.gif", alt: "Confetti", actor: ADMIN });
-    const a = await call(token, "kudos_draft_announcement", { title: "Happy Hanukkah!", body: "Lights all week.\n\n@channel", gif: gif.id, audience_group_ids: [group], proposed_date: "2026-12-20", rationale: "Holiday" });
+    const a = await call(token, "kudos_draft_announcement", { title: "Happy Hanukkah!", body: "Lights all week.\n\n@channel", audience_group_ids: [group], proposed_date: "2026-12-20", rationale: "Holiday" });
     expect(a.result.content[0]!.text).toContain("draft_id");
     expect(a.result.structuredContent).toEqual({ draft_id: expect.any(String), status: "pending", created: true, message: "Waiting for admin approval" });
     for (const kind of ["giveaway", "incentive"]) {
@@ -471,7 +457,8 @@ describe("draft tools: drafts only", () => {
       ["spot_award", "pending", id],
     ]);
     const ann = drafts.find((d) => d.kind === "announcement")!;
-    expect(ann).toMatchObject({ title: "Happy Hanukkah!", body: "Lights all week.\n\n@channel", gifUrl: `${SITE}/kudos-gifs/confetti.gif`, gifCuratedId: gif.id, audienceGroupIds: [group], proposedDate: "2026-12-20", rationale: "Holiday" });
+    expect(ann).toMatchObject({ title: "Happy Hanukkah!", body: "Lights all week.\n\n@channel", audienceGroupIds: [group], proposedDate: "2026-12-20", rationale: "Holiday" });
+    expect(Object.keys(ann).filter((k) => /gif/i.test(k))).toEqual([]);
     expect(drafts.find((d) => d.kind === "spot_award")).toMatchObject({ awardId, suggestedPoints: null });
   });
 

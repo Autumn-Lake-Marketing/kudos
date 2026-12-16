@@ -521,7 +521,7 @@ lists, nothing from its "Out of scope".
   instructions of ours. Admin > Recognition > Coach drafts (`/admin/coach-drafts`, badge
   `coachDraftsWaitingCount()`): edit / decline / approve, admins and super admins only
   (`assertAdmin()`). Approving an announcement is the only post: `approveAnnouncement()` claims it
-  (`kudos_coach_claim_post()`, a 5-minute lease), posts through `postWithGif()` (Slack-safe text),
+  (`kudos_coach_claim_post()`, a 5-minute lease), posts through the SlackClient (Slack-safe text, no picture),
   then `kudos_coach_finish_post()` (a failed save takes the post down); a refusal or an unconfirmed
   post keeps it waiting with the error. Approving a proposal only marks it approved
   (`kudos_coach_decide_draft()`; links via `carryOutLinks()`). Special dates

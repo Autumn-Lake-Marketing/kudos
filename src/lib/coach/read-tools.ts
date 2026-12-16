@@ -8,10 +8,8 @@
 import { awardWindow, isCountedPerson, usedInWindow } from "@/lib/awards/rules";
 import { upcomingCelebrations } from "@/lib/celebrations/upcoming";
 import type { KudosStore } from "@/lib/data/store";
-import type { CuratedGif, Kudos, Person } from "@/lib/domain/types";
+import type { Kudos, Person } from "@/lib/domain/types";
 import { MONTH_NAMES } from "@/lib/celebrations/prefs";
-import { curatedCandidates } from "@/lib/gifs/curated";
-import type { GifEnv } from "@/lib/gifs/types";
 import { isoOf, upcomingSpecialDates } from "@/lib/dates/special";
 import { allowanceWindow, countedGiving, effectiveGiving } from "@/lib/points/giving";
 import { allowanceSummary } from "@/lib/points/math";
@@ -23,8 +21,6 @@ export interface ToolContext {
   store: KudosStore;
   now: Date;
   timeZone: string;
-  /** The site and Storage hosts (curated GIF URLs are made absolute and checked against the allowlist). */
-  env: GifEnv;
 }
 
 /** Above this many givers on a manual period that was never reset, every give is read once instead. */
@@ -323,48 +319,4 @@ export async function upcomingDates(ctx: ToolContext, args: { days: number }) {
     work_anniversaries: a.items,
     truncated: b.truncated || a.truncated,
   };
-}
-
-// ---------------------------------------------------------------------------
-// kudos_curated_gifs
-// ---------------------------------------------------------------------------
-
-export async function curatedGifs(ctx: ToolContext) {
-  const types = await ctx.store.listKudosTypes();
-  const urlOf = (g: CuratedGif) => ctx.store.curatedGifUrl(g);
-  const shape = (gifs: CuratedGif[]) => curatedCandidates(gifs, urlOf, ctx.env).map((g) => ({ gif_id: g.id, url: g.url, alt: g.alt ?? "GIF" }));
-  const [perType, pool] = await Promise.all([
-    Promise.all(types.filter((t) => t.isActive).map(async (t) => ({ type: t, gifs: shape(await ctx.store.listCuratedGifs({ kind: "type", typeId: t.id })) }))),
-    ctx.store.listCuratedGifs({ kind: "announcement" }),
-  ]);
-  return {
-    kudos_types: perType.map(({ type, gifs }) => ({ type_id: type.id, title: type.title, emoji: type.emoji, gifs })),
-    announcement_gifs: shape(pool),
-  };
-}
-
-/** One curated GIF a draft may use (an absolute, allowlisted URL), with where it's from. */
-export interface CuratedGifOption {
-  id: string;
-  url: string;
-  alt: string;
-  /** "Announcements", or the kudos type's title. */
-  from: string;
-}
-
-/** Every curated GIF a draft may use: the announcement pool, then each active type's. */
-export async function curatedGifOptions(ctx: Pick<ToolContext, "store" | "env">): Promise<CuratedGifOption[]> {
-  const types = (await ctx.store.listKudosTypes()).filter((t) => t.isActive);
-  const lists = await Promise.all([
-    ctx.store.listCuratedGifs({ kind: "announcement" }).then((gifs) => ({ from: "Announcements", gifs })),
-    ...types.map((t) => ctx.store.listCuratedGifs({ kind: "type", typeId: t.id }).then((gifs) => ({ from: t.title, gifs }))),
-  ]);
-  return lists.flatMap(({ from, gifs }) =>
-    curatedCandidates(gifs, (x) => ctx.store.curatedGifUrl(x), ctx.env).flatMap((g) => (g.id ? [{ id: g.id, url: g.url, alt: g.alt ?? "GIF", from }] : [])),
-  );
-}
-
-/** The same, by id. */
-export async function curatedGifIndex(ctx: Pick<ToolContext, "store" | "env">): Promise<Map<string, { url: string; alt: string }>> {
-  return new Map((await curatedGifOptions(ctx)).map((g) => [g.id, { url: g.url, alt: g.alt }]));
 }

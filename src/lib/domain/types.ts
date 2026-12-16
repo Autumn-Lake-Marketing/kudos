@@ -1099,11 +1099,6 @@ export interface CoachDraft {
   title: string | null;
   /** 1–2000 characters, plain text. */
   body: string;
-  /** An absolute https GIF URL on the GIF allowlist, or null. */
-  gifUrl: string | null;
-  gifAlt: string | null;
-  /** The curated GIF it came from, if any. */
-  gifCuratedId: string | null;
   audiencePersonIds: string[];
   audienceGroupIds: string[];
   /** Proposals only: points the bot suggests (never dollars). */
