@@ -99,9 +99,10 @@ describe("member pages", () => {
     // Since the admin layout build, Point giving is in Settings → More settings (still owners and super admins only).
     expect(owner).toEqual(regular);
     expect(owner).not.toContain("Point giving");
-    expect(moreSettings("owner").map((i) => i.label)).toEqual(["Branding", "Test mode", "Point giving"]);
-    expect(moreSettings("super_admin").map((i) => i.label)).toEqual(["Branding", "Test mode", "Point giving"]);
-    expect(moreSettings("admin").map((i) => i.label)).toEqual(["Branding", "Test mode"]);
+    // The Kudos Coach connector build added Kudos Coach (bot tokens; every admin).
+    expect(moreSettings("owner").map((i) => i.label)).toEqual(["Branding", "Test mode", "Point giving", "Kudos Coach"]);
+    expect(moreSettings("super_admin").map((i) => i.label)).toEqual(["Branding", "Test mode", "Point giving", "Kudos Coach"]);
+    expect(moreSettings("admin").map((i) => i.label)).toEqual(["Branding", "Test mode", "Kudos Coach"]);
     expect(moreSettings(null)).toEqual([]);
     expect(adminNav("owner").map((g) => g.label)).toEqual([null, "People", "Recognition", "Rewards & points", "Reports", "Settings"]);
   });

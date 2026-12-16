@@ -1046,3 +1046,126 @@ export interface VisitorRecognition {
   sharedAt: Date;
   createdAt: Date;
 }
+
+// ---------------------------------------------------------------------------
+// Kudos Coach connector (bot tokens, call log, coach drafts, special dates)
+// ---------------------------------------------------------------------------
+
+/** What a bot token may do: read Kudos activity, and / or make drafts for an admin to approve. */
+export type BotScope = "read" | "draft";
+
+/** A Kudos Coach bot token as admins see it (kudos_bot_tokens; never the token or its hash). */
+export interface BotToken {
+  id: string;
+  /** 1–60 characters. */
+  name: string;
+  /** The token's first characters ("kudos_coach_AbCdEf"), to tell tokens apart. */
+  tokenPrefix: string;
+  scopes: BotScope[];
+  /** The admin who made it (email). */
+  createdBy: string;
+  createdAt: Date;
+  lastUsedAt: Date | null;
+  revokedAt: Date | null;
+  revokedBy: string | null;
+}
+
+export type BotCallOutcome = "ok" | "denied" | "rate_limited" | "error" | "unauthorized";
+
+/** One MCP call (kudos_bot_calls). */
+export interface BotCall {
+  id: string;
+  /** Null: no valid token was sent. */
+  tokenId: string | null;
+  /** The tool (or the MCP method, e.g. "initialize"). */
+  tool: string;
+  outcome: BotCallOutcome;
+  /** A short summary of the arguments (never their text, never the token). */
+  summary: string;
+  durationMs: number;
+  createdAt: Date;
+}
+
+export type CoachDraftKind = "announcement" | "giveaway" | "incentive" | "spot_award";
+export type CoachDraftStatus = "pending" | "approved" | "declined";
+
+/** What the bot drafted (kudos_coach_drafts). Nothing happens until an admin approves. */
+export interface CoachDraft {
+  id: string;
+  /** The bot (token) that drafted it. */
+  tokenId: string;
+  kind: CoachDraftKind;
+  /** Up to 120 characters (optional for an announcement). */
+  title: string | null;
+  /** 1–2000 characters, plain text. */
+  body: string;
+  /** An absolute https GIF URL on the GIF allowlist, or null. */
+  gifUrl: string | null;
+  gifAlt: string | null;
+  /** The curated GIF it came from, if any. */
+  gifCuratedId: string | null;
+  audiencePersonIds: string[];
+  audienceGroupIds: string[];
+  /** Proposals only: points the bot suggests (never dollars). */
+  suggestedPoints: number | null;
+  /** Spot award proposals: the award it suggests giving. */
+  awardId: string | null;
+  /** YYYY-MM-DD, or null. */
+  proposedDate: string | null;
+  /** Why the bot suggests it. */
+  rationale: string | null;
+  status: CoachDraftStatus;
+  edited: boolean;
+  editedBy: string | null;
+  decidedBy: string | null;
+  decidedAt: Date | null;
+  declineReason: string | null;
+  /** An approved announcement's Slack message. */
+  resultChannel: string | null;
+  resultTs: string | null;
+  /** An admin is posting it right now (a lease). */
+  postingClaimedAt: Date | null;
+  postingClaimedBy: string | null;
+  /** The last posting error (short, no secrets). */
+  lastError: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+/** The built-in special dates (computed each year in the app). */
+export type BuiltinDateKey =
+  | "new_years_day"
+  | "valentines_day"
+  | "st_patricks_day"
+  | "memorial_day"
+  | "independence_day"
+  | "labor_day"
+  | "halloween"
+  | "thanksgiving"
+  | "christmas_eve"
+  | "christmas_day"
+  | "new_years_eve"
+  | "rosh_hashanah"
+  | "yom_kippur"
+  | "hanukkah"
+  | "passover";
+
+/**
+ * A saved special date (kudos_special_dates): a custom date, or a built-in's row that says it's
+ * hidden (builtinKey set; no date of its own).
+ */
+export interface SpecialDate {
+  id: string;
+  name: string;
+  month: number | null;
+  day: number | null;
+  /** A one-off date's year; null when it repeats every year. */
+  year: number | null;
+  recurringYearly: boolean;
+  note: string | null;
+  builtinKey: BuiltinDateKey | null;
+  hidden: boolean;
+  createdBy: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}

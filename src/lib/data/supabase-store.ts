@@ -86,7 +86,14 @@ import { isAllowancePeriod, isGivingMode, isKudosRole } from "@/lib/points/givin
 import { DEFAULT_PREMIUM_MARKUP, DEFAULT_PRICE_REVIEW_THRESHOLD_PCT } from "@/lib/points/premium";
 import { isSameImageSet, PHOTO_ORDER_CHANGED_TEXT } from "@/lib/points/prize-photos";
 import { denominationKey, stockToSave, syncChildren, variantKey } from "./prize-sync";
+import type { BotCall, BotCallOutcome, BotScope, BotToken, BuiltinDateKey, CoachDraft, CoachDraftStatus, SpecialDate } from "@/lib/domain/types";
 import {
+  type BotAuth,
+  type BotCallInput,
+  type CoachDraftInput,
+  type CoachDraftPatch,
+  type NewBotTokenInput,
+  type SpecialDateSave,
   PointsRuleError,
   type BulkAdjustmentInput,
   type KudosQuery,
@@ -1608,6 +1615,166 @@ interface NotificationPrefsRow {
 
 function toNotificationPrefs(r: NotificationPrefsRow): NotificationPrefs {
   return { personId: r.person_id, requestSlack: r.request_slack !== false, requestEmail: r.request_email !== false, updatedAt: r.updated_at ? new Date(r.updated_at) : null };
+}
+
+
+// ---------------------------------------------------------------------------
+// Kudos Coach connector rows
+// ---------------------------------------------------------------------------
+
+/** Every column of kudos_bot_tokens admins may read (never token_hash: it isn't granted). */
+const BOT_TOKEN_COLUMNS = "id, name, token_prefix, scopes, created_by, created_at, last_used_at, revoked_at, revoked_by";
+
+interface BotTokenRow {
+  id: string;
+  name: string;
+  token_prefix: string;
+  scopes: string[];
+  created_by: string;
+  created_at: string;
+  last_used_at: string | null;
+  revoked_at: string | null;
+  revoked_by: string | null;
+}
+
+const toScopes = (scopes: unknown): BotScope[] => (Array.isArray(scopes) ? (["read", "draft"] as const).filter((s) => scopes.includes(s)) : []);
+const dateOrNull = (v: string | null | undefined) => (v ? new Date(v) : null);
+
+function toBotToken(r: BotTokenRow): BotToken {
+  return {
+    id: r.id,
+    name: r.name,
+    tokenPrefix: r.token_prefix,
+    scopes: toScopes(r.scopes),
+    createdBy: r.created_by,
+    createdAt: new Date(r.created_at),
+    lastUsedAt: dateOrNull(r.last_used_at),
+    revokedAt: dateOrNull(r.revoked_at),
+    revokedBy: r.revoked_by,
+  };
+}
+
+interface BotCallRow {
+  id: number | string;
+  token_id: string | null;
+  tool: string;
+  outcome: BotCallOutcome;
+  summary: string;
+  duration_ms: number;
+  created_at: string;
+}
+
+interface CoachDraftRow {
+  id: string;
+  token_id: string;
+  kind: CoachDraft["kind"];
+  title: string | null;
+  body: string;
+  gif_url: string | null;
+  gif_alt: string | null;
+  gif_curated_id: string | null;
+  audience_person_ids: string[] | null;
+  audience_group_ids: string[] | null;
+  suggested_points: number | null;
+  award_id: string | null;
+  proposed_date: string | null;
+  rationale: string | null;
+  status: CoachDraftStatus;
+  edited: boolean;
+  edited_by: string | null;
+  decided_by: string | null;
+  decided_at: string | null;
+  decline_reason: string | null;
+  result_channel: string | null;
+  result_ts: string | null;
+  posting_claimed_at: string | null;
+  posting_claimed_by: string | null;
+  last_error: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** kudos_coach_drafts without the bot's idempotency key. */
+const COACH_DRAFT_COLUMNS =
+  "id, token_id, kind, title, body, gif_url, gif_alt, gif_curated_id, audience_person_ids, audience_group_ids, suggested_points, award_id, proposed_date, rationale, status, edited, edited_by, decided_by, decided_at, decline_reason, result_channel, result_ts, posting_claimed_at, posting_claimed_by, last_error, created_at, updated_at";
+
+function toCoachDraft(r: CoachDraftRow): CoachDraft {
+  return {
+    id: r.id,
+    tokenId: r.token_id,
+    kind: r.kind,
+    title: r.title,
+    body: r.body,
+    gifUrl: r.gif_url,
+    gifAlt: r.gif_alt,
+    gifCuratedId: r.gif_curated_id,
+    audiencePersonIds: r.audience_person_ids ?? [],
+    audienceGroupIds: r.audience_group_ids ?? [],
+    suggestedPoints: r.suggested_points,
+    awardId: r.award_id,
+    proposedDate: r.proposed_date,
+    rationale: r.rationale,
+    status: r.status,
+    edited: r.edited,
+    editedBy: r.edited_by,
+    decidedBy: r.decided_by,
+    decidedAt: dateOrNull(r.decided_at),
+    declineReason: r.decline_reason,
+    resultChannel: r.result_channel,
+    resultTs: r.result_ts,
+    postingClaimedAt: dateOrNull(r.posting_claimed_at),
+    postingClaimedBy: r.posting_claimed_by,
+    lastError: r.last_error,
+    createdAt: new Date(r.created_at),
+    updatedAt: new Date(r.updated_at),
+  };
+}
+
+function draftJson(input: CoachDraftPatch & Partial<CoachDraftInput>) {
+  return {
+    ...(input.kind ? { kind: input.kind } : {}),
+    title: input.title ?? "",
+    body: input.body,
+    gif_url: input.gifUrl ?? "",
+    gif_alt: input.gifAlt ?? "",
+    gif_curated_id: input.gifCuratedId ?? "",
+    audience_person_ids: input.audiencePersonIds,
+    audience_group_ids: input.audienceGroupIds,
+    suggested_points: input.suggestedPoints === null ? "" : String(input.suggestedPoints),
+    ...(input.kind ? { award_id: input.awardId ?? "", proposed_date: input.proposedDate ?? "", rationale: input.rationale ?? "", idempotency_key: input.idempotencyKey ?? "" } : {}),
+  };
+}
+
+interface SpecialDateRow {
+  id: string;
+  name: string;
+  month: number | null;
+  day: number | null;
+  year: number | null;
+  recurring_yearly: boolean;
+  note: string | null;
+  builtin_key: BuiltinDateKey | null;
+  hidden: boolean;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+function toSpecialDate(r: SpecialDateRow): SpecialDate {
+  return {
+    id: r.id,
+    name: r.name,
+    month: r.month,
+    day: r.day,
+    year: r.year,
+    recurringYearly: r.recurring_yearly,
+    note: r.note,
+    builtinKey: r.builtin_key,
+    hidden: r.hidden,
+    createdBy: r.created_by,
+    createdAt: new Date(r.created_at),
+    updatedAt: new Date(r.updated_at),
+  };
 }
 
 export class SupabaseStore implements KudosStore {
@@ -3642,5 +3809,165 @@ export class SupabaseStore implements KudosStore {
       if (Array.isArray(f.groups)) filters.groups = f.groups.filter((g): g is string => typeof g === "string");
       return { id: r.id, adminId: r.admin_id, adminEmail: r.admin_email, datasets: r.datasets as ExportDataset[], format: r.format, filters, rowCount: r.row_count, createdAt: new Date(r.created_at) };
     });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Kudos Coach connector
+  // ---------------------------------------------------------------------------
+
+  async listBotTokens() {
+    const res = await this.db.from("kudos_bot_tokens").select(BOT_TOKEN_COLUMNS).order("created_at", { ascending: false }).order("id").limit(PAGE_SIZE);
+    return (check(res, "list bot tokens") as BotTokenRow[]).map(toBotToken);
+  }
+
+  async createBotToken(input: NewBotTokenInput) {
+    const scopes = (["read", "draft"] as const).filter((s) => input.scopes.includes(s));
+    const res = await this.db
+      .from("kudos_bot_tokens")
+      .insert({ name: input.name.trim(), token_prefix: input.prefix, token_hash: input.hash, scopes, created_by: input.actor.trim().toLowerCase() })
+      .select(BOT_TOKEN_COLUMNS)
+      .single();
+    return toBotToken(check(res, "create bot token") as BotTokenRow);
+  }
+
+  async revokeBotToken(id: string, actor: string) {
+    const res = await this.db
+      .from("kudos_bot_tokens")
+      .update({ revoked_at: new Date().toISOString(), revoked_by: actor.trim().toLowerCase() })
+      .eq("id", id)
+      .is("revoked_at", null)
+      .select("id");
+    return { revoked: (check(res, "revoke bot token") as unknown[]).length === 1 };
+  }
+
+  async authenticateBot(hash: string): Promise<BotAuth | null> {
+    const res = await this.db.rpc("kudos_bot_auth", { p_hash: hash });
+    if (res.error) throw new Error(`bot auth: ${res.error.message}`);
+    const r = res.data as { id: string; name: string; scopes: unknown; token_hash: string; revoked: boolean } | null;
+    if (!r || typeof r !== "object" || typeof r.id !== "string") return null;
+    return { id: r.id, name: r.name, scopes: toScopes(r.scopes), tokenHash: r.token_hash, revoked: r.revoked === true };
+  }
+
+  async takeBotRate(tokenId: string, limits: { perMinute: number; perDay: number }) {
+    const res = await this.db.rpc("kudos_bot_take", { p_token: tokenId, p_per_minute: limits.perMinute, p_per_day: limits.perDay });
+    if (res.error) throw new Error(`bot rate limit: ${res.error.message}`);
+    return res.data === "minute" || res.data === "day" ? res.data : null;
+  }
+
+  async logBotCall(input: BotCallInput) {
+    const res = await this.db.rpc("kudos_bot_log_call", {
+      p_token: input.tokenId,
+      p_tool: input.tool,
+      p_outcome: input.outcome,
+      p_summary: input.summary,
+      p_duration_ms: Math.max(0, Math.round(input.durationMs || 0)),
+    });
+    if (res.error) throw new Error(`log bot call: ${res.error.message}`);
+    return res.data === true;
+  }
+
+  async listBotCalls(query: { limit?: number } = {}) {
+    const limit = Math.max(1, Math.min(query.limit ?? 100, PAGE_SIZE));
+    const res = await this.db.from("kudos_bot_calls").select("*").order("created_at", { ascending: false }).order("id", { ascending: false }).limit(limit);
+    return (check(res, "list bot calls") as BotCallRow[]).map(
+      (r): BotCall => ({ id: String(r.id), tokenId: r.token_id, tool: r.tool, outcome: r.outcome, summary: r.summary, durationMs: r.duration_ms, createdAt: new Date(r.created_at) }),
+    );
+  }
+
+  async createCoachDraft(tokenId: string, input: CoachDraftInput) {
+    const r = rpcResult<{ created: boolean; id: string }>(await this.db.rpc("kudos_coach_create_draft", { p_token: tokenId, p: draftJson(input) }), "create coach draft");
+    return { created: r.created === true, id: r.id };
+  }
+
+  async listCoachDrafts(query: { statuses?: CoachDraftStatus[]; tokenId?: string; limit?: number } = {}) {
+    const limit = Math.max(1, Math.min(query.limit ?? 200, PAGE_SIZE));
+    const read = async (statuses: CoachDraftStatus[], order: "created_at" | "decided_at") => {
+      let q = this.db.from("kudos_coach_drafts").select(COACH_DRAFT_COLUMNS).in("status", statuses);
+      if (query.tokenId) q = q.eq("token_id", query.tokenId);
+      const res = await q.order(order, { ascending: false }).order("created_at", { ascending: false }).order("id").limit(limit);
+      return (check(res, "list coach drafts") as CoachDraftRow[]).map(toCoachDraft);
+    };
+    const wanted = query.statuses ?? ["pending", "approved", "declined"];
+    const pending = wanted.includes("pending") ? await read(["pending"], "created_at") : [];
+    const decidedStatuses = wanted.filter((s) => s !== "pending");
+    const decided = decidedStatuses.length > 0 ? await read(decidedStatuses, "decided_at") : [];
+    return [...pending, ...decided].slice(0, limit);
+  }
+
+  async getCoachDraft(id: string) {
+    const res = await this.db.from("kudos_coach_drafts").select(COACH_DRAFT_COLUMNS).eq("id", id).maybeSingle();
+    if (res.error) throw new Error(`get coach draft: ${res.error.message}`);
+    return res.data ? toCoachDraft(res.data as unknown as CoachDraftRow) : null;
+  }
+
+  async pendingCoachDraftCount() {
+    const res = await this.db.from("kudos_coach_drafts").select("id", { count: "exact", head: true }).eq("status", "pending");
+    if (res.error) throw new Error(`count coach drafts: ${res.error.message}`);
+    return res.count ?? 0;
+  }
+
+  async editCoachDraft(id: string, patch: CoachDraftPatch, actor: string) {
+    return rpcResult<boolean>(await this.db.rpc("kudos_coach_edit_draft", { p_id: id, p: draftJson(patch), p_actor: actor }), "edit coach draft") === true;
+  }
+
+  async decideCoachDraft(input: { id: string; decision: "approve" | "decline"; actor: string; reason: string | null }) {
+    const r = rpcResult<{ acted: boolean; status: CoachDraftStatus; decided_by: string | null }>(
+      await this.db.rpc("kudos_coach_decide_draft", { p_id: input.id, p_decision: input.decision, p_actor: input.actor, p_reason: input.reason }),
+      "decide coach draft",
+    );
+    return { acted: r.acted === true, status: r.status, decidedBy: r.decided_by };
+  }
+
+  async claimCoachPost(id: string, actor: string) {
+    const r = rpcResult<{ claimed: boolean; reason: "decided" | "busy" | null; status: CoachDraftStatus; decided_by: string | null }>(
+      await this.db.rpc("kudos_coach_claim_post", { p_id: id, p_actor: actor }),
+      "claim coach post",
+    );
+    return { claimed: r.claimed === true, reason: r.reason ?? null, status: r.status, decidedBy: r.decided_by };
+  }
+
+  async finishCoachPost(input: { id: string; actor: string; channel: string; ts: string }) {
+    return rpcResult<boolean>(await this.db.rpc("kudos_coach_finish_post", { p_id: input.id, p_actor: input.actor, p_channel: input.channel, p_ts: input.ts }), "finish coach post") === true;
+  }
+
+  async releaseCoachPost(input: { id: string; actor: string; error: string | null }) {
+    return rpcResult<boolean>(await this.db.rpc("kudos_coach_release_post", { p_id: input.id, p_actor: input.actor, p_error: input.error }), "release coach post") === true;
+  }
+
+  async listSpecialDates() {
+    const rows = await allRows<SpecialDateRow>("list special dates", () => this.db.from("kudos_special_dates").select("*").order("created_at").order("id"));
+    return rows.map(toSpecialDate);
+  }
+
+  async saveSpecialDate(id: string | null, input: SpecialDateSave) {
+    const fields = {
+      name: input.name.trim(),
+      month: input.month,
+      day: input.day,
+      year: input.recurringYearly ? null : input.year,
+      recurring_yearly: input.recurringYearly,
+      note: input.note?.trim() || null,
+      updated_at: new Date().toISOString(),
+    };
+    if (id) {
+      const res = await this.db.from("kudos_special_dates").update(fields).eq("id", id).is("builtin_key", null).select("*");
+      const rows = check(res, "save special date") as SpecialDateRow[];
+      if (rows.length !== 1) throw new PointsRuleError("That date doesn't exist anymore");
+      return toSpecialDate(rows[0]!);
+    }
+    const res = await this.db.from("kudos_special_dates").insert({ ...fields, created_by: input.actor.trim().toLowerCase() }).select("*").single();
+    return toSpecialDate(check(res, "add special date") as SpecialDateRow);
+  }
+
+  async deleteSpecialDate(id: string) {
+    const res = await this.db.from("kudos_special_dates").delete().eq("id", id).is("builtin_key", null);
+    if (res.error) throw new Error(`delete special date: ${res.error.message}`);
+  }
+
+  async setBuiltinDateHidden(input: { key: BuiltinDateKey; name: string; hidden: boolean; actor: string }) {
+    const res = await this.db
+      .from("kudos_special_dates")
+      .upsert({ builtin_key: input.key, name: input.name, hidden: input.hidden, created_by: input.actor.trim().toLowerCase(), updated_at: new Date().toISOString() }, { onConflict: "builtin_key" });
+    if (res.error) throw new Error(`hide special date: ${res.error.message}`);
   }
 }

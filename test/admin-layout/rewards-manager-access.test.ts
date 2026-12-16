@@ -28,6 +28,7 @@ vi.mock("@/lib/data", () => ({
   getPointsWriter: async () => ctx.store,
   getNotificationSlack: () => ctx.slack,
   getQrStore: () => ctx.store,
+  getCoachStore: () => ctx.store,
 }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/server", () => ({ after: () => {} }));
@@ -278,9 +279,12 @@ describe("…and is refused everywhere else in admin", () => {
       "recognition/qr-codes/actions",
       "recognition/qr-inbox/actions",
       "rewards/gift-shelf/import/actions",
+      "settings/coach/actions",
+      "coach-drafts/actions",
+      "special-dates/actions",
     ];
     let refused = 0;
-    const before = JSON.stringify({ giving: [...ctx.store.giving.entries()], settings: ctx.store.settings, prizes: ctx.store.prizes.length });
+    const before = JSON.stringify({ giving: [...ctx.store.giving.entries()], settings: ctx.store.settings, prizes: ctx.store.prizes.length, tokens: ctx.store.botTokens.length, dates: ctx.store.specialDates.length, drafts: ctx.store.coachDrafts.length });
     for (const file of files) {
       const mod = (await import(`@/app/admin/${file}`)) as Record<string, unknown>;
       for (const [name, fn] of Object.entries(mod)) {
@@ -295,7 +299,7 @@ describe("…and is refused everywhere else in admin", () => {
       }
     }
     expect(refused).toBeGreaterThan(40);
-    expect(JSON.stringify({ giving: [...ctx.store.giving.entries()], settings: ctx.store.settings, prizes: ctx.store.prizes.length })).toBe(before);
+    expect(JSON.stringify({ giving: [...ctx.store.giving.entries()], settings: ctx.store.settings, prizes: ctx.store.prizes.length, tokens: ctx.store.botTokens.length, dates: ctx.store.specialDates.length, drafts: ctx.store.coachDrafts.length })).toBe(before);
   });
 
   it("every other admin download answers 403", async () => {

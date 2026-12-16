@@ -4629,3 +4629,91 @@ th {
   margin: 0;
   padding-left: 1.1rem;
 }
+
+/* Kudos Coach: Settings → Kudos Coach, Coach drafts, Special dates */
+.coach-connect {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.35rem 1rem;
+  margin: 0;
+}
+.coach-connect dt {
+  font-weight: 600;
+}
+.coach-connect dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.token-once {
+  margin-top: 1rem;
+}
+.token-once .token-value {
+  width: 100%;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.coach-draft-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.coach-draft-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0 0 0.35rem;
+}
+.coach-draft h2,
+.coach-draft h3 {
+  margin: 0.25rem 0 0.5rem;
+}
+.coach-draft-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.coach-draft-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.3rem 1rem;
+  margin: 0.75rem 0 0;
+}
+.coach-draft-facts dt {
+  font-weight: 600;
+}
+.coach-draft-facts dd {
+  margin: 0;
+}
+.special-dates {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.special-date {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--border);
+}
+.special-date:first-child {
+  border-top: 0;
+}
+.special-date .pill {
+  margin-left: 0.25rem;
+}
+.special-date.hidden-date strong {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.special-date-when {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+}
+@media (max-width: 640px) {
+  .coach-connect,
+  .coach-draft-facts {
+    grid-template-columns: 1fr;
+  }
+}

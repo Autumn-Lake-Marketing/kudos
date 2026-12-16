@@ -59,6 +59,7 @@ function needsSignIn(request: NextRequest): boolean {
 }
 
 export const config = {
-  // Skip static assets and the machine-to-machine endpoints (Slack, cron, the card pictures Slack fetches).
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|api/slack|api/cron|api/cards).*)"],
+  // Skip static assets and the machine-to-machine endpoints (Slack, cron, the card pictures Slack
+  // fetches, the Kudos Coach bot's MCP server: each checks its caller itself).
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|api/slack|api/cron|api/cards|api/mcp).*)"],
 };

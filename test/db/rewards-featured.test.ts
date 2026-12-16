@@ -26,12 +26,14 @@ describe("Rewards store migration (static)", () => {
 
   it("is the one new migration, after every other", () => {
     expect(MIGRATION).toBeDefined();
-    expect(MIGRATIONS.at(-3)!.file).toBe(FILE);
+    expect(MIGRATIONS.at(-4)!.file).toBe(FILE);
     // Then only the kudos types and GIFs build's migration.
-    expect(MIGRATIONS.at(-2)!.file).toBe("20261216000100_kudos_types_messages_gifs.sql");
+    expect(MIGRATIONS.at(-3)!.file).toBe("20261216000100_kudos_types_messages_gifs.sql");
     // Then the admin layout build's (the Rewards manager role, request notifications).
-    expect(MIGRATIONS.at(-1)!.file).toBe("20261217000100_kudos_rewards_manager.sql");
-    expect(MIGRATIONS.at(-4)!.file).toBe("20261213000100_kudos_slack_signin.sql");
+    expect(MIGRATIONS.at(-2)!.file).toBe("20261217000100_kudos_rewards_manager.sql");
+    // Then the Kudos Coach connector build's.
+    expect(MIGRATIONS.at(-1)!.file).toBe("20261218000100_kudos_coach_connector.sql");
+    expect(MIGRATIONS.at(-5)!.file).toBe("20261213000100_kudos_slack_signin.sql");
   });
 
   it("only adds the column, if it's missing: no rows, policies, grants, functions or drops", () => {

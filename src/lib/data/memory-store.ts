@@ -76,7 +76,16 @@ import type { FakeData } from "@/lib/seed/fake-data";
 import { savedGiftCardProduct } from "@/lib/points/prize-form";
 import { isSameImageSet, PHOTO_ORDER_CHANGED_TEXT } from "@/lib/points/prize-photos";
 import { denominationKey, stockToSave, syncChildren, variantKey } from "./prize-sync";
+import type { BotCall, BotToken, BuiltinDateKey, CoachDraft, CoachDraftStatus, SpecialDate } from "@/lib/domain/types";
+import { MAX_PENDING_DRAFTS_PER_BOT, MAX_REFUSALS_LOGGED_PER_MINUTE, POST_CLAIM_MINUTES } from "@/lib/coach/limits";
+import { checkSpecialDate } from "@/lib/dates/special";
 import {
+  type BotAuth,
+  type BotCallInput,
+  type CoachDraftInput,
+  type CoachDraftPatch,
+  type NewBotTokenInput,
+  type SpecialDateSave,
   BULK_ADJUST_MAX,
   DUPLICATE_REQUEST_MESSAGE,
   MAX_DENOMINATION_CENTS,
@@ -294,6 +303,16 @@ export class MemoryStore implements KudosStore {
   segments: AnalyticsSegment[] = [];
   /** Report downloads (kudos_export_log, append-only). */
   exportLog: ExportLogEntry[] = [];
+  /** Kudos Coach bot tokens (kudos_bot_tokens), with the hash the table keeps. */
+  botTokens: (BotToken & { tokenHash: string })[] = [];
+  /** The MCP call log (kudos_bot_calls). */
+  botCalls: BotCall[] = [];
+  /** Rate counters (kudos_bot_rate_events). */
+  botRateEvents: { tokenId: string; at: Date }[] = [];
+  /** Coach drafts (kudos_coach_drafts), with the bot's idempotency key. */
+  coachDrafts: (CoachDraft & { idempotencyKey: string | null })[] = [];
+  /** Custom special dates and hidden built-ins (kudos_special_dates). */
+  specialDates: SpecialDate[] = [];
   /** Shuffles text answers in results (tests can pin it), like Postgres random(). */
   random: () => number = Math.random;
   /** Clock for ledger and redemption timestamps (tests can pin it). */
@@ -3088,6 +3107,311 @@ export class MemoryStore implements KudosStore {
   async listExportLog(query: { limit?: number } = {}) {
     const sorted = [...this.exportLog].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
     return (query.limit ? sorted.slice(0, query.limit) : sorted).map(clone);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Kudos Coach connector (mirrors 20261218000100_kudos_coach_connector.sql)
+  // ---------------------------------------------------------------------------
+
+  private publicToken(t: BotToken & { tokenHash: string }): BotToken {
+    const { tokenHash: _hash, ...rest } = clone(t);
+    return rest;
+  }
+
+  async listBotTokens() {
+    return [...this.botTokens].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || a.id.localeCompare(b.id)).map((t) => this.publicToken(t));
+  }
+
+  async createBotToken(input: NewBotTokenInput) {
+    const name = input.name.trim();
+    const scopes = (["read", "draft"] as const).filter((s) => input.scopes.includes(s));
+    if (charLength(name) < 1 || charLength(name) > 60 || !/^kudos_coach_[A-Za-z0-9_-]{4,12}$/.test(input.prefix) || !/^[0-9a-f]{64}$/.test(input.hash) || scopes.length === 0) {
+      throw new Error('new row for relation "kudos_bot_tokens" violates check constraint');
+    }
+    if (this.botTokens.some((t) => t.tokenHash === input.hash)) throw new Error('duplicate key value violates unique constraint "kudos_bot_tokens_token_hash_key"');
+    const token = { id: randomUUID(), name, tokenPrefix: input.prefix, tokenHash: input.hash, scopes: [...scopes], createdBy: input.actor.trim().toLowerCase(), createdAt: this.now(), lastUsedAt: null, revokedAt: null, revokedBy: null };
+    this.botTokens.push(token);
+    return this.publicToken(token);
+  }
+
+  async revokeBotToken(id: string, actor: string) {
+    const token = this.botTokens.find((t) => t.id === id);
+    if (!token || token.revokedAt) return { revoked: false };
+    token.revokedAt = this.now();
+    token.revokedBy = actor.trim().toLowerCase();
+    return { revoked: true };
+  }
+
+  /** Mirrors kudos_bot_auth(). */
+  async authenticateBot(hash: string): Promise<BotAuth | null> {
+    if (!/^[0-9a-f]{64}$/.test(hash)) return null;
+    const token = this.botTokens.find((t) => t.tokenHash === hash);
+    if (!token) return null;
+    const now = this.now();
+    if (!token.revokedAt && (!token.lastUsedAt || token.lastUsedAt.getTime() < now.getTime() - 60_000)) token.lastUsedAt = now;
+    return { id: token.id, name: token.name, scopes: [...token.scopes], tokenHash: token.tokenHash, revoked: token.revokedAt !== null };
+  }
+
+  /** Mirrors kudos_bot_take(). */
+  async takeBotRate(tokenId: string, limits: { perMinute: number; perDay: number }) {
+    if (!(limits.perMinute >= 1) || !(limits.perDay >= limits.perMinute) || limits.perDay > 100_000) throw new Error("Rate limits need a token, a per-minute and a per-day limit");
+    const now = this.now().getTime();
+    this.botRateEvents = this.botRateEvents.filter((e) => !(e.tokenId === tokenId && e.at.getTime() < now - 2 * 86_400_000));
+    const mine = this.botRateEvents.filter((e) => e.tokenId === tokenId);
+    if (mine.filter((e) => e.at.getTime() > now - 60_000).length >= limits.perMinute) return "minute" as const;
+    if (mine.filter((e) => e.at.getTime() > now - 86_400_000).length >= limits.perDay) return "day" as const;
+    this.botRateEvents.push({ tokenId, at: new Date(now) });
+    return null;
+  }
+
+  /** Mirrors kudos_bot_log_call(). */
+  async logBotCall(input: BotCallInput) {
+    const now = this.now();
+    if (input.outcome === "unauthorized" || input.outcome === "rate_limited") {
+      const recent = this.botCalls.filter(
+        (c) => c.tokenId === input.tokenId && (c.outcome === "unauthorized" || c.outcome === "rate_limited") && c.createdAt.getTime() > now.getTime() - 60_000,
+      ).length;
+      if (recent >= MAX_REFUSALS_LOGGED_PER_MINUTE) return false;
+    }
+    this.botCalls.push({
+      id: String(this.botCalls.length + 1),
+      tokenId: input.tokenId,
+      tool: (input.tool.trim() || "unknown").slice(0, 80),
+      outcome: input.outcome,
+      summary: input.summary.slice(0, 200),
+      durationMs: Math.min(600_000, Math.max(0, Math.round(input.durationMs || 0))),
+      createdAt: now,
+    });
+    return true;
+  }
+
+  async listBotCalls(query: { limit?: number } = {}) {
+    const sorted = [...this.botCalls].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || Number(b.id) - Number(a.id));
+    return (query.limit ? sorted.slice(0, query.limit) : sorted).map(clone);
+  }
+
+  private publicDraft(d: CoachDraft & { idempotencyKey: string | null }): CoachDraft {
+    const { idempotencyKey: _key, ...rest } = clone(d);
+    return rest;
+  }
+
+  private checkAudience(personIds: readonly string[], groupIds: readonly string[]) {
+    if (personIds.length > 50 || groupIds.length > 20) throw new Error('new row for relation "kudos_coach_drafts" violates check constraint');
+    if (personIds.some((id) => !isCountedPerson(this.people.find((p) => p.id === id)))) throw new PointsRuleError("Someone in the audience isn't an active teammate");
+    if (groupIds.some((id) => !this.groups.some((g) => g.id === id))) throw new PointsRuleError("A group in the audience doesn't exist");
+  }
+
+  private checkDraftRow(d: Pick<CoachDraft, "kind" | "title" | "body" | "gifUrl" | "gifAlt" | "suggestedPoints" | "awardId" | "rationale">) {
+    const bad =
+      !["announcement", "giveaway", "incentive", "spot_award"].includes(d.kind) ||
+      (d.title !== null && (charLength(d.title.trim()) < 1 || charLength(d.title) > 120)) ||
+      charLength(d.body.trim()) < 1 ||
+      charLength(d.body) > 2000 ||
+      (d.gifUrl !== null && (charLength(d.gifUrl) > 1000 || !/^https:\/\/[^\s]+$/.test(d.gifUrl))) ||
+      (d.gifAlt !== null && charLength(d.gifAlt) > 200) ||
+      (d.suggestedPoints !== null && (!Number.isInteger(d.suggestedPoints) || d.suggestedPoints < 1 || d.suggestedPoints > 100_000)) ||
+      (d.kind === "announcement" && d.suggestedPoints !== null) ||
+      (d.kind !== "spot_award" && d.awardId !== null) ||
+      (d.rationale !== null && charLength(d.rationale) > 1000);
+    if (bad) throw new Error('new row for relation "kudos_coach_drafts" violates check constraint');
+  }
+
+  /** Mirrors kudos_coach_create_draft(). */
+  async createCoachDraft(tokenId: string, input: CoachDraftInput) {
+    const token = this.botTokens.find((t) => t.id === tokenId);
+    if (!token || token.revokedAt || !token.scopes.includes("draft")) throw new Error("This bot can't draft");
+    if (input.idempotencyKey) {
+      const existing = this.coachDrafts.find((d) => d.tokenId === tokenId && d.idempotencyKey === input.idempotencyKey);
+      if (existing) return { created: false, id: existing.id };
+    }
+    if (this.coachDrafts.filter((d) => d.tokenId === tokenId && d.status === "pending").length >= MAX_PENDING_DRAFTS_PER_BOT) {
+      throw new PointsRuleError(`This bot already has ${MAX_PENDING_DRAFTS_PER_BOT} drafts waiting for an admin`);
+    }
+    this.checkAudience(input.audiencePersonIds, input.audienceGroupIds);
+    if (input.awardId !== null) {
+      const award = this.awards.find((a) => a.id === input.awardId);
+      if (!award || !award.active || award.archivedAt) throw new PointsRuleError("That spot award isn't active");
+    }
+    if (input.idempotencyKey !== null && !/^[A-Za-z0-9_.:-]{8,100}$/.test(input.idempotencyKey)) throw new Error('new row for relation "kudos_coach_drafts" violates check constraint');
+    const now = this.now();
+    const draft: CoachDraft & { idempotencyKey: string | null } = {
+      id: randomUUID(),
+      tokenId,
+      kind: input.kind,
+      title: input.title || null,
+      body: input.body,
+      gifUrl: input.gifUrl || null,
+      gifAlt: input.gifAlt || null,
+      gifCuratedId: input.gifCuratedId || null,
+      audiencePersonIds: [...new Set(input.audiencePersonIds)],
+      audienceGroupIds: [...new Set(input.audienceGroupIds)],
+      suggestedPoints: input.suggestedPoints,
+      awardId: input.awardId,
+      proposedDate: input.proposedDate,
+      rationale: input.rationale || null,
+      status: "pending",
+      edited: false,
+      editedBy: null,
+      decidedBy: null,
+      decidedAt: null,
+      declineReason: null,
+      resultChannel: null,
+      resultTs: null,
+      postingClaimedAt: null,
+      postingClaimedBy: null,
+      lastError: null,
+      createdAt: now,
+      updatedAt: now,
+      idempotencyKey: input.idempotencyKey,
+    };
+    this.checkDraftRow(draft);
+    this.coachDrafts.push(draft);
+    return { created: true, id: draft.id };
+  }
+
+  async listCoachDrafts(query: { statuses?: CoachDraftStatus[]; tokenId?: string; limit?: number } = {}) {
+    const rows = this.coachDrafts
+      .filter((d) => (!query.statuses || query.statuses.includes(d.status)) && (!query.tokenId || d.tokenId === query.tokenId))
+      .sort((a, b) => {
+        if ((a.status === "pending") !== (b.status === "pending")) return a.status === "pending" ? -1 : 1;
+        const at = (d: CoachDraft) => (d.status === "pending" ? d.createdAt : (d.decidedAt ?? d.createdAt)).getTime();
+        return at(b) - at(a) || b.createdAt.getTime() - a.createdAt.getTime() || a.id.localeCompare(b.id);
+      });
+    return (query.limit ? rows.slice(0, query.limit) : rows).map((d) => this.publicDraft(d));
+  }
+
+  async getCoachDraft(id: string) {
+    const d = this.coachDrafts.find((x) => x.id === id);
+    return d ? this.publicDraft(d) : null;
+  }
+
+  async pendingCoachDraftCount() {
+    return this.coachDrafts.filter((d) => d.status === "pending").length;
+  }
+
+  private claimLive(d: CoachDraft) {
+    return d.postingClaimedAt !== null && d.postingClaimedAt.getTime() > this.now().getTime() - POST_CLAIM_MINUTES * 60_000;
+  }
+
+  /** Mirrors kudos_coach_edit_draft(). */
+  async editCoachDraft(id: string, patch: CoachDraftPatch, actor: string) {
+    if (!actor.trim()) throw new Error("Who is editing?");
+    const d = this.coachDrafts.find((x) => x.id === id);
+    if (!d) throw new PointsRuleError("That draft doesn't exist");
+    if (d.status !== "pending" || this.claimLive(d)) return false;
+    this.checkAudience(patch.audiencePersonIds, patch.audienceGroupIds);
+    const next = {
+      ...d,
+      title: patch.title || null,
+      body: patch.body,
+      gifUrl: patch.gifUrl || null,
+      gifAlt: patch.gifAlt || null,
+      gifCuratedId: patch.gifCuratedId || null,
+      audiencePersonIds: [...new Set(patch.audiencePersonIds)],
+      audienceGroupIds: [...new Set(patch.audienceGroupIds)],
+      suggestedPoints: d.kind === "announcement" ? null : patch.suggestedPoints,
+    };
+    this.checkDraftRow(next);
+    Object.assign(d, next, { edited: true, editedBy: actor.trim().toLowerCase(), postingClaimedAt: null, postingClaimedBy: null, updatedAt: this.now() });
+    return true;
+  }
+
+  /** Mirrors kudos_coach_decide_draft(). */
+  async decideCoachDraft(input: { id: string; decision: "approve" | "decline"; actor: string; reason: string | null }) {
+    if (!input.actor.trim()) throw new Error("Who is deciding?");
+    const d = this.coachDrafts.find((x) => x.id === input.id);
+    if (!d) throw new PointsRuleError("That draft doesn't exist");
+    if (d.status !== "pending") return { acted: false, status: d.status, decidedBy: d.decidedBy };
+    if (this.claimLive(d)) throw new PointsRuleError("This announcement is being posted right now");
+    if (input.decision === "approve" && d.kind === "announcement") throw new PointsRuleError("An announcement is approved by posting it");
+    const actor = input.actor.trim().toLowerCase();
+    const reason = input.decision === "decline" ? [...(input.reason ?? "").trim()].slice(0, 500).join("") || null : null;
+    Object.assign(d, {
+      status: input.decision === "approve" ? "approved" : "declined",
+      decidedBy: actor,
+      decidedAt: this.now(),
+      declineReason: reason,
+      postingClaimedAt: null,
+      postingClaimedBy: null,
+      updatedAt: this.now(),
+    });
+    return { acted: true, status: d.status, decidedBy: actor };
+  }
+
+  /** Mirrors kudos_coach_claim_post(). */
+  async claimCoachPost(id: string, actor: string) {
+    if (!actor.trim()) throw new Error("Who is posting?");
+    const d = this.coachDrafts.find((x) => x.id === id);
+    if (!d) throw new PointsRuleError("That draft doesn't exist");
+    if (d.kind !== "announcement") throw new PointsRuleError("Only an announcement is posted");
+    if (d.status !== "pending") return { claimed: false, reason: "decided" as const, status: d.status, decidedBy: d.decidedBy };
+    if (this.claimLive(d)) return { claimed: false, reason: "busy" as const, status: d.status, decidedBy: d.postingClaimedBy };
+    d.postingClaimedAt = this.now();
+    d.postingClaimedBy = actor.trim().toLowerCase();
+    d.updatedAt = this.now();
+    return { claimed: true, reason: null, status: "pending" as const, decidedBy: null };
+  }
+
+  /** Mirrors kudos_coach_finish_post(). */
+  async finishCoachPost(input: { id: string; actor: string; channel: string; ts: string }) {
+    const d = this.coachDrafts.find((x) => x.id === input.id);
+    if (!d || d.status !== "pending" || !d.postingClaimedAt || d.postingClaimedBy !== input.actor.trim().toLowerCase()) return false;
+    if (!/^[A-Z][A-Z0-9]{2,40}$/.test(input.channel) || !/^[0-9]{1,12}\.[0-9]{1,8}$/.test(input.ts)) throw new Error('new row for relation "kudos_coach_drafts" violates check constraint');
+    Object.assign(d, {
+      status: "approved",
+      decidedBy: d.postingClaimedBy,
+      decidedAt: this.now(),
+      resultChannel: input.channel,
+      resultTs: input.ts,
+      postingClaimedAt: null,
+      postingClaimedBy: null,
+      lastError: null,
+      updatedAt: this.now(),
+    });
+    return true;
+  }
+
+  /** Mirrors kudos_coach_release_post(). */
+  async releaseCoachPost(input: { id: string; actor: string; error: string | null }) {
+    const d = this.coachDrafts.find((x) => x.id === input.id);
+    if (!d || d.status !== "pending" || d.postingClaimedBy !== input.actor.trim().toLowerCase()) return false;
+    Object.assign(d, { postingClaimedAt: null, postingClaimedBy: null, lastError: [...(input.error ?? "").trim()].slice(0, 300).join("") || null, updatedAt: this.now() });
+    return true;
+  }
+
+  async listSpecialDates() {
+    return [...this.specialDates].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id)).map(clone);
+  }
+
+  /** Mirrors the table's checks (kudos_special_dates_date_check). */
+  async saveSpecialDate(id: string | null, input: SpecialDateSave) {
+    const note = input.note?.trim() || null;
+    if (checkSpecialDate({ ...input, note })) throw new Error('new row for relation "kudos_special_dates" violates check constraint "kudos_special_dates_date_check"');
+    const now = this.now();
+    const fields = { name: input.name.trim(), month: input.month, day: input.day, year: input.recurringYearly ? null : input.year, recurringYearly: input.recurringYearly, note };
+    if (id) {
+      const row = this.specialDates.find((d) => d.id === id && d.builtinKey === null);
+      if (!row) throw new PointsRuleError("That date doesn't exist anymore");
+      Object.assign(row, fields, { updatedAt: now });
+      return clone(row);
+    }
+    const row: SpecialDate = { id: randomUUID(), ...fields, builtinKey: null, hidden: false, createdBy: input.actor.trim().toLowerCase(), createdAt: now, updatedAt: now };
+    this.specialDates.push(row);
+    return clone(row);
+  }
+
+  async deleteSpecialDate(id: string) {
+    this.specialDates = this.specialDates.filter((d) => !(d.id === id && d.builtinKey === null));
+  }
+
+  async setBuiltinDateHidden(input: { key: BuiltinDateKey; name: string; hidden: boolean; actor: string }) {
+    const row = this.specialDates.find((d) => d.builtinKey === input.key);
+    const now = this.now();
+    if (row) {
+      Object.assign(row, { hidden: input.hidden, updatedAt: now });
+      return;
+    }
+    this.specialDates.push({ id: randomUUID(), name: input.name, month: null, day: null, year: null, recurringYearly: true, note: null, builtinKey: input.key, hidden: input.hidden, createdBy: input.actor.trim().toLowerCase(), createdAt: now, updatedAt: now });
   }
 }
 
