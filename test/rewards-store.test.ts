@@ -5,7 +5,7 @@
  * the admins' Feature switch and the tab titles. Fake data and the memory store only.
  */
 import type { Metadata } from "next";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderHtml } from "./render";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
@@ -62,7 +62,7 @@ const STRANGER: SessionUser = { id: "u-x", email: "not.on.the.team@example.com",
 const OWNER: SessionUser = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true, signInMethod: "slack" };
 
 const q = (query: Record<string, string> = {}) => ({ searchParams: Promise.resolve(query) });
-const home = async (query: Record<string, string> = {}) => renderToStaticMarkup(await RewardsHome.default(q(query)));
+const home = async (query: Record<string, string> = {}) => await renderHtml(RewardsHome.default(q(query)));
 const byName = (name: string) => ctx.store.prizes.find((p) => p.name === name)!;
 const form = (fields: Record<string, string>) => {
   const fd = new FormData();
@@ -119,16 +119,19 @@ afterEach(() => {
 });
 
 describe("the store home", () => {
-  it("shows Rewards, the balance with its dollar value, My redemptions and a search that lands on All rewards", async () => {
+  it("shows Rewards, the balance in points only (never its dollar value), My redemptions and a search that lands on All rewards", async () => {
     const page = await home();
     const maya = ctx.store.people.find((p) => p.email === MAYA.email)!;
     const available = balanceOf(ctx.store.ledger, maya.id).available;
     const config = await ctx.store.getPointsConfig();
     expect(config.dollarsPerPoint).toBeGreaterThan(0);
     expect(page).toContain("<h1>Rewards</h1>");
-    expect(page).toContain(
-      `<span class="store-balance-value"><strong>${available.toLocaleString("en-US")}</strong> points<span class="store-balance-usd"> · ${formatUsd(dollarsFor(available, config.dollarsPerPoint))}</span></span>`,
-    );
+    // Avi's rule (the admin layout build): the store's balance shows points only, even with a point value.
+    const balance = page.match(/<p class="store-balance">[\s\S]*?<\/p>/)![0];
+    expect(balance).toBe(`<p class="store-balance"><span class="store-balance-label">Your balance</span> <span class="store-balance-value"><strong>${available.toLocaleString("en-US")}</strong> points</span></p>`);
+    expect(balance).not.toContain("$");
+    expect(page).not.toContain("store-balance-usd");
+    expect(page).not.toContain(formatUsd(dollarsFor(available, config.dollarsPerPoint)));
     expect(page).toMatch(/<a class="button secondary small" href="\/rewards\/history">My redemptions<\/a>/);
     expect(page).toMatch(/<form class="store-search" role="search" aria-label="Search all rewards" action="\/rewards\/all" method="get">/);
     expect(page).toContain('<label class="visually-hidden" for="store-search">Search all rewards</label>');
@@ -136,6 +139,18 @@ describe("the store home", () => {
     expect(page).not.toContain('aria-label="Categories"');
     expect(page).not.toContain('class="store-toolbar"');
     expect(page).not.toContain('name="min"');
+  });
+
+  it("the category pages' balance is points only too; gift cards keep their dollar amounts", async () => {
+    for (const category of ["gift_cards", "premium_gifts"] as const) {
+      const page = await storePageHtml({ category });
+      const balance = page.match(/<p class="store-balance compact">[\s\S]*?<\/p>/)?.[0];
+      expect(balance, category).toMatch(/<strong>[\d,]+<\/strong> points<\/span><\/p>$/);
+      expect(balance, category).not.toContain("$");
+    }
+    // A gift card's own page still says what it's worth (the redeem flow is unchanged).
+    const card = ctx.store.prizes.find((p) => p.type === "gift_card" && p.isPublished && !p.isArchived)!;
+    expect(await renderHtml(RewardPage({ params: Promise.resolve({ id: card.id }), searchParams: Promise.resolve({}) }))).toMatch(/\$\d/);
   });
 
   it("without a point value the balance is just the points", async () => {
@@ -209,7 +224,7 @@ describe("the store home", () => {
 
   it("/prizes is the same home", async () => {
     addNewGiftCards(1);
-    const page = renderToStaticMarkup(await PrizesHome.default(q()));
+    const page = await renderHtml(PrizesHome.default(q()));
     expect(page).toContain("<h1>Rewards</h1>");
     expect(page).toContain('href="/rewards/gift-cards"');
     expect(page).toContain("Example Card 1");
@@ -217,7 +232,7 @@ describe("the store home", () => {
 
   it("never shows what a gift costs us, where it's bought or the buying notes", async () => {
     byName("JBL Charge 6").isFeatured = true;
-    const pages = [await home(), await storePageHtml({ category: "premium_gifts" }), await storePageHtml(), renderToStaticMarkup(await Featured.default())];
+    const pages = [await home(), await storePageHtml({ category: "premium_gifts" }), await storePageHtml(), await renderHtml(Featured.default())];
     for (const id of ["premium-jbl-charge-6", "premium-yeti-rambler-20-oz-tumbler"]) {
       const s = ctx.store.sourcing.get(id)!;
       for (const secret of [s.buyUrl!, new URL(s.buyUrl!).hostname, s.supplier!, s.buyNote ?? "", "markup", "supplier", "Buy link"].filter(Boolean)) {
@@ -240,7 +255,7 @@ describe("old links", () => {
   });
 
   it("the item page's breadcrumb links to its category's page", async () => {
-    const page = renderToStaticMarkup(await RewardPage({ params: Promise.resolve({ id: byName("Team T-shirt").id }), searchParams: Promise.resolve({}) }));
+    const page = await renderHtml(RewardPage({ params: Promise.resolve({ id: byName("Team T-shirt").id }), searchParams: Promise.resolve({}) }));
     expect(page).toContain('<a href="/rewards">Rewards</a> <span aria-hidden="true">/</span> <a href="/rewards/apparel">Apparel</a>');
     expect(page).not.toContain("?category=");
   });
@@ -254,7 +269,7 @@ describe("old links", () => {
 describe("category pages", () => {
   it("each shows only its category, with the breadcrumb, its count, the balance and the toolbar", async () => {
     for (const c of CATEGORIES) {
-      const page = renderToStaticMarkup(await CategoryPages[c].default(q()));
+      const page = await renderHtml(CategoryPages[c].default(q()));
       const label = CATEGORY_LABELS[c];
       const own = (await ctx.store.listPrizes()).filter((p) => p.category === c);
       expect(page, c).toContain(`<nav class="breadcrumb" aria-label="Breadcrumb"><a href="/rewards">Rewards</a> <span aria-hidden="true">/</span> <span aria-current="page">${label}</span></nav>`);
@@ -304,7 +319,7 @@ describe("category pages", () => {
     expect(search).not.toContain("Team lunch on us");
     expect(search).toContain('href="/rewards/all"');
     // A stray ?category= on a category page is ignored: the page's own category wins.
-    const stray = renderToStaticMarkup(await CategoryPages.apparel.default(q({ category: "experiences" })));
+    const stray = await renderHtml(CategoryPages.apparel.default(q({ category: "experiences" })));
     expect(stray).toContain("Team T-shirt");
     expect(stray).not.toContain("Team lunch on us");
   });
@@ -316,7 +331,7 @@ describe("category pages", () => {
 
   it("an empty category says so and points to All rewards", async () => {
     byName("Donate to a local food bank").isArchived = true;
-    const page = renderToStaticMarkup(await CategoryPages.give_back.default(q()));
+    const page = await renderHtml(CategoryPages.give_back.default(q()));
     expect(page).toContain("0 items");
     expect(page).toContain('Nothing here yet. <a href="/rewards/all">See all rewards</a>');
   });
@@ -326,7 +341,7 @@ describe("Featured and new (/rewards/featured)", () => {
   it("lists every featured reward first, then every new one, with the breadcrumb", async () => {
     addNewGiftCards(6);
     byName("Team lunch on us").isFeatured = true;
-    const page = renderToStaticMarkup(await Featured.default());
+    const page = await renderHtml(Featured.default());
     expect(page).toContain('<span aria-current="page">Featured and new</span>');
     expect(page).toContain("<h1>Featured and new</h1>");
     expect(cards(page)).toBe(7);
@@ -335,7 +350,7 @@ describe("Featured and new (/rewards/featured)", () => {
   });
 
   it("says when there's nothing featured or new", async () => {
-    const page = renderToStaticMarkup(await Featured.default());
+    const page = await renderHtml(Featured.default());
     expect(page).toContain('Nothing featured or new right now. <a href="/rewards/all">See all rewards</a>');
   });
 
@@ -343,7 +358,7 @@ describe("Featured and new (/rewards/featured)", () => {
     const lunch = byName("Team lunch on us");
     lunch.isFeatured = true;
     lunch.isPublished = false;
-    expect(renderToStaticMarkup(await Featured.default())).not.toContain("Team lunch on us");
+    expect(await renderHtml(Featured.default())).not.toContain("Team lunch on us");
     expect(await home()).not.toContain("Team lunch on us");
   });
 });
@@ -362,7 +377,7 @@ describe("the admins' Feature switch", () => {
     const lunch = byName("Team lunch on us");
     ctx.user = OWNER;
     expect(await actions.setPrizeFlagsAction(null, form({ id: lunch.id, change: "feature" }))).toEqual({ ok: true, message: "Featured: it leads Featured and new on the Rewards home while it's in the shop." });
-    const admin = renderToStaticMarkup(await AdminPrizesPage());
+    const admin = await renderHtml(AdminPrizesPage());
     expect(admin).toMatch(/Team lunch on us<\/strong><\/a><span class="pill warn">Example<\/span><span class="pill featured">Featured<\/span>/);
     expect(admin).toContain('<input type="hidden" name="change" value="unfeature"/>');
     ctx.user = MAYA;
@@ -389,7 +404,7 @@ describe("the admins' Feature switch", () => {
   it("archived rewards have no Feature button; the rest have Feature or Unfeature", async () => {
     ctx.user = OWNER;
     byName("Pick the next team playlist").isArchived = true;
-    const admin = renderToStaticMarkup(await AdminPrizesPage());
+    const admin = await renderHtml(AdminPrizesPage());
     const listed = (await ctx.store.listPrizes({ includeHidden: true })).filter((p) => !p.isArchived).length;
     expect((admin.match(/name="change" value="(un)?feature"/g) ?? []).length).toBe(listed);
   });

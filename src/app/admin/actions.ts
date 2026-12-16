@@ -54,19 +54,22 @@ export async function savePersonDatesAction(_prev: ActionResult, formData: FormD
 }
 
 /**
- * Sets someone's role (Admin > People): Member, Admin or Super admin. Super admins and owners
- * only (assertSuperAdmin(); the database's policies say the same). `role` is the state to set, so
- * sending the same form twice changes nothing more. Only an active teammate (not a guest or a bot)
- * can be given admin or super admin; anyone can be made a member, yourself included (you keep
- * admin only if your email is on the allowlist). The last super admin can't be changed while
- * there's no owner (leavesNoSuperAdmin(); owners always exist today).
+ * Sets someone's role (Admin > People): Member, Rewards manager, Admin or Super admin. Super admins
+ * and owners only (assertSuperAdmin(); the database's policies say the same). `role` is the state to
+ * set, so sending the same form twice changes nothing more. Only an active teammate (not a guest or
+ * a bot) can be given rewards manager, admin or super admin; anyone can be made a member, yourself
+ * included (you keep admin only if your email is on the allowlist). The last super admin can't be
+ * changed while there's no owner (leavesNoSuperAdmin(); owners always exist today).
  */
+/** "a member", "a rewards manager", "an admin", "a super admin". */
+const ROLE_ARTICLE: Readonly<Record<KudosRole, string>> = { member: "a member", rewards_manager: "a rewards manager", admin: "an admin", super_admin: "a super admin" };
+
 export async function setRoleAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
   await assertSuperAdmin();
   const personId = text(formData, "personId");
   if (!personId) return { ok: false, message: "Missing person." };
   const role = text(formData, "role");
-  if (!isKudosRole(role)) return { ok: false, message: "Choose a role: Member, Admin or Super admin." };
+  if (!isKudosRole(role)) return { ok: false, message: "Choose a role: Member, Rewards manager, Admin or Super admin." };
   let name = "them";
   let hasEmail = true;
   let before: KudosRole = "member";
@@ -80,7 +83,7 @@ export async function setRoleAction(_prev: ActionResult, formData: FormData): Pr
       return { ok: false, message: `${name} isn't an active teammate (guests, bots and people who left can only be members).` };
     }
     before = (await store.getPersonGiving(personId))?.role ?? "member";
-    if (before === role) return { ok: true, message: `${name} is already ${role === "member" ? "a member" : role === "admin" ? "an admin" : "a super admin"}.` };
+    if (before === role) return { ok: true, message: `${name} is already ${ROLE_ARTICLE[role]}.` };
     if (before === "super_admin" && ADMIN_EMAILS.length === 0) {
       const supers = (await store.listPersonGiving()).filter((g) => g.role === "super_admin");
       const people = await Promise.all(supers.map((g) => store.getPerson(g.personId)));
@@ -104,6 +107,14 @@ export async function setRoleAction(_prev: ActionResult, formData: FormData): Pr
   }
   if (role === "admin") {
     return { ok: true, message: hasEmail ? `${name} is now an admin: Kudos admin, and points within their limit.` : `${name} is now an admin: points within their limit.${noAdmin}` };
+  }
+  if (role === "rewards_manager") {
+    return {
+      ok: true,
+      message: hasEmail
+        ? `${name} is now a rewards manager: Requests and the Order queue (and their notifications), nothing else in Kudos admin.`
+        : `${name} is now a rewards manager, but they have no email in the directory, so they can't open Requests yet.`,
+    };
   }
   return { ok: true, message: before === "super_admin" ? `${name} is no longer a super admin (now a member).` : `${name} is now a member.` };
 }

@@ -1,4 +1,4 @@
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderHtml } from "./render";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
@@ -48,7 +48,7 @@ const MAYA_EMAIL = "maya.cohen@example.com";
 const DANIEL_EMAIL = "daniel.levi@example.com";
 const NOA_EMAIL = "noa.shapiro@example.com";
 const as = (email: string): SessionUser => ({ id: `u-${email}`, email, emailVerified: true, signInMethod: "slack" });
-const html = async (page: Promise<React.ReactNode>) => renderToStaticMarkup(await page);
+const html = async (page: Promise<React.ReactNode>) => await renderHtml(page);
 const person = (email: string) => ctx.store.people.find((p) => p.email === email)!;
 const roleOf = async (email: string) => (await ctx.store.getPersonGiving(person(email).id))?.role ?? "member";
 const form = (fields: Record<string, string>) => {
@@ -126,7 +126,7 @@ describe("setRoleAction (the role picker in Admin > People)", () => {
       }
     }
     Object.assign(person(MAYA_EMAIL), { isActive: true, isGuest: false, isBot: false });
-    expect(await setRole(MAYA_EMAIL, "owner")).toMatchObject({ ok: false, message: "Choose a role: Member, Admin or Super admin." });
+    expect(await setRole(MAYA_EMAIL, "owner")).toMatchObject({ ok: false, message: "Choose a role: Member, Rewards manager, Admin or Super admin." });
     expect(ctx.store.giving.size).toBe(0);
   });
 

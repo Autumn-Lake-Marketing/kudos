@@ -25,9 +25,19 @@ export type AdminAccess = "owner" | "super_admin" | "admin";
 
 export type AdminUser = SessionUser & { email: string; access: AdminAccess };
 
+/**
+ * Who may handle reward requests and the Order queue: any admin (AdminAccess), or a rewards
+ * manager (that role in Admin > People; nothing else in Kudos admin).
+ */
+export type FulfilmentAccess = AdminAccess | "rewards_manager";
+
+export type FulfilmentUser = SessionUser & { email: string; access: FulfilmentAccess };
+
 export type AdminDecision =
   | { ok: true; user: AdminUser }
   | { ok: false; reason: "signed_out" | "unverified_email" | "not_slack" | "not_allowlisted" };
+
+export type FulfilmentDecision = { ok: true; user: FulfilmentUser } | { ok: false; reason: Exclude<AdminDecision, { ok: true }>["reason"] };
 
 /** Owners and super admins: the only ones who change point limits, roles and the giving mode. */
 export function canManageGiving(user: Pick<AdminUser, "access">): boolean {
@@ -53,4 +63,21 @@ export function authorizeAdmin(user: SessionUser | null, options: { role?: Kudos
         : null;
   if (!access) return { ok: false, reason: "not_allowlisted" };
   return { ok: true, user: { ...user, email: user.email, access } };
+}
+
+/** Whether this access is an admin's (owner, super admin or admin), not only a rewards manager's. */
+export function isAdminAccess(access: FulfilmentAccess | null | undefined): access is AdminAccess {
+  return access === "owner" || access === "super_admin" || access === "admin";
+}
+
+/**
+ * The same checks as authorizeAdmin(), for the request pages and the Order queue: an admin, or a
+ * teammate whose counted role is rewards manager (is_rewards_manager() in Postgres has the same
+ * rule). Never loosens authorizeAdmin(): an admin decision is used as it is.
+ */
+export function authorizeFulfilment(user: SessionUser | null, options: { role?: KudosRole } = {}): FulfilmentDecision {
+  const admin = authorizeAdmin(user, options);
+  if (admin.ok || admin.reason !== "not_allowlisted") return admin;
+  if (options.role !== "rewards_manager" || !user?.email) return admin;
+  return { ok: true, user: { ...user, email: user.email, access: "rewards_manager" } };
 }

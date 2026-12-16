@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderHtml } from "./render";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
@@ -47,7 +47,7 @@ const data = buildFakeData();
 const MAYA = "maya.cohen@example.com";
 const prize = (name: string) => ctx.store.prizes.find((p) => p.name === name)!;
 const personByEmail = (email: string) => ctx.store.people.find((p) => p.email === email)!;
-const html = async (page: Promise<React.ReactNode>) => renderToStaticMarkup(await page);
+const html = async (page: Promise<React.ReactNode>) => await renderHtml(page);
 const sp = (q: Record<string, string> = {}) => Promise.resolve(q);
 const ADDRESS = {
   name: "Maya Cohen",

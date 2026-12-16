@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderHtml } from "./render";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
@@ -222,7 +222,7 @@ describe("web checkout with a typed amount", () => {
 describe("pages", () => {
   it("the prize page says any amount and the cost of the smallest", async () => {
     ctx.user = MAYA;
-    const page = renderToStaticMarkup(await PrizePage({ params: Promise.resolve({ id: anyCard.id }), searchParams: Promise.resolve({}) }));
+    const page = await renderHtml(PrizePage({ params: Promise.resolve({ id: anyCard.id }), searchParams: Promise.resolve({}) }));
     expect(page).toContain("Any amount from <strong>$5–$100</strong>");
     expect(page).toContain("from 50 points");
     expect(page).toContain("Between $5 and $100. 10 points = $1.");
@@ -230,7 +230,7 @@ describe("pages", () => {
 
   it("the checkout page asks for the amount, shows the balance, and reviews before placing", async () => {
     ctx.user = MAYA;
-    const page = renderToStaticMarkup(await CheckoutPage({ params: Promise.resolve({ id: anyCard.id }), searchParams: Promise.resolve({}) }));
+    const page = await renderHtml(CheckoutPage({ params: Promise.resolve({ id: anyCard.id }), searchParams: Promise.resolve({}) }));
     expect(page).toContain("Gift card amount (USD)");
     expect(page).toMatch(/You have [\d,]+ points to spend\./);
     expect(page).toContain(">Review</button>");
@@ -244,12 +244,12 @@ describe("pages", () => {
   it("the checkout says the most you can claim, sets the box's max, and can't be reviewed below the minimum", async () => {
     ctx.user = MAYA;
     await ctx.store.adjustPoints({ personId: maya().id, amount: -4820, reason: "test", actor: ADMIN.email! });
-    const render = async () => renderToStaticMarkup(await CheckoutPage({ params: Promise.resolve({ id: anyCard.id }), searchParams: Promise.resolve({}) }));
+    const render = async () => await renderHtml(CheckoutPage({ params: Promise.resolve({ id: anyCard.id }), searchParams: Promise.resolve({}) }));
     let page = await render();
     expect(page).toContain("You can claim up to $27.50 (card range $5–$100).");
     expect(page).toMatch(/max="27\.50"/);
     expect(page).toMatch(/min="5"/);
-    const detail = renderToStaticMarkup(await PrizePage({ params: Promise.resolve({ id: anyCard.id }), searchParams: Promise.resolve({}) }));
+    const detail = await renderHtml(PrizePage({ params: Promise.resolve({ id: anyCard.id }), searchParams: Promise.resolve({}) }));
     expect(detail).toContain("You can claim up to $27.50 (card range $5–$100).");
     await ctx.store.adjustPoints({ personId: maya().id, amount: -240, reason: "test", actor: ADMIN.email! });
     page = await render();
@@ -260,7 +260,7 @@ describe("pages", () => {
 
   it("a sign-in that isn't a teammate gets no claim line (it can't redeem at all; review r1)", async () => {
     ctx.user = { id: "u-stranger", email: "stranger@example.com", emailVerified: true };
-    const page = renderToStaticMarkup(await CheckoutPage({ params: Promise.resolve({ id: anyCard.id }), searchParams: Promise.resolve({}) }));
+    const page = await renderHtml(CheckoutPage({ params: Promise.resolve({ id: anyCard.id }), searchParams: Promise.resolve({}) }));
     expect(page).toContain("Gift card amount (USD)");
     expect(page).not.toContain("more points for this card");
     expect(page).not.toContain("You can claim up to");

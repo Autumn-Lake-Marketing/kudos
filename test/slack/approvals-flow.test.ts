@@ -110,12 +110,14 @@ describe("who gets the request DM", () => {
     const dm = dmsTo(w, "U0HEAD")[0]!;
     expect(dm.text).toContain("New prize request from <@U0ALICE>: Team lunch on us for 300 points.");
     const actions = (dm.blocks as { type: string; elements?: { action_id: string; style?: string; text: { text: string }; confirm?: unknown }[] }[]).find((b) => b.type === "actions")!;
+    // Since the admin layout build, "Open the request" is a link button beside them (it was a context link).
     expect(actions.elements!.map((e) => [e.action_id, e.text.text, e.style])).toEqual([
       [APPROVE_ACTION_ID, "Approve", "primary"],
       [DECLINE_ACTION_ID, "Decline (return points)", "danger"],
+      ["kudos_home_link_request", "Open the request", undefined],
     ]);
     expect(actions.elements![1]!.confirm).toBeTruthy();
-    expect(JSON.stringify(dm.blocks)).toContain(`<${SITE}/admin/redemptions/${r.id}|Open the request>`);
+    expect((actions.elements![2] as { url?: string }).url).toBe(`${SITE}/admin/redemptions/${r.id}`);
     // No gift card, so no balance line (and no call to Tremendous).
     expect(JSON.stringify(dm.blocks)).not.toContain("Gift card balance");
     expect(fake.calls).toHaveLength(0);

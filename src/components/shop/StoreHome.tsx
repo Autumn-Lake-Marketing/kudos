@@ -73,7 +73,7 @@ export async function StoreHome({ searchParams, basePath }: { searchParams: Prom
             <p className="muted">Turn the points your teammates gave you into something nice.</p>
           </div>
           <div className="store-hero-side">
-            {available !== null ? <StoreBalance points={available} dollarsPerPoint={config.dollarsPerPoint} /> : null}
+            {available !== null ? <StoreBalance points={available} /> : null}
             <Link href="/rewards/history" className="button secondary small">
               My redemptions
             </Link>

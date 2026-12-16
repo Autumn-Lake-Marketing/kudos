@@ -56,7 +56,7 @@ class Query implements PromiseLike<FakeResult> {
     Object.assign(this.call, { action: "update", payload });
     return this;
   }
-  upsert(payload: Row | Row[], options?: { onConflict?: string }) {
+  upsert(payload: Row | Row[], options?: { onConflict?: string; ignoreDuplicates?: boolean }) {
     Object.assign(this.call, { action: "upsert", payload, options });
     return this;
   }
@@ -156,6 +156,8 @@ class Query implements PromiseLike<FakeResult> {
       const out: Row[] = [];
       for (const input of rows) {
         const existing = this.call.action === "upsert" ? table.find((r) => keys.every((k) => r[k] === input[k])) : undefined;
+        // ignoreDuplicates: insert … on conflict do nothing (nothing comes back for an existing row).
+        if (existing && (this.call.options as { ignoreDuplicates?: boolean } | undefined)?.ignoreDuplicates) continue;
         if (existing) {
           Object.assign(existing, input);
           out.push(existing);

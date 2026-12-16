@@ -1,4 +1,4 @@
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderHtml } from "./render";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
@@ -55,7 +55,7 @@ const form = (fields: Record<string, string>) => {
   for (const [k, v] of Object.entries(fields)) fd.set(k, v);
   return fd;
 };
-const html = async (page: Promise<React.ReactNode>) => renderToStaticMarkup(await page);
+const html = async (page: Promise<React.ReactNode>) => await renderHtml(page);
 const prize = (type: Prize["type"]) => ctx.store.prizes.find((p) => p.type === type && p.isPublished)!;
 const spends = (id: string) => ctx.store.ledger.filter((e) => e.redemptionId === id && e.kind === "spend").length;
 const get = (id: string) => ctx.store.redemptions.find((r) => r.id === id)!;

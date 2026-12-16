@@ -70,6 +70,8 @@ import type {
   ExportDataset,
   ExportLogEntry,
   MyCelebrations,
+  NotificationPrefs,
+  RequestReminderStage,
 } from "@/lib/domain/types";
 import type { QrCodeInput } from "@/lib/qr/codes";
 import { SPAM_BLOCK_HOURS, type RateKind, type RateRule } from "@/lib/qr/limits";
@@ -1597,6 +1599,17 @@ async function allRows<T>(what: string, build: () => Ranged): Promise<T[]> {
  * Supabase-backed store. With a user-session client, RLS decides what is visible; with the
  * service-role client (Slack + cron), everything is.
  */
+interface NotificationPrefsRow {
+  person_id: string;
+  request_slack: boolean;
+  request_email: boolean;
+  updated_at: string | null;
+}
+
+function toNotificationPrefs(r: NotificationPrefsRow): NotificationPrefs {
+  return { personId: r.person_id, requestSlack: r.request_slack !== false, requestEmail: r.request_email !== false, updatedAt: r.updated_at ? new Date(r.updated_at) : null };
+}
+
 export class SupabaseStore implements KudosStore {
   constructor(private readonly db: SupabaseClient) {}
 
@@ -1866,6 +1879,44 @@ export class SupabaseStore implements KudosStore {
       this.db.from("kudos_reminder_dms").select("person_id, sent_at").eq("week_start", weekStart).order("person_id"),
     );
     return rows.map((r) => ({ personId: r.person_id, sent: r.sent_at !== null }));
+  }
+
+  async listNotificationPrefs() {
+    const rows = await allRows<NotificationPrefsRow>("list notification prefs", () => this.db.from("kudos_notification_prefs").select("*").order("person_id"));
+    return rows.map(toNotificationPrefs);
+  }
+
+  async getNotificationPrefs(personId: string) {
+    const res = await this.db.from("kudos_notification_prefs").select("*").eq("person_id", personId).maybeSingle();
+    if (res.error) throw new Error(`get notification prefs: ${res.error.message}`);
+    // No row: nothing saved, both on.
+    return res.data ? toNotificationPrefs(res.data as NotificationPrefsRow) : { personId, requestSlack: true, requestEmail: true, updatedAt: null };
+  }
+
+  async saveNotificationPrefs(input: { personId: string; requestSlack: boolean; requestEmail: boolean }) {
+    const row = check(
+      await this.db
+        .from("kudos_notification_prefs")
+        .upsert({ person_id: input.personId, request_slack: input.requestSlack, request_email: input.requestEmail, updated_at: new Date().toISOString() }, { onConflict: "person_id" })
+        .select("*")
+        .single(),
+      "save notification prefs",
+    ) as NotificationPrefsRow;
+    return toNotificationPrefs(row);
+  }
+
+  async claimRequestReminder(redemptionId: string, stage: RequestReminderStage) {
+    return rpcResult<boolean>(await this.db.rpc("kudos_claim_request_reminder", { p_redemption: redemptionId, p_stage: stage }), "claim request reminder") === true;
+  }
+
+  async markRequestReminderSent(redemptionId: string, stage: RequestReminderStage) {
+    const res = await this.db.from("kudos_request_reminders").update({ sent_at: new Date().toISOString() }).eq("redemption_id", redemptionId).eq("stage", stage).is("sent_at", null);
+    if (res.error) throw new Error(`mark request reminder sent: ${res.error.message}`);
+  }
+
+  async releaseRequestReminder(redemptionId: string, stage: RequestReminderStage) {
+    const res = await this.db.from("kudos_request_reminders").update({ claimed_at: "-infinity" }).eq("redemption_id", redemptionId).eq("stage", stage).is("sent_at", null);
+    if (res.error) throw new Error(`release request reminder: ${res.error.message}`);
   }
 
   async claimReminderDm(weekStart: string, personId: string) {

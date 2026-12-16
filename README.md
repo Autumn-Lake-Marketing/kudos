@@ -398,13 +398,20 @@ Everyone else who signs in with Slack and is in the team directory (synced from 
 their own kudos and the team feed. Owners sign in the same way (see
 [Sign in with Slack](#sign-in-with-slack)): their email must also be on the team.
 
-### Roles: Member, Admin, Super admin
+### Roles: Member, Rewards manager, Admin, Super admin
 
 Every active teammate has a role, picked in **Admin → People** (the **Role** list on their row,
 then **Save role** and OK):
 
 - **Member** (the default): sends kudos, and gives points within their limit when everyone can
   give points.
+- **Rewards manager** (someone who handles purchases, not a full admin): gets **Requests**
+  (`/admin/redemptions` and each request), **Approvals**, the **Order queue** (including the buy
+  links and costs: they place the orders), **Overview** (just the Requests inbox, the Order queue and
+  their notification settings) and the requests CSV, and the request notifications; they approve,
+  decline, order, ship and mark requests redeemed on the site and from the Slack DM. Nothing else in
+  Kudos admin (every other admin page sends them to "Admins only"), no direct gifts, no settings,
+  and they give points like a member. Their sidebar is the member items plus Requests, the Order queue and Overview.
 - **Admin** (a department head): uses Kudos admin (prizes, redemptions, kudos types, people,
   analytics) and gives points within the limit a super admin sets for them, in both giving modes.
 - **Super admin** (the boss): everything an admin can do, plus unlimited points to give (see
@@ -416,14 +423,39 @@ then **Save role** and OK):
   out and the first super admin can be named. They give points by their own row's role like
   everyone else (no unlimited giving unless their row is Super admin).
 
+Only super admins and owners give or take away the Rewards manager role, like every role.
 Regular admins don't see what only super admins can do: no role picker or role legend in People
 (the badges, birthdays and start dates stay), only the **Balances** tab in Points (no Give points
 or Who can give), and in Settings no Point giving, limit fields, Prize requests (approval mode)
 or Reset allowances. There are no "only super admins" notes either. A role counts only for an active teammate who isn't a guest or a bot,
 signed in with Slack under the same email; guests, bots and people who left can only be
 members. The role is `people_giving_settings.role`; the database checks the same rules
-(`is_admin()`, `is_super_admin_user()`, row level security and a settings trigger), so the
-server actions and the database both refuse a regular admin.
+(`is_admin()`, `is_super_admin_user()`, `is_rewards_manager()`, row level security and a settings
+trigger), so the server actions and the database both refuse a regular admin.
+
+### Request notifications
+
+Everyone who can act on a reward request (rewards managers, admins, super admins and owners who are
+active teammates) hears about each new one, except the person who asked:
+
+- a **Slack DM** with who asked, for what and how many points, **Approve** / **Decline (return
+  points)** while it waits, and an **Open the request** button (every DM is updated once someone
+  acts, so nobody handles it twice);
+- an **email** with the same summary and an **Open the request** button, when email is set up
+  (below). Never a gift card code or link, what it cost or a buy link.
+
+If a request still needs action **24 hours** (`KUDOS_REQUEST_REMINDER_HOURS`) after it reached its
+current step (asked, approved, ordered, shipped), everyone gets **one reminder** for that step
+(Slack and email), from the hourly `/api/cron/request-reminders` (`CRON_SECRET`). Never on a Friday
+or Saturday in `KUDOS_TIMEZONE`: those go out on Sunday. Each person turns Slack and email on or off
+for themselves in **Admin → Overview → Request notifications** (both on by default). The Requests
+badge in the sidebar counts them either way.
+
+Email goes through [Resend](https://resend.com) and is **off** unless all three are set in Vercel:
+`KUDOS_EMAIL_MODE=send`, `RESEND_API_KEY` (a sending key) and `KUDOS_EMAIL_FROM` (a sender on a
+domain verified in Resend, e.g. `Kudos <kudos@yourdomain.com>`). `KUDOS_EMAIL_MODE=log` only logs that
+an email would go (request and person ids only, never names or addresses). Slack DMs never depend on email, and a failed email never undoes
+a request.
 
 ### Who can give points (Admin → Settings → Point giving)
 
@@ -1183,13 +1215,27 @@ order, with **Open admin**. It's drawn each time you open it.
 ### Admin sidebar
 
 Every page has a left sidebar: **Home**, **Rewards** (the store: categories, search, and My redemptions),
-**Feedback** (surveys to answer, awards and what you've received and given) and **Challenges**.
-Admins also get the **Admin** section: Analytics; Recognition (Kudos types, Spot awards, Challenges,
-Challenge claims); Feedback (Surveys); Rewards (Overview, Gift shelf, Order
-queue, Direct gifts, Requests, Reports); People; Approvals; Points; Settings (Settings,
-Point giving, Test mode). Point giving is only there for super admins and owners. On a phone, the
-**Menu** button opens it. Old addresses (`/prizes`, `/redemptions`, every `/admin/...` page) still
-work.
+**Feedback** (surveys to answer, awards and what you've received and given), **Challenges** and
+**Celebrations**. Admins also get **Requests** (the reward requests to handle, with a badge counting
+the ones that need action; hidden at 0, "99+" above 99) and the **Admin** section:
+
+- **Overview** (`/admin/overview`): the Requests inbox (how many need action, the five oldest, how
+  many wait for approval), the Order queue, Challenge claims and QR inbox counts, and quick links.
+- **People**: People.
+- **Recognition**: Kudos types, Spot awards, Challenges (its claims are linked from it), Surveys,
+  Celebrations, QR codes (with the QR inbox).
+- **Rewards & points**: Requests (Approvals is linked from it), Order queue, Rewards catalogue,
+  Gift shelf, Direct gifts, Points.
+- **Reports**: Analytics, Spend report.
+- **Settings**: Settings, whose **More settings** list has Branding, Test mode and Point giving
+  (Point giving only for super admins and owners).
+
+A folded page lights its parent (Approvals → Requests, Challenge claims → Challenges, QR inbox →
+QR codes, Branding / Test mode / Point giving → Settings). Each group collapses, and stays collapsed
+on every page and after a reload: the browser keeps the collapsed groups in the `kudos_sidebar`
+cookie (`<key>:<group>,<group>`, where the key is a short hash of the signed-in email, never the
+email). The group of the page you're on is always shown open. On a phone, the **Menu** button opens
+it. Old addresses (`/prizes`, `/redemptions`, every `/admin/...` page and redirect) still work.
 
 ## Turning on round 1 for staging (Avi)
 
@@ -1871,6 +1917,32 @@ for `feat/kudos-types-gifs`. Plan and decisions: `TYPESGIFS-TODOS.md`.
    and pick "5,000 points ($500.00)"; with two people the total line shows), send. The post and the
    DMs show the card and the GIF under it; the site's feed too. **Admin → Analytics** shows
    **Kudos types used**; `/admin/templates` opens Kudos types.
+
+## Turning on the admin layout, Rewards managers and request notifications for staging (Avi)
+
+The sidebar remembers collapsed groups, Requests is in the main sidebar with a badge, there's an
+Admin **Overview**, the admin links sit under five headings, the new **Rewards manager** role, and
+request notifications (Slack DM, email, reminders). One migration,
+`20261217000100_kudos_rewards_manager.sql`. `vercel.json` turns off automatic Vercel builds for
+`feat/kudos-admin-layout`. Plan and decisions: `ADMIN-LAYOUT-TODOS.md`.
+
+1. **The database first.** In the staging Supabase **SQL Editor**, run
+   `20261217000100_kudos_rewards_manager.sql` (after the kudos types file). It allows the new role,
+   adds read-only policies for rewards managers on the request and Order queue tables, and the two
+   new tables (notification settings, reminders sent). No rows change; safe to run twice; the
+   current app keeps working on top of it.
+2. **Then the code:** merge this branch into the Phase 1 branch so staging redeploys. The new
+   hourly cron (`/api/cron/request-reminders`, `0 * * * *`) needs a Vercel plan that allows hourly
+   crons (Hobby allows daily only).
+3. **Email (optional; off until you set it):** in Resend, verify the sending domain and make a
+   sending API key; then in Vercel set `KUDOS_EMAIL_MODE=send`, `RESEND_API_KEY` and
+   `KUDOS_EMAIL_FROM`, and redeploy. Try `KUDOS_EMAIL_MODE=log` first to see what would go out in
+   the logs. `KUDOS_REQUEST_REMINDER_HOURS` (default 24) is optional.
+4. **Smoke test:** collapse two Admin groups, open another page and reload: they stay collapsed.
+   Request a reward as a member: the admins get the Slack DM with **Open the request**, the badge
+   on **Requests** counts it, and **Admin → Overview** lists it. In **Admin → People**, make a
+   teammate a **Rewards manager**: they see Requests, the Order queue and Overview only, can approve from the DM,
+   and get "Admins only" on any other admin page.
 
 ## Update the Slack app (Avi)
 

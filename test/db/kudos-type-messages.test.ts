@@ -24,10 +24,11 @@ const q = (s: string) => s.replace(/'/g, "''");
 describe("kudos types, messages and GIFs migration (static)", () => {
   const sql = stripComments(MIGRATION?.sql ?? "");
 
-  it("is the last migration, after the Rewards store one", () => {
+  it("is the last migration, after the Rewards store one (then only the admin layout build's)", () => {
     expect(MIGRATION).toBeDefined();
-    expect(MIGRATIONS.at(-1)!.file).toBe(FILE);
-    expect(MIGRATIONS.at(-2)!.file).toBe("20261215000100_kudos_rewards_featured.sql");
+    expect(MIGRATIONS.at(-2)!.file).toBe(FILE);
+    expect(MIGRATIONS.at(-1)!.file).toBe("20261217000100_kudos_rewards_manager.sql");
+    expect(MIGRATIONS.at(-3)!.file).toBe("20261215000100_kudos_rewards_featured.sql");
   });
 
   it("is additive: guarded columns and tables, nothing dropped but its own triggers, policies and constraint, no deletes but the save function's own", () => {

@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ActionForm } from "@/components/ActionForm";
-import { requireAdminPage } from "@/lib/auth/guards";
+import { isAdminAccess } from "@/lib/auth/authorize";
+import { requireFulfilmentPage } from "@/lib/auth/guards";
 import { appTimezone } from "@/lib/config";
 import { getUserStore } from "@/lib/data";
 import type { PrizeType, ShippingAddress } from "@/lib/domain/types";
@@ -41,7 +42,8 @@ function Address({ a }: { a: ShippingAddress | null }) {
   );
 }
 
-function OrderForms({ row }: { row: OrderQueueRow }) {
+/** `admin`: false for a rewards manager, who can't cancel a direct gift (that stays with admins). */
+function OrderForms({ row, admin }: { row: OrderQueueRow; admin: boolean }) {
   const ids = (
     <>
       <input type="hidden" name="id" value={row.id} />
@@ -52,9 +54,11 @@ function OrderForms({ row }: { row: OrderQueueRow }) {
     return (
       <div className="small">
         <p className="muted">Waiting for them to confirm their address in Slack.</p>
-        <ActionForm action={cancelDirectGiftAction} submitLabel="Cancel this gift" variant="secondary" className="row-action">
-          {ids}
-        </ActionForm>
+        {admin ? (
+          <ActionForm action={cancelDirectGiftAction} submitLabel="Cancel this gift" variant="secondary" className="row-action">
+            {ids}
+          </ActionForm>
+        ) : null}
       </div>
     );
   }
@@ -132,7 +136,9 @@ function OrderDetails({ row }: { row: OrderQueueRow }) {
  * and what we paid (admin-only), then the tracking, which the member gets in a Slack DM.
  */
 export default async function OrderQueuePage({ searchParams }: { searchParams: Promise<{ stage?: string }> }) {
-  await requireAdminPage("/admin/rewards/orders");
+  // Admins and rewards managers (who see the buying details too: they place the orders).
+  const user = await requireFulfilmentPage("/admin/rewards/orders");
+  const admin = isAdminAccess(user.access);
   const filter = parseOrderStage((await searchParams).stage);
   const store = await getUserStore();
   const [redemptions, directGifts, prizes, people, sourcing, orders] = await Promise.all([
@@ -161,8 +167,8 @@ export default async function OrderQueuePage({ searchParams }: { searchParams: P
         </div>
       </div>
       <p className="muted">
-        Approved gifts and direct gifts to buy and ship by hand. Order it from the buy link, then enter the order number and what you paid (only admins see
-        those). Add the tracking when it ships: they get a Slack DM with it.
+        Approved gifts and direct gifts to buy and ship by hand. Order it from the buy link, then enter the order number and what you paid (only admins and
+        rewards managers see those). Add the tracking when it ships: they get a Slack DM with it.
       </p>
       <nav className="category-tabs" aria-label="Filter orders">
         {[...ORDER_STAGES, "all" as const].map((s) => (
@@ -212,9 +218,13 @@ export default async function OrderQueuePage({ searchParams }: { searchParams: P
                       {row.sourcing?.buyNote ? <span className="muted"> · {row.sourcing.buyNote}</span> : null}
                     </p>
                     <OrderDetails row={row} />
-                    {row.kind === "request" ? <Link href={`/admin/redemptions/${row.id}`}>Request details →</Link> : <Link href="/admin/rewards/direct-gifts">All direct gifts →</Link>}
+                    {row.kind === "request" ? (
+                      <Link href={`/admin/redemptions/${row.id}`}>Request details →</Link>
+                    ) : admin ? (
+                      <Link href="/admin/rewards/direct-gifts">All direct gifts →</Link>
+                    ) : null}
                   </div>
-                  <OrderForms row={row} />
+                  <OrderForms row={row} admin={admin} />
                 </div>
               </li>
             );

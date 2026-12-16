@@ -33,6 +33,10 @@ function showRound1(store: MemoryStore) {
   if (!maya || !omar || !priya || !tamar) return;
   // A fake super admin to try the admin pages as (KUDOS_DEMO_USER_EMAIL=tamar.bendavid@example.com).
   store.giving.set(tamar.id, { personId: tamar.id, canGive: null, allowance: null, resetPeriod: null, manualResetAt: null, role: "super_admin" });
+  // A fake rewards manager: Requests, Approvals, the Order queue and Overview only
+  // (KUDOS_DEMO_USER_EMAIL=yosef.katz@example.com).
+  const yosef = byEmail("yosef.katz@example.com");
+  if (yosef) store.giving.set(yosef.id, { personId: yosef.id, canGive: null, allowance: null, resetPeriod: null, manualResetAt: null, role: "rewards_manager" });
   const types = store.kudosTypes;
   store.kudos
     .slice()

@@ -1,4 +1,4 @@
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderHtml } from "./render";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
@@ -39,7 +39,7 @@ const { default: SettingsPage } = await import("@/app/admin/settings/page");
 const ADMIN: SessionUser = { id: "u-admin", email: ADMIN_EMAILS[0]!, emailVerified: true };
 const MAYA_EMAIL = "maya.cohen@example.com";
 const MEMBER: SessionUser = { id: "u-maya", email: MAYA_EMAIL, emailVerified: true };
-const html = async (page: Promise<React.ReactNode>) => renderToStaticMarkup(await page);
+const html = async (page: Promise<React.ReactNode>) => await renderHtml(page);
 const maya = () => ctx.store.people.find((p) => p.email === MAYA_EMAIL)!;
 const form = (fields: Record<string, string>) => {
   const fd = new FormData();

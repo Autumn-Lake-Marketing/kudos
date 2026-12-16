@@ -51,9 +51,9 @@ describe("gift photos (PGlite)", () => {
     await db?.close();
   });
 
-  it("adds no migration (the gift card catalog one is followed only by the surveys build's and the awards and challenges, QR recognition, celebrations and export, security pass, Slack sign-in, Rewards store and kudos types builds')", () => {
+  it("adds no migration (the gift card catalog one is followed only by the surveys build's and the awards and challenges, QR recognition, celebrations and export, security pass, Slack sign-in, Rewards store, kudos types and admin layout builds')", () => {
     const files = readMigrations().map((m) => m.file);
-    expect(files.filter((f) => f > "20261126000100_kudos_gift_card_catalog.sql")).toEqual(["20261130000100_kudos_surveys.sql", "20261130000200_kudos_awards_challenges.sql", "20261130000300_kudos_qr_recognition.sql", "20261201000300_kudos_celebrations_export.sql", "20261209000100_kudos_security_pass.sql", "20261213000100_kudos_slack_signin.sql", "20261215000100_kudos_rewards_featured.sql", "20261216000100_kudos_types_messages_gifs.sql"]);
+    expect(files.filter((f) => f > "20261126000100_kudos_gift_card_catalog.sql")).toEqual(["20261130000100_kudos_surveys.sql", "20261130000200_kudos_awards_challenges.sql", "20261130000300_kudos_qr_recognition.sql", "20261201000300_kudos_celebrations_export.sql", "20261209000100_kudos_security_pass.sql", "20261213000100_kudos_slack_signin.sql", "20261215000100_kudos_rewards_featured.sql", "20261216000100_kudos_types_messages_gifs.sql", "20261217000100_kudos_rewards_manager.sql"]);
     expect(files).toContain("20261126000100_kudos_gift_card_catalog.sql");
   });
 

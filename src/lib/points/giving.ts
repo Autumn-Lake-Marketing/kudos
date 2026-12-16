@@ -99,8 +99,9 @@ const later = (a: Date | null | undefined, b: Date | null | undefined): Date | n
 export function effectiveGiving(defaults: GivingDefaults, override: PersonGiving | null | undefined): EffectiveGiving {
   const role: KudosRole = isKudosRole(override?.role) ? override.role : "member";
   const unlimited = role === "super_admin";
-  // Admin-only point giving takes giving away from members only; admins keep their own rules.
-  const adminsOnly = defaults.givingMode === "admins_only" && role === "member";
+  // Admin-only point giving takes giving away from members (and rewards managers, who give like
+  // members) only; admins keep their own rules.
+  const adminsOnly = defaults.givingMode === "admins_only" && !hasAdminRole(role);
   return {
     canGive: unlimited || (!adminsOnly && (override?.canGive ?? defaults.givingEnabledDefault !== false)),
     unlimited,
@@ -141,13 +142,16 @@ export const SUPER_ADMIN_HELP = "Can give any number of points. No allowance or 
 // Roles and the company giving mode
 // ---------------------------------------------------------------------------
 
-export const KUDOS_ROLES: readonly KudosRole[] = ["member", "admin", "super_admin"];
+/** In order of what they may do (the People picker shows them so): Rewards manager sits between Member and Admin. */
+export const KUDOS_ROLES: readonly KudosRole[] = ["member", "rewards_manager", "admin", "super_admin"];
 
-export const ROLE_LABELS: Readonly<Record<KudosRole, string>> = { member: "Member", admin: "Admin", super_admin: "Super admin" };
+export const ROLE_LABELS: Readonly<Record<KudosRole, string>> = { member: "Member", rewards_manager: "Rewards manager", admin: "Admin", super_admin: "Super admin" };
 
 /** One line per role, for Admin > People. */
 export const ROLE_HELP: Readonly<Record<KudosRole, string>> = {
   member: "Sends kudos, and gives points within their limit when everyone can give points.",
+  rewards_manager:
+    "Handles reward requests and the Order queue (approve, decline, order, ship) and gets their notifications. No other Kudos admin; gives points like a member.",
   admin: "Uses Kudos admin and gives points within the limit a super admin sets, in both giving modes.",
   super_admin: `Everything an admin can do. ${SUPER_ADMIN_HELP} Only super admins change point limits, roles and the giving mode.`,
 };

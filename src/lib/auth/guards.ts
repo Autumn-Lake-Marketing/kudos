@@ -1,8 +1,19 @@
 import "server-only";
 import { redirect } from "next/navigation";
+import { cache } from "react";
 import { getUserStore } from "@/lib/data";
 import type { KudosRole } from "@/lib/domain/types";
-import { authorizeAdmin, canManageGiving, type AdminDecision, type AdminUser, type SessionUser } from "./authorize";
+import {
+  authorizeAdmin,
+  authorizeFulfilment,
+  canManageGiving,
+  type AdminDecision,
+  type AdminUser,
+  type FulfilmentAccess,
+  type FulfilmentDecision,
+  type FulfilmentUser,
+  type SessionUser,
+} from "./authorize";
 import { getSessionState, getSessionUser } from "./session";
 import { roleForEmail } from "./super-admin";
 
@@ -22,13 +33,28 @@ export class NotAdminError extends Error {
 async function adminDecision(user: SessionUser | null): Promise<AdminDecision> {
   const decision = authorizeAdmin(user);
   if (decision.ok || decision.reason !== "not_allowlisted" || !user?.email) return decision;
-  let role: KudosRole = "member";
+  return authorizeAdmin(user, { role: await sessionRole(user.email) });
+}
+
+/**
+ * The signed-in email's counted Kudos role (roleForEmail(), through their own store), read once per
+ * request (the page's own check and the sidebar share it). A lookup that fails counts as "member"
+ * (fail closed).
+ */
+const sessionRole = cache(async (email: string): Promise<KudosRole> => {
   try {
-    role = await roleForEmail(await getUserStore(), user.email);
+    return await roleForEmail(await getUserStore(), email);
   } catch (error) {
     console.error("Couldn't check their Kudos role; treating them as not an admin:", error instanceof Error ? error.message : error);
+    return "member";
   }
-  return authorizeAdmin(user, { role });
+});
+
+/** The same as adminDecision(), also letting a rewards manager through (authorizeFulfilment()). */
+async function fulfilmentDecision(user: SessionUser | null): Promise<FulfilmentDecision> {
+  const decision = authorizeFulfilment(user);
+  if (decision.ok || decision.reason !== "not_allowlisted" || !user?.email) return decision;
+  return authorizeFulfilment(user, { role: await sessionRole(user.email) });
 }
 
 /** Whether the signed-in user may use Kudos admin (for showing the Admin link and admin-only details). */
@@ -78,6 +104,42 @@ export async function assertSuperAdmin(): Promise<AdminUser> {
   const user = await assertAdmin();
   if (!canManageGiving(user)) throw new NotAdminError("not_super_admin");
   return user;
+}
+
+/**
+ * How the signed-in user may handle reward requests: their admin access, "rewards_manager", or
+ * null (a member, signed out, refused). For the sidebar; never throws (a failure is null).
+ */
+export async function fulfilmentAccess(): Promise<FulfilmentAccess | null> {
+  try {
+    const decision = await fulfilmentDecision(await getSessionUser());
+    return decision.ok ? decision.user.access : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * For the request pages and the Order queue only (Overview, Requests and a request, Approvals,
+ * Order queue): requireAdminPage(), also letting a rewards manager in. Every other admin page keeps
+ * requireAdminPage(), which sends a rewards manager to /not-allowed?reason=admin.
+ */
+export async function requireFulfilmentPage(next = "/admin/redemptions"): Promise<FulfilmentUser> {
+  const decision = await fulfilmentDecision(await getSessionUser());
+  if (decision.ok) return decision.user;
+  await redirectIfRefused();
+  if (decision.reason === "signed_out") redirect(`/login?next=${encodeURIComponent(next)}`);
+  redirect(ADMINS_ONLY_PATH);
+}
+
+/**
+ * For the request and Order queue actions and the requests CSV only: assertAdmin(), also letting a
+ * rewards manager through (the actions write through the service-role functions after this).
+ */
+export async function assertFulfilment(): Promise<FulfilmentUser> {
+  const decision = await fulfilmentDecision(await getSessionUser());
+  if (!decision.ok) throw new NotAdminError(decision.reason);
+  return decision.user;
 }
 
 /**

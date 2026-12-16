@@ -5,7 +5,7 @@
  * sign-in, never the form; a repeat changes nothing; the Slack DM turns into "Done").
  */
 import { randomUUID } from "node:crypto";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderHtml } from "../render";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionUser } from "@/lib/auth/authorize";
 import { MemoryStore } from "@/lib/data/memory-store";
@@ -56,7 +56,7 @@ const input = (over: Partial<SurveyInput> = {}): SurveyInput => ({
   ],
   ...over,
 });
-const html = async (page: Promise<React.ReactNode>) => renderToStaticMarkup(await page);
+const html = async (page: Promise<React.ReactNode>) => await renderHtml(page);
 
 let roundId: string;
 let q: Record<string, string>;

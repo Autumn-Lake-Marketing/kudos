@@ -3,7 +3,7 @@
  * day, never a year) and their two switches; the actions take who it is from the sign-in, never the
  * form; the App Home has the same switches (Block Kit guarded) and a link to set the birthday.
  */
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderHtml } from "../render";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionUser } from "@/lib/auth/authorize";
 import { celebrationsFor, parseBirthdayForm, sessionCelebrations } from "@/lib/celebrations/member";
@@ -56,7 +56,7 @@ describe("/me/celebrations", () => {
     await ctx.store.setCelebration({ personId: person(NOA).id, kind: "birthday", month: 7, day: 2, year: null });
     await ctx.store.setCelebration({ personId: person(MAYA).id, kind: "birthday", month: 3, day: 14, year: null });
     await ctx.store.setCelebration({ personId: person(MAYA).id, kind: "work_anniversary", month: 6, day: 1, year: 2017 });
-    const html = renderToStaticMarkup(await MyCelebrationsPage());
+    const html = await renderHtml(MyCelebrationsPage());
     expect(html).toContain("March 14");
     expect(html).not.toContain("July 2");
     expect(html).not.toContain("2017");
@@ -67,7 +67,7 @@ describe("/me/celebrations", () => {
 
   it("someone not in the directory gets a notice and no form", async () => {
     ctx.user = as("stranger@example.com");
-    const html = renderToStaticMarkup(await MyCelebrationsPage());
+    const html = await renderHtml(MyCelebrationsPage());
     expect(html).toContain("couldn&#x27;t match your sign-in");
     expect(html).not.toContain("Save birthday");
   });

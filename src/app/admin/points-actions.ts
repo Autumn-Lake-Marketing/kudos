@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { canManageGiving } from "@/lib/auth/authorize";
-import { assertAdmin, assertSuperAdmin } from "@/lib/auth/guards";
+import { assertAdmin, assertFulfilment, assertSuperAdmin } from "@/lib/auth/guards";
 import { getAdminDeps, getNotificationSlack, getPointsWriter } from "@/lib/data";
 import { BULK_ADJUST_MAX, POINTS_ALREADY_RECORDED, POINTS_FORM_OUT_OF_DATE, POINTS_REQUEST_KEY, PointsRuleError, PRIZE_ORDER_CHANGED_TEXT } from "@/lib/data/store";
 import type { KudosStore, PrizeImageInput, PrizeInput } from "@/lib/data/store";
@@ -411,7 +411,8 @@ function vendorOutcome(r: Redemption, delivery: DeliveryResult | null): ActionRe
  * gift card buys it there and, once Tremendous completes it, saves and sends the link.
  */
 export async function transitionRedemptionAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
-  const admin = await assertAdmin();
+  // Admins and rewards managers (the request pages); everything else here is admins only.
+  const admin = await assertFulfilment();
   const to = text(formData, "to") as RedemptionStatus;
   if (!REDEMPTION_STATUSES.includes(to) || to === "requested" || to === "cancelled") return { ok: false, message: "Unknown status." };
   const tracking = parseTrackingUrl(text(formData, "trackingUrl"));
@@ -487,7 +488,8 @@ export async function transitionRedemptionAction(_prev: ActionResult, formData: 
  * if it's done: marks it ordered (one spend), saves the link and DMs it. Never buys anything.
  */
 export async function checkVendorOrderAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
-  const admin = await assertAdmin();
+  // Admins and rewards managers (the request pages); everything else here is admins only.
+  const admin = await assertFulfilment();
   let redemption: Redemption;
   let delivery: DeliveryResult | null = null;
   try {
@@ -511,7 +513,8 @@ export async function checkVendorOrderAction(_prev: ActionResult, formData: Form
  * again, and mark it delivered once it's sent. Never buys anything.
  */
 export async function sendGiftCardLinkAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
-  const admin = await assertAdmin();
+  // Admins and rewards managers (the request pages); everything else here is admins only.
+  const admin = await assertFulfilment();
   let delivery: DeliveryResult;
   try {
     const writer = await getPointsWriter();
@@ -537,7 +540,8 @@ export async function sendGiftCardLinkAction(_prev: ActionResult, formData: Form
  * (double click, second tab) finds it already redeemed and changes nothing.
  */
 export async function redeemRedemptionAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
-  const admin = await assertAdmin();
+  // Admins and rewards managers (the request pages); everything else here is admins only.
+  const admin = await assertFulfilment();
   const id = text(formData, "id");
   const providerRef = text(formData, "providerRef").slice(0, 200) || null;
   let redemption: Redemption;

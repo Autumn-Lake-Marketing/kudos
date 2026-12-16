@@ -50,7 +50,7 @@ describe(".env.example", () => {
 describe("vercel.json crons", () => {
   const crons = (JSON.parse(read("vercel.json")) as { crons: { path: string; schedule: string }[] }).crons;
 
-  it("schedules the weekly recap, daily celebrations, the daily gift card catalog sync, surveys, challenges, the QR run and the weekly reminder's daily check", () => {
+  it("schedules the weekly recap, daily celebrations, the daily gift card catalog sync, surveys, challenges, the QR run, the weekly reminder's daily check and the hourly request reminders", () => {
     expect(crons).toEqual([
       { path: "/api/cron/weekly-recap", schedule: "0 6 * * 0" },
       { path: "/api/cron/celebrations", schedule: "0 5 * * *" },
@@ -59,6 +59,7 @@ describe("vercel.json crons", () => {
       { path: "/api/cron/challenges", schedule: "30 5 * * *" },
       { path: "/api/cron/qr-recognition", schedule: "45 5 * * *" },
       { path: "/api/cron/kudos-reminder", schedule: "0 9 * * *" },
+      { path: "/api/cron/request-reminders", schedule: "0 * * * *" },
     ]);
   });
 
@@ -295,16 +296,18 @@ describe("vercel.json crons", () => {
     // and challenges build's, then the QR recognition build's, then the celebrations and export
     // build's, then the security pass, then Slack sign-in, then the Rewards store's featured flag, then kudos types and GIFs.)
     const all = readdirSync(path.join(root, "supabase", "migrations")).sort();
-    expect(all.slice(-files.length - 9, -9)).toEqual(files);
-    expect(all.at(-9)).toBe("20261126000100_kudos_gift_card_catalog.sql");
-    expect(all.at(-8)).toBe("20261130000100_kudos_surveys.sql");
-    expect(all.at(-7)).toBe("20261130000200_kudos_awards_challenges.sql");
-    expect(all.at(-6)).toBe("20261130000300_kudos_qr_recognition.sql");
-    expect(all.at(-5)).toBe("20261201000300_kudos_celebrations_export.sql");
-    expect(all.at(-4)).toBe("20261209000100_kudos_security_pass.sql");
-    expect(all.at(-3)).toBe("20261213000100_kudos_slack_signin.sql");
-    expect(all.at(-2)).toBe("20261215000100_kudos_rewards_featured.sql");
-    expect(all.at(-1)).toBe("20261216000100_kudos_types_messages_gifs.sql");
+    expect(all.slice(-files.length - 10, -10)).toEqual(files);
+    expect(all.at(-10)).toBe("20261126000100_kudos_gift_card_catalog.sql");
+    expect(all.at(-9)).toBe("20261130000100_kudos_surveys.sql");
+    expect(all.at(-8)).toBe("20261130000200_kudos_awards_challenges.sql");
+    expect(all.at(-7)).toBe("20261130000300_kudos_qr_recognition.sql");
+    expect(all.at(-6)).toBe("20261201000300_kudos_celebrations_export.sql");
+    expect(all.at(-5)).toBe("20261209000100_kudos_security_pass.sql");
+    expect(all.at(-4)).toBe("20261213000100_kudos_slack_signin.sql");
+    expect(all.at(-3)).toBe("20261215000100_kudos_rewards_featured.sql");
+    expect(all.at(-2)).toBe("20261216000100_kudos_types_messages_gifs.sql");
+    // Then the admin layout build's (the Rewards manager role, request notifications).
+    expect(all.at(-1)).toBe("20261217000100_kudos_rewards_manager.sql");
     expect(read("CLAUDE.md")).toContain("premiumPoints()");
     expect(read("CLAUDE.md")).toContain("rateRuleText()");
   });
@@ -371,7 +374,8 @@ describe("vercel.json crons", () => {
     expect(existsSync(path.join(root, "supabase", "migrations", file))).toBe(true);
     expect(read("README.md")).toContain("## Turning on roles and admin-only point giving for staging (Avi)");
     expect(read("README.md")).toContain(file);
-    expect(read("README.md")).toContain("### Roles: Member, Admin, Super admin");
+    // The admin layout build added Rewards manager (between Member and Admin).
+    expect(read("README.md")).toContain("### Roles: Member, Rewards manager, Admin, Super admin");
     expect(read("README.md")).toContain("**Admin-only point giving**");
     expect(read("README.md")).toContain("**Everyone point giving**");
     expect(read("supabase/README.md")).toContain(file);

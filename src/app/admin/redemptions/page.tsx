@@ -3,9 +3,9 @@ import Link from "next/link";
 import { ActionForm } from "@/components/ActionForm";
 import { vendorFor } from "@/components/admin/RedemptionActions";
 import { StatusBadge } from "@/components/shop/Status";
-import { requireAdminPage } from "@/lib/auth/guards";
+import { requireFulfilmentPage } from "@/lib/auth/guards";
 import { appTimezone } from "@/lib/config";
-import { getUserStore } from "@/lib/data";
+import { getPointsWriter, getUserStore } from "@/lib/data";
 import type { Person, Prize, Redemption } from "@/lib/domain/types";
 import { formatDate } from "@/lib/format";
 import { providerFor } from "@/lib/fulfillment/registry";
@@ -103,14 +103,16 @@ function Row({ r, person, prize, timeZone }: { r: Redemption; person: Person | u
 }
 
 export default async function FulfillmentPage({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
-  await requireAdminPage("/admin/redemptions");
+  // Admins and rewards managers. Settings are admin-only under row level security, so the approval
+  // mode is read with the service role, after the check.
+  await requireFulfilmentPage("/admin/redemptions");
   const filter = parseQueueFilter((await searchParams).status);
   const store = await getUserStore();
   const [all, people, prizes, settings] = await Promise.all([
     store.listRedemptions(),
     store.listPeople(),
     store.listPrizes({ includeHidden: true }),
-    store.getSettings(),
+    (await getPointsWriter()).getSettings(),
   ]);
   const waiting = filter === "needs-action" || filter === "in-progress";
   const shown = all
@@ -130,6 +132,9 @@ export default async function FulfillmentPage({ searchParams }: { searchParams: 
       <div className="toolbar">
         <h1>Redemptions</h1>
         <div className="toolbar-end">
+          <Link className="button secondary" href="/admin/approvals">
+            Approvals
+          </Link>
           <a className="button secondary" href="/admin/export/redemptions">
             Export CSV
           </a>
