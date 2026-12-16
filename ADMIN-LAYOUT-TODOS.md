@@ -55,7 +55,7 @@ its commit and tests.
   `request-notifications.test.ts` (recipients, emails, Resend request shape, reminders once, Fri / Sat,
   give-back, limit, Slack buttons), `proxy-and-cron.test.ts`, `supabase-store.test.ts` (+2); the
   store balance is points only (`rewards-store.test.ts`); migration-order suites shifted by one
-- [ ] 11. Review stack (council, up to 5 rounds: roles and security; Gemini Neon skipped by the picker)
+- [x] 11. Review stack (council, up to 5 rounds: roles and security; Gemini Neon skipped by the picker): **passed in round 4**
   - Round 1: Opus 8.5 (approve), Codex 8, Grok failed ("Connection stalled repeatedly"). Fixed: a
     current group closed on its page no longer stays closed after navigating away and back (the
     override is cleared on every navigation; Codex F1; new jsdom test `sidebar-toggle.test.ts`, which
@@ -86,6 +86,8 @@ its commit and tests.
     seconds, inside the 20 s budget, and one at a time stays clear of Slack's rate limits; the worst
     case is a second reminder, never none). Tests: `request-notifications.test.ts` (+2),
     `db/rewards-manager.test.ts` (the lease), `supabase-store.test.ts`
+  - Round 4: Opus 9, Codex 9, Grok 9 (all approve). **Passed.** Opus F7 (nit): the pacing test runs
+    on a fake clock (exact 50 ms steps), so a slow CI machine can't make it flaky (test only)
 - [ ] 12. `vercel.json` (done in step 9); push; ONE PR into `feat/kudos-phase1`; CI green; screenshots
 
 Extra (same PR): the store's balance line shows points only (no "$"), gift-card dollar values unchanged.

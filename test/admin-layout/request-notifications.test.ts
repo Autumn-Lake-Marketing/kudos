@@ -224,21 +224,28 @@ describe("email (Resend over HTTPS)", () => {
   it("sends made together are spaced to Resend's rate limit, and a 429 is tried once more with the same idempotency key (Opus F4)", async () => {
     const starts: number[] = [];
     const keys: string[] = [];
-    // Refuses a third request within 90 ms (perSecond 20 = one every 50 ms, so 3 always span 100 ms).
+    // Resend's rule at the test's pace (perSecond 20 = one every 50 ms): more than 2 starts inside 100 ms is a 429.
     const fetchImpl = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
       const now = Date.now();
       starts.push(now);
       keys.push((init!.headers as Record<string, string>)["Idempotency-Key"] ?? "");
-      return starts.filter((t) => t > now - 90).length > 2 ? new Response(null, { status: 429, headers: { "retry-after": "0" } }) : Response.json({ id: "x" });
+      return starts.filter((t) => t > now - 100).length > 2 ? new Response(null, { status: 429, headers: { "retry-after": "0" } }) : Response.json({ id: "x" });
     }) as unknown as typeof fetch;
-    const mailer = mailerFromEnv(SEND, fetchImpl, 20)!;
-    const outcomes = await Promise.allSettled(
-      [1, 2, 3, 4, 5].map((n) => mailer.send({ to: `p${n}.person@example.com`, subject: "S", html: "H", text: "T", idempotencyKey: `kudos-request-new-r1-p${n}` })),
-    );
-    expect(outcomes.every((o) => o.status === "fulfilled")).toBe(true);
-    // Five requests, no refusal: each started at least ~50 ms after the one before.
-    expect(starts).toHaveLength(5);
-    for (let i = 1; i < starts.length; i++) expect(starts[i]! - starts[i - 1]!).toBeGreaterThanOrEqual(45);
+    // A fake clock, so the spacing is exact (no timer jitter on a busy machine).
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      const mailer = mailerFromEnv(SEND, fetchImpl, 20)!;
+      const sending = Promise.allSettled(
+        [1, 2, 3, 4, 5].map((n) => mailer.send({ to: `p${n}.person@example.com`, subject: "S", html: "H", text: "T", idempotencyKey: `kudos-request-new-r1-p${n}` })),
+      );
+      await vi.runAllTimersAsync();
+      const outcomes = await sending;
+      expect(outcomes.every((o) => o.status === "fulfilled")).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+    // Five requests, no refusal: one every 50 ms.
+    expect(starts.map((t) => t - starts[0]!)).toEqual([0, 50, 100, 150, 200]);
     // A 429 (another sender got in first) is tried once more, with the same key; a second 429 throws.
     let refusals = 1;
     const busy = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
