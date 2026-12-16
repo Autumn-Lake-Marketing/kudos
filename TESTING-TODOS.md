@@ -15,12 +15,12 @@ already merged there; worktree `/workspace/kudos-app-feat-kudos-testing-wt`). ON
 - [x] 1. Read the files in the brief; this file (plan, decisions)
 - [x] 2. Instructions conflict: CLAUDE.md rule 1 (merge rule); search the repo for other "never merge" rules
 - [x] 3. Test sign-in (`src/lib/test-mode.ts`, `POST /api/test-auth/sign-in`) + unit tests
-- [ ] 4. e2e database: Supabase local (CLI) in CI, the e2e seed, snapshot + reset between spec files
-- [ ] 5. Playwright e2e: give kudos, redeem (double submit, two tabs), admin overview counts, approve /
+- [x] 4. e2e database: Supabase local (CLI) in CI, the e2e seed, snapshot + reset between spec files
+- [x] 5. Playwright e2e: give kudos, redeem (double submit, two tabs), admin overview counts, approve /
   mark redeemed, rewards manager, signed-out redirect
-- [ ] 6. CI job `e2e` (same triggers as `checks`), report + diffs uploaded; docs/ci-required-checks.md
-- [ ] 7. Screenshot comparisons: the rewards store (member) and the admin overview (admin, rewards manager)
-- [ ] 8. Verification guide `.cursor/skills/verify-kudos/SKILL.md`; CLAUDE.md Tests line and README
+- [x] 6. CI job `e2e` (same triggers as `checks`), report + diffs uploaded; docs/ci-required-checks.md
+- [x] 7. Screenshot comparisons: the rewards store (member) and the admin overview (admin, rewards manager)
+- [x] 8. Verification guide `.cursor/skills/verify-kudos/SKILL.md`; CLAUDE.md Tests line and README
 - [ ] 9. Fleet build rule: acceptance checklist in the PR, screenshots attached, each item pass / fail
 - [ ] 10. Local checks (lint, typecheck, test, build, test:built), push, ONE PR, CI green (checks + e2e)
 - [ ] 11. Review stack (security / auth / CI change: up to 5 rounds), verdict in the PR; stop at ready-to-merge
@@ -51,4 +51,12 @@ already merged there; worktree `/workspace/kudos-app-feat-kudos-testing-wt`). ON
   first run's `*-actual.png`, reviewed before committing; a missing baseline fails in CI
   (`updateSnapshots: "none"`), so it can't pass silently on the retry. Tolerance
   `maxDiffPixelRatio: 0.002`, `threshold: 0.2`. A `workflow_dispatch` input makes new ones on purpose.
+- **A flaky existing test fixed on the way:** `test/qr/public.test.ts` checked the whole QR page
+  against `U[A-Z0-9]{6}` (a Slack id), and the page's random form token matched it by chance (~4% of
+  runs; it failed CI's `checks` once here). The token's value is blanked before that check; the rest
+  of the page is still checked.
+- **Every date on the screenshots is fixed:** the e2e requests have fixed dates and the e2e seed pins
+  the one fake-seed request that shows on the overview, so nothing is masked.
+- **Sessions reused within a run:** the local Supabase allows 30 sign-in verifications per 5 minutes,
+  so each test teammate signs in through the route once per worker and later tests reuse the cookies.
 - **Draft PR first**, to hold the acceptance checklist before coding (fleet build rule 1).
