@@ -469,15 +469,16 @@ export async function notifyRequestHandlers(deps: RequestNoticeDeps, r: Redempti
   if (deps.mailer) {
     const email = requestEmail(r, { requester, reminderHours, note: options.note ?? null });
     const kind = reminderHours ? `reminder-${r.status}` : "new";
-    for (const person of recipients.email) {
-      try {
-        await deps.mailer.send({ ...email, to: person.email!.trim(), idempotencyKey: `kudos-request-${kind}-${r.id}-${person.id}` });
-        result.emailed += 1;
-      } catch (error) {
-        // The person's id only: never the address.
-        result.errors.push(`email ${person.id}: ${error instanceof Error ? error.message : typeof error}`);
-      }
-    }
+    const mailer = deps.mailer;
+    // All at once, so a slow mail service costs one timeout, not one per person.
+    const sent = await Promise.allSettled(
+      recipients.email.map((person) => mailer.send({ ...email, to: person.email!.trim(), idempotencyKey: `kudos-request-${kind}-${r.id}-${person.id}` })),
+    );
+    sent.forEach((outcome, i) => {
+      if (outcome.status === "fulfilled") result.emailed += 1;
+      // The person's id only: never the address.
+      else result.errors.push(`email ${recipients.email[i]!.id}: ${outcome.reason instanceof Error ? outcome.reason.message : typeof outcome.reason}`);
+    });
   }
 
   // Someone may have acted while these were going out (an earlier admin's DM was already live):

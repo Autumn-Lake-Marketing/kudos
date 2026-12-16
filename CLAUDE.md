@@ -233,7 +233,8 @@ lists, nothing from its "Out of scope".
   `KUDOS_REQUEST_REMINDER_HOURS` (24) in a needs-action stage, once per request and stage
   (`claimRequestReminder()`, given back only when it reached nobody and something failed), never on
   Fri / Sat in `KUDOS_TIMEZONE`; a reminder DM carries only "Open the request" (it isn't remembered or
-  redrawn).
+  redrawn); a run starts nothing after `RUN_BUDGET_MS` and gives a reminder up (and its claim back)
+  after `REMINDER_TIMEOUT_MS`, inside the route's 60 s.
 - Roles: `people_giving_settings.role` (`member` / `rewards_manager` / `admin` / `super_admin`; it replaced the
   PR #10 `is_super_admin` flag in `20261117000300_kudos_roles_and_giving_mode.sql`), set in
   Admin > People by `setRoleAction` (`assertSuperAdmin()`). A role counts only for an active,

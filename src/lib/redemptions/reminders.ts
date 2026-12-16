@@ -19,6 +19,12 @@ import { OPEN_STATUSES, queueStage } from "./queue";
 export const DEFAULT_REMINDER_HOURS = 24;
 /** At most this many reminders a run (the hourly runs send the rest). */
 export const REMINDERS_PER_RUN = 25;
+/**
+ * A run starts no new reminder after this long, and one reminder may take this long, so a run ends
+ * well inside the route's 60-second limit and never leaves a reminder claimed without trying it.
+ */
+export const RUN_BUDGET_MS = 30_000;
+export const REMINDER_TIMEOUT_MS = 20_000;
 /** Friday and Saturday (0 = Sunday). */
 const QUIET_WEEKDAYS = new Set([5, 6]);
 
@@ -84,17 +90,29 @@ export interface ReminderRunResult {
  */
 export async function runRequestReminders(
   deps: ReminderDeps,
-  options: { now: Date; timeZone: string; hours?: number; limit?: number },
+  options: {
+    now: Date;
+    timeZone: string;
+    hours?: number;
+    limit?: number;
+    /** Tests: the run's clock (ms) and its budgets. */
+    clock?: () => number;
+    budgetMs?: number;
+    reminderTimeoutMs?: number;
+  },
 ): Promise<ReminderRunResult> {
   const result: ReminderRunResult = { status: "nothing-due", sent: 0, alreadySent: 0, left: 0, errors: [] };
   if (!deps.slack && !deps.mailer) return { ...result, status: "off" };
   if (isQuietDay(options.now, options.timeZone)) return { ...result, status: "quiet-day" };
   const hours = options.hours ?? reminderHours();
   const limit = options.limit ?? REMINDERS_PER_RUN;
+  const clock = options.clock ?? Date.now;
+  const started = clock();
   const due = dueReminders(await deps.store.listRedemptions({ statuses: [...OPEN_STATUSES] }), options.now, hours);
   let handled = 0;
   for (const { redemption: r, stage } of due) {
-    if (handled >= limit) {
+    // Over the count or the time budget: left (unclaimed) for the next run.
+    if (handled >= limit || clock() - started >= (options.budgetMs ?? RUN_BUDGET_MS)) {
       result.left += 1;
       continue;
     }
@@ -106,7 +124,9 @@ export async function runRequestReminders(
     let reached = 0;
     let failed = false;
     try {
-      const notice = await notifyRequestHandlers(deps, r, { reminderHours: hours });
+      // A reminder that hangs (Slack or the mail service not answering) is given up on in time to
+      // give its claim back (below), rather than the platform cutting the run off with it claimed.
+      const notice = await withTimeout(notifyRequestHandlers(deps, r, { reminderHours: hours }), options.reminderTimeoutMs ?? REMINDER_TIMEOUT_MS);
       reached = notice.sent + notice.emailed;
       failed = notice.errors.length > 0;
       if (notice.errors.length > 0) result.errors.push(`${r.id}: ${notice.errors.join("; ")}`);
@@ -127,3 +147,20 @@ export async function runRequestReminders(
   if (result.sent > 0 || handled > 0) result.status = "sent";
   return result;
 }
+
+class ReminderTimeoutError extends Error {
+  constructor() {
+    super("reminder timed out");
+    this.name = "ReminderTimeoutError";
+  }
+}
+
+/** The work's result, or a ReminderTimeoutError after `ms` (the work itself isn't cancelled). */
+function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new ReminderTimeoutError()), ms);
+  });
+  return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
+}
+

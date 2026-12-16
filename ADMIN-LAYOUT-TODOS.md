@@ -70,6 +70,12 @@ its commit and tests.
     its tests, no behaviour); a count-only query for the badge (Opus F5: open requests are few;
     later); a rewards manager approving their own request (Opus F6: admins already can, the brief
     doesn't forbid it; listed for Avi under Decisions 17)
+  - Round 2: Opus 9 (approve), Grok 9 (approve), Codex 8.5. Fixed: a reminder run can't be cut off
+    by the platform with a reminder claimed but never tried (Codex F3): no new reminder starts after
+    30 s (`RUN_BUDGET_MS`; the rest stay unclaimed for the next run), one reminder is given up on
+    after 20 s and its claim given back (`REMINDER_TIMEOUT_MS`; a late Slack DM then means at worst a
+    second reminder, never none), emails go out together (one wait, not one per person) and wait
+    8 s at most. Tests: `request-notifications.test.ts` (+3)
 - [ ] 12. `vercel.json` (done in step 9); push; ONE PR into `feat/kudos-phase1`; CI green; screenshots
 
 Extra (same PR): the store's balance line shows points only (no "$"), gift-card dollar values unchanged.

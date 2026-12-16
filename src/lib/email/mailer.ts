@@ -30,7 +30,7 @@ export interface Mailer {
 
 export const RESEND_API_URL = "https://api.resend.com";
 /** One email waits at most this long. */
-export const EMAIL_TIMEOUT_MS = 10_000;
+export const EMAIL_TIMEOUT_MS = 8_000;
 
 export function emailMode(env: EmailEnv = process.env): EmailMode {
   const mode = env.KUDOS_EMAIL_MODE?.trim().toLowerCase();

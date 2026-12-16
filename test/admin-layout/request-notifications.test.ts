@@ -345,6 +345,56 @@ describe("reminders (hourly, once per request and stage, never on Friday or Satu
   });
 });
 
+describe("reminders stay inside the cron's time limit (Codex F3)", () => {
+  const at = (day: number, hour = 10) => zonedToUtc(2026, 12, day, hour, 0, TZ);
+
+  it("no new reminder starts after the run's budget: the rest stay unclaimed for the next run", async () => {
+    const w = await world();
+    for (let i = 0; i < 3; i++) {
+      w.store.now = () => at(13, 10 + i);
+      await request(w);
+    }
+    const deps = { store: w.store, slack: w.slack, mailer: w.mailer };
+    // Each look at the clock is 20 seconds later: the first reminder starts, then the budget (30 s) is spent.
+    let t = 0;
+    const clock = () => (t += 20_000);
+    expect(await runRequestReminders(deps, { now: at(15), timeZone: TZ, hours: 24, clock, budgetMs: 30_000 })).toMatchObject({ sent: 1, left: 2 });
+    const unclaimed = w.store.redemptions.filter((r) => r.status === "requested" && !w.store.requestReminders.has(`${r.id}:requested`));
+    expect(unclaimed.length).toBeGreaterThanOrEqual(2);
+    expect(await runRequestReminders(deps, { now: at(15, 11), timeZone: TZ, hours: 24 })).toMatchObject({ sent: 2, alreadySent: 1, left: 0 });
+  });
+
+  it("a reminder that hangs is given up on in time and its claim given back (tried again next run)", async () => {
+    const w = await world();
+    w.store.now = () => at(14);
+    const r = await request(w);
+    const hanging: Mailer = { mode: "send", send: () => new Promise<void>(() => {}) };
+    const result = await runRequestReminders({ store: w.store, slack: null, mailer: hanging }, { now: at(15), timeZone: TZ, hours: 24, reminderTimeoutMs: 20 });
+    expect(result).toMatchObject({ sent: 0 });
+    expect(result.errors.join(" ")).toContain("ReminderTimeoutError");
+    expect(await w.store.claimRequestReminder(r.id, "requested")).toBe(true);
+  });
+
+  it("emails go out together, so one slow mail service costs one wait, not one per person", async () => {
+    const w = await world();
+    let inFlight = 0;
+    let most = 0;
+    const slow: Mailer = {
+      mode: "send",
+      send: async () => {
+        inFlight += 1;
+        most = Math.max(most, inFlight);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        inFlight -= 1;
+      },
+    };
+    const prize = w.prize("Team lunch on us");
+    const r = await w.store.requestRedemption({ personId: w.alice.id, prizeId: prize.id, denominationId: null, variantId: null, shipping: null });
+    await handleNewRequest({ store: w.store, slack: null, mailer: slow }, r, prize);
+    expect(most).toBe(5);
+  });
+});
+
 describe("Slack buttons", () => {
   it("a rewards manager may approve from the DM; a member is told no and nothing changes", async () => {
     const w = await world();
