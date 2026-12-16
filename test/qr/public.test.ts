@@ -154,7 +154,9 @@ describe("/q/<token>: token resolution", () => {
     expect(page).toContain('class="qr-chip"');
     expect(page).toContain('data-sitekey="1x00000000000000000000AA"');
     expect(page).not.toContain("1x0000000000000000000000000000000AA");
-    expect(page).not.toMatch(/@example\.com|U[A-Z0-9]{6}/);
+    // The signed form token is random base64url, so it can spell "U" + 6 capitals by chance (a flaky
+    // false match, seen on CI); every other part of the page is still checked.
+    expect(page.replace(/name="formToken" value="[^"]*"/, 'name="formToken" value=""')).not.toMatch(/@example\.com|U[A-Z0-9]{6}/);
   });
 
   it("internal codes need Slack sign-in (back to this page after), and a teammate", async () => {

@@ -1,3 +1,4 @@
+import { testSlackApiUrl } from "@/lib/test-mode";
 import { guardHomeView, guardMessage, guardView } from "./blockkit";
 
 /** Block Kit JSON. Kept loose on purpose; builders in cards.ts / views.ts produce it. */
@@ -95,6 +96,14 @@ export function isBlockRefusal(error: unknown): error is SlackApiError {
 
 const SLACK_API = "https://slack.com/api";
 
+/**
+ * Where Slack Web API calls go: slack.com, or the local fake Slack API while test mode is on (the
+ * browser tests; src/lib/test-mode.ts: never on Vercel, never with a non-local site or Supabase).
+ */
+export function slackApiBase(): string {
+  return testSlackApiUrl() ?? SLACK_API;
+}
+
 export class WebSlackClient implements SlackClient {
   private teamId: Promise<string | null> | null = null;
 
@@ -116,7 +125,7 @@ export class WebSlackClient implements SlackClient {
   }
 
   private async call<T>(method: string, body: Record<string, unknown>): Promise<T> {
-    const res = await this.fetchImpl(`${SLACK_API}/${method}`, {
+    const res = await this.fetchImpl(`${slackApiBase()}/${method}`, {
       method: "POST",
       headers: { authorization: `Bearer ${this.token}`, "content-type": "application/json; charset=utf-8" },
       body: JSON.stringify(body),
@@ -129,7 +138,7 @@ export class WebSlackClient implements SlackClient {
 
   /** For read methods that only accept form-encoded arguments. */
   private async callForm<T>(method: string, args: Record<string, string>): Promise<T> {
-    const res = await this.fetchImpl(`${SLACK_API}/${method}`, {
+    const res = await this.fetchImpl(`${slackApiBase()}/${method}`, {
       method: "POST",
       headers: { authorization: `Bearer ${this.token}`, "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams(args).toString(),
@@ -219,10 +228,13 @@ export class WebSlackClient implements SlackClient {
   async respond(responseUrl: string, message: RespondMessage) {
     // response_url is always a hooks.slack.com URL handed to us in a verified request.
     if (!responseUrl.startsWith("https://hooks.slack.com/")) throw new Error("Unexpected response_url");
-    await this.fetchImpl(responseUrl, {
+    const payload = { response_type: "ephemeral", ...guardMessage(message, "response_url") };
+    // In test mode the reply goes to the local fake Slack API (with the URL it was meant for), never to Slack.
+    const fake = testSlackApiUrl();
+    await this.fetchImpl(fake ? `${fake}/response_url` : responseUrl, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ response_type: "ephemeral", ...guardMessage(message, "response_url") }),
+      body: JSON.stringify(fake ? { ...payload, response_url: responseUrl } : payload),
     });
   }
 }
