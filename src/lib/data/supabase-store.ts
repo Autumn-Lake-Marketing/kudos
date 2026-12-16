@@ -1906,16 +1906,16 @@ export class SupabaseStore implements KudosStore {
   }
 
   async claimRequestReminder(redemptionId: string, stage: RequestReminderStage) {
-    // Insert … on conflict do nothing: a row comes back only for the run that made it.
-    const rows = check(
-      await this.db.from("kudos_request_reminders").upsert({ redemption_id: redemptionId, stage }, { onConflict: "redemption_id,stage", ignoreDuplicates: true }).select("redemption_id"),
-      "claim request reminder",
-    ) as { redemption_id: string }[] | null;
-    return (rows ?? []).length > 0;
+    return rpcResult<boolean>(await this.db.rpc("kudos_claim_request_reminder", { p_redemption: redemptionId, p_stage: stage }), "claim request reminder") === true;
+  }
+
+  async markRequestReminderSent(redemptionId: string, stage: RequestReminderStage) {
+    const res = await this.db.from("kudos_request_reminders").update({ sent_at: new Date().toISOString() }).eq("redemption_id", redemptionId).eq("stage", stage).is("sent_at", null);
+    if (res.error) throw new Error(`mark request reminder sent: ${res.error.message}`);
   }
 
   async releaseRequestReminder(redemptionId: string, stage: RequestReminderStage) {
-    const res = await this.db.from("kudos_request_reminders").delete().eq("redemption_id", redemptionId).eq("stage", stage);
+    const res = await this.db.from("kudos_request_reminders").update({ claimed_at: "-infinity" }).eq("redemption_id", redemptionId).eq("stage", stage).is("sent_at", null);
     if (res.error) throw new Error(`release request reminder: ${res.error.message}`);
   }
 

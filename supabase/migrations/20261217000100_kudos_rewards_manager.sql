@@ -24,8 +24,10 @@
 --   4. kudos_notification_prefs: per person, "new request" notifications by Slack and by email
 --      (no row = both on). Row level security: your own row (read, update), admins read all; the
 --      server saves it with the service role for the signed-in person only.
---   5. kudos_request_reminders: one row per request and stage once its reminder went out (never
---      twice). Service role only.
+--   5. kudos_request_reminders: one row per request and stage. A run claims a reminder with a
+--      10-minute lease (kudos_claim_request_reminder()), sends it, then sets sent_at; one that reached
+--      nobody gives its lease back at once, and a lease left by a run that was cut off expires, so a
+--      later run sends it. A sent reminder is never sent again. Service role only.
 
 -- ---------------------------------------------------------------------------
 -- 1. The role
@@ -153,12 +155,13 @@ create policy kudos_notification_prefs_update_own on public.kudos_notification_p
 create table if not exists public.kudos_request_reminders (
   redemption_id uuid not null references public.redemptions (id) on delete cascade,
   stage text not null check (stage in ('requested', 'approved', 'ordered', 'shipped')),
-  sent_at timestamptz not null default now(),
+  claimed_at timestamptz not null default now(),
+  sent_at timestamptz,
   primary key (redemption_id, stage)
 );
 
 comment on table public.kudos_request_reminders is
-  'The hourly request reminder (/api/cron/request-reminders): one row per request and stage, claimed before the reminder goes out (never twice). Service role only.';
+  'The hourly request reminder (/api/cron/request-reminders): one row per request and stage. Claimed with a 10-minute lease (kudos_claim_request_reminder()), then sent_at once it went out; never sent twice. Service role only.';
 
 -- Service role only: RLS on, and the only policy matches no row (the service role bypasses RLS).
 alter table public.kudos_request_reminders enable row level security;
@@ -167,4 +170,32 @@ create policy kudos_request_reminders_no_access on public.kudos_request_reminder
   for select to authenticated using (false);
 
 revoke all on table public.kudos_request_reminders from public, anon, authenticated;
-grant select, insert, delete on table public.kudos_request_reminders to service_role;
+grant select, insert, update, delete on table public.kudos_request_reminders to service_role;
+
+-- Claims a request's reminder for one stage: true when this call holds it (no row yet, or an unsent
+-- one whose lease has run out, e.g. a run the platform cut off). Service role only.
+create or replace function public.kudos_claim_request_reminder(p_redemption uuid, p_stage text)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  trusted boolean := (current_setting('role', true) = 'service_role' or coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role', '') = 'service_role');
+  claimed boolean;
+begin
+  if not trusted then
+    raise exception 'Only the Kudos server can send reminders' using errcode = '42501';
+  end if;
+  insert into public.kudos_request_reminders (redemption_id, stage, claimed_at)
+  values (p_redemption, p_stage, now())
+  on conflict (redemption_id, stage) do update set claimed_at = now()
+    where public.kudos_request_reminders.sent_at is null
+      and public.kudos_request_reminders.claimed_at < now() - interval '10 minutes'
+  returning true into claimed;
+  return coalesce(claimed, false);
+end;
+$$;
+
+revoke execute on function public.kudos_claim_request_reminder(uuid, text) from public, anon, authenticated;
+grant execute on function public.kudos_claim_request_reminder(uuid, text) to service_role;

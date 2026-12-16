@@ -76,6 +76,16 @@ its commit and tests.
     after 20 s and its claim given back (`REMINDER_TIMEOUT_MS`; a late Slack DM then means at worst a
     second reminder, never none), emails go out together (one wait, not one per person) and wait
     8 s at most. Tests: `request-notifications.test.ts` (+3)
+  - Round 3: Grok 9 (approve), Opus 8.5, Codex 8.5. Fixed: emails sent together are spaced to
+    Resend's rate limit (2 a second by default, `RESEND_PER_SECOND`) and a 429 is tried once more
+    after its Retry-After with the same idempotency key (Opus F4); the reminder log is a lease like
+    the weekly reminder's DMs: `kudos_claim_request_reminder()` (service role, 10 minutes), then
+    `sent_at`, so a run the platform cuts off right after its claim (even a claim whose response
+    never came back) leaves a lease that runs out and a later run sends it (Codex F3); a comment
+    (Opus F5). Declined: sending the Slack DMs together too (Grok F6: a handful of handlers is a few
+    seconds, inside the 20 s budget, and one at a time stays clear of Slack's rate limits; the worst
+    case is a second reminder, never none). Tests: `request-notifications.test.ts` (+2),
+    `db/rewards-manager.test.ts` (the lease), `supabase-store.test.ts`
 - [ ] 12. `vercel.json` (done in step 9); push; ONE PR into `feat/kudos-phase1`; CI green; screenshots
 
 Extra (same PR): the store's balance line shows points only (no "$"), gift-card dollar values unchanged.
@@ -143,8 +153,9 @@ Rewards manager: Home, Rewards, Feedback, Challenges, Celebrations, **Requests**
     settings read means everyone on (a notice too many beats none).
 11. **Reminder stage** = the status the request waits in (`requested`, `approved`, `ordered`,
     `shipped`), measured from when it got there; only while it needs action (`queueStage()`), so a
-    vendor order being placed gets none. A claim is given back only when the reminder reached
-    nobody and something failed; with everyone opted out it stays claimed. At most 25 a run. The
+    vendor order being placed gets none. A claim is a 10-minute lease, then marked sent; it's given
+    back at once only when the reminder reached nobody and something failed; with everyone opted
+    out it's marked sent. At most 25 a run. The
     reminder isn't sent to the fulfillment channel (DMs and emails only).
 12. **The reminders cron is hourly** (`0 * * * *`) as the brief says; Vercel's Hobby plan allows
     only daily crons, so staging needs a plan that allows it (noted in the README).

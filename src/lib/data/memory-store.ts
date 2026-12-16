@@ -288,8 +288,8 @@ export class MemoryStore implements KudosStore {
   reminderDms = new Map<string, { claimedAt: Date; sentAt: Date | null }>();
   /** kudos_notification_prefs (no row = both on). */
   notificationPrefs = new Map<string, NotificationPrefs>();
-  /** kudos_request_reminders: `<redemption id>:<stage>`. */
-  requestReminders = new Set<string>();
+  /** kudos_request_reminders, by `<redemption id>:<stage>`. */
+  requestReminders = new Map<string, { claimedAt: Date; sentAt: Date | null }>();
   /** Saved Admin > Analytics segments (kudos_analytics_segments). */
   segments: AnalyticsSegment[] = [];
   /** Report downloads (kudos_export_log, append-only). */
@@ -619,17 +619,25 @@ export class MemoryStore implements KudosStore {
     return { ...row };
   }
 
-  /** Mirrors the kudos_request_reminders primary key: one claim per request and stage. */
+  /** Mirrors kudos_claim_request_reminder(): a new row, or an unsent one whose 10-minute lease ran out. */
   async claimRequestReminder(redemptionId: string, stage: RequestReminderStage) {
     if (!this.redemptions.some((r) => r.id === redemptionId)) throw new Error("claim request reminder: redemption not found");
     const key = `${redemptionId}:${stage}`;
-    if (this.requestReminders.has(key)) return false;
-    this.requestReminders.add(key);
+    const row = this.requestReminders.get(key);
+    const now = this.now();
+    if (row && (row.sentAt !== null || row.claimedAt.getTime() >= now.getTime() - 10 * 60_000)) return false;
+    this.requestReminders.set(key, { claimedAt: now, sentAt: null });
     return true;
   }
 
+  async markRequestReminderSent(redemptionId: string, stage: RequestReminderStage) {
+    const row = this.requestReminders.get(`${redemptionId}:${stage}`);
+    if (row && row.sentAt === null) row.sentAt = this.now();
+  }
+
   async releaseRequestReminder(redemptionId: string, stage: RequestReminderStage) {
-    this.requestReminders.delete(`${redemptionId}:${stage}`);
+    const row = this.requestReminders.get(`${redemptionId}:${stage}`);
+    if (row && row.sentAt === null) row.claimedAt = new Date(0);
   }
 
   async listReminderDms(weekStart: string) {

@@ -31,6 +31,12 @@ export interface Mailer {
 export const RESEND_API_URL = "https://api.resend.com";
 /** One email waits at most this long. */
 export const EMAIL_TIMEOUT_MS = 8_000;
+/** Resend's default rate limit: requests a second for the whole team. Sends are spaced to stay under it. */
+export const RESEND_PER_SECOND = 2;
+/** A 429 is tried once more after Resend's Retry-After, waiting at most this long. */
+export const RETRY_AFTER_MAX_MS = 2_000;
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 export function emailMode(env: EmailEnv = process.env): EmailMode {
   const mode = env.KUDOS_EMAIL_MODE?.trim().toLowerCase();
@@ -73,17 +79,34 @@ class LogMailer implements Mailer {
   }
 }
 
+/**
+ * Sends through Resend, one recipient per request. Sends made at the same time are spaced to
+ * `perSecond` (Resend's team-wide rate limit), and a 429 is tried once more after its Retry-After;
+ * the idempotency key makes that retry safe (Resend never sends the same key twice).
+ */
 export class ResendMailer implements Mailer {
   readonly mode = "send" as const;
+  /** When the next request may start (ms since the epoch). */
+  private nextStart = 0;
+
   constructor(
     private readonly apiKey: string,
     private readonly from: string,
     private readonly fetchImpl: typeof fetch = (...args) => fetch(...args),
+    private readonly perSecond: number = RESEND_PER_SECOND,
   ) {}
 
-  async send(message: EmailMessage): Promise<void> {
-    if (!isSendableAddress(message.to)) throw new Error("email: not a sendable address");
-    const res = await this.fetchImpl(`${RESEND_API_URL}/emails`, {
+  /** Waits for this request's turn: at most `perSecond` starts in any second. */
+  private async turn(): Promise<void> {
+    const now = Date.now();
+    const start = Math.max(now, this.nextStart);
+    this.nextStart = start + 1000 / this.perSecond;
+    if (start > now) await sleep(start - now);
+  }
+
+  private async post(message: EmailMessage): Promise<Response> {
+    await this.turn();
+    return this.fetchImpl(`${RESEND_API_URL}/emails`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${this.apiKey}`,
@@ -93,6 +116,18 @@ export class ResendMailer implements Mailer {
       body: JSON.stringify({ from: this.from, to: [message.to], subject: message.subject, html: message.html, text: message.text }),
       signal: AbortSignal.timeout(EMAIL_TIMEOUT_MS),
     });
+  }
+
+  async send(message: EmailMessage): Promise<void> {
+    if (!isSendableAddress(message.to)) throw new Error("email: not a sendable address");
+    let res = await this.post(message);
+    if (res.status === 429) {
+      // Too many at once (another request's emails, say): once more, after Resend's Retry-After.
+      const header = res.headers.get("retry-after");
+      const seconds = header === null ? Number.NaN : Number(header);
+      await sleep(Math.min(Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : 1000, RETRY_AFTER_MAX_MS));
+      res = await this.post(message);
+    }
     // The status only: Resend's error body could echo what was sent.
     if (!res.ok) throw new Error(`email: Resend answered ${res.status}`);
   }
@@ -102,7 +137,7 @@ export class ResendMailer implements Mailer {
  * The mailer the settings ask for, or null (no email): mode "send" with a key and a sender, or
  * "log". `fetchImpl` is for tests (they always mock it).
  */
-export function mailerFromEnv(env: EmailEnv = process.env, fetchImpl?: typeof fetch): Mailer | null {
+export function mailerFromEnv(env: EmailEnv = process.env, fetchImpl?: typeof fetch, perSecond?: number): Mailer | null {
   const mode = emailMode(env);
   if (mode === "log") return new LogMailer();
   if (mode !== "send") return null;
@@ -112,5 +147,5 @@ export function mailerFromEnv(env: EmailEnv = process.env, fetchImpl?: typeof fe
     console.warn("Email is set to send, but RESEND_API_KEY or KUDOS_EMAIL_FROM is missing or not valid: no email is sent.");
     return null;
   }
-  return new ResendMailer(key, from, fetchImpl);
+  return new ResendMailer(key, from, fetchImpl, perSecond);
 }

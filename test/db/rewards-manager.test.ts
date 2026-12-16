@@ -46,7 +46,8 @@ describe("Rewards manager migration (static)", () => {
   });
 
   it("changes no rows, drops only its own policies and the role check it widens, and creates tables only if missing", () => {
-    expect(sql).not.toMatch(/\b(insert\s+into|update\s+public\.|delete\s+from|truncate)\b/i);
+    // Outside function bodies (the reminder claim's insert runs later, from the server): no row changes.
+    expect(sql.replace(/\$\$[\s\S]*?\$\$/g, "")).not.toMatch(/\b(insert\s+into|update\s+public\.|delete\s+from|truncate)\b/i);
     const drops = [...sql.matchAll(/\bdrop\s+(\w+)\s+if\s+exists\s+(\w+)/gi)].map((m) => `${m[1]!.toLowerCase()} ${m[2]}`);
     expect(drops.filter((d) => !d.startsWith("policy "))).toEqual(["constraint people_giving_settings_role_check"]);
     for (const m of sql.matchAll(/create\s+policy\s+(\w+)/gi)) expect(drops, m[1]).toContain(`policy ${m[1]}`);
@@ -61,7 +62,7 @@ describe("Rewards manager migration (static)", () => {
     expect(touched.length).toBeGreaterThan(10);
     for (const table of touched) expect(ALL_TABLES, table).toContain(table);
     const functions = [...sql.matchAll(/create\s+or\s+replace\s+function\s+public\.(\w+)\(/gi)].map((m) => m[1]);
-    expect(functions).toEqual(["is_rewards_manager", "can_fulfil_rewards"]);
+    expect(functions).toEqual(["is_rewards_manager", "can_fulfil_rewards", "kudos_claim_request_reminder"]);
   });
 
   it("both functions: security definer, search_path '', never for public or anon", () => {
@@ -71,6 +72,10 @@ describe("Rewards manager migration (static)", () => {
       expect(sql).toMatch(new RegExp(`grant\\s+execute\\s+on\\s+function\\s+public\\.${fn}\\(\\)\\s+to\\s+authenticated,\\s*service_role;`, "i"));
     }
     expect(sql).not.toMatch(/\bgrant\b[^;]*\banon\b/i);
+    // The reminder claim: definer, search_path '', the service role only.
+    expect(sql).toMatch(/function\s+public\.kudos_claim_request_reminder\(p_redemption uuid, p_stage text\)[\s\S]*?security\s+definer\s+set\s+search_path\s*=\s*''/i);
+    expect(sql).toMatch(/revoke\s+execute\s+on\s+function\s+public\.kudos_claim_request_reminder\(uuid, text\)\s+from\s+public,\s*anon,\s*authenticated;/i);
+    expect(sql).toMatch(/grant\s+execute\s+on\s+function\s+public\.kudos_claim_request_reminder\(uuid, text\)\s+to\s+service_role;/i);
   });
 
   it("the new policies are select only", () => {
@@ -246,21 +251,29 @@ describe("Rewards manager role (PGlite)", () => {
     expect(await asSuper("select request_slack, request_email from public.kudos_notification_prefs where person_id = $1", [MANAGER])).toEqual([{ request_slack: true, request_email: false }]);
   });
 
-  it("the reminder log: service role only, one row per request and stage", async () => {
+  it("the reminder log: service role only; one claim per request and stage, a lease a cut-off run leaves runs out, a sent one is never claimed again", async () => {
     for (const email of [EMAIL[MANAGER]!, EMAIL[HEAD]!, ADMIN_EMAILS[0]!]) {
       await actAs(db, email);
       await expect(rows("select * from public.kudos_request_reminders")).rejects.toThrow(/permission denied/);
       await expect(rows("insert into public.kudos_request_reminders (redemption_id, stage) values ($1, 'approved')", [R_MEMBER])).rejects.toThrow(/permission denied/);
+      await expect(rows("select public.kudos_claim_request_reminder($1, 'approved')", [R_MEMBER])).rejects.toThrow(/permission denied/);
     }
     await actAsAnon(db);
     await expect(rows("select * from public.kudos_request_reminders")).rejects.toThrow(/permission denied/);
-    // The claim: insert … on conflict do nothing returns a row once.
-    const claim = () => asService<{ redemption_id: string }>("insert into public.kudos_request_reminders (redemption_id, stage) values ($1, 'approved') on conflict do nothing returning redemption_id", [R_MEMBER]);
-    expect(await claim()).toHaveLength(1);
-    expect(await claim()).toHaveLength(0);
-    await expect(asService("insert into public.kudos_request_reminders (redemption_id, stage) values ($1, 'delivered')", [R_MEMBER])).rejects.toThrow(/check/);
-    // Given back (nothing reached anyone): claimable again.
-    await asService("delete from public.kudos_request_reminders where redemption_id = $1 and stage = 'approved'", [R_MEMBER]);
-    expect(await claim()).toHaveLength(1);
+    await expect(rows("select public.kudos_claim_request_reminder($1, 'approved')", [R_MEMBER])).rejects.toThrow(/permission denied/);
+    const claim = async () => (await asService<{ c: boolean }>("select public.kudos_claim_request_reminder($1, 'approved') as c", [R_MEMBER]))[0]!.c;
+    expect(await claim()).toBe(true);
+    // Held (a run is sending it): nobody else claims it.
+    expect(await claim()).toBe(false);
+    // A run cut off after its claim: once the 10-minute lease runs out, the next run claims it.
+    await asSuper("update public.kudos_request_reminders set claimed_at = now() - interval '11 minutes' where redemption_id = $1 and stage = 'approved'", [R_MEMBER]);
+    expect(await claim()).toBe(true);
+    // Given back at once (it reached nobody): claimable again.
+    await asService("update public.kudos_request_reminders set claimed_at = '-infinity' where redemption_id = $1 and stage = 'approved' and sent_at is null", [R_MEMBER]);
+    expect(await claim()).toBe(true);
+    // Sent: never claimed again, however old.
+    await asService("update public.kudos_request_reminders set sent_at = now(), claimed_at = now() - interval '2 days' where redemption_id = $1 and stage = 'approved'", [R_MEMBER]);
+    expect(await claim()).toBe(false);
+    await expect(asService("select public.kudos_claim_request_reminder($1, 'delivered')", [R_MEMBER])).rejects.toThrow(/check/);
   });
 });

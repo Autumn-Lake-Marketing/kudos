@@ -470,7 +470,8 @@ export async function notifyRequestHandlers(deps: RequestNoticeDeps, r: Redempti
     const email = requestEmail(r, { requester, reminderHours, note: options.note ?? null });
     const kind = reminderHours ? `reminder-${r.status}` : "new";
     const mailer = deps.mailer;
-    // All at once, so a slow mail service costs one timeout, not one per person.
+    // Together, so a slow mail service costs one timeout, not one per person (the mailer spaces the
+    // requests to Resend's rate limit and retries a 429 once).
     const sent = await Promise.allSettled(
       recipients.email.map((person) => mailer.send({ ...email, to: person.email!.trim(), idempotencyKey: `kudos-request-${kind}-${r.id}-${person.id}` })),
     );

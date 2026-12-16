@@ -977,9 +977,14 @@ export interface KudosStore {
    * server matched; never a person id from the browser).
    */
   saveNotificationPrefs(input: { personId: string; requestSlack: boolean; requestEmail: boolean }): Promise<NotificationPrefs>;
-  /** Claims a request's reminder for this stage (kudos_request_reminders): true once, false ever after. */
+  /**
+   * Claims a request's reminder for this stage with a 10-minute lease (kudos_claim_request_reminder()):
+   * true when this call holds it (no row yet, or an unsent one whose lease ran out).
+   */
   claimRequestReminder(redemptionId: string, stage: RequestReminderStage): Promise<boolean>;
-  /** Gives a claimed reminder back when it reached nobody, so a later run tries again. */
+  /** Marks a claimed reminder sent: it's never claimed again. */
+  markRequestReminderSent(redemptionId: string, stage: RequestReminderStage): Promise<void>;
+  /** Gives an unsent reminder's lease back at once (it reached nobody), so the next run tries again. */
   releaseRequestReminder(redemptionId: string, stage: RequestReminderStage): Promise<void>;
   /** Records a Tremendous balance reading against the low-balance threshold (kudos_low_balance_check()). */
   checkLowBalance(balance: number): Promise<LowBalanceReading>;

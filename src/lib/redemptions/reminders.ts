@@ -3,7 +3,8 @@
  * KUDOS_REQUEST_REMINDER_HOURS (default 24) in the same stage gets one reminder to everyone who
  * handles requests (a Slack DM and an email, as for a new request: notifyRequestHandlers(), the
  * requester and anyone who turned a channel off left out), once per request and stage
- * (kudos_request_reminders, claimed first, so it never repeats). Fridays and Saturdays in
+ * (kudos_request_reminders: claimed with a 10-minute lease first, marked sent after, so it never
+ * repeats, and a run the platform cut off mid-way leaves only a lease that runs out). Fridays and Saturdays in
  * KUDOS_TIMEZONE are quiet (the work week here is Sunday to Thursday); what's due then goes out on
  * Sunday. The rules are pure; runRequestReminders() does the claiming and sending.
  */
@@ -76,17 +77,18 @@ export interface ReminderRunResult {
   sent: number;
   /** Due, but claimed already (sent before). */
   alreadySent: number;
-  /** Left for the next run (over REMINDERS_PER_RUN). */
+  /** Left for the next run (over REMINDERS_PER_RUN or RUN_BUDGET_MS). */
   left: number;
   /** Request ids and error names only. */
   errors: string[];
 }
 
 /**
- * One run: on a working day, every request due a reminder (oldest first, at most `limit`) is
- * claimed for its stage, then sent. A claim is given back only when the reminder reached nobody
- * and something failed (Slack and email both down), so a later run tries again; with nobody to tell
- * (everyone turned it off) it stays claimed.
+ * One run: on a working day, every request due a reminder (oldest first, at most `limit`, none
+ * started after the time budget) is claimed for its stage, sent, then marked sent. Its lease is
+ * given back only when the reminder reached nobody and something failed (Slack and email both
+ * down), so a later run tries again; with nobody to tell (everyone turned it off) it's marked sent.
+ * A run cut off between the claim and the mark leaves a lease that runs out in 10 minutes.
  */
 export async function runRequestReminders(
   deps: ReminderDeps,
@@ -134,15 +136,16 @@ export async function runRequestReminders(
       failed = true;
       result.errors.push(`${r.id}: ${error instanceof Error ? error.name : typeof error}`);
     }
-    if (reached > 0) {
-      result.sent += 1;
-    } else if (failed) {
-      try {
-        await deps.store.releaseRequestReminder(r.id, stage);
-      } catch (error) {
-        result.errors.push(`${r.id} release: ${error instanceof Error ? error.name : typeof error}`);
-      }
+    try {
+      // Reached someone, or nobody to tell (everyone turned it off): done for this stage. Reached
+      // nobody because something failed: the lease goes back for the next run.
+      if (reached > 0 || !failed) await deps.store.markRequestReminderSent(r.id, stage);
+      else await deps.store.releaseRequestReminder(r.id, stage);
+    } catch (error) {
+      // Left as a lease that runs out: a later run tries it again.
+      result.errors.push(`${r.id} ${reached > 0 || !failed ? "mark sent" : "release"}: ${error instanceof Error ? error.name : typeof error}`);
     }
+    if (reached > 0) result.sent += 1;
   }
   if (result.sent > 0 || handled > 0) result.status = "sent";
   return result;

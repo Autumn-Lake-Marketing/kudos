@@ -221,6 +221,38 @@ describe("email (Resend over HTTPS)", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it("sends made together are spaced to Resend's rate limit, and a 429 is tried once more with the same idempotency key (Opus F4)", async () => {
+    const starts: number[] = [];
+    const keys: string[] = [];
+    // Refuses a third request within 90 ms (perSecond 20 = one every 50 ms, so 3 always span 100 ms).
+    const fetchImpl = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      const now = Date.now();
+      starts.push(now);
+      keys.push((init!.headers as Record<string, string>)["Idempotency-Key"] ?? "");
+      return starts.filter((t) => t > now - 90).length > 2 ? new Response(null, { status: 429, headers: { "retry-after": "0" } }) : Response.json({ id: "x" });
+    }) as unknown as typeof fetch;
+    const mailer = mailerFromEnv(SEND, fetchImpl, 20)!;
+    const outcomes = await Promise.allSettled(
+      [1, 2, 3, 4, 5].map((n) => mailer.send({ to: `p${n}.person@example.com`, subject: "S", html: "H", text: "T", idempotencyKey: `kudos-request-new-r1-p${n}` })),
+    );
+    expect(outcomes.every((o) => o.status === "fulfilled")).toBe(true);
+    // Five requests, no refusal: each started at least ~50 ms after the one before.
+    expect(starts).toHaveLength(5);
+    for (let i = 1; i < starts.length; i++) expect(starts[i]! - starts[i - 1]!).toBeGreaterThanOrEqual(45);
+    // A 429 (another sender got in first) is tried once more, with the same key; a second 429 throws.
+    let refusals = 1;
+    const busy = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      keys.push((init!.headers as Record<string, string>)["Idempotency-Key"] ?? "");
+      return refusals-- > 0 ? new Response(null, { status: 429, headers: { "retry-after": "0" } }) : Response.json({ id: "y" });
+    }) as unknown as typeof fetch;
+    keys.length = 0;
+    await mailerFromEnv(SEND, busy, 20)!.send({ to: "rina.rm@example.com", subject: "S", html: "H", text: "T", idempotencyKey: "kudos-request-new-r2-p1" });
+    expect(keys).toEqual(["kudos-request-new-r2-p1", "kudos-request-new-r2-p1"]);
+    const always = vi.fn(async () => new Response(null, { status: 429, headers: { "retry-after": "0" } })) as unknown as typeof fetch;
+    await expect(mailerFromEnv(SEND, always, 20)!.send({ to: "rina.rm@example.com", subject: "S", html: "H", text: "T" })).rejects.toThrow(/^email: Resend answered 429$/);
+    expect(always).toHaveBeenCalledTimes(2);
+  });
+
   it("send mode: one POST to Resend's /emails per person, the key as a bearer token, an idempotency key; a refusal throws with the status only", async () => {
     const calls: { url: string; init: RequestInit }[] = [];
     const fetchImpl = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
@@ -362,6 +394,23 @@ describe("reminders stay inside the cron's time limit (Codex F3)", () => {
     const unclaimed = w.store.redemptions.filter((r) => r.status === "requested" && !w.store.requestReminders.has(`${r.id}:requested`));
     expect(unclaimed.length).toBeGreaterThanOrEqual(2);
     expect(await runRequestReminders(deps, { now: at(15, 11), timeZone: TZ, hours: 24 })).toMatchObject({ sent: 2, alreadySent: 1, left: 0 });
+  });
+
+  it("a run cut off after its claim (Codex F3): no other run sends it while the lease holds; once it runs out, the next run does, and marks it sent", async () => {
+    const w = await world();
+    w.store.now = () => at(14);
+    const r = await request(w);
+    w.slack.posted.length = 0;
+    // The cut-off run: claimed, never sent or marked.
+    w.store.now = () => at(15);
+    expect(await w.store.claimRequestReminder(r.id, "requested")).toBe(true);
+    const deps = { store: w.store, slack: w.slack, mailer: w.mailer };
+    w.store.now = () => new Date(at(15).getTime() + 5 * 60_000);
+    expect(await runRequestReminders(deps, { now: w.store.now(), timeZone: TZ, hours: 24 })).toMatchObject({ sent: 0, alreadySent: 1 });
+    w.store.now = () => at(15, 11);
+    expect(await runRequestReminders(deps, { now: at(15, 11), timeZone: TZ, hours: 24 })).toMatchObject({ sent: 1 });
+    expect(w.store.requestReminders.get(`${r.id}:requested`)!.sentAt).toEqual(at(15, 11));
+    expect(await runRequestReminders(deps, { now: at(16, 11), timeZone: TZ, hours: 24 })).toMatchObject({ sent: 0, alreadySent: 1 });
   });
 
   it("a reminder that hangs is given up on in time and its claim given back (tried again next run)", async () => {

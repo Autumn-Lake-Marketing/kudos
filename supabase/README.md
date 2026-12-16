@@ -259,7 +259,8 @@
     settings, the ledger or gift card codes; writes stay with the service-role functions);
     `kudos_notification_prefs` (per person: request notifications by Slack / email, no row = both
     on; your own row read and update, admins read all) and `kudos_request_reminders` (one row per
-    request and stage, service role only). No rows change. Safe to run twice. Decisions:
+    request and stage: a 10-minute lease through `kudos_claim_request_reminder()`, then `sent_at`;
+    service role only). No rows change. Safe to run twice. Decisions:
     `ADMIN-LAYOUT-TODOS.md`.
 - `seed.sql` — **fake** staging/local data (15 fictional example.com employees, birthdays,
   work anniversaries, ~8 weeks of kudos, and for Phase 2 the example prize catalogue, a points

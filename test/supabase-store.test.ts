@@ -280,15 +280,25 @@ describe("the admin layout build's tables (request notifications)", () => {
     expect(await store.listNotificationPrefs()).toEqual([expect.objectContaining({ personId: "p-1", requestSlack: true, requestEmail: false })]);
   });
 
-  it("a reminder is claimed once per request and stage (insert … on conflict do nothing), and can be given back", async () => {
-    const { store, db } = storeWith(() => {});
+  it("a reminder is claimed through kudos_claim_request_reminder(), marked sent, or its lease given back (unsent rows only)", async () => {
+    const { store, db } = storeWith((db) => db.table("kudos_request_reminders").push({ redemption_id: "r-1", stage: "requested", claimed_at: "2026-12-15T10:00:00Z", sent_at: null }));
+    const answers = [true, false];
+    db.rpcs.set("kudos_claim_request_reminder", () => answers.shift());
     expect(await store.claimRequestReminder("r-1", "requested")).toBe(true);
     expect(await store.claimRequestReminder("r-1", "requested")).toBe(false);
-    expect(await store.claimRequestReminder("r-1", "approved")).toBe(true);
-    const claim = db.calls.find((c) => c.table === "kudos_request_reminders" && c.action === "upsert")!;
-    expect(claim.options).toEqual({ onConflict: "redemption_id,stage", ignoreDuplicates: true });
+    expect(db.calls.filter((c) => c.action === "rpc").map((c) => c.payload)).toEqual([
+      { p_redemption: "r-1", p_stage: "requested" },
+      { p_redemption: "r-1", p_stage: "requested" },
+    ]);
     await store.releaseRequestReminder("r-1", "requested");
-    expect(await store.claimRequestReminder("r-1", "requested")).toBe(true);
-    expect(db.table("kudos_request_reminders").map((r) => r.stage).sort()).toEqual(["approved", "requested"]);
+    expect(db.table("kudos_request_reminders")[0]).toMatchObject({ claimed_at: "-infinity", sent_at: null });
+    await store.markRequestReminderSent("r-1", "requested");
+    expect(db.table("kudos_request_reminders")[0]!.sent_at).toEqual(expect.any(String));
+    // Both only ever touch an unsent row.
+    for (const action of ["update"]) {
+      const writes = db.calls.filter((c) => c.table === "kudos_request_reminders" && c.action === action);
+      expect(writes).toHaveLength(2);
+      for (const w of writes) expect(JSON.stringify(w.filters)).toContain("sent_at");
+    }
   });
 });

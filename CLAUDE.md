@@ -231,7 +231,8 @@ lists, nothing from its "Out of scope".
   links; one recipient per email, an idempotency key). Reminders: hourly
   `/api/cron/request-reminders` (`runRequestReminders()`, `src/lib/redemptions/reminders.ts`): after
   `KUDOS_REQUEST_REMINDER_HOURS` (24) in a needs-action stage, once per request and stage
-  (`claimRequestReminder()`, given back only when it reached nobody and something failed), never on
+  (`claimRequestReminder()` = `kudos_claim_request_reminder()`, a 10-minute lease, then
+  `markRequestReminderSent()`; given back at once only when it reached nobody and something failed), never on
   Fri / Sat in `KUDOS_TIMEZONE`; a reminder DM carries only "Open the request" (it isn't remembered or
   redrawn); a run starts nothing after `RUN_BUDGET_MS` and gives a reminder up (and its claim back)
   after `REMINDER_TIMEOUT_MS`, inside the route's 60 s.
