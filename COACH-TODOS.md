@@ -45,8 +45,9 @@ Ticked after every step with its commit and tests.
   covers the three new action files
 - [x] 12. lint, typecheck, test, build, test:built (all pass locally); vercel.json; PR #31 into
   `feat/kudos-phase1`; CI green on every pushed head
-- [x] 13. Review stack (council, security change, up to 5 rounds): **stopped at the round cap**
-  (round 5: Fable 9 and Grok 9 approve, Codex 7 with one blocker, fixed after round 5; see below)
+- [x] 13. Review stack (council, security change, up to 5 rounds): stopped at the round cap
+  (round 5: Fable 9 and Grok 9 approve, Codex 7 with one blocker, fixed after round 5), then a
+  focused round 6 on that fix asked for by the Kudos PM: **passed** (Codex 10, Fable 9.5, Grok 9)
   - Round 1: cancelled before any result (scope change 19: the diff changed under review).
   - Round 2: Opus 8 (approve), Codex 6, Grok 7; Gemini Neon skipped (forced, kudos). Fixed: an
     announcement Slack didn't confirm is **held** (`post_uncertain`): nothing is posted again, even
@@ -89,9 +90,15 @@ Ticked after every step with its commit and tests.
     lease and was then refused could post a second copy (Fable and Grok: unreachable under the 60 s
     action cap). Fixed after round 5: Coach no longer uses the shared `postWithGif()`; the claim is
     confirmed again before the fallback send (`approve.ts`; regression test in
-    `test/coach/admin.test.ts`). Not re-reviewed (round cap). Left as they are: Fable's two
-    wording nits (a late first save reported as held; a failed confirm worded as "took too long";
-    both leave the right state).
+    `test/coach/admin.test.ts`), commit `9d55adc`. Left as they are: Fable's two wording nits (a
+    late first save reported as held; a failed confirm worded as "took too long"; both leave the
+    right state).
+  - Round 6 (focused, after the cap; Kudos PM's request): scoped to `git diff 9d55adc~1..9d55adc`.
+    Codex 10, Fable 9.5, Grok 9, all approve, no blockers; Gemini Neon skipped (forced). All three
+    confirm the round-5 blocker is closed (every send in `approveAnnouncement()` follows a
+    `confirm()` for its attempt), no new duplicate or lost post, the shared `postWithGif()` is
+    unchanged for other features, and the regression test fails without the fix. One doc nit
+    (this entry) fixed.
 
 ## Decisions
 1. **Routes:** tokens at `/admin/settings/coach` (lit as Settings), the queue at `/admin/coach-drafts`
