@@ -3875,6 +3875,13 @@ export class SupabaseStore implements KudosStore {
     return { created: r.created === true, id: r.id, status: r.status };
   }
 
+  async coachDraftByKey(tokenId: string, key: string) {
+    const res = await this.db.from("kudos_coach_drafts").select("id, status").eq("token_id", tokenId).eq("idempotency_key", key).maybeSingle();
+    if (res.error) throw new Error(`find coach draft: ${res.error.message}`);
+    const row = res.data as { id: string; status: CoachDraftStatus } | null;
+    return row ? { id: row.id, status: row.status } : null;
+  }
+
   async listCoachDrafts(query: { statuses?: CoachDraftStatus[]; tokenId?: string; limit?: number } = {}) {
     const build = (statuses: CoachDraftStatus[], order: "created_at" | "decided_at") => () => {
       let q = this.db.from("kudos_coach_drafts").select(COACH_DRAFT_COLUMNS).in("status", statuses);
@@ -3920,7 +3927,7 @@ export class SupabaseStore implements KudosStore {
   }
 
   async claimCoachPost(id: string, actor: string) {
-    const r = rpcResult<{ claimed: boolean; reason: "decided" | "busy" | null; status: CoachDraftStatus; decided_by: string | null }>(
+    const r = rpcResult<{ claimed: boolean; reason: "decided" | "busy" | "uncertain" | null; status: CoachDraftStatus; decided_by: string | null }>(
       await this.db.rpc("kudos_coach_claim_post", { p_id: id, p_actor: actor }),
       "claim coach post",
     );

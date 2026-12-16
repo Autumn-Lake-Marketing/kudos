@@ -69,20 +69,26 @@ export function checkArgs(schema: ToolSchema, args: unknown): { ok: true; value:
 }
 
 /**
- * A short summary of a call's arguments for the call log: numbers and booleans as they are, `kind`
- * (an enum) as it is, every other string only as its length, lists as their size; never more than
- * 200 characters. Never the text, never the token.
+ * A short summary of a call's arguments for the call log, by the tool's schema: only its own
+ * argument names; numbers as they are; a string only when it's one of the schema's enum values
+ * (e.g. kind=giveaway), any other as its length; lists as their size; arguments the schema doesn't
+ * have only as a count. Never more than 200 characters, never the text, never the token.
  */
-export function argsSummary(args: unknown): string {
+export function argsSummary(args: unknown, schema: ToolSchema): string {
   if (!args || typeof args !== "object" || Array.isArray(args)) return "";
   const parts: string[] = [];
-  for (const [key, v] of Object.entries(args as Record<string, unknown>).slice(0, 12)) {
-    const k = key.slice(0, 30).replace(/[^\w-]/g, "?");
-    if (typeof v === "number" && Number.isFinite(v)) parts.push(`${k}=${v}`);
-    else if (typeof v === "boolean") parts.push(`${k}=${v}`);
-    else if (typeof v === "string") parts.push(key === "kind" && /^[a-z_]{1,20}$/.test(v) ? `${k}=${v}` : `${k}=${charLength(v)} chars`);
-    else if (Array.isArray(v)) parts.push(`${k}=${v.length} items`);
-    else parts.push(`${k}=…`);
+  let unknown = 0;
+  for (const [key, v] of Object.entries(args as Record<string, unknown>)) {
+    const s = Object.hasOwn(schema.properties, key) ? schema.properties[key]! : null;
+    if (!s) {
+      unknown += 1;
+      continue;
+    }
+    if (typeof v === "number" && Number.isFinite(v)) parts.push(`${key}=${v}`);
+    else if (typeof v === "string") parts.push(s.type === "string" && s.enum?.includes(v) ? `${key}=${v}` : `${key}=${charLength(v)} chars`);
+    else if (Array.isArray(v)) parts.push(`${key}=${v.length} items`);
+    else parts.push(`${key}=…`);
   }
+  if (unknown > 0) parts.push(`${unknown} unknown`);
   return parts.join("; ").slice(0, 200);
 }

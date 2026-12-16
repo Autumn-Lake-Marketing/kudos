@@ -461,8 +461,9 @@ revoke execute on function public.kudos_coach_create_draft(uuid, jsonb) from pub
 grant execute on function public.kudos_coach_create_draft(uuid, jsonb) to service_role;
 
 -- An admin's edit of a waiting draft (p: title, body, gif_url (announcements only),
--- audience_person_ids, audience_group_ids, suggested_points (proposals only)), not while it's being
--- posted.
+-- audience_person_ids, audience_group_ids, suggested_points (proposals only)). Never while it's
+-- being posted or held (a post Slack didn't confirm): false then. A posting claim left past its
+-- lease (the server stopped mid-post) is turned into a hold first, so it can't be lost.
 -- Returns false when it isn't waiting any more (decided, or being posted).
 create or replace function public.kudos_coach_edit_draft(p_id uuid, p jsonb, p_actor text)
 returns boolean
@@ -482,7 +483,17 @@ begin
   if not found then
     raise exception 'That draft doesn''t exist' using errcode = 'P0001';
   end if;
-  if d.status <> 'pending' or (d.posting_claimed_at is not null and d.posting_claimed_at > now() - interval '5 minutes') then
+  if d.status <> 'pending' or d.post_uncertain or (d.posting_claimed_at is not null and d.posting_claimed_at > now() - interval '5 minutes') then
+    return false;
+  end if;
+  if d.posting_claimed_at is not null then
+    update public.kudos_coach_drafts set
+      post_uncertain = true,
+      posting_claimed_at = null,
+      posting_claimed_by = null,
+      last_error = 'An earlier post was interrupted. It may be in the kudos channel.',
+      updated_at = now()
+    where id = p_id;
     return false;
   end if;
   if exists (
@@ -564,7 +575,8 @@ grant execute on function public.kudos_coach_decide_draft(uuid, text, text, text
 
 -- Claims a waiting announcement for posting (a 5-minute lease, so two clicks never post twice):
 -- claimed true, or false with why ('decided' + who, 'busy' + who, or 'uncertain': Slack didn't
--- confirm an earlier post, so nothing is posted until an admin resolves it).
+-- confirm an earlier post, or a claim was left past its lease because the server stopped mid-post,
+-- so it may be in the channel: nothing is posted until an admin resolves it).
 create or replace function public.kudos_coach_claim_post(p_id uuid, p_actor text)
 returns jsonb
 language plpgsql
@@ -589,6 +601,17 @@ begin
   end if;
   if d.posting_claimed_at is not null and d.posting_claimed_at > now() - interval '5 minutes' then
     return jsonb_build_object('claimed', false, 'reason', 'busy', 'status', d.status, 'decided_by', d.posting_claimed_by);
+  end if;
+  if d.posting_claimed_at is not null then
+    -- Left past its lease: the post may have gone out. Held, never claimed again.
+    update public.kudos_coach_drafts set
+      post_uncertain = true,
+      posting_claimed_at = null,
+      posting_claimed_by = null,
+      last_error = 'An earlier post was interrupted. It may be in the kudos channel.',
+      updated_at = now()
+    where id = p_id;
+    return jsonb_build_object('claimed', false, 'reason', 'uncertain', 'status', d.status, 'decided_by', null);
   end if;
   if d.post_uncertain then
     return jsonb_build_object('claimed', false, 'reason', 'uncertain', 'status', d.status, 'decided_by', null);
@@ -664,9 +687,10 @@ $$;
 revoke execute on function public.kudos_coach_release_post(uuid, text, text, boolean) from public, anon, authenticated;
 grant execute on function public.kudos_coach_release_post(uuid, text, text, boolean) to service_role;
 
--- An admin checked the kudos channel after Slack didn't confirm a post: 'posted' (it's there:
--- approved, with no saved message) or 'not_posted' (it isn't: the draft can be approved, and
--- posted, again). False when there's nothing to resolve (already resolved or decided).
+-- An admin checked the kudos channel after Slack didn't confirm a post (or a claim was left past its
+-- lease): 'posted' (it's there: approved, with no saved message) or 'not_posted' (it isn't: the draft
+-- can be approved, and posted, again). False when there's nothing to resolve (a live claim, already
+-- resolved or decided).
 create or replace function public.kudos_coach_resolve_post(p_id uuid, p_actor text, p_resolution text)
 returns boolean
 language plpgsql
@@ -683,7 +707,8 @@ begin
     raise exception 'Who is resolving?';
   end if;
   select * into d from public.kudos_coach_drafts where id = p_id for update;
-  if not found or d.status <> 'pending' or not d.post_uncertain then
+  if not found or d.status <> 'pending'
+     or not (d.post_uncertain or (d.posting_claimed_at is not null and d.posting_claimed_at <= now() - interval '5 minutes')) then
     return false;
   end if;
   if p_resolution = 'posted' then
@@ -691,11 +716,20 @@ begin
       status = 'approved',
       decided_by = lower(btrim(p_actor)),
       decided_at = now(),
+      post_uncertain = true,
+      posting_claimed_at = null,
+      posting_claimed_by = null,
       last_error = null,
       updated_at = now()
     where id = p_id;
   else
-    update public.kudos_coach_drafts set post_uncertain = false, last_error = null, updated_at = now() where id = p_id;
+    update public.kudos_coach_drafts set
+      post_uncertain = false,
+      posting_claimed_at = null,
+      posting_claimed_by = null,
+      last_error = null,
+      updated_at = now()
+    where id = p_id;
   end if;
   return true;
 end;

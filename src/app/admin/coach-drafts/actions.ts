@@ -38,7 +38,8 @@ export async function editCoachDraftAction(_prev: ActionResult, formData: FormDa
   const draft = await store.getCoachDraft(id);
   if (!draft) return { ok: false, message: "That draft doesn't exist." };
   if (draft.status !== "pending") return { ok: false, message: `This draft was already ${draft.status}. Nothing changed.` };
-  const text = checkDraftText({ title: formData.get("title")?.toString() ?? "", body: formData.get("body")?.toString() ?? "" }, { titleRequired: draft.kind !== "announcement" });
+  if (draft.postUncertain) return { ok: false, message: "This draft is held: check the kudos channel and answer above first. Nothing changed." };
+  const text = checkDraftText({ title: formData.get("title")?.toString() ?? "", body: formData.get("body")?.toString() ?? "" }, { titleRequired: draft.kind !== "announcement", forSlack: draft.kind === "announcement" });
   if (!text.ok) return { ok: false, message: `${text.error}.` };
   let suggestedPoints: number | null = null;
   if (draft.kind !== "announcement") {
@@ -66,7 +67,7 @@ export async function editCoachDraftAction(_prev: ActionResult, formData: FormDa
       { title: text.value.title, body: text.value.body, gifUrl, audiencePersonIds: who.personIds, audienceGroupIds: who.groupIds, suggestedPoints },
       admin.email,
     );
-    if (!edited) return { ok: false, message: "This draft isn't waiting any more (or is being posted right now). Nothing changed." };
+    if (!edited) return { ok: false, message: "This draft isn't waiting any more, is being posted, or is held until someone checks the kudos channel. Reload the page. Nothing changed." };
   } catch (error) {
     if (error instanceof PointsRuleError) return { ok: false, message: `${error.message.replace(/\.$/, "")}.` };
     console.error("coach draft not edited", error instanceof Error ? error.name : typeof error);

@@ -3272,6 +3272,11 @@ export class MemoryStore implements KudosStore {
     return { created: true, id: draft.id, status: "pending" as const };
   }
 
+  async coachDraftByKey(tokenId: string, key: string) {
+    const d = this.coachDrafts.find((x) => x.tokenId === tokenId && x.idempotencyKey === key);
+    return d ? { id: d.id, status: d.status } : null;
+  }
+
   async listCoachDrafts(query: { statuses?: CoachDraftStatus[]; tokenId?: string; limit?: number } = {}) {
     const rows = this.coachDrafts
       .filter((d) => (!query.statuses || query.statuses.includes(d.status)) && (!query.tokenId || d.tokenId === query.tokenId))
@@ -3296,12 +3301,21 @@ export class MemoryStore implements KudosStore {
     return d.postingClaimedAt !== null && d.postingClaimedAt.getTime() > this.now().getTime() - POST_CLAIM_MINUTES * 60_000;
   }
 
+  /** A posting claim left past its lease (the server stopped mid-post): the post may be out, so it's held. */
+  private holdAbandonedClaim(d: CoachDraft) {
+    Object.assign(d, { postUncertain: true, postingClaimedAt: null, postingClaimedBy: null, lastError: "An earlier post was interrupted. It may be in the kudos channel.", updatedAt: this.now() });
+  }
+
   /** Mirrors kudos_coach_edit_draft(). */
   async editCoachDraft(id: string, patch: CoachDraftPatch, actor: string) {
     if (!actor.trim()) throw new Error("Who is editing?");
     const d = this.coachDrafts.find((x) => x.id === id);
     if (!d) throw new PointsRuleError("That draft doesn't exist");
-    if (d.status !== "pending" || this.claimLive(d)) return false;
+    if (d.status !== "pending" || d.postUncertain || this.claimLive(d)) return false;
+    if (d.postingClaimedAt) {
+      this.holdAbandonedClaim(d);
+      return false;
+    }
     this.checkAudience(patch.audiencePersonIds, patch.audienceGroupIds);
     const next = {
       ...d,
@@ -3347,6 +3361,10 @@ export class MemoryStore implements KudosStore {
     if (d.kind !== "announcement") throw new PointsRuleError("Only an announcement is posted");
     if (d.status !== "pending") return { claimed: false, reason: "decided" as const, status: d.status, decidedBy: d.decidedBy };
     if (this.claimLive(d)) return { claimed: false, reason: "busy" as const, status: d.status, decidedBy: d.postingClaimedBy };
+    if (d.postingClaimedAt) {
+      this.holdAbandonedClaim(d);
+      return { claimed: false, reason: "uncertain" as const, status: d.status, decidedBy: null };
+    }
     if (d.postUncertain) return { claimed: false, reason: "uncertain" as const, status: d.status, decidedBy: null };
     d.postingClaimedAt = this.now();
     d.postingClaimedBy = actor.trim().toLowerCase();
@@ -3392,9 +3410,10 @@ export class MemoryStore implements KudosStore {
     if (input.resolution !== "posted" && input.resolution !== "not_posted") throw new Error("Posted or not posted");
     if (!input.actor.trim()) throw new Error("Who is resolving?");
     const d = this.coachDrafts.find((x) => x.id === input.id);
-    if (!d || d.status !== "pending" || !d.postUncertain) return false;
-    if (input.resolution === "posted") Object.assign(d, { status: "approved", decidedBy: input.actor.trim().toLowerCase(), decidedAt: this.now(), lastError: null, updatedAt: this.now() });
-    else Object.assign(d, { postUncertain: false, lastError: null, updatedAt: this.now() });
+    if (!d || d.status !== "pending" || !(d.postUncertain || (d.postingClaimedAt !== null && !this.claimLive(d)))) return false;
+    const cleared = { postingClaimedAt: null, postingClaimedBy: null, lastError: null, updatedAt: this.now() };
+    if (input.resolution === "posted") Object.assign(d, { ...cleared, status: "approved", decidedBy: input.actor.trim().toLowerCase(), decidedAt: this.now(), postUncertain: true });
+    else Object.assign(d, { ...cleared, postUncertain: false });
     return true;
   }
 

@@ -292,8 +292,10 @@ describe("Coach drafts", () => {
     expect(await draftActions.editCoachDraftAction(null, form({ ...fields, gifUrl: GIF }))).toEqual({ ok: true, message: "Saved." });
     expect(await draftActions.editCoachDraftAction(null, form({ ...fields, gifUrl: "" }))).toEqual({ ok: true, message: "Saved." });
     expect((await ctx.store.getCoachDraft(id))!.gifUrl).toBeNull();
-    // Text that's too long once formatted for Slack is refused, not cut.
+    // Text that's too long once formatted for Slack is refused, not cut (a proposal's isn't: it's never posted).
     expect(await draftActions.editCoachDraftAction(null, form({ ...fields, body: "&".repeat(700) }))).toEqual({ ok: false, message: "That text is too long once it's formatted for Slack. Please shorten it." });
+    const proposal = await draft({ kind: "giveaway", title: "Raffle", body: "A raffle" });
+    expect(await draftActions.editCoachDraftAction(null, form({ id: proposal, title: "Raffle", body: "&".repeat(700) }))).toEqual({ ok: true, message: "Saved." });
   });
 
   it("decline: with an optional reason; a second decision changes nothing", async () => {
@@ -388,6 +390,9 @@ describe("Coach drafts", () => {
     expect(p).toContain("It&#x27;s in the channel: mark approved");
     expect(p).toContain("It isn&#x27;t there: post it now");
     expect(p).not.toContain("Approve and post");
+    // A held draft can't be edited (the form is gone, and the action refuses).
+    expect(p).not.toContain("Save changes");
+    expect(await draftActions.editCoachDraftAction(null, form({ id, title: "x", body: "Edited" }))).toMatchObject({ ok: false, message: expect.stringContaining("held") });
     // The admin finds it there: approved, nothing posted again.
     expect(await draftActions.resolveCoachPostAction(null, form({ id, resolution: "posted" }))).toEqual({ ok: true, message: "Marked approved: it's in the kudos channel. Nothing was posted again." });
     expect(await ctx.store.getCoachDraft(id)).toMatchObject({ status: "approved", postUncertain: true, resultTs: null, decidedBy: admin.email });
@@ -465,6 +470,54 @@ describe("Coach drafts", () => {
     expect(await ctx.store.getCoachDraft(other)).toMatchObject({ status: "pending", postUncertain: true });
     expect((await draftActions.approveCoachDraftAction(null, form({ id: other })))!.message).toMatch(/didn't confirm an earlier post/);
     expect(ctx.slack!.posted).toHaveLength(2);
+  });
+
+  it("…a save whose outcome can't be read back keeps the post and holds the draft (never deletes a possibly approved post)", async () => {
+    const id = await draft();
+    const realGet = ctx.store.getCoachDraft.bind(ctx.store);
+    let reads = 0;
+    ctx.store.finishCoachPost = async () => {
+      throw new Error("connection reset");
+    };
+    ctx.store.getCoachDraft = async (x: string) => {
+      reads += 1;
+      // The reads before posting work (the action's, then approve's two); the read back after the lost save fails too.
+      if (reads > 3) throw new Error("connection reset");
+      return realGet(x);
+    };
+    const r = await draftActions.approveCoachDraftAction(null, form({ id }));
+    expect(r!.message).toMatch(/approval couldn't be confirmed\. It's in the kudos channel/);
+    expect(ctx.slack!.deletedMessages).toHaveLength(0);
+    expect(ctx.slack!.posted).toHaveLength(1);
+    ctx.store.getCoachDraft = realGet;
+    expect(await ctx.store.getCoachDraft(id)).toMatchObject({ status: "pending", postUncertain: true });
+  });
+
+  it("a claim left past its lease (the server stopped mid-post, or the hold couldn't be saved) is held: never posted again", async () => {
+    const id = await draft();
+    const real = ctx.slack!.postMessage.bind(ctx.slack!);
+    // Slack took it, its answer was lost, and the hold can't be saved either.
+    ctx.slack!.postMessage = async (m) => {
+      await real(m);
+      throw new SlackApiError("chat.postMessage", "http_504");
+    };
+    ctx.store.releaseCoachPost = async () => false;
+    await draftActions.approveCoachDraftAction(null, form({ id }));
+    expect(await ctx.store.getCoachDraft(id)).toMatchObject({ status: "pending", postUncertain: false, postingClaimedBy: admin.email });
+    ctx.slack!.postMessage = real;
+    // Within the lease: someone is "posting"; after it: held, and the page asks.
+    expect((await draftActions.approveCoachDraftAction(null, form({ id })))!.message).toMatch(/is posting it right now/);
+    const later = new Date(Date.now() + 6 * 60_000);
+    ctx.store.now = () => later;
+    vi.useFakeTimers({ now: later, toFake: ["Date"] });
+    try {
+      expect(await html(page(id))).toContain("It isn&#x27;t there: post it now");
+      expect((await draftActions.approveCoachDraftAction(null, form({ id })))!.message).toMatch(/didn't confirm an earlier post/);
+      expect(await ctx.store.getCoachDraft(id)).toMatchObject({ postUncertain: true, postingClaimedAt: null, lastError: "An earlier post was interrupted. It may be in the kudos channel." });
+      expect(ctx.slack!.posted).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("approve a proposal: only marked approved; no ledger rows, no awards given, no Slack; the page links to where it's carried out", async () => {

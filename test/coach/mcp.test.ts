@@ -256,6 +256,7 @@ describe("every call is logged", () => {
     await call(token, "kudos_quiet_people", { days: 0 });
     await call(token, "no_such_tool");
     await call(token, "kudos_draft_proposal", { kind: "giveaway", title: "thanks", body: "good_work", rationale: "secret_word" });
+    await call(token, "kudos_draft_proposal", { kind: "lottery", title: "x", body: "y", secret_key_name: "secret_value" });
     await rpc(token, "my/secret_method_name");
     await handleMcpPost(post({ jsonrpc: "2.0", method: "notifications/my_secret_note" }, token), deps());
     const log = (await store.listBotCalls()).reverse();
@@ -266,6 +267,7 @@ describe("every call is logged", () => {
       ["kudos_quiet_people", "error"],
       ["tools/call", "error"],
       ["kudos_draft_proposal", "ok"],
+      ["kudos_draft_proposal", "error"],
       ["unknown method", "error"],
       ["notification", "ok"],
     ]);
@@ -275,7 +277,9 @@ describe("every call is logged", () => {
     expect(JSON.stringify(log)).not.toContain("secret plan");
     // Only `kind` is written as it is; every other string (even a short word) is a length.
     expect(log[5]!.summary).toBe("kind=giveaway; title=6 chars; body=9 chars; rationale=11 chars");
-    expect(JSON.stringify(log)).not.toMatch(/thanks|good_work|secret_word|secret_method|secret_note/);
+    // A kind that isn't one of the schema's values, and an argument the schema doesn't have, leave no text.
+    expect(log[6]!.summary).toBe("kind=7 chars; title=1 chars; body=1 chars; 1 unknown");
+    expect(JSON.stringify(log)).not.toMatch(/thanks|good_work|secret_word|secret_method|secret_note|lottery|secret_key_name|secret_value/);
   });
 });
 
@@ -337,6 +341,8 @@ describe("argument checks", () => {
     // An unknown tool is a protocol error.
     expect((await call(token, "kudos_give_points", { amount: 100 })).json!.error).toEqual({ code: -32602, message: "Unknown tool" });
     expect(store.coachDrafts).toHaveLength(0);
+    // A proposal is never posted: its text only has the 2,000-character limit.
+    expect((await call(token, "kudos_draft_proposal", { kind: "giveaway", title: "Raffle", body: "&".repeat(1500) })).result.isError).toBe(false);
   });
 });
 
@@ -516,7 +522,17 @@ describe("draft tools: drafts only", () => {
       created: false,
       message: "Declined by an admin",
     });
-    // The declined one doesn't count: 50 more may wait.
+    // A retry answers with the draft before anything is checked again: even if its GIF host is down now.
+    const withGif = await call(token, "kudos_draft_announcement", { body: "With a GIF", gif_url: GIF, idempotency_key: "retry-gif-0001" });
+    gifFetch.mockClear();
+    gifFetch.mockRejectedValue(new TypeError("fetch failed"));
+    expect((await call(token, "kudos_draft_announcement", { body: "With a GIF", gif_url: GIF, idempotency_key: "retry-gif-0001" })).result.structuredContent).toEqual({
+      ...withGif.result.structuredContent,
+      created: false,
+    });
+    expect(gifFetch).not.toHaveBeenCalled();
+    await store.decideCoachDraft({ id: withGif.result.structuredContent!.draft_id, decision: "decline", actor: ADMIN, reason: null });
+    // The declined ones don't count: 50 more may wait.
     for (let i = 0; i < MAX_PENDING_DRAFTS_PER_BOT; i++) expect((await call(token, "kudos_draft_announcement", { body: `Note ${i}` })).result.isError).toBe(false);
     const over = await call(token, "kudos_draft_announcement", { body: "One too many" });
     expect(over.result).toEqual({ isError: true, content: [{ type: "text", text: "This bot already has 50 drafts waiting for an admin" }] });

@@ -379,9 +379,19 @@ describe("Kudos Coach migration (PGlite)", () => {
         posting_claimed_at: null,
         last_error: "Slack refused the post (channel_not_found).",
       });
-      // A lease left behind expires.
+      // A claim left past its lease (the server stopped mid-post) is never claimed again: it's held
+      // until an admin says whether it's in the channel.
       expect(await claim("a@example.com")).toMatchObject({ claimed: true });
       await asSuper(`update public.kudos_coach_drafts set posting_claimed_at = now() - interval '${POST_CLAIM_MINUTES + 1} minutes' where id = $1`, [ann.id]);
+      expect(await claim("b@example.com")).toEqual({ claimed: false, reason: "uncertain", status: "pending", decided_by: null });
+      expect((await asSuper<Record<string, unknown>>("select post_uncertain, posting_claimed_at, last_error from public.kudos_coach_drafts where id = $1", [ann.id]))[0]).toEqual({
+        post_uncertain: true,
+        posting_claimed_at: null,
+        last_error: "An earlier post was interrupted. It may be in the kudos channel.",
+      });
+      expect(await claim("b@example.com")).toMatchObject({ claimed: false, reason: "uncertain" });
+      // Checked: it isn't there, so it can be posted.
+      expect((await asService<{ r: boolean }>("select public.kudos_coach_resolve_post($1, 'b@example.com', 'not_posted') as r", [ann.id]))[0]!.r).toBe(true);
       expect(await claim("b@example.com")).toMatchObject({ claimed: true });
       expect((await asService<{ r: boolean }>("select public.kudos_coach_finish_post($1, 'b@example.com', 'C0KUDOS', '1700000000.000002') as r", [ann.id]))[0]!.r).toBe(true);
       expect((await asSuper<Record<string, unknown>>("select status, decided_by, result_channel, result_ts, last_error from public.kudos_coach_drafts where id = $1", [ann.id]))[0]).toEqual({
@@ -482,6 +492,31 @@ describe("Kudos Coach migration (PGlite)", () => {
       // Only an announcement can be held.
       const p = await create(TOKEN, draft({ kind: "giveaway", title: "Raffle" }));
       expect(await errorOf(() => asSuper("update public.kudos_coach_drafts set post_uncertain = true where id = $1", [p.id]))).toMatch(/kudos_coach_drafts_uncertain_check/);
+    });
+
+    it("a held draft can't be edited; an edit after a lease ran out holds the draft instead of clearing the claim; resolve takes an expired claim", async () => {
+      const ann = await create(TOKEN, draft());
+      const editIt = async () => (await asService<{ r: boolean }>("select public.kudos_coach_edit_draft($1, $2::jsonb, 'a@example.com') as r", [ann.id, JSON.stringify({ body: "Edited" })]))[0]!.r;
+      await asService("select public.kudos_coach_claim_post($1, 'a@example.com')", [ann.id]);
+      await asSuper(`update public.kudos_coach_drafts set posting_claimed_at = now() - interval '${POST_CLAIM_MINUTES + 1} minutes' where id = $1`, [ann.id]);
+      expect(await editIt()).toBe(false);
+      expect((await asSuper<Record<string, unknown>>("select body, post_uncertain, posting_claimed_at from public.kudos_coach_drafts where id = $1", [ann.id]))[0]).toEqual({
+        body: "A note for everyone",
+        post_uncertain: true,
+        posting_claimed_at: null,
+      });
+      expect(await editIt()).toBe(false);
+      // An expired claim nobody touched yet can be resolved directly.
+      const other = await create(TOKEN, draft());
+      await asService("select public.kudos_coach_claim_post($1, 'a@example.com')", [other.id]);
+      expect((await asService<{ r: boolean }>("select public.kudos_coach_resolve_post($1, 'a@example.com', 'posted') as r", [other.id]))[0]!.r).toBe(false);
+      await asSuper(`update public.kudos_coach_drafts set posting_claimed_at = now() - interval '${POST_CLAIM_MINUTES + 1} minutes' where id = $1`, [other.id]);
+      expect((await asService<{ r: boolean }>("select public.kudos_coach_resolve_post($1, 'a@example.com', 'posted') as r", [other.id]))[0]!.r).toBe(true);
+      expect((await asSuper<Record<string, unknown>>("select status, post_uncertain, posting_claimed_at from public.kudos_coach_drafts where id = $1", [other.id]))[0]).toEqual({
+        status: "approved",
+        post_uncertain: true,
+        posting_claimed_at: null,
+      });
     });
 
     it("a retried key answers with the draft's status now; the call log keeps 90 days", async () => {

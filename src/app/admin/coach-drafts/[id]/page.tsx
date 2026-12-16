@@ -7,7 +7,7 @@ import { PeopleChecklist } from "@/components/admin/PeopleChecklist";
 import { canManageGiving } from "@/lib/auth/authorize";
 import { requireAdminPage } from "@/lib/auth/guards";
 import { carryOutLinks, isUuid, KIND_LABELS } from "@/lib/coach/drafts";
-import { MAX_DECLINE_REASON, MAX_DRAFT_BODY, MAX_DRAFT_TITLE, MAX_SUGGESTED_POINTS } from "@/lib/coach/limits";
+import { MAX_DECLINE_REASON, MAX_DRAFT_BODY, MAX_DRAFT_TITLE, MAX_SUGGESTED_POINTS, POST_CLAIM_MINUTES } from "@/lib/coach/limits";
 import { appTimezone } from "@/lib/config";
 import { getUserStore } from "@/lib/data";
 import { pickablePeople } from "@/lib/groups/form";
@@ -45,6 +45,10 @@ export default async function CoachDraftPage({ params }: { params: Promise<{ id:
     timeZone: appTimezone(),
   };
   const isAnnouncement = draft.kind === "announcement";
+  // Held: Slack didn't confirm a post, or a posting claim was left past its lease (the server
+  // stopped mid-post). Either way it may be in the channel: an admin says whether it is.
+  const leaseEnd = new Date(new Date().getTime() - POST_CLAIM_MINUTES * 60_000);
+  const held = isAnnouncement && (draft.postUncertain || (draft.postingClaimedAt !== null && draft.postingClaimedAt <= leaseEnd));
   const links = carryOutLinks(draft.kind, { canManagePoints: canManageGiving(admin), awardId: draft.awardId });
   const ticked = new Set(draft.audienceGroupIds);
 
@@ -62,7 +66,7 @@ export default async function CoachDraftPage({ params }: { params: Promise<{ id:
         <>
           <section className="card" aria-labelledby="approve-title">
             <h2 id="approve-title">Approve</h2>
-            {isAnnouncement && draft.postUncertain ? (
+            {held ? (
               <>
                 <p className="notice warn">
                   Slack didn&apos;t confirm the last post of this draft, so it may already be in the kudos channel. Nothing is posted again until
@@ -109,6 +113,7 @@ export default async function CoachDraftPage({ params }: { params: Promise<{ id:
             )}
           </section>
 
+          {held ? null : (
           <section className="card" aria-labelledby="edit-title">
             <h2 id="edit-title">Edit</h2>
             <ActionForm action={editCoachDraftAction} submitLabel="Save changes">
@@ -161,6 +166,7 @@ export default async function CoachDraftPage({ params }: { params: Promise<{ id:
               </details>
             </ActionForm>
           </section>
+          )}
 
           <section className="card" aria-labelledby="decline-title">
             <h2 id="decline-title">Decline</h2>

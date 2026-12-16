@@ -49,7 +49,10 @@ export interface DraftText {
 }
 
 /** Cleans and checks a draft's text; a problem (the words shown to the bot or the admin) or the cleaned text. */
-export function checkDraftText(input: { title?: string | null; body: string; rationale?: string | null }, options: { titleRequired: boolean }): { ok: true; value: DraftText } | { ok: false; error: string } {
+export function checkDraftText(
+  input: { title?: string | null; body: string; rationale?: string | null },
+  options: { titleRequired: boolean; /** An announcement: it must fit a Slack post once formatted. */ forSlack: boolean },
+): { ok: true; value: DraftText } | { ok: false; error: string } {
   const title = input.title ? cleanLine(input.title) : "";
   const body = cleanMessage(input.body ?? "");
   const rationale = input.rationale ? cleanMessage(input.rationale) : "";
@@ -58,7 +61,7 @@ export function checkDraftText(input: { title?: string | null; body: string; rat
   if (!body) return { ok: false, error: "Write the text" };
   if (charLength(body) > MAX_DRAFT_BODY) return { ok: false, error: `Keep the text to ${MAX_DRAFT_BODY.toLocaleString("en-US")} characters` };
   if (charLength(rationale) > MAX_DRAFT_RATIONALE) return { ok: false, error: `Keep the reason to ${MAX_DRAFT_RATIONALE.toLocaleString("en-US")} characters` };
-  const tooLong = announcementProblem({ title: title || null, body });
+  const tooLong = options.forSlack ? announcementProblem({ title: title || null, body }) : null;
   if (tooLong) return { ok: false, error: tooLong };
   return { ok: true, value: { title: title || null, body, rationale: rationale || null } };
 }

@@ -52,7 +52,14 @@ export async function approveAnnouncement(
   }
   // What's posted is the draft as it is now (an edit can't land while the claim is held).
   const current = (await deps.store.getCoachDraft(draft.id)) ?? draft;
-  const release = (error: string, uncertain: boolean) => deps.store.releaseCoachPost({ id: draft.id, actor: input.actor, error, uncertain }).catch(() => false);
+  // Giving the claim back (tried twice). If it can't be saved, the claim stays and runs out; a claim
+  // left past its lease is held as "may be in the channel" too, so nothing is ever posted twice.
+  const release = async (error: string, uncertain: boolean) => {
+    for (let i = 0; i < 2; i++) {
+      if (await deps.store.releaseCoachPost({ id: draft.id, actor: input.actor, error, uncertain }).catch(() => false)) return true;
+    }
+    return false;
+  };
   const tooLong = announcementProblem(current);
   if (tooLong) {
     await release(tooLong, false);
@@ -90,12 +97,20 @@ export async function approveAnnouncement(
   }
   if (saved) return { ok: true, message: "Approved and posted in the kudos channel." };
   // The save may have gone through with its answer lost: if the draft holds this post, it's done.
-  const after = await deps.store.getCoachDraft(draft.id).catch(() => null);
+  let after: CoachDraft | null;
+  try {
+    after = await deps.store.getCoachDraft(draft.id);
+  } catch {
+    // We can't tell whether the approval was saved: keep the post, hold the draft.
+    const text = "The post went out but its approval couldn't be confirmed. It's in the kudos channel.";
+    await release(text, true);
+    return { ok: false, message: `${text} Reload this page, then say whether it's there.` };
+  }
   if (after?.status === "approved" && after.resultTs === posted.ts && after.resultChannel === posted.channel) {
     return { ok: true, message: "Approved and posted in the kudos channel." };
   }
-  // Not saved: keep the draft and the channel in step by taking the post back. Only say it's down
-  // once Slack says so; otherwise hold the draft until an admin checks the channel.
+  // Read back and not saved: keep the draft and the channel in step by taking the post back. Only
+  // say it's down once Slack says so; otherwise hold the draft until an admin checks the channel.
   const deleted = await deps.slack.deleteMessage(posted).then(
     () => true,
     () => false,

@@ -2001,8 +2001,9 @@ or **Approve** it:
 - **An announcement** is posted once in the kudos channel, with its GIF as a picture (if Slack
   can't show the picture, the text goes alone). Two clicks never post twice. If Slack refuses,
   nothing is posted and the draft keeps waiting with the error. If Slack doesn't confirm (a
-  timeout), the draft is **held**: nothing is posted again until an admin checks the channel and
-  clicks **It's in the channel** (approved) or **It isn't there: post it now**.
+  timeout), or a post was interrupted (the server stopped mid-post), the draft is **held**: it can't
+  be edited and nothing is posted again until an admin checks the channel and clicks **It's in the
+  channel** (approved) or **It isn't there: post it now**.
 - **A giveaway, incentive or spot award** is only marked approved: no points, award or post. Carry
   it out yourself with the links on the page (Give a spot award, New challenge, or Admin → Points
   for super admins).

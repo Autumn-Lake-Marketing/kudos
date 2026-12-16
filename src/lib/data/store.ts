@@ -1324,6 +1324,8 @@ export interface KudosStore {
   listBotCalls(query?: { limit?: number }): Promise<BotCall[]>;
   /** A bot's draft (kudos_coach_create_draft()): the same idempotency key again returns the first one (created false) and its status now. Throws PointsRuleError with the reason. */
   createCoachDraft(tokenId: string, input: CoachDraftInput): Promise<{ created: boolean; id: string; status: CoachDraftStatus }>;
+  /** The bot's draft with this idempotency key, if any (so a retry answers before anything is checked again). */
+  coachDraftByKey(tokenId: string, key: string): Promise<{ id: string; status: CoachDraftStatus } | null>;
   /** Pending first (newest first; every waiting one unless `limit`), then decided ones (newest decision first). */
   listCoachDrafts(query?: { statuses?: CoachDraftStatus[]; tokenId?: string; limit?: number }): Promise<CoachDraft[]>;
   getCoachDraft(id: string): Promise<CoachDraft | null>;

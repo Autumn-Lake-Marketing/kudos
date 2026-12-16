@@ -60,6 +60,17 @@ Ticked after every step with its commit and tests.
     F5). Declined: a `test/db-pg` suite (Opus F3): the PGlite suite runs every new function (claim,
     finish, release, resolve, the key, the 50 cap, the rate limit, the log cap); the locks are plain
     row locks and advisory locks like the existing QR / reminder ones.
+  - Round 3: Grok 8, Opus 7, Codex 6; Gemini Neon skipped (forced). Fixed: a posting claim left past
+    its lease (the server stopped mid-post, Slack hung, or the hold couldn't be saved) is held, never
+    claimed again; an edit after the lease holds it too; the page offers the check-the-channel
+    answers for it (Opus F1, Codex R2-F1, Grok R2-F1); a save whose outcome can't be read back keeps
+    the post and holds the draft, never deletes it (Opus F2, Codex R2-F2, Grok R2-F2); releasing is
+    tried twice; a held draft can't be edited, and its edit form is hidden (Opus F3, Grok F2); a
+    retried key answers with the draft before any GIF request or check (Grok F1, Opus F4); the call
+    log names only the tool's own arguments and only its enum values (Codex R2-Grok-F2); the Slack
+    length limit applies to announcements only (Codex F6); a type annotation (Opus F5). Declined: a
+    timeout on chat.postMessage (Opus F1, optional): it would change the shared Slack client for every
+    feature; the lease-to-hold rule covers a hang.
 
 ## Decisions
 1. **Routes:** tokens at `/admin/settings/coach` (lit as Settings), the queue at `/admin/coach-drafts`
@@ -124,6 +135,8 @@ Ticked after every step with its commit and tests.
     Slack post as an image block with alt text (the draft's title, else "GIF") through the existing
     `postWithGif()`: if Slack refuses the picture (nothing posted), the text goes alone. Still no GIF
     search, curated set or GIF read tool.
-21. **Held posts** (round 2): a post Slack didn't confirm sets `post_uncertain`; the claim refuses it
-    with no lease to run out; an admin resolves it as "in the channel" (approved, no saved message;
-    the posted check allows that) or "not there" (posted now, once). Decline stays open.
+21. **Held posts** (rounds 2–3): a post Slack didn't confirm sets `post_uncertain`; so does a
+    posting claim found past its 5-minute lease (by a claim or an edit), since the server may have
+    stopped after Slack took the post. A held draft is never claimed or edited; an admin resolves it
+    as "in the channel" (approved, no saved message; the posted check allows that) or "not there"
+    (posted now, once). Decline stays open.

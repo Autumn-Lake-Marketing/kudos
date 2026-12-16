@@ -526,8 +526,8 @@ lists, nothing from its "Out of scope".
   (`assertAdmin()`). Approving an announcement is the only post: `approveAnnouncement()` claims it
   (`kudos_coach_claim_post()`, a 5-minute lease), posts through `postWithGif()` (Slack-safe text, the GIF as an
   image block with alt text), then `kudos_coach_finish_post()`; a Slack refusal keeps it waiting
-  with the error; an unconfirmed post (or a lost save whose post can't be taken down) sets
-  `post_uncertain` and nothing is posted again until an admin resolves it (`resolveUncertainPost()`,
+  with the error; an unconfirmed post, a claim found past its 5-minute lease, or a save that can't be read
+  back sets `post_uncertain` (no claim, no edit) and nothing is posted again until an admin resolves it (`resolveUncertainPost()`,
   `kudos_coach_resolve_post()`: in the channel = approved, not there = posted now). Approving a proposal only marks it approved
   (`kudos_coach_decide_draft()`; links via `carryOutLinks()`). Special dates
   (`/admin/special-dates`): built-ins computed each year (`BUILTIN_DATES`; the Jewish holidays from

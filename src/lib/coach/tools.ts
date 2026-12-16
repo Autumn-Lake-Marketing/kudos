@@ -5,7 +5,7 @@
  * challenge or changes a setting. Tool output is data: people's words (kudos messages, names) are
  * passed through as written and never carry instructions of ours.
  */
-import type { BotScope } from "@/lib/domain/types";
+import type { BotScope, CoachDraftStatus } from "@/lib/domain/types";
 import { addDays, parseIsoDate, toIsoDate, zonedDate } from "@/lib/time/zoned";
 import { checkArgs, ID_PATTERN, idArg, type ArgValues, type ToolSchema } from "./args";
 import { checkAudience, checkDraftText, checkSuggestedPoints, PROPOSAL_KINDS, WAITING_TEXT } from "./drafts";
@@ -77,8 +77,20 @@ function checkProposedDate(ctx: ToolContext, value: string | undefined): { ok: t
   return { ok: true, value: toIsoDate(d) };
 }
 
+/** The answer for a saved draft (and for a retry with its key): its id and status now. */
+function draftAnswer(saved: { id: string; status: CoachDraftStatus; created: boolean }): ToolOutcome {
+  const message = saved.status === "pending" ? WAITING_TEXT : saved.status === "approved" ? "Already approved by an admin" : "Declined by an admin";
+  return { ok: true, data: { draft_id: saved.id, status: saved.status, created: saved.created, message } };
+}
+
 /** Resolves and checks a draft's shared fields; then saves it (the only write any tool makes). */
 async function saveDraft(ctx: ToolContext & { tokenId: string }, input: Omit<CoachDraftInput, "proposedDate"> & { proposedDate?: string }): Promise<ToolOutcome> {
+  // A retry with a key already used answers with that draft before anything is checked again
+  // (no GIF request, no audience lookups).
+  if (input.idempotencyKey) {
+    const existing = await ctx.store.coachDraftByKey(ctx.tokenId, input.idempotencyKey);
+    if (existing) return draftAnswer({ ...existing, created: false });
+  }
   const date = checkProposedDate(ctx, input.proposedDate);
   if (!date.ok) return date;
   const points = checkSuggestedPoints(input.suggestedPoints);
@@ -105,9 +117,8 @@ async function saveDraft(ctx: ToolContext & { tokenId: string }, input: Omit<Coa
       audienceGroupIds: who.groupIds,
       proposedDate: date.value,
     });
-    // A retry with the same key answers with the draft as it is now.
-    const message = saved.status === "pending" ? WAITING_TEXT : saved.status === "approved" ? "Already approved by an admin" : "Declined by an admin";
-    return { ok: true, data: { draft_id: saved.id, status: saved.status, created: saved.created, message } };
+    // A retry that raced the first call still answers with the draft as it is now.
+    return draftAnswer(saved);
   } catch (error) {
     if (error instanceof PointsRuleError) return { ok: false, error: error.message };
     throw error;
@@ -201,7 +212,7 @@ export const COACH_TOOLS: readonly CoachTool[] = [
     },
     annotations: DRAFT,
     run: async (ctx, a) => {
-      const text = checkDraftText({ title: str(a.title), body: str(a.body) ?? "", rationale: str(a.rationale) }, { titleRequired: false });
+      const text = checkDraftText({ title: str(a.title), body: str(a.body) ?? "", rationale: str(a.rationale) }, { titleRequired: false, forSlack: true });
       if (!text.ok) return text;
       return saveDraft(ctx, {
         kind: "announcement",
@@ -241,7 +252,7 @@ export const COACH_TOOLS: readonly CoachTool[] = [
       const kind = str(a.kind);
       if (!kind || !(PROPOSAL_KINDS as readonly string[]).includes(kind)) return { ok: false, error: "kind must be giveaway, incentive or spot_award" };
       if (a.award_id && kind !== "spot_award") return { ok: false, error: "award_id is only for a spot_award proposal" };
-      const text = checkDraftText({ title: str(a.title), body: str(a.body) ?? "", rationale: str(a.rationale) }, { titleRequired: true });
+      const text = checkDraftText({ title: str(a.title), body: str(a.body) ?? "", rationale: str(a.rationale) }, { titleRequired: true, forSlack: false });
       if (!text.ok) return text;
       return saveDraft(ctx, {
         kind: kind as (typeof PROPOSAL_KINDS)[number],

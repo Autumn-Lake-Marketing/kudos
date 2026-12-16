@@ -238,7 +238,7 @@ export async function handleMcpPost(request: Request, deps: McpDeps): Promise<Re
   }
   if (method === "tools/call") {
     const tool = toolByName(params.name);
-    const summary = argsSummary(params.arguments);
+    const summary = tool ? argsSummary(params.arguments, tool.inputSchema) : "";
     if (!tool) {
       await log("tools/call", "error", "unknown tool");
       return reply(rpcError(id, -32602, "Unknown tool"));
