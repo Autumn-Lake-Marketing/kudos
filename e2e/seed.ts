@@ -110,6 +110,12 @@ insert into public.redemptions (id, person_id, prize_id, denomination_id, varian
     'E2E Member', '1 Example Street', 'Sampletown', 'Example Region', '00001', 'Example Country', 'manual', ${at(r.shirtApproved.requestedAt)}, ${at(r.shirtApproved.requestedAt)} + interval '1 hour', ${at(r.shirtApproved.requestedAt)} + interval '1 hour')
 on conflict (id) do nothing;
 
+-- The fake seed dates its requests relative to today. Noa's approved team lunch is one of the
+-- overview's five oldest, so it gets a fixed date too (after the e2e requests', so the order holds).
+update public.redemptions
+   set requested_at = '2026-12-05T09:00:00+02:00', approved_at = '2026-12-05T10:00:00+02:00', updated_at = '2026-12-05T10:00:00+02:00'
+ where id = '80000000-0000-4000-8000-000000000003';
+
 -- Each request holds its points (as the request functions do).
 insert into public.points_ledger (id, kind, person_id, amount, redemption_id, created_at) values
   ('e2e0d000-0000-4000-8000-000000000101', 'hold', '${PERSON_IDS.receiver}', ${r.lunchRequested.points}, '${r.lunchRequested.id}', ${at(r.lunchRequested.requestedAt)}),

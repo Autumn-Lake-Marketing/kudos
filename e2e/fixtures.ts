@@ -2,7 +2,7 @@
  * What every spec shares: the database put back to the seed before each test, the fake Slack API's
  * calls forgotten, test sign-in, and small reads of the local database for the assertions.
  */
-import { test as base, expect, type Page } from "@playwright/test";
+import { test as base, expect, type Cookie, type Page } from "@playwright/test";
 import { TEST_SECRET_HEADER } from "../src/lib/test-mode";
 import { FAKE_SLACK_URL, PERSON_IDS, TEST_USERS, type TestUserKey } from "./constants";
 import { query, resetDatabase } from "./db";
@@ -14,13 +14,24 @@ export function testSecret(): string {
   return secret;
 }
 
+/** Each test teammate's session cookies, made once per worker (the reset never touches sessions). */
+const sessions = new Map<TestUserKey, Cookie[]>();
+
 /**
  * Signs `who` in through test sign-in: a real Supabase session for that seeded teammate, kept in
  * this page's browser context (the Kudos gate, row level security and the role checks still apply).
+ * The first sign-in per teammate goes through the route; later tests reuse its cookies, which keeps
+ * the run under Supabase Auth's limit on sign-in verifications.
  */
 export async function signIn(page: Page, who: TestUserKey): Promise<void> {
+  const saved = sessions.get(who);
+  if (saved) {
+    await page.context().addCookies(saved);
+    return;
+  }
   const response = await page.request.post("/api/test-auth/sign-in", { headers: { [TEST_SECRET_HEADER]: testSecret() }, data: { user: who } });
   expect(response.status(), `test sign-in as ${who}: ${await response.text()}`).toBe(200);
+  sessions.set(who, (await page.context().cookies()).filter((c) => c.name.startsWith("sb-")));
 }
 
 export const test = base.extend<{ fresh: void }>({

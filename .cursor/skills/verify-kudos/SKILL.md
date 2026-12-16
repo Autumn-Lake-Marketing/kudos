@@ -156,8 +156,10 @@ Baselines live in `e2e/__screenshots__/screenshots.spec.ts/`. They're made on Li
 Playwright version differ in font rendering, so never commit baselines made elsewhere. Up to 0.2% of
 the pixels may differ (`maxDiffPixelRatio: 0.002`, per-pixel `threshold: 0.2`), for anti-aliasing;
 anything a person would notice is far more. Animations are off, the caret hidden, pictures waited
-for; the overview's "Requested" dates are masked (the fake seed's requests are dated relative to
-today). In CI a missing baseline fails (`updateSnapshots: "none"`).
+for, and every date these pages show is fixed by the e2e seed (the fake seed's requests are dated
+relative to today, so `e2e/seed.ts` pins the one that shows on the overview). If a new screenshot
+shows something that moves with the clock, pin it in the seed (or `mask` it) rather than loosening
+the tolerance. In CI a missing baseline fails (`updateSnapshots: "none"`).
 
 Changing a page on purpose:
 
