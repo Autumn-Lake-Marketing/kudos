@@ -14,7 +14,9 @@ lists, nothing from its "Out of scope".
 - Tests: Vitest (`npm test`). Checks: `npm run build`, `npm run lint`, `npm run typecheck`, `npm test`.
 
 ## Rules
-1. Work only in your own git worktree on a feature branch. Never push to `main`, never merge.
+1. Work only in your own git worktree on a feature branch. Never push to `main`. You may merge your
+   own PR into `feat/kudos-phase1` once CI is green on its head commit and the review stack has
+   passed. Merging `feat/kudos-phase1` into `main` and any production deploy still need Avi's OK.
    Don't touch other repos or files outside the worktree.
 2. Never read or print secrets (`.env*` files other than `.env.example`, secret stores).
    Every key goes in `.env.example` as an empty placeholder.

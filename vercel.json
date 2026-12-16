@@ -40,7 +40,8 @@
       "feat/kudos-rewards-store": false,
       "feat/kudos-types-gifs": false,
       "feat/kudos-admin-layout": false,
-      "feat/kudos-coach-connector": false
+      "feat/kudos-coach-connector": false,
+      "feat/kudos-testing": false
     }
   }
 }
