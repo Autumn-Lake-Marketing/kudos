@@ -10,6 +10,10 @@ next-env.d.ts
 
 # testing
 coverage/
+# Playwright (the e2e run's report, traces, videos and failed screenshots; baselines live in e2e/__screenshots__)
+test-results/
+playwright-report/
+blob-report/
 
 # env files (only the example is committed)
 .env

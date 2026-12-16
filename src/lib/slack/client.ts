@@ -1,3 +1,4 @@
+import { testSlackApiUrl } from "@/lib/test-mode";
 import { guardHomeView, guardMessage, guardView } from "./blockkit";
 
 /** Block Kit JSON. Kept loose on purpose; builders in cards.ts / views.ts produce it. */
@@ -95,6 +96,14 @@ export function isBlockRefusal(error: unknown): error is SlackApiError {
 
 const SLACK_API = "https://slack.com/api";
 
+/**
+ * Where Slack Web API calls go: slack.com, or the local fake Slack API while test mode is on (the
+ * browser tests; src/lib/test-mode.ts: never on Vercel, never with a non-local site or Supabase).
+ */
+export function slackApiBase(): string {
+  return testSlackApiUrl() ?? SLACK_API;
+}
+
 export class WebSlackClient implements SlackClient {
   private teamId: Promise<string | null> | null = null;
 
@@ -116,7 +125,7 @@ export class WebSlackClient implements SlackClient {
   }
 
   private async call<T>(method: string, body: Record<string, unknown>): Promise<T> {
-    const res = await this.fetchImpl(`${SLACK_API}/${method}`, {
+    const res = await this.fetchImpl(`${slackApiBase()}/${method}`, {
       method: "POST",
       headers: { authorization: `Bearer ${this.token}`, "content-type": "application/json; charset=utf-8" },
       body: JSON.stringify(body),
@@ -129,7 +138,7 @@ export class WebSlackClient implements SlackClient {
 
   /** For read methods that only accept form-encoded arguments. */
   private async callForm<T>(method: string, args: Record<string, string>): Promise<T> {
-    const res = await this.fetchImpl(`${SLACK_API}/${method}`, {
+    const res = await this.fetchImpl(`${slackApiBase()}/${method}`, {
       method: "POST",
       headers: { authorization: `Bearer ${this.token}`, "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams(args).toString(),

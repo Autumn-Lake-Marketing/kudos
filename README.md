@@ -2132,6 +2132,17 @@ npm run build && npm run lint && npm run typecheck && npm test
   one tab title, "Kudos – Page not found". It also starts it with Supabase settings that point
   nowhere and checks that a signed-out visit goes to **Sign in with Slack** and back
   (`test/built-app-signin.test.ts`). `npm test` skips both; CI runs them after its build.
+- **Browser tests (Playwright):** `npm run e2e` runs the main flows in Chromium (give kudos, redeem
+  with a double click, a resent form and two tabs, the admin overview counts, approve and mark
+  redeemed, the rewards manager's limits, sign-in) and compares screenshots of the rewards store and
+  the admin overview, against `next start` on a throwaway local Supabase (`npx supabase start`,
+  needs Docker) in **test mode**: seeded `e2e-…@example.com` teammates sign in through
+  `POST /api/test-auth/sign-in` with a per-run secret, and Slack calls go to a local fake. Test
+  mode needs `KUDOS_TEST_AUTH=1`, `KUDOS_TEST_AUTH_SECRET`, `KUDOS_ENVIRONMENT=test`, no Vercel and
+  local URLs only; it can never run on Vercel, staging or production. CI's `e2e` job runs it on every
+  PR; both `checks` and `e2e` must be green before a merge ([`docs/ci-required-checks.md`](docs/ci-required-checks.md)).
+  How to run, read a failure, update a screenshot and click through as a test user:
+  [`.cursor/skills/verify-kudos/SKILL.md`](.cursor/skills/verify-kudos/SKILL.md).
 - **Seed:** `npm run seed:generate` regenerates `supabase/seed.sql` from
   `src/lib/seed/fake-data.ts` (a test fails if they drift).
 - **Tests** cover the recap and Kudos MVP, week and timezone edges, celebrations (including

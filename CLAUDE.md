@@ -12,6 +12,9 @@ lists, nothing from its "Out of scope".
 - Slack app via raw Events API / interactivity in Next route handlers (`src/app/api/slack/*`);
   manifest in `slack/manifest.yml`. Every Slack request is signature + timestamp verified.
 - Tests: Vitest (`npm test`). Checks: `npm run build`, `npm run lint`, `npm run typecheck`, `npm test`.
+  Browser tests: Playwright (`npm run e2e`; CI job `e2e` beside `checks`, both must be green) on a
+  throwaway local Supabase in test mode, with screenshot baselines in `e2e/__screenshots__`. How to
+  run, read and update them, and click through as a test user: `.cursor/skills/verify-kudos/SKILL.md`.
 
 ## Rules
 1. Work only in your own git worktree on a feature branch. Never push to `main`. You may merge your
@@ -126,6 +129,13 @@ lists, nothing from its "Out of scope".
   `manual` is the default. Tremendous (gift cards, `src/lib/fulfillment/tremendous`) moves a
   redemption only through the same `transition_redemption()` steps (spend once on `ordered`);
   vendor attempts are saved with `record_redemption_provider()` and never change points.
+- Test mode (`src/lib/test-mode.ts`) is for the browser tests only: test sign-in
+  (`POST /api/test-auth/sign-in`, the `x-kudos-test-secret` header) gives a seeded
+  `e2e-…@example.com` teammate (`TEST_USERS`, seeded only by `e2e/seed.ts`, never a migration) a real
+  session on the local Supabase, and the Slack client talks to the local fake (`e2e/fake-slack.ts`).
+  On only with `KUDOS_TEST_AUTH=1`, a 32+ character `KUDOS_TEST_AUTH_SECRET`, `KUDOS_ENVIRONMENT=test`,
+  no `VERCEL`, and a local site, request host and Supabase URL; otherwise the route is a 404. Never
+  widen it, and never let it skip the Kudos gate, row level security or the role guards.
 - Points off (Settings) must give exactly the Phase 1 behavior: no shop, balances or pickers,
   and attaching points is refused. `KUDOS_OPEN_ACCESS` staging must keep working, and only works
   with `KUDOS_ENVIRONMENT=staging` (refused for `production`, unset on Vercel, or a
