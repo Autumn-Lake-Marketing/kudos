@@ -115,7 +115,8 @@ async function restore(as?: "supabase_admin"): Promise<void> {
     await client.query(`truncate table ${tables.map((t) => `public.${ident(t.table)}`).join(", ")}`);
     for (const { table, columns } of tables) {
       const list = columns.map(ident).join(", ");
-      await client.query(`insert into public.${ident(table)} (${list}) select ${list} from ${SNAPSHOT_SCHEMA}.${ident(table)}`);
+      // The saved ids as they were, identity columns included (their sequences only ever move on).
+      await client.query(`insert into public.${ident(table)} (${list}) overriding system value select ${list} from ${SNAPSHOT_SCHEMA}.${ident(table)}`);
     }
     await client.query("commit");
   }, as);
