@@ -56,6 +56,17 @@ export function getQrStore(): KudosStore {
   return new SupabaseStore(createServiceSupabase());
 }
 
+/**
+ * For the Kudos Coach connector only: /api/mcp after its bot token check (the token, never a
+ * session), and the Coach admin actions (bot tokens, Coach drafts, Special dates) after
+ * assertAdmin(). The service role, because the coach tables are written only by service-role
+ * functions and the bot has no session. Never hand it ids from a request without checking them.
+ */
+export function getCoachStore(): KudosStore {
+  if (isDemoMode()) return demoDeps().store;
+  return new SupabaseStore(createServiceSupabase());
+}
+
 /** Slack client for redemption notifications, or null when the bot token isn't set (nothing is sent). */
 export function getNotificationSlack(): SlackClient | null {
   if (isDemoMode()) return demoDeps().slack;

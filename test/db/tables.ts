@@ -78,6 +78,9 @@ export const CELEBRATION_EXPORT_TABLES = [
 /** Admin layout: request notification settings (your own row; admins read all) and the reminder log (service role only). */
 export const REQUEST_NOTIFICATION_TABLES = ["kudos_notification_prefs", "kudos_request_reminders"];
 
+/** Kudos Coach connector: bot tokens, the call log, special dates and coach drafts (admins read), rate counters (service role only). */
+export const COACH_TABLES = ["kudos_bot_calls", "kudos_bot_rate_events", "kudos_bot_tokens", "kudos_coach_drafts", "kudos_special_dates"];
+
 /** Tables with no anon grant (reading them as anon is a permission error, not zero rows). */
 export const NO_ANON_TABLES = [
   ...PREMIUM_ADMIN_TABLES,
@@ -87,6 +90,7 @@ export const NO_ANON_TABLES = [
   ...QR_TABLES,
   ...CELEBRATION_EXPORT_TABLES,
   ...REQUEST_NOTIFICATION_TABLES,
+  ...COACH_TABLES,
 ];
 
 export const ALL_TABLES = [
@@ -102,4 +106,5 @@ export const ALL_TABLES = [
   ...QR_TABLES,
   ...CELEBRATION_EXPORT_TABLES,
   ...REQUEST_NOTIFICATION_TABLES,
+  ...COACH_TABLES,
 ].sort();

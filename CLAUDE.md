@@ -503,3 +503,34 @@ lists, nothing from its "Out of scope".
   segment-filtered; every text cell through `neutralizeFormula()`; ≤ 100,000 rows a sheet; every
   download writes `kudos_export_log` first through `kudos_log_export()` (no data) or sends
   nothing. Old export URLs stay as they were.
+- Kudos Coach connector (migration `20261218000100_kudos_coach_connector.sql`; `src/lib/coach`,
+  `src/lib/dates`): the MCP server `/api/mcp` (`handleMcpPost()`, Streamable HTTP, JSON answers,
+  stateless; `initialize` / `ping` / `tools/list` / `tools/call`; GET / DELETE 405) for the outside
+  "Kudos Coach" bot. Order per request: Origin (the site's or none) → `Authorization: Bearer
+  kudos_coach_…` (`bearerToken()`, `hashToken()`, `kudos_bot_auth()`, `sameHash()`; 401 with no
+  detail) → `kudos_bot_take()` (`BOT_LIMITS` 60 / minute, 1,000 / day; 429) → the body (64 KB) →
+  the method; every request logged with `kudos_bot_log_call()` (an argument summary, never text or
+  the token; refusals capped). Only then the service role (`getCoachStore()`). Tokens are made in
+  Admin > Settings > Kudos Coach (`createBotTokenAction`, `assertAdmin()`; 32 random bytes, only the
+  SHA-256 and the first characters stored, shown once, never logged or in a URL); scopes `read` /
+  `draft` (a missing scope = a tool error, logged "denied"). Tools in `COACH_TOOLS` (schemas checked
+  by `checkArgs()`): five read tools (points only: never "$", costs, codes, emails or Slack ids;
+  birthdays month and day only; opt-outs left out) and two draft tools whose ONLY write is
+  `kudos_coach_create_draft()` (idempotency key, 50 waiting per bot). An announcement may carry one
+  `gif_url` (`checkGifUrl()` in `src/lib/coach/gif.ts`: https, media*.giphy.com / i.giphy.com /
+  media*.tenor.com / static.klipy.com, ≤ 2,048, a HEAD answer of image/gif or image/webp, no
+  redirects; the table's check mirrors the URL rule); no GIF search, curated set or GIF read tool. No tool posts, DMs, moves
+  points, gives or makes awards or challenges, or changes settings; tool output never carries
+  instructions of ours. Admin > Recognition > Coach drafts (`/admin/coach-drafts`, badge
+  `coachDraftsWaitingCount()`): edit / decline / approve, admins and super admins only
+  (`assertAdmin()`). Approving an announcement is the only post: `approveAnnouncement()` claims it
+  (`kudos_coach_claim_post()`, a 5-minute lease bound to one attempt id; `kudos_coach_confirm_post()`
+  right before Slack; only that attempt finishes or releases it; a post is never taken down), posts through the SlackClient (Slack-safe text, the GIF as
+  an image block with alt text; on a block refusal the text alone, after confirming the claim again), then `kudos_coach_finish_post()`; a Slack refusal keeps it waiting
+  with the error; an unconfirmed post, a claim found past its 5-minute lease, or a save that can't be read
+  back sets `post_uncertain` (no claim, no edit) and nothing is posted again until an admin resolves it (`resolveUncertainPost()`,
+  `kudos_coach_resolve_post()`: in the channel = approved, not there = posted now). Approving a proposal only marks it approved
+  (`kudos_coach_decide_draft()`; links via `carryOutLinks()`). Special dates
+  (`/admin/special-dates`): built-ins computed each year (`BUILTIN_DATES`; the Jewish holidays from
+  the tested arithmetic in `src/lib/dates/hebrew.ts`), hidden through a `builtin_key` row; custom
+  dates checked by `checkSpecialDate()` (mirrors the table). `/kudos-gifs` is a public path.

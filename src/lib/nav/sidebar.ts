@@ -9,7 +9,10 @@
  *
  * Pages folded out of the sidebar stay where they are and light their parent through `also`:
  * Approvals → Requests, Challenge claims → Challenges, QR inbox → QR codes, Branding / Test mode /
- * Point giving → Settings (linked from the Settings page's "More settings").
+ * Point giving / Kudos Coach → Settings (linked from the Settings page's "More settings").
+ *
+ * Recognition → Coach drafts carries the count of drafts the Kudos Coach bot left waiting (admins
+ * only; hidden at 0), like the Requests badge.
  */
 import type { FulfilmentAccess } from "@/lib/auth/authorize";
 import type { PointsConfig } from "@/lib/domain/types";
@@ -24,8 +27,8 @@ export interface NavItem {
   also?: string[];
   /** Owners and super admins only. */
   superOnly?: boolean;
-  /** Shows the count of requests that need action (hidden at 0). */
-  badge?: "requests";
+  /** Shows the count of requests that need action, or of Coach drafts waiting (hidden at 0). */
+  badge?: "requests" | "coach_drafts";
   /**
    * A shortcut to a page that also has its own item in the Admin section: lit only when no other
    * item matches (so exactly one item is lit).
@@ -82,7 +85,9 @@ const ADMIN_NAV: NavGroup[] = [
       { href: "/admin/recognition/challenges", label: "Challenges", also: ["/admin/recognition/claims"] },
       { href: "/admin/surveys", label: "Surveys" },
       { href: "/admin/recognition/celebrations", label: "Celebrations" },
+      { href: "/admin/special-dates", label: "Special dates" },
       { href: "/admin/recognition/qr-codes", label: "QR codes", also: ["/admin/recognition/qr-inbox"] },
+      { href: "/admin/coach-drafts", label: "Coach drafts", badge: "coach_drafts" },
     ],
   },
   {
@@ -105,7 +110,7 @@ const ADMIN_NAV: NavGroup[] = [
       { href: "/admin/rewards/reports", label: "Spend report" },
     ],
   },
-  // Branding, Test mode and Point giving are in the Settings page's "More settings" (moreSettings()).
+  // Branding, Test mode, Point giving and Kudos Coach are in the Settings page's "More settings" (moreSettings()).
   { id: "settings", label: "Settings", items: [{ href: "/admin/settings", label: "Settings", also: ["/admin/test-mode"] }] },
 ];
 
@@ -121,6 +126,7 @@ const MORE_SETTINGS: NavItem[] = [
   { href: "/admin/settings/branding", label: "Branding" },
   { href: "/admin/test-mode", label: "Test mode" },
   { href: "/admin/settings/giving", label: "Point giving", superOnly: true },
+  { href: "/admin/settings/coach", label: "Kudos Coach" },
 ];
 
 /** Settings → "More settings": the settings pages that aren't in the sidebar (Point giving: owners and super admins). */

@@ -296,18 +296,20 @@ describe("vercel.json crons", () => {
     // and challenges build's, then the QR recognition build's, then the celebrations and export
     // build's, then the security pass, then Slack sign-in, then the Rewards store's featured flag, then kudos types and GIFs.)
     const all = readdirSync(path.join(root, "supabase", "migrations")).sort();
-    expect(all.slice(-files.length - 10, -10)).toEqual(files);
-    expect(all.at(-10)).toBe("20261126000100_kudos_gift_card_catalog.sql");
-    expect(all.at(-9)).toBe("20261130000100_kudos_surveys.sql");
-    expect(all.at(-8)).toBe("20261130000200_kudos_awards_challenges.sql");
-    expect(all.at(-7)).toBe("20261130000300_kudos_qr_recognition.sql");
-    expect(all.at(-6)).toBe("20261201000300_kudos_celebrations_export.sql");
-    expect(all.at(-5)).toBe("20261209000100_kudos_security_pass.sql");
-    expect(all.at(-4)).toBe("20261213000100_kudos_slack_signin.sql");
-    expect(all.at(-3)).toBe("20261215000100_kudos_rewards_featured.sql");
-    expect(all.at(-2)).toBe("20261216000100_kudos_types_messages_gifs.sql");
+    expect(all.slice(-files.length - 11, -11)).toEqual(files);
+    expect(all.at(-11)).toBe("20261126000100_kudos_gift_card_catalog.sql");
+    expect(all.at(-10)).toBe("20261130000100_kudos_surveys.sql");
+    expect(all.at(-9)).toBe("20261130000200_kudos_awards_challenges.sql");
+    expect(all.at(-8)).toBe("20261130000300_kudos_qr_recognition.sql");
+    expect(all.at(-7)).toBe("20261201000300_kudos_celebrations_export.sql");
+    expect(all.at(-6)).toBe("20261209000100_kudos_security_pass.sql");
+    expect(all.at(-5)).toBe("20261213000100_kudos_slack_signin.sql");
+    expect(all.at(-4)).toBe("20261215000100_kudos_rewards_featured.sql");
+    expect(all.at(-3)).toBe("20261216000100_kudos_types_messages_gifs.sql");
     // Then the admin layout build's (the Rewards manager role, request notifications).
-    expect(all.at(-1)).toBe("20261217000100_kudos_rewards_manager.sql");
+    expect(all.at(-2)).toBe("20261217000100_kudos_rewards_manager.sql");
+    // Then the Kudos Coach connector build's.
+    expect(all.at(-1)).toBe("20261218000100_kudos_coach_connector.sql");
     expect(read("CLAUDE.md")).toContain("premiumPoints()");
     expect(read("CLAUDE.md")).toContain("rateRuleText()");
   });

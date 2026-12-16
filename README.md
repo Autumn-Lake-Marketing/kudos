@@ -1944,6 +1944,98 @@ request notifications (Slack DM, email, reminders). One migration,
    teammate a **Rewards manager**: they see Requests, the Order queue and Overview only, can approve from the DM,
    and get "Admins only" on any other admin page.
 
+## Kudos Coach connector
+
+A team motivation bot ("Kudos Coach"), steered by Avi and his boss, can look at Kudos and suggest
+posts, giveaways, incentives and spot awards. It connects to Kudos's own **MCP server** on the
+site. The bot can only **read** and **draft**: nothing is posted to Slack, nobody is DMed and no
+points or awards move until an admin approves a draft on the site.
+
+### Connect a bot (Kudos Coach)
+
+1. An admin (or super admin) opens **Admin → Settings → More settings → Kudos Coach**
+   (`/admin/settings/coach`), types the bot's name, ticks what it may do and clicks **Make a token**.
+   The token (`kudos_coach_…`) is shown **once**, with a Copy button: Kudos keeps only its SHA-256
+   hash and its first characters, so it can't be shown again (make a new one if it's lost).
+2. In the bot, add an MCP server (Streamable HTTP) with:
+   - **URL:** `https://<your Kudos site>/api/mcp`
+   - **Header:** `Authorization: Bearer <the token>`
+3. **Scopes:** **Read** (the read tools) and **Drafts** (the draft tools). A tool without its scope
+   answers with a tool error (logged as "Denied").
+4. **Rate limits:** 60 calls a minute and 1,000 a day per token (every MCP request counts). Over
+   the limit the bot gets HTTP 429 with `Retry-After`.
+5. **Revoking:** the same page lists every token (name, first characters, scopes, made, last used)
+   with **Revoke**. A revoked token is refused (401) from its next call, for good. **Latest calls**
+   shows the last 100 calls (time, bot, tool, outcome, an argument summary without any text).
+
+The server speaks MCP's Streamable HTTP transport with JSON answers (protocol versions
+`2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05`; no sessions, no server stream: `GET` is
+405). Methods: `initialize`, `ping`, `tools/list`, `tools/call`. Missing, unknown or revoked tokens
+get 401 with no detail; a browser `Origin` other than the site's gets 403.
+
+Tools (points only: never dollars, costs, gift card codes or emails):
+
+| Tool | Scope | What it gives |
+| --- | --- | --- |
+| `kudos_recent_activity` | Read | Kudos in the last N days (default 7, at most 90): totals, by kudos type and group, top givers and receivers, the latest kudos (at most 50). |
+| `kudos_quiet_people` | Read | Active teammates (not guests or bots) with no kudos given or received in N days (default 14), with their last kudos day. |
+| `kudos_quiet_teams` | Read | Groups with no kudos in N days (default 14), with their last kudos day. |
+| `kudos_point_budget` | Read | Each teammate's giving allowance this period (allowance, used, left; super admins "unlimited"), company totals, and each active spot award's budget used and left. Nothing while points are off. |
+| `kudos_upcoming_dates` | Read | Special dates (built-in and custom, not hidden) in the next N days (default 30), birthdays (month and day only) and work anniversaries, leaving out anyone who turned their post off. |
+| `kudos_draft_announcement` | Drafts | Saves a draft announcement (title, text, audience, and an optional `gif_url`: an https GIF or WebP link on media.giphy.com, i.giphy.com, media.tenor.com or static.klipy.com, up to 2,048 characters, checked with a HEAD request). |
+| `kudos_draft_proposal` | Drafts | Saves a giveaway, incentive or spot award proposal (suggested points, audience, a spot award, a day, the reason). |
+
+The draft tools answer with the draft's id and "Waiting for admin approval". An optional
+`idempotency_key` makes a retried call return the same draft (and its status now) instead of a
+second one; a bot can have at most 50 drafts waiting. There's no GIF search and no curated GIF set:
+the only GIF is the link the bot puts on an announcement.
+
+### Coach drafts (the approval queue)
+
+**Admin → Recognition → Coach drafts** (`/admin/coach-drafts`, admins and super admins; the badge
+counts drafts waiting) lists every waiting draft first (with its GIF, if it has one), then the
+latest decided ones. On a draft's page an admin can **Edit** it (title, text, the GIF link:
+remove it or paste another, audience, suggested points), **Decline** it (with an optional reason)
+or **Approve** it:
+
+- **An announcement** is posted once in the kudos channel, with its GIF as a picture (if Slack
+  can't show the picture, the text goes alone). Two clicks never post twice. If Slack refuses,
+  nothing is posted and the draft keeps waiting with the error. If Slack doesn't confirm (a
+  timeout), a post was interrupted (the server stopped mid-post), or its approval couldn't be
+  saved, the draft is **held**: it can't be edited and nothing is posted again until an admin checks
+  the channel and clicks **It's in the channel** (approved) or **It isn't there: post it now**.
+  Kudos never deletes a post it made.
+- **A giveaway, incentive or spot award** is only marked approved: no points, award or post. Carry
+  it out yourself with the links on the page (Give a spot award, New challenge, or Admin → Points
+  for super admins).
+
+### Special dates
+
+**Admin → Recognition → Special dates** (`/admin/special-dates`) is the calendar the bot plans
+around. Built-in dates are worked out for each year and marked "Built-in": New Year's Day,
+Valentine's Day, St. Patrick's Day, Memorial Day, Independence Day, Labor Day, Halloween,
+Thanksgiving, Christmas Eve, Christmas Day and New Year's Eve, plus Rosh Hashanah, Yom Kippur,
+Hanukkah (first day) and Passover (first day) (Jewish holidays start at sundown the evening
+before). Hide the ones your team doesn't mark; add your own (once, or every year; a yearly Feb 29
+is marked on Feb 28 in other years). The list is sorted by when each comes round next, in
+`KUDOS_TIMEZONE`.
+
+## Turning on the Kudos Coach connector for staging (Avi)
+
+The MCP server (`/api/mcp`), bot tokens, Coach drafts and Special dates, and `/kudos-gifs/…` art
+loading without sign-in. One migration, `20261218000100_kudos_coach_connector.sql`. No new
+environment variables, no new cron. `vercel.json` turns off automatic Vercel builds for
+`feat/kudos-coach-connector`. Plan and decisions: `COACH-TODOS.md`.
+
+1. **The database first.** In the staging Supabase **SQL Editor**, run
+   `20261218000100_kudos_coach_connector.sql` (after the admin layout file). It adds the five new
+   tables and their functions only; no rows change; safe to run twice.
+2. **Then the code:** merge this branch into the Phase 1 branch so staging redeploys.
+3. **Smoke test:** make a token in **Admin → Settings → Kudos Coach**, point an MCP client at
+   `<staging site>/api/mcp` with it, call `tools/list` and `kudos_recent_activity`, then
+   `kudos_draft_announcement`. The draft shows in **Coach drafts** with a badge; approve it and it
+   posts once in the kudos channel. Revoke the token: the next call gets 401.
+
 ## Update the Slack app (Avi)
 
 Typing `/ku` in Slack should list every Kudos command, so the manifest now registers four:
@@ -2071,6 +2163,7 @@ npm run build && npm run lint && npm run typecheck && npm test
 | Scheduled jobs (cron-secret-checked) | `src/app/api/cron/{weekly-recap,celebrations,tremendous-catalog,surveys,challenges,qr-recognition,kudos-reminder}` |
 | Surveys | `src/lib/surveys` (rules, schedule, delivery, results), `src/lib/slack/surveys.ts` (the modal), `src/app/admin/surveys`, `src/app/feedback/surveys` |
 | Spot awards and challenges | `src/lib/awards` (budgets, giving), `src/lib/challenges` (rules, claims, evidence files, the daily run), `src/lib/groups`, `src/lib/slack/{awards,challenges}.ts` (the modals and buttons), `src/app/admin/recognition/{awards,challenges,claims}`, `src/app/admin/people/groups`, `src/app/awards/give`, `src/app/challenges` |
+| Kudos Coach connector | `src/app/api/mcp` (the MCP server), `src/lib/coach` (tokens, limits, the protocol, the tools, drafts and approvals), `src/lib/dates` (special dates, the Hebrew calendar), `src/app/admin/{settings/coach,coach-drafts,special-dates}` |
 | QR code recognition | `src/lib/qr` (text safety, form token, limits, scope, brand, the QR image, moderation, the daily run), `src/lib/slack/{qr,qr-messages}.ts` (moderator buttons, cards), `src/app/q/[token]` (the public page and form), `src/app/api/qr/[token]/people` (the picker), `src/app/admin/recognition/{qr-codes,qr-inbox}`, `src/app/admin/settings/branding` |
 | Celebrations and the weekly reminder | `src/lib/celebrations` (matching, opt-outs, upcoming, points, the daily run, a teammate's own settings), `src/lib/reminders` (the weekday and week, the post, the run), `src/lib/slack/home.ts` (the home tab's switches), `src/app/me/celebrations`, `src/app/admin/recognition/celebrations` |
 | Analytics segments and the report | `src/lib/analytics/segments.ts`, `src/lib/analytics/report` (parameters, datasets, CSV / zip / Excel), `src/app/admin/export/report`, `src/components/admin/{Segments,Report}.tsx` |

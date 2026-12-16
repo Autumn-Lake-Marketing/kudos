@@ -64,6 +64,15 @@ import type {
   MyCelebrations,
   NotificationPrefs,
   RequestReminderStage,
+  BotCall,
+  BotCallOutcome,
+  BotScope,
+  BotToken,
+  CoachDraft,
+  CoachDraftKind,
+  CoachDraftStatus,
+  SpecialDate,
+  BuiltinDateKey,
 } from "@/lib/domain/types";
 import type { AwardInput } from "@/lib/awards/rules";
 import type { QrCodeInput } from "@/lib/qr/codes";
@@ -758,6 +767,71 @@ export interface ExportLogInput {
   rowCount: number;
 }
 
+// ---------------------------------------------------------------------------
+// Kudos Coach connector
+// ---------------------------------------------------------------------------
+
+export interface NewBotTokenInput {
+  name: string;
+  /** The token's first characters (tokenDisplayPrefix()). */
+  prefix: string;
+  /** SHA-256 of the token, hex. */
+  hash: string;
+  scopes: BotScope[];
+  /** Admin email. */
+  actor: string;
+}
+
+/** What kudos_bot_auth() says about a token hash. */
+export interface BotAuth {
+  id: string;
+  name: string;
+  scopes: BotScope[];
+  /** The stored hash, compared again in constant time by the route. */
+  tokenHash: string;
+  revoked: boolean;
+}
+
+export interface BotCallInput {
+  /** Null: no valid token. */
+  tokenId: string | null;
+  tool: string;
+  outcome: BotCallOutcome;
+  summary: string;
+  durationMs: number;
+}
+
+/** A draft as the bot sends it (already checked by checkDraftInput()). */
+export interface CoachDraftInput {
+  kind: CoachDraftKind;
+  title: string | null;
+  body: string;
+  /** Announcements only (already checked: checkGifUrl()). */
+  gifUrl: string | null;
+  audiencePersonIds: string[];
+  audienceGroupIds: string[];
+  suggestedPoints: number | null;
+  awardId: string | null;
+  proposedDate: string | null;
+  rationale: string | null;
+  idempotencyKey: string | null;
+}
+
+/** What an admin may change on a waiting draft. */
+export type CoachDraftPatch = Pick<CoachDraftInput, "title" | "body" | "gifUrl" | "audiencePersonIds" | "audienceGroupIds" | "suggestedPoints">;
+
+/** A custom special date to save. */
+export interface SpecialDateSave {
+  name: string;
+  month: number;
+  day: number;
+  year: number | null;
+  recurringYearly: boolean;
+  note: string | null;
+  /** Admin email (new dates). */
+  actor: string;
+}
+
 export interface KudosStore {
   /** Everyone in the directory (all pages). */
   listPeople(): Promise<Person[]>;
@@ -1230,4 +1304,52 @@ export interface KudosStore {
   logExport(input: ExportLogInput): Promise<string>;
   /** Newest first (admins). */
   listExportLog(query?: { limit?: number }): Promise<ExportLogEntry[]>;
+
+  // Kudos Coach connector. Reads: admins (RLS), or the service role after the bot token check
+  // (/api/mcp). Writes: the service role only, after assertAdmin() or the bot token check
+  // (getCoachStore()); the token itself is never stored, only its hash.
+  /** Every bot token, newest first (never the hash). */
+  listBotTokens(): Promise<BotToken[]>;
+  /** Saves a new token's hash (the plain token is never passed here). */
+  createBotToken(input: NewBotTokenInput): Promise<BotToken>;
+  /** Revokes a token for good; revoked = false if it already was (or doesn't exist). */
+  revokeBotToken(id: string, actor: string): Promise<{ revoked: boolean }>;
+  /** The token with this hash (and its stored hash, to compare again), or null; a valid one's last use moves on (kudos_bot_auth()). */
+  authenticateBot(hash: string): Promise<BotAuth | null>;
+  /** Counts one call for the token: "minute" / "day" when that limit is already reached (nothing counted), else null. */
+  takeBotRate(tokenId: string, limits: { perMinute: number; perDay: number }): Promise<"minute" | "day" | null>;
+  /** One call log row (unauthorized and rate-limited ones at most 20 a minute); whether it was written. */
+  logBotCall(input: BotCallInput): Promise<boolean>;
+  /** The latest calls, newest first. */
+  listBotCalls(query?: { limit?: number }): Promise<BotCall[]>;
+  /** A bot's draft (kudos_coach_create_draft()): the same idempotency key again returns the first one (created false) and its status now. Throws PointsRuleError with the reason. */
+  createCoachDraft(tokenId: string, input: CoachDraftInput): Promise<{ created: boolean; id: string; status: CoachDraftStatus }>;
+  /** The bot's draft with this idempotency key, if any (so a retry answers before anything is checked again). */
+  coachDraftByKey(tokenId: string, key: string): Promise<{ id: string; status: CoachDraftStatus } | null>;
+  /** Pending first (newest first; every waiting one unless `limit`), then decided ones (newest decision first). */
+  listCoachDrafts(query?: { statuses?: CoachDraftStatus[]; tokenId?: string; limit?: number }): Promise<CoachDraft[]>;
+  getCoachDraft(id: string): Promise<CoachDraft | null>;
+  /** How many drafts wait for an admin (the sidebar badge). */
+  pendingCoachDraftCount(): Promise<number>;
+  /** An admin's edit of a waiting draft; false when it's no longer waiting (or is being posted). Throws PointsRuleError with the reason. */
+  editCoachDraft(id: string, patch: CoachDraftPatch, actor: string): Promise<boolean>;
+  /** Decline a waiting draft, or approve a waiting proposal (never an announcement: that's posted). */
+  decideCoachDraft(input: { id: string; decision: "approve" | "decline"; actor: string; reason: string | null }): Promise<{ acted: boolean; status: CoachDraftStatus; decidedBy: string | null }>;
+  /** Claims a waiting announcement for posting (a 5-minute lease). */
+  claimCoachPost(id: string, actor: string): Promise<{ claimed: boolean; reason: "decided" | "busy" | "uncertain" | null; status: CoachDraftStatus; decidedBy: string | null; attempt: string | null }>;
+  /** The last check before Slack: true (lease renewed) only while this attempt still holds a live claim. */
+  confirmCoachPost(input: { id: string; attempt: string }): Promise<boolean>;
+  /** The claimed announcement went out: approved, with its Slack message (false if this attempt doesn't hold the claim). */
+  finishCoachPost(input: { id: string; attempt: string; channel: string; ts: string }): Promise<boolean>;
+  /** The claim is given back, the draft keeps waiting with the error; `uncertain`: Slack didn't confirm, so nothing is posted again until resolveCoachPost(). */
+  releaseCoachPost(input: { id: string; attempt: string; error: string | null; uncertain: boolean }): Promise<boolean>;
+  /** An admin checked the channel after an unconfirmed post: "posted" (approved) or "not_posted" (may be approved again). False: nothing to resolve. */
+  resolveCoachPost(input: { id: string; actor: string; resolution: "posted" | "not_posted" }): Promise<boolean>;
+  /** Custom dates and hidden built-ins. */
+  listSpecialDates(): Promise<SpecialDate[]>;
+  /** Adds (id null) or changes a custom date. */
+  saveSpecialDate(id: string | null, input: SpecialDateSave): Promise<SpecialDate>;
+  deleteSpecialDate(id: string): Promise<void>;
+  /** Hides or shows a built-in date. */
+  setBuiltinDateHidden(input: { key: BuiltinDateKey; name: string; hidden: boolean; actor: string }): Promise<void>;
 }

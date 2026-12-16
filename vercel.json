@@ -39,7 +39,8 @@
       "feat/kudos-slack-signin": false,
       "feat/kudos-rewards-store": false,
       "feat/kudos-types-gifs": false,
-      "feat/kudos-admin-layout": false
+      "feat/kudos-admin-layout": false,
+      "feat/kudos-coach-connector": false
     }
   }
 }

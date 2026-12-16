@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, type SyntheticEvent } from "react";
 import { isActivePath } from "@/lib/nav/active";
-import { requestsBadge } from "@/lib/nav/badge";
+import { coachDraftsBadge, requestsBadge } from "@/lib/nav/badge";
 import type { NavGroup, NavItem } from "@/lib/nav/sidebar";
 import { afterToggle, groupIsOpen, sidebarCookieString } from "@/lib/nav/sidebar-memory";
 
@@ -26,8 +26,14 @@ export function litHref(pathname: string | null, items: readonly NavItem[]): str
   return [...pool].sort((a, b) => pathOf(b.href).length - pathOf(a.href).length)[0]?.href ?? null;
 }
 
-function Badge({ count }: { count: number | null }) {
-  const badge = requestsBadge(count);
+/** The counts behind the badges (null: unknown, no badge). */
+export interface BadgeCounts {
+  requests: number | null;
+  coachDrafts: number | null;
+}
+
+function Badge({ kind, counts }: { kind: NonNullable<NavItem["badge"]>; counts: BadgeCounts }) {
+  const badge = kind === "requests" ? requestsBadge(counts.requests) : coachDraftsBadge(counts.coachDrafts);
   if (!badge) return null;
   return (
     <>
@@ -40,14 +46,14 @@ function Badge({ count }: { count: number | null }) {
   );
 }
 
-function List({ items, lit, requestCount }: { items: NavItem[]; lit: string | null; requestCount: number | null }) {
+function List({ items, lit, counts }: { items: NavItem[]; lit: string | null; counts: BadgeCounts }) {
   return (
     <ul className="sidebar-list">
       {items.map((i) => (
         <li key={i.href}>
           <Link href={i.href} className={i.href === lit ? "active" : undefined} aria-current={i.href === lit ? "page" : undefined}>
             {i.label}
-            {i.badge === "requests" ? <Badge count={requestCount} /> : null}
+            {i.badge ? <Badge kind={i.badge} counts={counts} /> : null}
           </Link>
         </li>
       ))}
@@ -72,6 +78,7 @@ export function Sidebar({
   collapsed: saved = [],
   userKey = null,
   requestCount = null,
+  coachDraftCount = null,
 }: {
   member: NavItem[];
   admin: NavGroup[];
@@ -81,7 +88,10 @@ export function Sidebar({
   userKey?: string | null;
   /** Requests that need action, for the badge (null: unknown, no badge). */
   requestCount?: number | null;
+  /** Coach drafts waiting for an admin, for their badge (null: unknown or not an admin, no badge). */
+  coachDraftCount?: number | null;
 }) {
+  const counts: BadgeCounts = { requests: requestCount, coachDrafts: coachDraftCount };
   const pathname = usePathname();
   const lit = litHref(pathname, [...member, ...admin.flatMap((g) => g.items)]);
   const current = admin.find((g) => g.id && g.items.some((i) => i.href === lit))?.id ?? null;
@@ -113,7 +123,7 @@ export function Sidebar({
   return (
     <aside className="app-sidebar" id="app-sidebar" aria-label="Sidebar">
       <nav aria-label="Main">
-        <List items={member} lit={lit} requestCount={requestCount} />
+        <List items={member} lit={lit} counts={counts} />
       </nav>
       {admin.length > 0 ? (
         <nav aria-label="Admin" className="sidebar-admin">
@@ -122,10 +132,10 @@ export function Sidebar({
             g.id && g.label ? (
               <details key={g.id} open={groupIsOpen(g.id, state)} onToggle={onToggle(g.id)} className="sidebar-group" data-group={g.id}>
                 <summary>{g.label}</summary>
-                <List items={g.items} lit={lit} requestCount={requestCount} />
+                <List items={g.items} lit={lit} counts={counts} />
               </details>
             ) : (
-              <List key={`top-${n}`} items={g.items} lit={lit} requestCount={requestCount} />
+              <List key={`top-${n}`} items={g.items} lit={lit} counts={counts} />
             ),
           )}
         </nav>

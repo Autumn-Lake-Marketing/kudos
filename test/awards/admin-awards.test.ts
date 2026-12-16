@@ -78,7 +78,7 @@ describe("the sidebar", () => {
   it("every admin gets Recognition → Spot awards and Challenges (Challenge claims folded under Challenges, QR inbox under QR codes since the admin layout build); members never", () => {
     for (const access of ["admin", "super_admin", "owner"] as const) {
       const recognition = adminNav(access).find((g) => g.label === "Recognition")!;
-      expect(recognition.items.map((i) => i.label)).toEqual(["Kudos types", "Spot awards", "Challenges", "Surveys", "Celebrations", "QR codes"]);
+      expect(recognition.items.map((i) => i.label)).toEqual(["Kudos types", "Spot awards", "Challenges", "Surveys", "Celebrations", "Special dates", "QR codes", "Coach drafts"]);
       // The folded pages stay reachable and light their parent.
       expect(recognition.items.find((i) => i.label === "Challenges")!.also).toEqual(["/admin/recognition/claims"]);
       expect(recognition.items.find((i) => i.label === "QR codes")!.also).toEqual(["/admin/recognition/qr-inbox"]);

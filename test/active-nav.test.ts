@@ -196,7 +196,11 @@ describe("the admin sidebar highlights the current section, also on nested and f
     ["/admin/settings", ["Settings"]],
     ["/admin/settings/giving", ["Settings"]],
     ["/admin/settings/branding", ["Settings"]],
+    ["/admin/settings/coach", ["Settings"]],
     ["/admin/test-mode", ["Settings"]],
+    ["/admin/coach-drafts", ["Coach drafts"]],
+    ["/admin/coach-drafts/d1", ["Coach drafts"]],
+    ["/admin/special-dates", ["Special dates"]],
   ])("%s → %j (exactly one item in the whole sidebar)", async (path, want) => {
     expect((await tabs(path)).lit).toEqual(want);
   });
@@ -214,7 +218,9 @@ describe("the admin sidebar highlights the current section, also on nested and f
         "Challenges",
         "Surveys",
         "Celebrations",
+        "Special dates",
         "QR codes",
+        "Coach drafts",
         "Requests",
         "Order queue",
         "Rewards catalogue",
@@ -226,7 +232,7 @@ describe("the admin sidebar highlights the current section, also on nested and f
         "Settings",
       ]);
       // Point giving (super only), Branding, Test mode, Approvals, Challenge claims and QR inbox are folded away.
-      for (const folded of ["Point giving", "Branding", "Test mode", "Approvals", "Challenge claims", "QR inbox", "Templates"]) expect(links(html)).not.toContain(folded);
+      for (const folded of ["Point giving", "Branding", "Test mode", "Kudos Coach", "Approvals", "Challenge claims", "QR inbox", "Templates"]) expect(links(html)).not.toContain(folded);
     }
   });
 });
