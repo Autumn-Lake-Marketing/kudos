@@ -15,8 +15,8 @@
  */
 import type { KudosStore } from "@/lib/data/store";
 import type { CoachDraft } from "@/lib/domain/types";
-import { postWithGif } from "@/lib/gifs/announce";
-import type { SlackClient, SlackMessage } from "@/lib/slack/client";
+import { withAnnouncementGif } from "@/lib/gifs/announce";
+import { isBlockRefusal, type SlackClient, type SlackMessage } from "@/lib/slack/client";
 import { announcementMessage, announcementProblem, KIND_LABELS, slackDefinitelyRefused } from "./drafts";
 import { gifAltText } from "./gif";
 
@@ -85,19 +85,33 @@ export async function approveAnnouncement(
     await release(tooLong, false);
     return { ok: false, message: `${tooLong}. Nothing was posted.` };
   }
-  // The last check: this attempt still holds a live claim (renewed now). One that ran out or was
-  // taken over never posts.
-  if (!(await deps.store.confirmCoachPost({ id: draft.id, attempt }).catch(() => false))) {
+  // The last check before every send: this attempt still holds a live claim (renewed now). One that
+  // ran out or was taken over never posts.
+  const confirm = () => deps.store.confirmCoachPost({ id: draft.id, attempt }).catch(() => false);
+  const tooLate = async () => {
     // Nothing was posted by this attempt: give its claim back if it's still ours (a no-op otherwise).
     await release("An approval took too long, so nothing was posted.", false);
     return { ok: false, message: "This took too long, so nothing was posted. Reload the page and check the draft." };
-  }
+  };
+  if (!(await confirm())) return tooLate();
 
+  const slack = deps.slack;
   let posted: { channel: string; ts: string };
   try {
-    // The GIF as an image block with alt text; if Slack refuses it (nothing posted), the text alone.
-    const gif = current.gifUrl ? { id: current.id, url: current.gifUrl, alt: gifAltText(current) } : null;
-    posted = await postWithGif(deps.slack, message, gif);
+    if (!current.gifUrl) {
+      posted = await slack.postMessage(message);
+    } else {
+      // The GIF as an image block with alt text. If Slack refuses it (nothing was posted), the text
+      // alone, after checking the claim again (the refusal may have come late).
+      try {
+        posted = await slack.postMessage(withAnnouncementGif(message, { id: current.id, url: current.gifUrl, alt: gifAltText(current) }));
+      } catch (error) {
+        if (!isBlockRefusal(error)) throw error;
+        console.warn("coach announcement GIF refused; posting without it", error.code);
+        if (!(await confirm())) return tooLate();
+        posted = await slack.postMessage(message);
+      }
+    }
   } catch (error) {
     const code = codeOf(error);
     if (slackDefinitelyRefused(error)) {

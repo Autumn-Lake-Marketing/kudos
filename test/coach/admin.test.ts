@@ -503,6 +503,41 @@ describe("Coach drafts", () => {
     expect(await realGet(id)).toMatchObject({ status: "approved", resultTs: ctx.slack!.posted[0]!.ts });
   });
 
+  it("a GIF post refused only after the lease ran out doesn't fall back to a second post (the claim is checked again first)", async () => {
+    const id = await draft({ gifUrl: GIF });
+    const real = ctx.slack!.postMessage.bind(ctx.slack!);
+    let refuse!: () => void;
+    const slow = new Promise<void>((r) => (refuse = r));
+    let calls = 0;
+    ctx.slack!.postMessage = async (m) => {
+      calls += 1;
+      if (calls === 1) {
+        // A's first send (with the GIF) stalls, then Slack refuses its blocks: nothing was posted.
+        await slow;
+        throw new SlackApiError("chat.postMessage", "invalid_blocks");
+      }
+      return real(m);
+    };
+    const a = draftActions.approveCoachDraftAction(null, form({ id }));
+    await vi.waitFor(() => expect(calls).toBe(1));
+    // Six minutes on, B finds the draft held, checks the channel and posts it.
+    const later = new Date(Date.now() + 6 * 60_000);
+    ctx.store.now = () => later;
+    vi.useFakeTimers({ now: later, toFake: ["Date"] });
+    try {
+      expect((await draftActions.approveCoachDraftAction(null, form({ id })))!.message).toMatch(/didn't confirm an earlier post/);
+      expect(await draftActions.resolveCoachPostAction(null, form({ id, resolution: "not_posted" }))).toEqual({ ok: true, message: "Approved and posted in the kudos channel." });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(ctx.slack!.posted).toHaveLength(1);
+    // A's refusal arrives: its claim is gone, so no text-only second post.
+    refuse();
+    expect((await a)!.message).toBe("This took too long, so nothing was posted. Reload the page and check the draft.");
+    expect(ctx.slack!.posted).toHaveLength(1);
+    expect(calls).toBe(2);
+  });
+
   it("a post whose answer comes back after an admin already marked it \"in the channel\" is kept, not deleted", async () => {
     const id = await draft();
     const real = ctx.slack!.postMessage.bind(ctx.slack!);

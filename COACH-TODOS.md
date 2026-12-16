@@ -43,8 +43,10 @@ Ticked after every step with its commit and tests.
 - [x] 11. Tests: `test/db/coach-connector.test.ts`, `test/coach/{mcp,admin,special-dates,docs}.test.ts`;
   migration-order and nav suites shifted by one (no checks removed); the rewards manager walk now
   covers the three new action files
-- [ ] 12. lint, typecheck, test, build, test:built (all pass locally); vercel.json; PR; CI green
-- [ ] 13. Review stack (council, security change, up to 5 rounds)
+- [x] 12. lint, typecheck, test, build, test:built (all pass locally); vercel.json; PR #31 into
+  `feat/kudos-phase1`; CI green on every pushed head
+- [x] 13. Review stack (council, security change, up to 5 rounds): **stopped at the round cap**
+  (round 5: Fable 9 and Grok 9 approve, Codex 7 with one blocker, fixed after round 5; see below)
   - Round 1: cancelled before any result (scope change 19: the diff changed under review).
   - Round 2: Opus 8 (approve), Codex 6, Grok 7; Gemini Neon skipped (forced, kudos). Fixed: an
     announcement Slack didn't confirm is **held** (`post_uncertain`): nothing is posted again, even
@@ -81,6 +83,15 @@ Ticked after every step with its commit and tests.
     needs is read before Slack is called, and a failure there gives the claim back (Fable F2); the
     draft page's actions are capped at 60 s, well inside the lease (Fable F3); a dead clear in the
     edit (Fable F4).
+  - Round 5 (the cap): Fable 9 (approve), Grok 9 (approve), Codex 7; Gemini Neon skipped (forced).
+    Codex's one blocker (R4-Codex-F1, partly open): when Slack refused the GIF's blocks, the text-only
+    fallback sent again without checking the attempt's claim, so a GIF send that stalled past the
+    lease and was then refused could post a second copy (Fable and Grok: unreachable under the 60 s
+    action cap). Fixed after round 5: Coach no longer uses the shared `postWithGif()`; the claim is
+    confirmed again before the fallback send (`approve.ts`; regression test in
+    `test/coach/admin.test.ts`). Not re-reviewed (round cap). Left as they are: Fable's two
+    wording nits (a late first save reported as held; a failed confirm worded as "took too long";
+    both leave the right state).
 
 ## Decisions
 1. **Routes:** tokens at `/admin/settings/coach` (lit as Settings), the queue at `/admin/coach-drafts`
