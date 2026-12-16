@@ -1687,6 +1687,7 @@ interface CoachDraftRow {
   result_ts: string | null;
   posting_claimed_at: string | null;
   posting_claimed_by: string | null;
+  posting_attempt: string | null;
   last_error: string | null;
   post_uncertain: boolean;
   created_at: string;
@@ -1695,7 +1696,7 @@ interface CoachDraftRow {
 
 /** kudos_coach_drafts without the bot's idempotency key. */
 const COACH_DRAFT_COLUMNS =
-  "id, token_id, kind, title, body, gif_url, audience_person_ids, audience_group_ids, suggested_points, award_id, proposed_date, rationale, status, edited, edited_by, decided_by, decided_at, decline_reason, result_channel, result_ts, posting_claimed_at, posting_claimed_by, last_error, post_uncertain, created_at, updated_at";
+  "id, token_id, kind, title, body, gif_url, audience_person_ids, audience_group_ids, suggested_points, award_id, proposed_date, rationale, status, edited, edited_by, decided_by, decided_at, decline_reason, result_channel, result_ts, posting_claimed_at, posting_claimed_by, posting_attempt, last_error, post_uncertain, created_at, updated_at";
 
 function toCoachDraft(r: CoachDraftRow): CoachDraft {
   return {
@@ -1721,6 +1722,7 @@ function toCoachDraft(r: CoachDraftRow): CoachDraft {
     resultTs: r.result_ts,
     postingClaimedAt: dateOrNull(r.posting_claimed_at),
     postingClaimedBy: r.posting_claimed_by,
+    postingAttempt: r.posting_attempt,
     lastError: r.last_error,
     postUncertain: r.post_uncertain === true,
     createdAt: new Date(r.created_at),
@@ -3927,20 +3929,24 @@ export class SupabaseStore implements KudosStore {
   }
 
   async claimCoachPost(id: string, actor: string) {
-    const r = rpcResult<{ claimed: boolean; reason: "decided" | "busy" | "uncertain" | null; status: CoachDraftStatus; decided_by: string | null }>(
+    const r = rpcResult<{ claimed: boolean; reason: "decided" | "busy" | "uncertain" | null; status: CoachDraftStatus; decided_by: string | null; attempt?: string | null }>(
       await this.db.rpc("kudos_coach_claim_post", { p_id: id, p_actor: actor }),
       "claim coach post",
     );
-    return { claimed: r.claimed === true, reason: r.reason ?? null, status: r.status, decidedBy: r.decided_by };
+    return { claimed: r.claimed === true, reason: r.reason ?? null, status: r.status, decidedBy: r.decided_by, attempt: r.attempt ?? null };
   }
 
-  async finishCoachPost(input: { id: string; actor: string; channel: string; ts: string }) {
-    return rpcResult<boolean>(await this.db.rpc("kudos_coach_finish_post", { p_id: input.id, p_actor: input.actor, p_channel: input.channel, p_ts: input.ts }), "finish coach post") === true;
+  async confirmCoachPost(input: { id: string; attempt: string }) {
+    return rpcResult<boolean>(await this.db.rpc("kudos_coach_confirm_post", { p_id: input.id, p_attempt: input.attempt }), "confirm coach post") === true;
   }
 
-  async releaseCoachPost(input: { id: string; actor: string; error: string | null; uncertain: boolean }) {
+  async finishCoachPost(input: { id: string; attempt: string; channel: string; ts: string }) {
+    return rpcResult<boolean>(await this.db.rpc("kudos_coach_finish_post", { p_id: input.id, p_attempt: input.attempt, p_channel: input.channel, p_ts: input.ts }), "finish coach post") === true;
+  }
+
+  async releaseCoachPost(input: { id: string; attempt: string; error: string | null; uncertain: boolean }) {
     return (
-      rpcResult<boolean>(await this.db.rpc("kudos_coach_release_post", { p_id: input.id, p_actor: input.actor, p_error: input.error, p_uncertain: input.uncertain }), "release coach post") === true
+      rpcResult<boolean>(await this.db.rpc("kudos_coach_release_post", { p_id: input.id, p_attempt: input.attempt, p_error: input.error, p_uncertain: input.uncertain }), "release coach post") === true
     );
   }
 

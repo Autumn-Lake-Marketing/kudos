@@ -4,17 +4,19 @@
  *
  * - an announcement is posted once to the kudos channel (text, and its GIF as an image block with
  *   alt text), claimed first so two clicks never post twice; the post's ts is saved with the
- *   approval. If Slack refuses, nothing was posted and the draft keeps waiting with the error. If
- *   Slack didn't confirm (a timeout, a server error), or the post went out but neither its approval
- *   could be saved nor the post taken down, the draft is held (post_uncertain): nothing is posted
- *   again until an admin checks the channel and says whether it's there (resolveUncertainPost());
+ *   approval. Each claim is one attempt's: it's confirmed right before Slack is called, and only it
+ *   may finish or release the claim, so a late attempt never posts. If Slack refuses, nothing was
+ *   posted and the draft keeps waiting with the error. If Slack didn't confirm (a timeout, a server
+ *   error), or the post went out but its approval can't be confirmed, the draft is held
+ *   (post_uncertain): a post is never taken down, and nothing is posted again until an admin checks
+ *   the channel and says whether it's there (resolveUncertainPost());
  * - a giveaway, incentive or spot award proposal is only marked approved: no points, no award, no
  *   Slack post. The admin carries it out on the existing pages (carryOutLinks()).
  */
 import type { KudosStore } from "@/lib/data/store";
 import type { CoachDraft } from "@/lib/domain/types";
 import { postWithGif } from "@/lib/gifs/announce";
-import type { SlackClient } from "@/lib/slack/client";
+import type { SlackClient, SlackMessage } from "@/lib/slack/client";
 import { announcementMessage, announcementProblem, KIND_LABELS, slackDefinitelyRefused } from "./drafts";
 import { gifAltText } from "./gif";
 
@@ -22,6 +24,8 @@ export type DecisionResult = { ok: boolean; message: string };
 
 /** A post Slack didn't confirm is held: nothing is posted until an admin checks the channel. */
 export const UNCERTAIN_TEXT = "Slack didn't confirm an earlier post of this draft. Check the kudos channel, then say whether it's there on this page. Nothing was posted.";
+
+const POSTED_TEXT = "Approved and posted in the kudos channel.";
 
 const alreadyText = (status: string, by: string | null) => `This draft was already ${status}${by ? ` by ${by}` : ""}. Nothing changed.`;
 
@@ -45,33 +49,52 @@ export async function approveAnnouncement(
   if (!deps.slack) return { ok: false, message: "Slack isn't connected (no bot token), so nothing was posted." };
 
   const claim = await deps.store.claimCoachPost(draft.id, input.actor);
-  if (!claim.claimed) {
+  if (!claim.claimed || !claim.attempt) {
     if (claim.reason === "busy") return { ok: false, message: `${claim.decidedBy ?? "Another admin"} is posting it right now. Reload in a minute.` };
     if (claim.reason === "uncertain") return { ok: false, message: UNCERTAIN_TEXT };
     return { ok: false, message: alreadyText(claim.status, claim.decidedBy) };
   }
-  // What's posted is the draft as it is now (an edit can't land while the claim is held).
-  const current = (await deps.store.getCoachDraft(draft.id)) ?? draft;
-  // Giving the claim back (tried twice). If it can't be saved, the claim stays and runs out; a claim
-  // left past its lease is held as "may be in the channel" too, so nothing is ever posted twice.
+  const attempt = claim.attempt;
+  // Giving this attempt's claim back (tried twice). If it can't be saved, the claim stays and runs
+  // out; a claim left past its lease is held as "may be in the channel", so nothing posts twice.
   const release = async (error: string, uncertain: boolean) => {
     for (let i = 0; i < 2; i++) {
-      if (await deps.store.releaseCoachPost({ id: draft.id, actor: input.actor, error, uncertain }).catch(() => false)) return true;
+      if (await deps.store.releaseCoachPost({ id: draft.id, attempt, error, uncertain }).catch(() => false)) return true;
     }
     return false;
   };
+
+  // Everything Slack needs is read before Slack is called: a failure here posted nothing.
+  let message: SlackMessage;
+  let current: CoachDraft;
+  try {
+    // What's posted is the draft as it is now (an edit can't land while the claim is held).
+    current = (await deps.store.getCoachDraft(draft.id)) ?? draft;
+    const [people, groups] = await Promise.all([
+      current.audiencePersonIds.length > 0 ? deps.store.listPeople() : Promise.resolve([]),
+      current.audienceGroupIds.length > 0 ? deps.store.listGroups() : Promise.resolve([]),
+    ]);
+    message = { channel: settings.kudosChannelId, ...announcementMessage(current, { people, groups }) };
+  } catch (error) {
+    console.error("coach announcement not prepared", error instanceof Error ? error.name : typeof error);
+    await release("Couldn't prepare the post. Nothing was posted.", false);
+    return { ok: false, message: "Couldn't prepare the post. Nothing was posted; try again." };
+  }
   const tooLong = announcementProblem(current);
   if (tooLong) {
     await release(tooLong, false);
     return { ok: false, message: `${tooLong}. Nothing was posted.` };
   }
+  // The last check: this attempt still holds a live claim (renewed now). One that ran out or was
+  // taken over never posts.
+  if (!(await deps.store.confirmCoachPost({ id: draft.id, attempt }).catch(() => false))) {
+    // Nothing was posted by this attempt: give its claim back if it's still ours (a no-op otherwise).
+    await release("An approval took too long, so nothing was posted.", false);
+    return { ok: false, message: "This took too long, so nothing was posted. Reload the page and check the draft." };
+  }
+
   let posted: { channel: string; ts: string };
   try {
-    const [people, groups] = await Promise.all([
-      current.audiencePersonIds.length > 0 ? deps.store.listPeople() : Promise.resolve([]),
-      current.audienceGroupIds.length > 0 ? deps.store.listGroups() : Promise.resolve([]),
-    ]);
-    const message = { channel: settings.kudosChannelId, ...announcementMessage(current, { people, groups }) };
     // The GIF as an image block with alt text; if Slack refuses it (nothing posted), the text alone.
     const gif = current.gifUrl ? { id: current.id, url: current.gifUrl, alt: gifAltText(current) } : null;
     posted = await postWithGif(deps.slack, message, gif);
@@ -89,39 +112,40 @@ export async function approveAnnouncement(
     console.error("coach announcement not confirmed", code);
     return { ok: false, message: `${text} Check the channel, then say whether it's there on this page.` };
   }
-  let saved = false;
-  try {
-    saved = await deps.store.finishCoachPost({ id: draft.id, actor: input.actor, channel: posted.channel, ts: posted.ts });
-  } catch (error) {
+
+  // The post is out. From here on it's never taken down: whatever can't be confirmed is held for
+  // an admin to settle ("it's in the channel").
+  const finish = () => deps.store.finishCoachPost({ id: draft.id, attempt, channel: posted.channel, ts: posted.ts });
+  const saved = await finish().catch((error: unknown) => {
     console.error("coach announcement approval not confirmed", error instanceof Error ? error.name : typeof error);
-  }
-  if (saved) return { ok: true, message: "Approved and posted in the kudos channel." };
-  // The save may have gone through with its answer lost: if the draft holds this post, it's done.
+    return false;
+  });
+  if (saved) return { ok: true, message: POSTED_TEXT };
+  const held = async (text: string) => {
+    await release(text, true);
+    return { ok: false, message: `${text} Reload this page, then say whether it's there.` };
+  };
   let after: CoachDraft | null;
   try {
     after = await deps.store.getCoachDraft(draft.id);
   } catch {
-    // We can't tell whether the approval was saved: keep the post, hold the draft.
-    const text = "The post went out but its approval couldn't be confirmed. It's in the kudos channel.";
-    await release(text, true);
-    return { ok: false, message: `${text} Reload this page, then say whether it's there.` };
+    return held("The post went out but its approval couldn't be confirmed. It's in the kudos channel.");
   }
-  if (after?.status === "approved" && after.resultTs === posted.ts && after.resultChannel === posted.channel) {
-    return { ok: true, message: "Approved and posted in the kudos channel." };
+  if (after?.status === "approved") {
+    if (after.resultTs === posted.ts && after.resultChannel === posted.channel) return { ok: true, message: POSTED_TEXT };
+    // An admin found this post in the channel while its answer was slow: settled, nothing to do.
+    if (after.resultTs === null) return { ok: true, message: "Approved: an admin already found this post in the kudos channel." };
+    // Another attempt's post was saved: this one is a second copy.
+    return { ok: false, message: "It was approved meanwhile with another post, and this one went out too. Delete the second copy in the kudos channel." };
   }
-  // Read back and not saved: keep the draft and the channel in step by taking the post back. Only
-  // say it's down once Slack says so; otherwise hold the draft until an admin checks the channel.
-  const deleted = await deps.slack.deleteMessage(posted).then(
-    () => true,
-    () => false,
-  );
-  if (deleted) {
-    await release("The approval couldn't be saved, so the post was taken down.", false);
-    return { ok: false, message: "The approval couldn't be saved, so the post was taken down. The draft is still waiting; try again." };
+  if (after?.status === "declined") {
+    return { ok: false, message: "It was declined meanwhile, but this post went out. Delete it in the kudos channel if it shouldn't stay." };
   }
-  const text = "The approval couldn't be saved and the post couldn't be taken down. It's in the kudos channel.";
-  await release(text, true);
-  return { ok: false, message: `${text} Check the channel, then say whether it's there on this page.` };
+  if (after?.postingAttempt === attempt) {
+    // Still ours: the save didn't land. Try it once more before holding.
+    if (await finish().catch(() => false)) return { ok: true, message: POSTED_TEXT };
+  }
+  return held("The post went out but its approval couldn't be saved. It's in the kudos channel.");
 }
 
 /**

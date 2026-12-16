@@ -1336,11 +1336,13 @@ export interface KudosStore {
   /** Decline a waiting draft, or approve a waiting proposal (never an announcement: that's posted). */
   decideCoachDraft(input: { id: string; decision: "approve" | "decline"; actor: string; reason: string | null }): Promise<{ acted: boolean; status: CoachDraftStatus; decidedBy: string | null }>;
   /** Claims a waiting announcement for posting (a 5-minute lease). */
-  claimCoachPost(id: string, actor: string): Promise<{ claimed: boolean; reason: "decided" | "busy" | "uncertain" | null; status: CoachDraftStatus; decidedBy: string | null }>;
-  /** The claimed announcement went out: approved, with its Slack message (false if the caller doesn't hold the claim). */
-  finishCoachPost(input: { id: string; actor: string; channel: string; ts: string }): Promise<boolean>;
+  claimCoachPost(id: string, actor: string): Promise<{ claimed: boolean; reason: "decided" | "busy" | "uncertain" | null; status: CoachDraftStatus; decidedBy: string | null; attempt: string | null }>;
+  /** The last check before Slack: true (lease renewed) only while this attempt still holds a live claim. */
+  confirmCoachPost(input: { id: string; attempt: string }): Promise<boolean>;
+  /** The claimed announcement went out: approved, with its Slack message (false if this attempt doesn't hold the claim). */
+  finishCoachPost(input: { id: string; attempt: string; channel: string; ts: string }): Promise<boolean>;
   /** The claim is given back, the draft keeps waiting with the error; `uncertain`: Slack didn't confirm, so nothing is posted again until resolveCoachPost(). */
-  releaseCoachPost(input: { id: string; actor: string; error: string | null; uncertain: boolean }): Promise<boolean>;
+  releaseCoachPost(input: { id: string; attempt: string; error: string | null; uncertain: boolean }): Promise<boolean>;
   /** An admin checked the channel after an unconfirmed post: "posted" (approved) or "not_posted" (may be approved again). False: nothing to resolve. */
   resolveCoachPost(input: { id: string; actor: string; resolution: "posted" | "not_posted" }): Promise<boolean>;
   /** Custom dates and hidden built-ins. */

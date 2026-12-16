@@ -185,6 +185,9 @@ create table if not exists public.kudos_coach_drafts (
   result_ts text check (result_ts is null or result_ts ~ '^[0-9]{1,12}\.[0-9]{1,8}$'),
   posting_claimed_at timestamptz,
   posting_claimed_by text check (posting_claimed_by is null or char_length(posting_claimed_by) between 1 and 320),
+  -- The one posting attempt that holds the claim (finishing, releasing and the last check before
+  -- Slack all need it, so an older attempt can never act on a newer claim).
+  posting_attempt uuid,
   last_error text check (last_error is null or char_length(last_error) <= 300),
   -- Slack didn't confirm a post (a timeout, a server error): no new post until an admin checks the
   -- channel and says whether it's there (kudos_coach_resolve_post()).
@@ -203,7 +206,11 @@ create table if not exists public.kudos_coach_drafts (
   constraint kudos_coach_drafts_gif_check check (kind = 'announcement' or gif_url is null),
   constraint kudos_coach_drafts_uncertain_check check (not post_uncertain or (kind = 'announcement' and posting_claimed_at is null)),
   constraint kudos_coach_drafts_decline_check check (status = 'declined' or decline_reason is null),
-  constraint kudos_coach_drafts_claim_check check ((posting_claimed_at is null) = (posting_claimed_by is null) and (posting_claimed_at is null or (status = 'pending' and kind = 'announcement')))
+  constraint kudos_coach_drafts_claim_check check (
+    (posting_claimed_at is null) = (posting_claimed_by is null)
+    and (posting_claimed_at is null) = (posting_attempt is null)
+    and (posting_claimed_at is null or (status = 'pending' and kind = 'announcement'))
+  )
 );
 create unique index if not exists kudos_coach_drafts_idempotency_idx on public.kudos_coach_drafts (token_id, idempotency_key) where idempotency_key is not null;
 create index if not exists kudos_coach_drafts_token_id_idx on public.kudos_coach_drafts (token_id, status);
@@ -491,6 +498,7 @@ begin
       post_uncertain = true,
       posting_claimed_at = null,
       posting_claimed_by = null,
+      posting_attempt = null,
       last_error = 'An earlier post was interrupted. It may be in the kudos channel.',
       updated_at = now()
     where id = p_id;
@@ -514,8 +522,6 @@ begin
     suggested_points = case when d.kind = 'announcement' then null else nullif(p ->> 'suggested_points', '')::integer end,
     edited = true,
     edited_by = lower(btrim(p_actor)),
-    posting_claimed_at = null,
-    posting_claimed_by = null,
     updated_at = now()
   where id = p_id;
   return true;
@@ -564,6 +570,7 @@ begin
     decline_reason = case when p_decision = 'decline' then nullif(left(btrim(coalesce(p_reason, '')), 500), '') else null end,
     posting_claimed_at = null,
     posting_claimed_by = null,
+    posting_attempt = null,
     updated_at = now()
   where id = p_id;
   return jsonb_build_object('acted', true, 'status', case when p_decision = 'approve' then 'approved' else 'declined' end, 'decided_by', lower(btrim(p_actor)));
@@ -574,7 +581,7 @@ revoke execute on function public.kudos_coach_decide_draft(uuid, text, text, tex
 grant execute on function public.kudos_coach_decide_draft(uuid, text, text, text) to service_role;
 
 -- Claims a waiting announcement for posting (a 5-minute lease, so two clicks never post twice):
--- claimed true, or false with why ('decided' + who, 'busy' + who, or 'uncertain': Slack didn't
+-- claimed true with this attempt's id, or false with why ('decided' + who, 'busy' + who, or 'uncertain': Slack didn't
 -- confirm an earlier post, or a claim was left past its lease because the server stopped mid-post,
 -- so it may be in the channel: nothing is posted until an admin resolves it).
 create or replace function public.kudos_coach_claim_post(p_id uuid, p_actor text)
@@ -585,6 +592,7 @@ set search_path = ''
 as $$
 declare
   d public.kudos_coach_drafts%rowtype;
+  v_attempt uuid;
 begin
   if p_actor is null or btrim(p_actor) = '' then
     raise exception 'Who is posting?';
@@ -608,6 +616,7 @@ begin
       post_uncertain = true,
       posting_claimed_at = null,
       posting_claimed_by = null,
+      posting_attempt = null,
       last_error = 'An earlier post was interrupted. It may be in the kudos channel.',
       updated_at = now()
     where id = p_id;
@@ -616,17 +625,18 @@ begin
   if d.post_uncertain then
     return jsonb_build_object('claimed', false, 'reason', 'uncertain', 'status', d.status, 'decided_by', null);
   end if;
-  update public.kudos_coach_drafts set posting_claimed_at = now(), posting_claimed_by = lower(btrim(p_actor)), updated_at = now() where id = p_id;
-  return jsonb_build_object('claimed', true, 'reason', null, 'status', 'pending', 'decided_by', null);
+  v_attempt := gen_random_uuid();
+  update public.kudos_coach_drafts set posting_claimed_at = now(), posting_claimed_by = lower(btrim(p_actor)), posting_attempt = v_attempt, updated_at = now() where id = p_id;
+  return jsonb_build_object('claimed', true, 'reason', null, 'status', 'pending', 'decided_by', null, 'attempt', v_attempt);
 end;
 $$;
 
 revoke execute on function public.kudos_coach_claim_post(uuid, text) from public, anon, authenticated;
 grant execute on function public.kudos_coach_claim_post(uuid, text) to service_role;
 
--- The claimed announcement was posted: approved, with its Slack message. Only by whoever holds
--- the claim; false when they don't (nothing changes).
-create or replace function public.kudos_coach_finish_post(p_id uuid, p_actor text, p_channel text, p_ts text)
+-- The last check before Slack: true only while this attempt still holds a live claim (its lease is
+-- renewed); false once it ran out or was taken over, so a late attempt never posts.
+create or replace function public.kudos_coach_confirm_post(p_id uuid, p_attempt uuid)
 returns boolean
 language plpgsql
 security definer
@@ -636,7 +646,31 @@ declare
   d public.kudos_coach_drafts%rowtype;
 begin
   select * into d from public.kudos_coach_drafts where id = p_id for update;
-  if not found or d.status <> 'pending' or d.posting_claimed_at is null or d.posting_claimed_by <> lower(btrim(coalesce(p_actor, ''))) then
+  if not found or d.status <> 'pending' or p_attempt is null or d.posting_attempt is distinct from p_attempt
+     or d.posting_claimed_at <= now() - interval '5 minutes' then
+    return false;
+  end if;
+  update public.kudos_coach_drafts set posting_claimed_at = now(), updated_at = now() where id = p_id;
+  return true;
+end;
+$$;
+
+revoke execute on function public.kudos_coach_confirm_post(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.kudos_coach_confirm_post(uuid, uuid) to service_role;
+
+-- The claimed announcement was posted: approved, with its Slack message. Only by the attempt that
+-- holds the claim; false when it doesn't (nothing changes).
+create or replace function public.kudos_coach_finish_post(p_id uuid, p_attempt uuid, p_channel text, p_ts text)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  d public.kudos_coach_drafts%rowtype;
+begin
+  select * into d from public.kudos_coach_drafts where id = p_id for update;
+  if not found or d.status <> 'pending' or p_attempt is null or d.posting_attempt is distinct from p_attempt then
     return false;
   end if;
   update public.kudos_coach_drafts set
@@ -647,6 +681,7 @@ begin
     result_ts = p_ts,
     posting_claimed_at = null,
     posting_claimed_by = null,
+    posting_attempt = null,
     last_error = null,
     updated_at = now()
   where id = p_id;
@@ -654,13 +689,13 @@ begin
 end;
 $$;
 
-revoke execute on function public.kudos_coach_finish_post(uuid, text, text, text) from public, anon, authenticated;
-grant execute on function public.kudos_coach_finish_post(uuid, text, text, text) to service_role;
+revoke execute on function public.kudos_coach_finish_post(uuid, uuid, text, text) from public, anon, authenticated;
+grant execute on function public.kudos_coach_finish_post(uuid, uuid, text, text) to service_role;
 
 -- The post didn't go through as planned: the claim is given back and the draft stays waiting, with
 -- the error (a short message, no secrets) for the page. p_uncertain: Slack didn't confirm (it may
 -- be in the channel), so no new post until an admin resolves it (kudos_coach_resolve_post()).
-create or replace function public.kudos_coach_release_post(p_id uuid, p_actor text, p_error text, p_uncertain boolean)
+create or replace function public.kudos_coach_release_post(p_id uuid, p_attempt uuid, p_error text, p_uncertain boolean)
 returns boolean
 language plpgsql
 security definer
@@ -670,12 +705,13 @@ declare
   d public.kudos_coach_drafts%rowtype;
 begin
   select * into d from public.kudos_coach_drafts where id = p_id for update;
-  if not found or d.status <> 'pending' or d.posting_claimed_by is distinct from lower(btrim(coalesce(p_actor, ''))) then
+  if not found or d.status <> 'pending' or p_attempt is null or d.posting_attempt is distinct from p_attempt then
     return false;
   end if;
   update public.kudos_coach_drafts set
     posting_claimed_at = null,
     posting_claimed_by = null,
+    posting_attempt = null,
     last_error = nullif(left(btrim(coalesce(p_error, '')), 300), ''),
     post_uncertain = coalesce(p_uncertain, false),
     updated_at = now()
@@ -684,8 +720,8 @@ begin
 end;
 $$;
 
-revoke execute on function public.kudos_coach_release_post(uuid, text, text, boolean) from public, anon, authenticated;
-grant execute on function public.kudos_coach_release_post(uuid, text, text, boolean) to service_role;
+revoke execute on function public.kudos_coach_release_post(uuid, uuid, text, boolean) from public, anon, authenticated;
+grant execute on function public.kudos_coach_release_post(uuid, uuid, text, boolean) to service_role;
 
 -- An admin checked the kudos channel after Slack didn't confirm a post (or a claim was left past its
 -- lease): 'posted' (it's there: approved, with no saved message) or 'not_posted' (it isn't: the draft
@@ -719,6 +755,7 @@ begin
       post_uncertain = true,
       posting_claimed_at = null,
       posting_claimed_by = null,
+      posting_attempt = null,
       last_error = null,
       updated_at = now()
     where id = p_id;
@@ -727,6 +764,7 @@ begin
       post_uncertain = false,
       posting_claimed_at = null,
       posting_claimed_by = null,
+      posting_attempt = null,
       last_error = null,
       updated_at = now()
     where id = p_id;

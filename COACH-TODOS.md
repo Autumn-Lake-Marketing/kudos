@@ -71,6 +71,16 @@ Ticked after every step with its commit and tests.
     length limit applies to announcements only (Codex F6); a type annotation (Opus F5). Declined: a
     timeout on chat.postMessage (Opus F1, optional): it would change the shared Slack client for every
     feature; the lease-to-hold rule covers a hang.
+  - Round 4: Fable 9 (approve; the picker now names Fable for the Claude seat), Grok 8, Codex 6;
+    Gemini Neon skipped (forced). Fixed: each claim belongs to one posting attempt (an attempt id):
+    it's confirmed (and its lease renewed) right before Slack is called, and only that attempt may
+    finish or release it, so an attempt that stalls past its lease never posts and an older attempt
+    never acts on a newer claim (Codex F1, Grok F1, Fable F3); a post is never taken down any more:
+    a save that can't be confirmed is tried once more, then the draft is held; a draft an admin
+    already marked "in the channel" keeps its post (Codex F2, Grok F1, Fable F1); everything Slack
+    needs is read before Slack is called, and a failure there gives the claim back (Fable F2); the
+    draft page's actions are capped at 60 s, well inside the lease (Fable F3); a dead clear in the
+    edit (Fable F4).
 
 ## Decisions
 1. **Routes:** tokens at `/admin/settings/coach` (lit as Settings), the queue at `/admin/coach-drafts`
@@ -135,8 +145,9 @@ Ticked after every step with its commit and tests.
     Slack post as an image block with alt text (the draft's title, else "GIF") through the existing
     `postWithGif()`: if Slack refuses the picture (nothing posted), the text goes alone. Still no GIF
     search, curated set or GIF read tool.
-21. **Held posts** (rounds 2–3): a post Slack didn't confirm sets `post_uncertain`; so does a
+21. **Held posts** (rounds 2–4): a post Slack didn't confirm sets `post_uncertain`; so does a
     posting claim found past its 5-minute lease (by a claim or an edit), since the server may have
-    stopped after Slack took the post. A held draft is never claimed or edited; an admin resolves it
-    as "in the channel" (approved, no saved message; the posted check allows that) or "not there"
-    (posted now, once). Decline stays open.
+    stopped after Slack took the post, and a post whose approval can't be saved. A held draft is
+    never claimed or edited; an admin resolves it as "in the channel" (approved, no saved message;
+    the posted check allows that) or "not there" (posted now, once). Decline stays open. Each claim is
+    one attempt's (`posting_attempt`), confirmed right before Slack; a post is never deleted by Kudos.

@@ -435,19 +435,34 @@ describe("Coach drafts", () => {
     expect(await ctx.store.getCoachDraft(id)).toMatchObject({ status: "pending", postingClaimedAt: null });
   });
 
-  it("a saved approval that fails takes the post back down", async () => {
+  it("a post whose approval can't be saved is never taken down: tried again once, then held", async () => {
     const id = await draft();
+    let tries = 0;
     ctx.store.finishCoachPost = async () => {
+      tries += 1;
       throw new Error("database down");
     };
     const r = await draftActions.approveCoachDraftAction(null, form({ id }));
-    expect(r).toMatchObject({ ok: false, message: expect.stringContaining("the post was taken down") });
-    expect(ctx.slack!.deletedMessages).toHaveLength(1);
-    expect(ctx.slack!.posted).toHaveLength(0);
-    expect(await ctx.store.getCoachDraft(id)).toMatchObject({ status: "pending", postingClaimedAt: null, postUncertain: false });
+    expect(r).toEqual({ ok: false, message: "The post went out but its approval couldn't be saved. It's in the kudos channel. Reload this page, then say whether it's there." });
+    expect(tries).toBe(2);
+    expect(ctx.slack!.deletedMessages).toHaveLength(0);
+    expect(ctx.slack!.posted).toHaveLength(1);
+    expect(await ctx.store.getCoachDraft(id)).toMatchObject({ status: "pending", postingClaimedAt: null, postUncertain: true });
+    // The second try can land.
+    const other = await draft();
+    const real = MemoryStore.prototype.finishCoachPost;
+    let first = true;
+    ctx.store.finishCoachPost = async function (this: MemoryStore, input) {
+      if (first) {
+        first = false;
+        return false;
+      }
+      return real.call(this, input);
+    };
+    expect(await draftActions.approveCoachDraftAction(null, form({ id: other }))).toEqual({ ok: true, message: "Approved and posted in the kudos channel." });
   });
 
-  it("…a save whose answer was lost is kept (the post stays); a post that can't be taken down holds the draft", async () => {
+  it("…a save whose answer was lost is kept (the post stays)", async () => {
     const real = MemoryStore.prototype.finishCoachPost;
     const id = await draft();
     // Saved, but the answer never came back.
@@ -459,17 +474,63 @@ describe("Coach drafts", () => {
     expect(ctx.slack!.deletedMessages).toHaveLength(0);
     expect(ctx.slack!.posted).toHaveLength(1);
     expect(await ctx.store.getCoachDraft(id)).toMatchObject({ status: "approved", resultTs: ctx.slack!.posted[0]!.ts });
-    // Not saved, and Slack won't delete it: held, never posted twice.
-    const other = await draft();
-    ctx.store.finishCoachPost = async () => false;
-    ctx.slack!.deleteMessage = async () => {
-      throw new SlackApiError("chat.delete", "message_not_found");
+  });
+
+  it("an attempt that stalls past its lease before posting never posts (another admin's later post is the only one)", async () => {
+    const id = await draft();
+    const realGet = ctx.store.getCoachDraft.bind(ctx.store);
+    let release!: () => void;
+    const paused = new Promise<void>((r) => (release = r));
+    let reads = 0;
+    // Attempt A stalls on its read after claiming (the action's read, approve's first, then this one).
+    ctx.store.getCoachDraft = async (x: string) => {
+      reads += 1;
+      if (reads === 3) await paused;
+      return realGet(x);
     };
-    const r = await draftActions.approveCoachDraftAction(null, form({ id: other }));
-    expect(r!.message).toMatch(/couldn't be taken down\. It's in the kudos channel/);
-    expect(await ctx.store.getCoachDraft(other)).toMatchObject({ status: "pending", postUncertain: true });
-    expect((await draftActions.approveCoachDraftAction(null, form({ id: other })))!.message).toMatch(/didn't confirm an earlier post/);
-    expect(ctx.slack!.posted).toHaveLength(2);
+    const a = draftActions.approveCoachDraftAction(null, form({ id }));
+    await vi.waitFor(() => expect(reads).toBe(3));
+    // Six minutes on: A's claim has run out. B finds it held, checks the channel, and posts.
+    const later = new Date(Date.now() + 6 * 60_000);
+    ctx.store.now = () => later;
+    expect((await draftActions.approveCoachDraftAction(null, form({ id })))!.message).toMatch(/didn't confirm an earlier post/);
+    expect(await draftActions.resolveCoachPostAction(null, form({ id, resolution: "not_posted" }))).toEqual({ ok: true, message: "Approved and posted in the kudos channel." });
+    expect(ctx.slack!.posted).toHaveLength(1);
+    // A resumes: its claim is gone, so it posts nothing and changes nothing.
+    release();
+    expect((await a)!.message).toBe("This took too long, so nothing was posted. Reload the page and check the draft.");
+    expect(ctx.slack!.posted).toHaveLength(1);
+    expect(await realGet(id)).toMatchObject({ status: "approved", resultTs: ctx.slack!.posted[0]!.ts });
+  });
+
+  it("a post whose answer comes back after an admin already marked it \"in the channel\" is kept, not deleted", async () => {
+    const id = await draft();
+    const real = ctx.slack!.postMessage.bind(ctx.slack!);
+    let answer!: () => void;
+    const slow = new Promise<void>((r) => (answer = r));
+    let sent = false;
+    ctx.slack!.postMessage = async (m) => {
+      const posted = await real(m);
+      sent = true;
+      await slow;
+      return posted;
+    };
+    const a = draftActions.approveCoachDraftAction(null, form({ id }));
+    await vi.waitFor(() => expect(sent).toBe(true));
+    // The lease runs out; an admin sees the post in the channel and says so.
+    const later = new Date(Date.now() + 6 * 60_000);
+    ctx.store.now = () => later;
+    vi.useFakeTimers({ now: later, toFake: ["Date"] });
+    try {
+      expect(await draftActions.resolveCoachPostAction(null, form({ id, resolution: "posted" }))).toMatchObject({ ok: true });
+    } finally {
+      vi.useRealTimers();
+    }
+    answer();
+    expect(await a).toEqual({ ok: true, message: "Approved: an admin already found this post in the kudos channel." });
+    expect(ctx.slack!.deletedMessages).toHaveLength(0);
+    expect(ctx.slack!.posted).toHaveLength(1);
+    expect(await ctx.store.getCoachDraft(id)).toMatchObject({ status: "approved", postUncertain: true, resultTs: null });
   });
 
   it("…a save whose outcome can't be read back keeps the post and holds the draft (never deletes a possibly approved post)", async () => {

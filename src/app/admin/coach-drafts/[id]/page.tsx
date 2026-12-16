@@ -15,6 +15,8 @@ import { MAX_GIF_URL } from "@/lib/coach/gif";
 import { approveCoachDraftAction, declineCoachDraftAction, editCoachDraftAction, resolveCoachPostAction } from "../actions";
 
 export const dynamic = "force-dynamic";
+/** Its actions (posting an approved announcement) finish well inside the 5-minute posting lease. */
+export const maxDuration = 60;
 
 export const metadata: Metadata = { title: "Coach draft" };
 

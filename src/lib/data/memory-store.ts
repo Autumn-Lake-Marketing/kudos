@@ -3261,6 +3261,7 @@ export class MemoryStore implements KudosStore {
       resultTs: null,
       postingClaimedAt: null,
       postingClaimedBy: null,
+      postingAttempt: null,
       lastError: null,
       postUncertain: false,
       createdAt: now,
@@ -3303,7 +3304,7 @@ export class MemoryStore implements KudosStore {
 
   /** A posting claim left past its lease (the server stopped mid-post): the post may be out, so it's held. */
   private holdAbandonedClaim(d: CoachDraft) {
-    Object.assign(d, { postUncertain: true, postingClaimedAt: null, postingClaimedBy: null, lastError: "An earlier post was interrupted. It may be in the kudos channel.", updatedAt: this.now() });
+    Object.assign(d, { postUncertain: true, postingClaimedAt: null, postingClaimedBy: null, postingAttempt: null, lastError: "An earlier post was interrupted. It may be in the kudos channel.", updatedAt: this.now() });
   }
 
   /** Mirrors kudos_coach_edit_draft(). */
@@ -3327,7 +3328,7 @@ export class MemoryStore implements KudosStore {
       suggestedPoints: d.kind === "announcement" ? null : patch.suggestedPoints,
     };
     this.checkDraftRow(next);
-    Object.assign(d, next, { edited: true, editedBy: actor.trim().toLowerCase(), postingClaimedAt: null, postingClaimedBy: null, updatedAt: this.now() });
+    Object.assign(d, next, { edited: true, editedBy: actor.trim().toLowerCase(), updatedAt: this.now() });
     return true;
   }
 
@@ -3348,6 +3349,7 @@ export class MemoryStore implements KudosStore {
       declineReason: reason,
       postingClaimedAt: null,
       postingClaimedBy: null,
+      postingAttempt: null,
       updatedAt: this.now(),
     });
     return { acted: true, status: d.status, decidedBy: actor };
@@ -3359,23 +3361,33 @@ export class MemoryStore implements KudosStore {
     const d = this.coachDrafts.find((x) => x.id === id);
     if (!d) throw new PointsRuleError("That draft doesn't exist");
     if (d.kind !== "announcement") throw new PointsRuleError("Only an announcement is posted");
-    if (d.status !== "pending") return { claimed: false, reason: "decided" as const, status: d.status, decidedBy: d.decidedBy };
-    if (this.claimLive(d)) return { claimed: false, reason: "busy" as const, status: d.status, decidedBy: d.postingClaimedBy };
+    if (d.status !== "pending") return { claimed: false, reason: "decided" as const, status: d.status, decidedBy: d.decidedBy, attempt: null };
+    if (this.claimLive(d)) return { claimed: false, reason: "busy" as const, status: d.status, decidedBy: d.postingClaimedBy, attempt: null };
     if (d.postingClaimedAt) {
       this.holdAbandonedClaim(d);
-      return { claimed: false, reason: "uncertain" as const, status: d.status, decidedBy: null };
+      return { claimed: false, reason: "uncertain" as const, status: d.status, decidedBy: null, attempt: null };
     }
-    if (d.postUncertain) return { claimed: false, reason: "uncertain" as const, status: d.status, decidedBy: null };
+    if (d.postUncertain) return { claimed: false, reason: "uncertain" as const, status: d.status, decidedBy: null, attempt: null };
     d.postingClaimedAt = this.now();
     d.postingClaimedBy = actor.trim().toLowerCase();
+    d.postingAttempt = randomUUID();
     d.updatedAt = this.now();
-    return { claimed: true, reason: null, status: "pending" as const, decidedBy: null };
+    return { claimed: true, reason: null, status: "pending" as const, decidedBy: null, attempt: d.postingAttempt };
+  }
+
+  /** Mirrors kudos_coach_confirm_post(). */
+  async confirmCoachPost(input: { id: string; attempt: string }) {
+    const d = this.coachDrafts.find((x) => x.id === input.id);
+    if (!d || d.status !== "pending" || !input.attempt || d.postingAttempt !== input.attempt || !this.claimLive(d)) return false;
+    d.postingClaimedAt = this.now();
+    d.updatedAt = this.now();
+    return true;
   }
 
   /** Mirrors kudos_coach_finish_post(). */
-  async finishCoachPost(input: { id: string; actor: string; channel: string; ts: string }) {
+  async finishCoachPost(input: { id: string; attempt: string; channel: string; ts: string }) {
     const d = this.coachDrafts.find((x) => x.id === input.id);
-    if (!d || d.status !== "pending" || !d.postingClaimedAt || d.postingClaimedBy !== input.actor.trim().toLowerCase()) return false;
+    if (!d || d.status !== "pending" || !input.attempt || d.postingAttempt !== input.attempt) return false;
     if (!/^[A-Z][A-Z0-9]{2,40}$/.test(input.channel) || !/^[0-9]{1,12}\.[0-9]{1,8}$/.test(input.ts)) throw new Error('new row for relation "kudos_coach_drafts" violates check constraint');
     Object.assign(d, {
       status: "approved",
@@ -3385,6 +3397,7 @@ export class MemoryStore implements KudosStore {
       resultTs: input.ts,
       postingClaimedAt: null,
       postingClaimedBy: null,
+      postingAttempt: null,
       lastError: null,
       updatedAt: this.now(),
     });
@@ -3392,12 +3405,13 @@ export class MemoryStore implements KudosStore {
   }
 
   /** Mirrors kudos_coach_release_post(). */
-  async releaseCoachPost(input: { id: string; actor: string; error: string | null; uncertain: boolean }) {
+  async releaseCoachPost(input: { id: string; attempt: string; error: string | null; uncertain: boolean }) {
     const d = this.coachDrafts.find((x) => x.id === input.id);
-    if (!d || d.status !== "pending" || d.postingClaimedBy !== input.actor.trim().toLowerCase()) return false;
+    if (!d || d.status !== "pending" || !input.attempt || d.postingAttempt !== input.attempt) return false;
     Object.assign(d, {
       postingClaimedAt: null,
       postingClaimedBy: null,
+      postingAttempt: null,
       lastError: [...(input.error ?? "").trim()].slice(0, 300).join("") || null,
       postUncertain: input.uncertain === true,
       updatedAt: this.now(),
@@ -3411,7 +3425,7 @@ export class MemoryStore implements KudosStore {
     if (!input.actor.trim()) throw new Error("Who is resolving?");
     const d = this.coachDrafts.find((x) => x.id === input.id);
     if (!d || d.status !== "pending" || !(d.postUncertain || (d.postingClaimedAt !== null && !this.claimLive(d)))) return false;
-    const cleared = { postingClaimedAt: null, postingClaimedBy: null, lastError: null, updatedAt: this.now() };
+    const cleared = { postingClaimedAt: null, postingClaimedBy: null, postingAttempt: null, lastError: null, updatedAt: this.now() };
     if (input.resolution === "posted") Object.assign(d, { ...cleared, status: "approved", decidedBy: input.actor.trim().toLowerCase(), decidedAt: this.now(), postUncertain: true });
     else Object.assign(d, { ...cleared, postUncertain: false });
     return true;

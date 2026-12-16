@@ -42,8 +42,9 @@ const SERVICE_FUNCTIONS = [
   "kudos_coach_edit_draft(uuid, jsonb, text)",
   "kudos_coach_decide_draft(uuid, text, text, text)",
   "kudos_coach_claim_post(uuid, text)",
-  "kudos_coach_finish_post(uuid, text, text, text)",
-  "kudos_coach_release_post(uuid, text, text, boolean)",
+  "kudos_coach_confirm_post(uuid, uuid)",
+  "kudos_coach_finish_post(uuid, uuid, text, text)",
+  "kudos_coach_release_post(uuid, uuid, text, boolean)",
   "kudos_coach_resolve_post(uuid, text, text)",
 ];
 
@@ -80,6 +81,7 @@ describe("Kudos Coach migration (static)", () => {
       "kudos_coach_edit_draft",
       "kudos_coach_decide_draft",
       "kudos_coach_claim_post",
+      "kudos_coach_confirm_post",
       "kudos_coach_finish_post",
       "kudos_coach_release_post",
       "kudos_coach_resolve_post",
@@ -361,19 +363,26 @@ describe("Kudos Coach migration (PGlite)", () => {
       expect(await errorOf(() => asService("update public.kudos_coach_drafts set body = 'changed' where id = $1", [ann.id]))).toMatch(/already decided/);
     });
 
-    it("posting: claim (a lease), finish only by the claimer (approved with the ts), release keeps it waiting with the error", async () => {
+    it("posting: claim (a lease, one attempt), confirm, finish only by that attempt (approved with the ts), release keeps it waiting with the error", async () => {
       const ann = await create(TOKEN, draft());
       const claim = async (actor: string) => (await asService<{ r: Record<string, unknown> }>("select public.kudos_coach_claim_post($1, $2) as r", [ann.id, actor]))[0]!.r;
-      expect(await claim("a@example.com")).toMatchObject({ claimed: true });
+      const confirm = async (attempt: unknown) => (await asService<{ r: boolean }>("select public.kudos_coach_confirm_post($1, $2) as r", [ann.id, attempt]))[0]!.r;
+      const finish = async (attempt: unknown, ts: string) => (await asService<{ r: boolean }>("select public.kudos_coach_finish_post($1, $2, 'C0KUDOS', $3) as r", [ann.id, attempt, ts]))[0]!.r;
+      const release = async (attempt: unknown, error: string) => (await asService<{ r: boolean }>("select public.kudos_coach_release_post($1, $2, $3, false) as r", [ann.id, attempt, error]))[0]!.r;
+      const first = await claim("a@example.com");
+      expect(first).toMatchObject({ claimed: true, attempt: expect.stringMatching(/^[0-9a-f-]{36}$/) });
       expect(await claim("b@example.com")).toMatchObject({ claimed: false, reason: "busy", decided_by: "a@example.com" });
+      expect(await confirm(first.attempt)).toBe(true);
+      const stranger = "97900000-0000-4000-8000-000000000001";
+      expect(await confirm(stranger)).toBe(false);
       // No edit or decision while it's being posted.
       expect((await asService<{ r: boolean }>("select public.kudos_coach_edit_draft($1, $2::jsonb, 'b@example.com') as r", [ann.id, JSON.stringify({ body: "x" })]))[0]!.r).toBe(false);
       expect(await errorOf(() => asService("select public.kudos_coach_decide_draft($1, 'decline', 'b@example.com', null)", [ann.id]))).toMatch(/being posted/);
-      // Someone else can't finish or release it.
-      expect((await asService<{ r: boolean }>("select public.kudos_coach_finish_post($1, 'b@example.com', 'C0KUDOS', '1700000000.000001') as r", [ann.id]))[0]!.r).toBe(false);
-      expect((await asService<{ r: boolean }>("select public.kudos_coach_release_post($1, 'b@example.com', 'x', false) as r", [ann.id]))[0]!.r).toBe(false);
+      // Another attempt can't finish or release it.
+      expect(await finish(stranger, "1700000000.000001")).toBe(false);
+      expect(await release(stranger, "x")).toBe(false);
       // Released: waiting again, with the error.
-      expect((await asService<{ r: boolean }>("select public.kudos_coach_release_post($1, 'a@example.com', 'Slack refused the post (channel_not_found).', false) as r", [ann.id]))[0]!.r).toBe(true);
+      expect(await release(first.attempt, "Slack refused the post (channel_not_found).")).toBe(true);
       expect((await asSuper<Record<string, unknown>>("select status, posting_claimed_at, last_error from public.kudos_coach_drafts where id = $1", [ann.id]))[0]).toEqual({
         status: "pending",
         posting_claimed_at: null,
@@ -381,8 +390,11 @@ describe("Kudos Coach migration (PGlite)", () => {
       });
       // A claim left past its lease (the server stopped mid-post) is never claimed again: it's held
       // until an admin says whether it's in the channel.
-      expect(await claim("a@example.com")).toMatchObject({ claimed: true });
+      const second = await claim("a@example.com");
+      expect(second).toMatchObject({ claimed: true });
       await asSuper(`update public.kudos_coach_drafts set posting_claimed_at = now() - interval '${POST_CLAIM_MINUTES + 1} minutes' where id = $1`, [ann.id]);
+      // A late attempt can't confirm (it never posts).
+      expect(await confirm(second.attempt)).toBe(false);
       expect(await claim("b@example.com")).toEqual({ claimed: false, reason: "uncertain", status: "pending", decided_by: null });
       expect((await asSuper<Record<string, unknown>>("select post_uncertain, posting_claimed_at, last_error from public.kudos_coach_drafts where id = $1", [ann.id]))[0]).toEqual({
         post_uncertain: true,
@@ -392,8 +404,11 @@ describe("Kudos Coach migration (PGlite)", () => {
       expect(await claim("b@example.com")).toMatchObject({ claimed: false, reason: "uncertain" });
       // Checked: it isn't there, so it can be posted.
       expect((await asService<{ r: boolean }>("select public.kudos_coach_resolve_post($1, 'b@example.com', 'not_posted') as r", [ann.id]))[0]!.r).toBe(true);
-      expect(await claim("b@example.com")).toMatchObject({ claimed: true });
-      expect((await asService<{ r: boolean }>("select public.kudos_coach_finish_post($1, 'b@example.com', 'C0KUDOS', '1700000000.000002') as r", [ann.id]))[0]!.r).toBe(true);
+      const third = await claim("b@example.com");
+      expect(third).toMatchObject({ claimed: true });
+      // The older attempt (same draft, held and resolved since) can't finish on the newer claim.
+      expect(await finish(second.attempt, "1700000000.000009")).toBe(false);
+      expect(await finish(third.attempt, "1700000000.000002")).toBe(true);
       expect((await asSuper<Record<string, unknown>>("select status, decided_by, result_channel, result_ts, last_error from public.kudos_coach_drafts where id = $1", [ann.id]))[0]).toEqual({
         status: "approved",
         decided_by: "b@example.com",
@@ -468,8 +483,9 @@ describe("Kudos Coach migration (PGlite)", () => {
     it("a post Slack didn't confirm holds the draft: no claim until an admin resolves it; 'posted' approves it with no message, 'not_posted' lets it be posted", async () => {
       const ann = await create(TOKEN, draft());
       const claim = async () => (await asService<{ r: Record<string, unknown> }>("select public.kudos_coach_claim_post($1, 'a@example.com') as r", [ann.id]))[0]!.r;
-      expect(await claim()).toMatchObject({ claimed: true });
-      await asService("select public.kudos_coach_release_post($1, 'a@example.com', 'Slack didn''t confirm the post.', true)", [ann.id]);
+      const first = await claim();
+      expect(first).toMatchObject({ claimed: true });
+      await asService("select public.kudos_coach_release_post($1, $2, 'Slack didn''t confirm the post.', true)", [ann.id, first.attempt]);
       expect((await asSuper<Record<string, unknown>>("select post_uncertain, posting_claimed_at from public.kudos_coach_drafts where id = $1", [ann.id]))[0]).toEqual({ post_uncertain: true, posting_claimed_at: null });
       expect(await claim()).toEqual({ claimed: false, reason: "uncertain", status: "pending", decided_by: null });
       // Even long after: there's no lease to run out.
@@ -478,8 +494,9 @@ describe("Kudos Coach migration (PGlite)", () => {
       const resolve = async (r: string) => (await asService<{ r: boolean }>("select public.kudos_coach_resolve_post($1, 'CC.Head@example.com', $2) as r", [ann.id, r]))[0]!.r;
       expect(await resolve("not_posted")).toBe(true);
       expect(await resolve("not_posted")).toBe(false);
-      expect(await claim()).toMatchObject({ claimed: true });
-      await asService("select public.kudos_coach_release_post($1, 'a@example.com', 'again', true)", [ann.id]);
+      const again = await claim();
+      expect(again).toMatchObject({ claimed: true });
+      await asService("select public.kudos_coach_release_post($1, $2, 'again', true)", [ann.id, again.attempt]);
       expect(await resolve("posted")).toBe(true);
       expect((await asSuper<Record<string, unknown>>("select status, decided_by, post_uncertain, result_ts from public.kudos_coach_drafts where id = $1", [ann.id]))[0]).toEqual({
         status: "approved",

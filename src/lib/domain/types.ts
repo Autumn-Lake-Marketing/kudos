@@ -1123,6 +1123,8 @@ export interface CoachDraft {
   /** An admin is posting it right now (a lease). */
   postingClaimedAt: Date | null;
   postingClaimedBy: string | null;
+  /** The one posting attempt that holds the claim (only it may finish or release it). */
+  postingAttempt: string | null;
   /** The last posting error (short, no secrets). */
   lastError: string | null;
   /**

@@ -524,7 +524,8 @@ lists, nothing from its "Out of scope".
   instructions of ours. Admin > Recognition > Coach drafts (`/admin/coach-drafts`, badge
   `coachDraftsWaitingCount()`): edit / decline / approve, admins and super admins only
   (`assertAdmin()`). Approving an announcement is the only post: `approveAnnouncement()` claims it
-  (`kudos_coach_claim_post()`, a 5-minute lease), posts through `postWithGif()` (Slack-safe text, the GIF as an
+  (`kudos_coach_claim_post()`, a 5-minute lease bound to one attempt id; `kudos_coach_confirm_post()`
+  right before Slack; only that attempt finishes or releases it; a post is never taken down), posts through `postWithGif()` (Slack-safe text, the GIF as an
   image block with alt text), then `kudos_coach_finish_post()`; a Slack refusal keeps it waiting
   with the error; an unconfirmed post, a claim found past its 5-minute lease, or a save that can't be read
   back sets `post_uncertain` (no claim, no edit) and nothing is posted again until an admin resolves it (`resolveUncertainPost()`,
