@@ -19,6 +19,7 @@ vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, get
 vi.mock("@/lib/data", () => ({
   getAdminDeps: async () => ({ store: ctx.store, slack: null }),
   getUserStore: async () => ctx.store,
+  getOwnerReader: () => ctx.store,
   getPointsWriter: async () => ctx.store,
   getNotificationSlack: () => null,
 }));

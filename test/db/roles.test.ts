@@ -1,6 +1,6 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
+import { PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import { readMigrations, stripComments } from "./migrations";
 import { actAs, actAsAnon, actAsSuperuser, createDatabase } from "./pglite";
 import { ALL_TABLES } from "./tables";
@@ -51,7 +51,7 @@ describe("roles and giving mode migration (static)", () => {
     expect(sql.indexOf("set role = ''super_admin'' where is_super_admin")).toBeLessThan(sql.indexOf("drop column is_super_admin"));
     expect(sql).not.toMatch(/\bdelete\s+from\b|\btruncate\b|\binsert\s+into\s+public\.people_giving_settings/i);
     expect(MIGRATION.sql).not.toContain(AVI_PERSON_ID);
-    for (const email of ADMIN_EMAILS) expect(MIGRATION.sql.toLowerCase()).not.toContain(email);
+    for (const email of PLACEHOLDER_OWNER_EMAILS) expect(MIGRATION.sql.toLowerCase()).not.toContain(email);
   });
 
   it("only touches Kudos tables", () => {
@@ -110,7 +110,7 @@ describe("the upgrade from the super admins flag", () => {
 
 describe("roles and giving mode in Postgres (PGlite)", () => {
   let db: PGlite;
-  const owner = ADMIN_EMAILS[0]!;
+  const owner = PLACEHOLDER_OWNER_EMAILS[0]!;
 
   async function asService() {
     await actAsSuperuser(db);

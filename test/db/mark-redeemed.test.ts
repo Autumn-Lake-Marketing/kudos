@@ -1,6 +1,6 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
+import { PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import { readMigrations, stripComments } from "./migrations";
 import { actAs, actAsSuperuser, createDatabase } from "./pglite";
 
@@ -33,7 +33,7 @@ describe("mark-redeemed migration (static)", () => {
 
 describe("redeem_redemption() (PGlite)", () => {
   let db: PGlite;
-  const admin = ADMIN_EMAILS[0]!;
+  const admin = PLACEHOLDER_OWNER_EMAILS[0]!;
   const ALICE = P(1);
   const rows = async <T>(text: string, params: unknown[] = []) => (await db.query<T>(text, params)).rows;
 

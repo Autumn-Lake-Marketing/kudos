@@ -16,7 +16,7 @@
  * Gift-card codes appear only in the requester's own DM, never in admin messages or logs.
  */
 import { trackingText } from "@/lib/premium/queue";
-import { isAdminEmail } from "@/lib/auth/allowlist";
+import { isOwner, ownersFrom, type OwnerEmails } from "@/lib/auth/allowlist";
 import { appLink } from "@/lib/config";
 import type { KudosStore } from "@/lib/data/store";
 import type { NotificationPrefs, Person, PersonGiving, Prize, Redemption, RedemptionStatus } from "@/lib/domain/types";
@@ -202,23 +202,25 @@ export async function notifyRequester(deps: NotifyDeps, r: Redemption, options: 
 
 /**
  * Whether someone may approve, decline or mark a request redeemed from Slack: an active teammate
- * (not a guest or a bot) who is an owner (allowlisted email) or whose counted role is admin or
- * super admin and who has an email (as roleForEmail() / is_admin() need for the site).
+ * (not a guest or a bot) who is an owner (an email in admin_allowlist: `owners`, read with
+ * ownersFrom() / getOwnerEmails()) or whose counted role is admin or super admin and who has an
+ * email (as roleForEmail() / is_admin() need for the site).
  */
 export function isRedemptionAdmin(
   person: Pick<Person, "isActive" | "isBot" | "isGuest" | "email"> | null | undefined,
   giving: Pick<PersonGiving, "role"> | null | undefined,
+  owners: OwnerEmails,
 ): boolean {
   if (!person || !person.isActive || person.isBot || person.isGuest) return false;
-  if (isAdminEmail(person.email)) return true;
+  if (isOwner(owners, person.email)) return true;
   return Boolean(person.email?.trim()) && hasAdminRole(countedRole(person, giving));
 }
 
 /** Everyone who gets request DMs: redemption admins linked to Slack. */
 export async function listRedemptionAdmins(store: KudosStore): Promise<Person[]> {
-  const [people, giving] = await Promise.all([store.listPeople(), store.listPersonGiving()]);
+  const [people, giving, owners] = await Promise.all([store.listPeople(), store.listPersonGiving(), ownersFrom(store)]);
   const byPerson = new Map(giving.map((g) => [g.personId, g]));
-  return people.filter((p) => p.slackUserId && isRedemptionAdmin(p, byPerson.get(p.id)));
+  return people.filter((p) => p.slackUserId && isRedemptionAdmin(p, byPerson.get(p.id), owners));
 }
 
 /** The redemption admin a (verified) Slack user id belongs to, or null for anyone else. */
@@ -226,7 +228,8 @@ export async function redemptionAdminBySlackId(store: KudosStore, slackUserId: s
   if (!slackUserId) return null;
   const person = (await store.getPeopleBySlackIds([slackUserId]))[0];
   if (!person) return null;
-  return isRedemptionAdmin(person, await store.getPersonGiving(person.id)) ? person : null;
+  const [giving, owners] = await Promise.all([store.getPersonGiving(person.id), ownersFrom(store)]);
+  return isRedemptionAdmin(person, giving, owners) ? person : null;
 }
 
 /**
@@ -239,17 +242,18 @@ export async function redemptionAdminBySlackId(store: KudosStore, slackUserId: s
 export function isRequestHandler(
   person: Pick<Person, "isActive" | "isBot" | "isGuest" | "email"> | null | undefined,
   giving: Pick<PersonGiving, "role"> | null | undefined,
+  owners: OwnerEmails,
 ): boolean {
-  if (isRedemptionAdmin(person, giving)) return true;
+  if (isRedemptionAdmin(person, giving, owners)) return true;
   if (!person || !person.isActive || person.isBot || person.isGuest) return false;
   return Boolean(person.email?.trim()) && countedRole(person, giving) === "rewards_manager";
 }
 
 /** Everyone who handles requests (Slack-linked or not: email reaches people Slack doesn't). */
 export async function listRequestHandlers(store: KudosStore): Promise<Person[]> {
-  const [people, giving] = await Promise.all([store.listPeople(), store.listPersonGiving()]);
+  const [people, giving, owners] = await Promise.all([store.listPeople(), store.listPersonGiving(), ownersFrom(store)]);
   const byPerson = new Map(giving.map((g) => [g.personId, g]));
-  return people.filter((p) => isRequestHandler(p, byPerson.get(p.id)));
+  return people.filter((p) => isRequestHandler(p, byPerson.get(p.id), owners));
 }
 
 /** The request handler a (verified) Slack user id belongs to, or null for anyone else. */
@@ -257,7 +261,8 @@ export async function requestHandlerBySlackId(store: KudosStore, slackUserId: st
   if (!slackUserId) return null;
   const person = (await store.getPeopleBySlackIds([slackUserId]))[0];
   if (!person) return null;
-  return isRequestHandler(person, await store.getPersonGiving(person.id)) ? person : null;
+  const [giving, owners] = await Promise.all([store.getPersonGiving(person.id), ownersFrom(store)]);
+  return isRequestHandler(person, giving, owners) ? person : null;
 }
 
 export interface RequestRecipients {

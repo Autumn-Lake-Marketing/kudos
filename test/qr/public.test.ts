@@ -30,6 +30,7 @@ vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, get
 vi.mock("@/lib/data", () => ({
   getQrStore: () => ctx.store,
   getUserStore: async () => ctx.store,
+  getOwnerReader: () => ctx.store,
   getPointsWriter: async () => ctx.store,
   getAdminDeps: async () => ({ store: ctx.store, slack: ctx.slack }),
   getNotificationSlack: () => ctx.slack,

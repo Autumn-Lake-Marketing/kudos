@@ -6,15 +6,14 @@
  */
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
-import { MemoryStore } from "@/lib/data/memory-store";
+import { MemoryStore, PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import { isLogoPath } from "@/lib/qr/logo";
 import { buildFakeData } from "@/lib/seed/fake-data";
 
 const ctx = vi.hoisted(() => ({ user: null as SessionUser | null, store: null as unknown as MemoryStore }));
 vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
-vi.mock("@/lib/data", () => ({ getUserStore: async () => ctx.store, getAdminDeps: async () => ({ store: ctx.store }), getPointsWriter: async () => ctx.store, getNotificationSlack: () => null }));
+vi.mock("@/lib/data", () => ({ getUserStore: async () => ctx.store, getOwnerReader: () => ctx.store, getAdminDeps: async () => ({ store: ctx.store }), getPointsWriter: async () => ctx.store, getNotificationSlack: () => null }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/navigation", () => ({
   usePathname: () => null,
@@ -88,7 +87,7 @@ describe("Branding", () => {
     ctx.user = as(MAYA);
     await expect(saveBrandingAction(null, form({ brandName: "Hacked", brandPrimary: "", brandAccent: "" }))).rejects.toThrow(/Admin access required/);
     await expect(BrandingPage()).rejects.toThrow("REDIRECT:/not-allowed");
-    ctx.user = as(ADMIN_EMAILS[0]!);
+    ctx.user = as(PLACEHOLDER_OWNER_EMAILS[0]!);
     expect((await saveBrandingAction(null, form({ brandName: "Owner brand", brandPrimary: "", brandAccent: "" })))?.ok).toBe(true);
   });
 });

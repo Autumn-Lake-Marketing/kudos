@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
+import { PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import { handleEvent, handleInteraction } from "@/lib/slack/handlers";
 import { homeView, SHOUTOUT_POSTED_TEXT } from "@/lib/slack/home";
 import { GIVE_ALL_ACTION_ID, GIVE_ALL_CALLBACK_ID, GIVE_KUDOS_ACTION_ID, HOME_HELP_ACTION_ID, KUDOS_MODAL_CALLBACK_ID } from "@/lib/slack/ids";
@@ -22,7 +22,7 @@ beforeEach(async () => {
   ctx = setup();
   for (const [id, email] of [
     ["U0ALICE", "alice.adams@example.com"],
-    ["U0CARA", ADMIN_EMAILS[0]!],
+    ["U0CARA", PLACEHOLDER_OWNER_EMAILS[0]!],
   ] as const) {
     await ctx.store.upsertPersonFromSlack({ slackUserId: id, email, displayName: id, realName: null, avatarUrl: null, title: null, isActive: true, isBot: false });
   }

@@ -6,7 +6,7 @@
  * and the App Home's Challenges list.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
+import { PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import type { ChallengeInput } from "@/lib/challenges/rules";
 import type { Person } from "@/lib/domain/types";
 import { ensurePeople } from "@/lib/people/sync";
@@ -25,7 +25,7 @@ let views = 5000;
 beforeEach(async () => {
   vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://kudos-staging.example.com");
   ctx = setup();
-  ctx.slack.users.push({ id: "U0OWNER", profile: { email: ADMIN_EMAILS[0]!, display_name: "Owner" } });
+  ctx.slack.users.push({ id: "U0OWNER", profile: { email: PLACEHOLDER_OWNER_EMAILS[0]!, display_name: "Owner" } });
   people = await ensurePeople(ctx.deps, ["U0GIVER", "U0ALICE", "U0BOB", "U0CARA", "U0OWNER"]);
   await ctx.store.setRole(id("U0CARA"), "admin");
 });

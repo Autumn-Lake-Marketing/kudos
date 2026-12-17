@@ -1,8 +1,7 @@
 import { renderHtml } from "../render";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
-import { MemoryStore } from "@/lib/data/memory-store";
+import { MemoryStore, PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import { adminNav, memberNav, moreSettings } from "@/lib/nav/sidebar";
 import { buildFakeData } from "@/lib/seed/fake-data";
 import { premiumShelfRows } from "@/lib/seed/premium-shelf";
@@ -13,7 +12,7 @@ import { storePageHtml } from "../store-pages";
 
 const ctx = vi.hoisted(() => ({ user: null as SessionUser | null, store: null as unknown as MemoryStore }));
 vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
-vi.mock("@/lib/data", () => ({ getUserStore: async () => ctx.store, getPointsWriter: async () => ctx.store, getAdminDeps: async () => ({ store: ctx.store }), getNotificationSlack: () => null }));
+vi.mock("@/lib/data", () => ({ getUserStore: async () => ctx.store, getOwnerReader: () => ctx.store, getPointsWriter: async () => ctx.store, getAdminDeps: async () => ({ store: ctx.store }), getNotificationSlack: () => null }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/navigation", () => ({
   usePathname: () => null,
@@ -35,7 +34,7 @@ const { default: AdminRewards } = await import("@/app/admin/rewards/page");
 const { default: AdminRecognition } = await import("@/app/admin/recognition/page");
 const { default: PointGiving } = await import("@/app/admin/settings/giving/page");
 
-const OWNER: SessionUser = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true };
+const OWNER: SessionUser = { id: "u-owner", email: PLACEHOLDER_OWNER_EMAILS[0]!, emailVerified: true };
 const MAYA: SessionUser = { id: "u-maya", email: "maya.cohen@example.com", emailVerified: true };
 const DANIEL: SessionUser = { id: "u-daniel", email: "daniel.levi@example.com", emailVerified: true };
 const html = async (page: Promise<React.ReactNode>) => await renderHtml(page);

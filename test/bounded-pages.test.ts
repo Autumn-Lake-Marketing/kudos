@@ -2,9 +2,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { renderHtml } from "./render";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ledgerToCsv } from "@/lib/analytics/points-export";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
-import { MemoryStore } from "@/lib/data/memory-store";
+import { MemoryStore, PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import type { KudosQuery, LedgerQuery, RedemptionQuery } from "@/lib/data/store";
 import { SupabaseStore } from "@/lib/data/supabase-store";
 import type { LedgerEntry } from "@/lib/domain/types";
@@ -14,7 +13,7 @@ import { FakeSupabase } from "./fake-supabase";
 const ctx = vi.hoisted(() => ({ user: null as SessionUser | null, store: null as unknown as MemoryStore }));
 
 vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
-vi.mock("@/lib/data", () => ({ getUserStore: async () => ctx.store, getAdminDeps: async () => ({ store: ctx.store, slack: null }) }));
+vi.mock("@/lib/data", () => ({ getUserStore: async () => ctx.store, getOwnerReader: () => ctx.store, getAdminDeps: async () => ({ store: ctx.store, slack: null }) }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/navigation", () => ({
   usePathname: () => null,
@@ -31,7 +30,7 @@ const { default: PointsAdminPage } = await import("@/app/admin/points/page");
 const { GET: exportLedger } = await import("@/app/admin/export/ledger/route");
 
 const MAYA = "maya.cohen@example.com";
-const ADMIN: SessionUser = { id: "u-admin", email: ADMIN_EMAILS[0]!, emailVerified: true };
+const ADMIN: SessionUser = { id: "u-admin", email: PLACEHOLDER_OWNER_EMAILS[0]!, emailVerified: true };
 
 beforeEach(() => {
   ctx.store = MemoryStore.fromFakeData(buildFakeData(), new Date(), { kudosChannelId: "C0KUDOS" });

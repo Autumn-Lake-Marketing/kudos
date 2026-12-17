@@ -7,7 +7,7 @@ import { FakeTremendous, TREMENDOUS_ON } from "./fake-tremendous";
 // as the other cron routes. Fake Tremendous (as fetch) and a MemoryStore; no network.
 
 const ctx = vi.hoisted(() => ({ store: null as unknown as MemoryStore }));
-vi.mock("@/lib/data", () => ({ getPointsWriter: async () => ctx.store }));
+vi.mock("@/lib/data", () => ({ getPointsWriter: async () => ctx.store, getOwnerReader: () => ctx.store }));
 
 const { GET } = await import("@/app/api/cron/tremendous-catalog/route");
 

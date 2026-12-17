@@ -1,8 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
-import { MemoryStore } from "@/lib/data/memory-store";
+import { MemoryStore, PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import { DEFAULT_KUDOS_TYPES } from "@/lib/domain/default-types";
 import { typeMessages } from "@/lib/kudos/types";
 import { buildFakeData } from "@/lib/seed/fake-data";
@@ -17,6 +16,7 @@ const ctx = vi.hoisted(() => ({ user: null as SessionUser | null, store: null as
 vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
 vi.mock("@/lib/data", () => ({
   getUserStore: async () => ctx.store,
+  getOwnerReader: () => ctx.store,
   getAdminDeps: async () => ({ store: ctx.store, slack: new FakeSlackClient() }),
   getPointsWriter: async () => ctx.store,
 }));
@@ -38,7 +38,7 @@ const { default: EditPage } = await import("@/app/admin/recognition/kudos-types/
 const { default: NewPage } = await import("@/app/admin/recognition/kudos-types/new/page");
 const { default: SettingsPage } = await import("@/app/admin/settings/page");
 
-const OWNER: SessionUser = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true };
+const OWNER: SessionUser = { id: "u-owner", email: PLACEHOLDER_OWNER_EMAILS[0]!, emailVerified: true };
 const MEMBER: SessionUser = { id: "u-maya", email: "maya.cohen@example.com", emailVerified: true };
 const TEAMWORK = "kudos-type-teamwork";
 const none = { ok: false, message: "" };

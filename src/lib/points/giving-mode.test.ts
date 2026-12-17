@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { authorizeAdmin, canManageGiving, type SessionUser } from "@/lib/auth/authorize";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import { roleForEmail } from "@/lib/auth/super-admin";
-import { MemoryStore } from "@/lib/data/memory-store";
+import { MemoryStore, PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import type { Person, PersonGiving, Settings } from "@/lib/domain/types";
 import {
   countedGiving,
@@ -198,9 +197,10 @@ describe("admin access by role (TypeScript, same rule as is_admin() / is_super_a
   const user = (email: string): SessionUser => ({ id: "u", email, emailVerified: true, signInMethod: "slack" });
 
   it("owners are owners; role admin and super admin are admins; members aren't", () => {
-    expect(authorizeAdmin(user(ADMIN_EMAILS[0]!))).toMatchObject({ ok: true, user: { access: "owner" } });
+    // An owner: an email in admin_allowlist (the guards look it up and pass `owner`).
+    expect(authorizeAdmin(user(PLACEHOLDER_OWNER_EMAILS[0]!), { owner: true })).toMatchObject({ ok: true, user: { access: "owner" } });
     // An owner stays an owner whatever their role says.
-    expect(authorizeAdmin(user(ADMIN_EMAILS[0]!), { role: "admin" })).toMatchObject({ ok: true, user: { access: "owner" } });
+    expect(authorizeAdmin(user(PLACEHOLDER_OWNER_EMAILS[0]!), { owner: true, role: "admin" })).toMatchObject({ ok: true, user: { access: "owner" } });
     expect(authorizeAdmin(user("hd@example.com"), { role: "admin" })).toMatchObject({ ok: true, user: { access: "admin" } });
     expect(authorizeAdmin(user("bo@example.com"), { role: "super_admin" })).toMatchObject({ ok: true, user: { access: "super_admin" } });
     expect(authorizeAdmin(user("mo@example.com"), { role: "member" })).toEqual({ ok: false, reason: "not_allowlisted" });

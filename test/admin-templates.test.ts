@@ -1,8 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
-import { MemoryStore } from "@/lib/data/memory-store";
+import { MemoryStore, PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import { buildFakeData } from "@/lib/seed/fake-data";
 import { FakeSlackClient } from "@/lib/slack/fake-client";
 
@@ -12,6 +11,7 @@ vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, get
 vi.mock("@/lib/data", () => ({
   getAdminDeps: async () => ({ store: ctx.store, slack: new FakeSlackClient() }),
   getUserStore: async () => ctx.store,
+  getOwnerReader: () => ctx.store,
   getPointsWriter: async () => ctx.store,
 }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
@@ -30,7 +30,7 @@ const { default: OldValuesPage } = await import("@/app/admin/values/page");
 const { default: AnalyticsPage } = await import("@/app/admin/page");
 const { GET: exportCsv } = await import("@/app/admin/export/route");
 
-const ADMIN: SessionUser = { id: "u-admin", email: ADMIN_EMAILS[0]!, emailVerified: true };
+const ADMIN: SessionUser = { id: "u-admin", email: PLACEHOLDER_OWNER_EMAILS[0]!, emailVerified: true };
 /** Visible text only (no tags or attributes). */
 const visible = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/<!-- -->/g, "");
 

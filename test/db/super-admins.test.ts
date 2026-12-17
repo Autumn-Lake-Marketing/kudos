@@ -1,6 +1,6 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
+import { PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import { readMigrations, stripComments } from "./migrations";
 import { actAs, actAsAnon, actAsSuperuser, createDatabase } from "./pglite";
 import { ALL_TABLES } from "./tables";
@@ -50,7 +50,7 @@ describe("super admins migration (static)", () => {
     expect(sql).not.toMatch(/drop\s+(table|column|function)/i);
     expect(sql).not.toMatch(/\bdelete\s+from\b|\btruncate\b|\bupdate\s+public\.|\binsert\s+into\s+public\.people_giving_settings/i);
     expect(MIGRATION.sql).not.toContain(AVI_PERSON_ID);
-    for (const email of ADMIN_EMAILS) expect(MIGRATION.sql.toLowerCase()).not.toContain(email);
+    for (const email of PLACEHOLDER_OWNER_EMAILS) expect(MIGRATION.sql.toLowerCase()).not.toContain(email);
   });
 
   it("only touches Kudos tables", () => {
@@ -77,7 +77,7 @@ describe("super admins migration (static)", () => {
 
 describe("super admins in Postgres (PGlite)", () => {
   let db: PGlite;
-  const admin = ADMIN_EMAILS[0]!;
+  const admin = PLACEHOLDER_OWNER_EMAILS[0]!;
 
   async function asService() {
     await actAsSuperuser(db);
@@ -261,7 +261,7 @@ describe("super admins in Postgres (PGlite)", () => {
       expect(await isAdmin()).toBe(true);
       expect(await isMember()).toBe(true);
       expect((await db.query("select * from public.settings")).rows).toHaveLength(1);
-      expect(await n("select count(*)::int as n from public.admin_allowlist")).toBe(ADMIN_EMAILS.length);
+      expect(await n("select count(*)::int as n from public.admin_allowlist")).toBe(PLACEHOLDER_OWNER_EMAILS.length);
       // Case is ignored (auth_email() is lowercased, people.email may not be).
       await actAs(db, SUPER_EMAIL.toUpperCase());
       expect(await isAdmin()).toBe(true);

@@ -1,8 +1,7 @@
 import { renderHtml } from "./render";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
-import { MemoryStore } from "@/lib/data/memory-store";
+import { MemoryStore, PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import { PointsRuleError, PRIZE_ORDER_CHANGED_TEXT } from "@/lib/data/store";
 import { parsePrizeForm } from "@/lib/points/prize-form";
 import { buildFakeData } from "@/lib/seed/fake-data";
@@ -20,6 +19,7 @@ vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, get
 vi.mock("@/lib/data", () => ({
   getAdminDeps: async () => ({ store: ctx.store, slack: ctx.slack }),
   getUserStore: async () => ctx.store,
+  getOwnerReader: () => ctx.store,
   getPointsWriter: async () => ctx.store,
   getNotificationSlack: () => ctx.slack,
 }));
@@ -40,7 +40,7 @@ const { default: AdminPrizesPage } = await import("@/app/admin/prizes/page");
 const { default: EditPrizePage } = await import("@/app/admin/prizes/[id]/page");
 const { default: NewPrizePage } = await import("@/app/admin/prizes/new/page");
 
-const OWNER: SessionUser = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true, signInMethod: "slack" };
+const OWNER: SessionUser = { id: "u-owner", email: PLACEHOLDER_OWNER_EMAILS[0]!, emailVerified: true, signInMethod: "slack" };
 const MAYA_EMAIL = "maya.cohen@example.com";
 const MAYA: SessionUser = { id: "u-maya", email: MAYA_EMAIL, emailVerified: true, signInMethod: "slack" };
 

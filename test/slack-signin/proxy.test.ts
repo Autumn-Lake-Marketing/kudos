@@ -38,6 +38,7 @@ beforeEach(() => {
   vi.stubEnv("VERCEL", "1");
   vi.stubEnv("KUDOS_DEMO_MODE", "");
   vi.stubEnv("KUDOS_OPEN_ACCESS", "");
+  vi.stubEnv("KUDOS_OPEN_ACCESS_EMAIL", "");
   vi.stubEnv("KUDOS_ENVIRONMENT", "");
   vi.stubEnv("KUDOS_PRODUCTION_HOSTS", "");
   vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://kudos.example.com");
@@ -136,10 +137,20 @@ describe("what works with no session", () => {
 });
 
 describe("no sign-in to ask for: nobody is redirected", () => {
-  it("staging open access (KUDOS_OPEN_ACCESS=1, KUDOS_ENVIRONMENT=staging)", async () => {
+  it("staging open access (KUDOS_OPEN_ACCESS=1, KUDOS_ENVIRONMENT=staging, KUDOS_OPEN_ACCESS_EMAIL)", async () => {
     vi.stubEnv("KUDOS_OPEN_ACCESS", "1");
     vi.stubEnv("KUDOS_ENVIRONMENT", "staging");
+    vi.stubEnv("KUDOS_OPEN_ACCESS_EMAIL", "owner-1@example.com");
     expect(passes(await visit("/admin/people"))).toBe(true);
+  });
+
+  it("but not without KUDOS_OPEN_ACCESS_EMAIL (there's no default): sign-in as usual", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubEnv("KUDOS_OPEN_ACCESS", "1");
+    vi.stubEnv("KUDOS_ENVIRONMENT", "staging");
+    vi.stubEnv("KUDOS_OPEN_ACCESS_EMAIL", " ");
+    expect((await visit("/admin/people")).headers.get("location")).toBe(loginFor("/admin/people"));
+    vi.restoreAllMocks();
   });
 
   it("but open access is refused in production: sign-in as usual", async () => {

@@ -1,6 +1,6 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
+import { PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import { readMigrations, stripComments } from "./migrations";
 import { actAs, actAsAnon, actAsSuperuser, createDatabase } from "./pglite";
 import { PHASE2_TABLES } from "./tables";
@@ -60,7 +60,7 @@ describe("Phase 2 migrations (static)", () => {
 
 describe("points and prizes in Postgres (PGlite)", () => {
   let db: PGlite;
-  const admin = ADMIN_EMAILS[0]!;
+  const admin = PLACEHOLDER_OWNER_EMAILS[0]!;
 
   async function asService() {
     await actAsSuperuser(db);

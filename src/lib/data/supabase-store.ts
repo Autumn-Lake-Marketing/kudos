@@ -2175,6 +2175,11 @@ export class SupabaseStore implements KudosStore {
     };
   }
 
+  async listOwnerEmails() {
+    const rows = await allRows<{ email: string }>("list owners", () => this.db.from("admin_allowlist").select("email").order("email"));
+    return rows.map((r) => r.email);
+  }
+
   async getPersonGiving(personId: string) {
     const res = await this.db.from("people_giving_settings").select("*").eq("person_id", personId).maybeSingle();
     if (res.error) throw new Error(`get giving settings: ${res.error.message}`);

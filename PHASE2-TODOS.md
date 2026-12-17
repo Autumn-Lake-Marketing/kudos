@@ -148,7 +148,8 @@ step. Each step is checked off only after its Check (from the Phase 2 brief) pas
   redemption page privacy + gift-card code, leaderboard month/all-time/off; points off → no
   cards or links and every shop page 404s). Open-access test: points writes use the service
   client. Full suite 33 files, 389 tests; lint clean; `npm run build` passes. Screenshots in
-  `docs/screenshots/phase2/` (demo mode).
+  `docs/screenshots/phase2/` (demo mode; the eight `admin-*` ones were retaken on Dec 17 as the
+  e2e super admin, today's layout, so no real address shows in the header).
 - Step 6: `test/slack/shop-notify.test.ts` → 14 tests passed with the fake Slack client:
   `/kudos balance` (allowance, balance, holds, shop link), `/kudos prizes` (affordable list,
   closest prize, no site URL), points-off notice, a DM for approve / decline (note, points

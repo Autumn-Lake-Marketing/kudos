@@ -1,6 +1,6 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
+import { PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import { readMigrations, stripComments } from "./migrations";
 import { actAs, actAsAnon, actAsSuperuser, createDatabase } from "./pglite";
 
@@ -162,7 +162,7 @@ describe("security pass in Postgres (PGlite)", () => {
     [BOSS]: "bea.boss@example.com",
     [GUEST]: "gil.guest@example.com",
   };
-  const OWNER = ADMIN_EMAILS[0]!;
+  const OWNER = PLACEHOLDER_OWNER_EMAILS[0]!;
 
   const rows = async <T>(text: string, params: unknown[] = []) => (await db.query<T>(text, params)).rows;
   const one = async <T>(text: string, params: unknown[] = []) => (await rows<T>(text, params))[0] as T;

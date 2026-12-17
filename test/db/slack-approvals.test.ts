@@ -1,6 +1,6 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
+import { PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import { readMigrations, stripComments } from "./migrations";
 import { actAs, actAsAnon, actAsSuperuser, createDatabase } from "./pglite";
 import { ALL_TABLES } from "./tables";
@@ -101,7 +101,7 @@ describe("Slack approvals migrations (static)", () => {
 
 describe("Slack approvals, cancel, custom amounts, approval modes, low balance (PGlite)", () => {
   let db: PGlite;
-  const owner = ADMIN_EMAILS[0]!;
+  const owner = PLACEHOLDER_OWNER_EMAILS[0]!;
   const ALICE = P(1);
   const BOB = P(2);
   const HEAD = P(3); // admin

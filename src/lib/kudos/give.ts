@@ -1,7 +1,7 @@
 import { appTimezone } from "@/lib/config";
 import { PointsRuleError, type KudosStore, type SavedKudos } from "@/lib/data/store";
 import type { Kudos, KudosGif, KudosSource, KudosType, Person } from "@/lib/domain/types";
-import { isAdminEmail } from "@/lib/auth/allowlist";
+import { isOwner, ownersFrom } from "@/lib/auth/allowlist";
 import { cardImageUrl } from "@/lib/kudos/card";
 import { canUseType } from "@/lib/kudos/types";
 import { ensurePeople, outsider, workspaceOrUnknown } from "@/lib/people/sync";
@@ -68,10 +68,15 @@ export interface PreparedKudos {
   gifDropped?: boolean;
 }
 
-/** Can this teammate use admins-only cards? An owner (allowlist), or their counted admin / super admin role. */
-export async function isKudosAdminPerson(store: Pick<KudosStore, "getPersonGiving">, person: Person): Promise<boolean> {
+/**
+ * Can this teammate use admins-only cards? An owner (an email in admin_allowlist, read with the
+ * store: the service role in Slack, or on the site the teammate's own session, which row level
+ * security lets read the table exactly when they're an admin), or their counted admin / super admin
+ * role. An owner list that can't be read counts as none (fail closed).
+ */
+export async function isKudosAdminPerson(store: Pick<KudosStore, "getPersonGiving" | "listOwnerEmails">, person: Person): Promise<boolean> {
   if (!person.isActive || person.isBot || person.isGuest) return false;
-  if (person.email && isAdminEmail(person.email)) return true;
+  if (person.email && isOwner(await ownersFrom(store), person.email)) return true;
   return hasAdminRole(countedRole(person, await store.getPersonGiving(person.id)));
 }
 

@@ -11,7 +11,8 @@ lists, nothing from its "Out of scope".
   fake seed in `supabase/seed.sql`. Sign in with Slack via Supabase Auth (Slack (OIDC), `slack_oidc`).
 - Slack app via raw Events API / interactivity in Next route handlers (`src/app/api/slack/*`);
   manifest in `slack/manifest.yml`. Every Slack request is signature + timestamp verified.
-- Tests: Vitest (`npm test`). Checks: `npm run build`, `npm run lint`, `npm run typecheck`, `npm test`.
+- Tests: Vitest (`npm test`). Checks: `npm run build`, `npm run lint`, `npm run typecheck`, `npm test`,
+  `npm run check:personal-emails`.
   Browser tests: Playwright (`npm run e2e`; CI job `e2e` beside `checks`, both must be green) on a
   throwaway local Supabase in test mode, with screenshot baselines in `e2e/__screenshots__`. How to
   run, read and update them, and click through as a test user: `.cursor/skills/verify-kudos/SKILL.md`.
@@ -42,8 +43,17 @@ lists, nothing from its "Out of scope".
    seeded or committed.
 
 ## Conventions
-- Admin allowlist lives in one place: `src/lib/auth/allowlist.ts` (mirrored into the
-  `admin_allowlist` table by migration; a test keeps them in sync). Super admins (below) are the
+- Owners (the admin allowlist) live in one place: the `admin_allowlist` table, never in the code,
+  docs, tests or screenshots (the repo may be public). The app reads it on the server only:
+  `getOwnerEmails()` / `isOwnerEmail()` (`src/lib/auth/owners.ts`, the service role through
+  `getOwnerReader()`, once per request) or `ownersFrom(store)` with the store at hand (the service
+  role in Slack, crons and notifications; on a page only for the teammate's own check, which RLS
+  answers exactly when they're an admin); the pure rules are in `src/lib/auth/allowlist.ts`
+  (`isOwner()`, `readOwnerEmails()`: fail closed, an empty or unreadable table = no owners, one log
+  line with no email). A fresh database seeds `owner-1..3@example.com` (MemoryStore starts with the
+  same, `PLACEHOLDER_OWNER_EMAILS`); real owners are added by hand in the database only (never
+  through the app, never by a migration). `npm run check:personal-emails` (CI `checks`) fails on the
+  owner's personal addresses or blocked domains in any tracked file. Super admins (below) are the
   only other admins.
 - Slack calls go through the `SlackClient` interface (`src/lib/slack/client.ts`); tests use the fake.
 - Slash commands: `/kudos`, `/kudos-balance`, `/kudos-prizes`, `/kudos-help` (ids in
@@ -139,7 +149,8 @@ lists, nothing from its "Out of scope".
 - Points off (Settings) must give exactly the Phase 1 behavior: no shop, balances or pickers,
   and attaching points is refused. `KUDOS_OPEN_ACCESS` staging must keep working, and only works
   with `KUDOS_ENVIRONMENT=staging` (refused for `production`, unset on Vercel, or a
-  `KUDOS_PRODUCTION_HOSTS` site URL; `src/lib/open-access.ts`).
+  `KUDOS_PRODUCTION_HOSTS` site URL, or an unset / blank `KUDOS_OPEN_ACCESS_EMAIL`: there's no
+  default stand-in; `src/lib/open-access.ts`).
 - Every Slack payload (slash replies, `response_action` views, `chat.postMessage` / `chat.update`,
   `views.open` / `views.update`, `response_url`) goes through the Block Kit guard
   (`src/lib/slack/blockkit.ts`, inside `WebSlackClient` and `FakeSlackClient`, `slackJson()` for
@@ -253,10 +264,10 @@ lists, nothing from its "Out of scope".
   Admin > People by `setRoleAction` (`assertSuperAdmin()`). A role counts only for an active,
   non-guest, non-bot teammate (`countedRole()` / `countedGiving()` in `src/lib/points/giving.ts`;
   `is_admin()`, `is_super_admin_user()` and `create_kudos_with_points()` in SQL). Owners =
-  `ADMIN_EMAILS` / `admin_allowlist`: super admin permissions (`AdminUser.access === "owner"`),
+  the `admin_allowlist` table: super admin permissions (`AdminUser.access === "owner"`),
   but their giving follows their own row's role. Admin and super admin get Kudos admin
   (`requireAdminPage()` / `assertAdmin()`: allowlist, then the role through the caller's own
-  store, fail closed; never `isAdminEmail()` alone, use `isAdminUser()`). Super admins give
+  store, fail closed; never `isOwnerEmail()` alone, use `isAdminUser()`). Super admins give
   unlimited points (`EffectiveGiving.unlimited`, `AllowanceSummary.unlimited`; show
   `UNLIMITED_GIVING_TEXT`, never the numbers). Only owners and super admins change limits, per-
   person giving, resets, roles, the giving mode and points by hand (`adjustPointsAction`,

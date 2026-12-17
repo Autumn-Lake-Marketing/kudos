@@ -6,7 +6,7 @@
  * there are no points or prizes lines.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
+import { PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import type { KudosRole } from "@/lib/domain/types";
 import { ensurePeople } from "@/lib/people/sync";
 import { handleSlashCommand, helpText } from "@/lib/slack/handlers";
@@ -29,7 +29,7 @@ const POINTS_COMMANDS = ["`/kudos-balance` shows your points balance", "`/kudos-
 /** Everyone in the directory, plus an owner (allowlisted email) whose own row is a member. */
 async function team(options: { mode?: "everyone" | "admins_only"; pointsEnabled?: boolean } = {}) {
   const ctx = setup();
-  ctx.slack.users.push({ id: "U0OWNER", profile: { email: ADMIN_EMAILS[0], display_name: "Owner", real_name: "Owner Person" } });
+  ctx.slack.users.push({ id: "U0OWNER", profile: { email: PLACEHOLDER_OWNER_EMAILS[0], display_name: "Owner", real_name: "Owner Person" } });
   await ensurePeople(ctx.deps, ["U0GIVER", "U0ALICE", "U0BOB", "U0CARA", "U0OWNER"]);
   ctx.store.settings.givingMode = options.mode ?? "everyone";
   ctx.store.settings.pointsEnabled = options.pointsEnabled ?? true;
@@ -101,7 +101,7 @@ describe("people who aren't teammates here", () => {
   function withOutsiders() {
     const ctx = setup();
     ctx.slack.users.push(
-      { id: "U0GUEST", team_id: "T0KUDOS", is_restricted: true, profile: { email: ADMIN_EMAILS[0], display_name: "Gail Guest" } },
+      { id: "U0GUEST", team_id: "T0KUDOS", is_restricted: true, profile: { email: PLACEHOLDER_OWNER_EMAILS[0], display_name: "Gail Guest" } },
       { id: "U0OTHER", team_id: "T0PARTNER", profile: { email: "partner.person@example.com", display_name: "Pat Partner" } },
     );
     return ctx;
@@ -184,7 +184,7 @@ describe("a super admin and an owner", () => {
 
   it("an owner whose Slack account isn't in the directory yet is added and gets the admin line", async () => {
     const ctx = setup();
-    ctx.slack.users.push({ id: "U0NEWOWNER", profile: { email: ADMIN_EMAILS[0], display_name: "New Owner" } });
+    ctx.slack.users.push({ id: "U0NEWOWNER", profile: { email: PLACEHOLDER_OWNER_EMAILS[0], display_name: "New Owner" } });
     expect(await help(ctx, "U0NEWOWNER")).toContain(ADMIN_LINE);
     expect(ctx.store.people.find((p) => p.slackUserId === "U0NEWOWNER")).toBeDefined();
   });

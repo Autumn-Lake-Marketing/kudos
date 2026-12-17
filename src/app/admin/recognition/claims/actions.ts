@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { assertAdmin } from "@/lib/auth/guards";
+import { getOwnerEmails } from "@/lib/auth/owners";
 import { afterClaimReview, alreadyText, decideClaim } from "@/lib/challenges/claims";
 import { reviewProblem } from "@/lib/challenges/rules";
 import { getAdminDeps, getNotificationSlack, getPointsWriter } from "@/lib/data";
@@ -27,7 +28,7 @@ export async function reviewClaimAction(_prev: ActionResult, formData: FormData)
   if (problem) return { ok: false, message: `${problem}.` };
   const { store } = await getAdminDeps();
   const admin = await store.getPersonByEmail(user.email);
-  if (!admin || !isRedemptionAdmin(admin, await store.getPersonGiving(admin.id))) {
+  if (!admin || !isRedemptionAdmin(admin, await store.getPersonGiving(admin.id), await getOwnerEmails())) {
     return { ok: false, message: "We couldn't match you to a teammate in the directory, so you can't review claims here." };
   }
   const writer = await getPointsWriter();

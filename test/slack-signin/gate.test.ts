@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
+import { PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import { isCountedTeammate, kudosGate, notAllowedPath, SLACK_PROVIDER, SLACK_TEAM_CLAIM, slackSignInsOf, type GateInput, type SlackSignIn } from "@/lib/auth/slack-gate";
 import type { Person } from "@/lib/domain/types";
 
@@ -145,7 +145,7 @@ describe("kudosGate", () => {
   });
 
   it("owners on the allowlist must be on the team too", () => {
-    const owner = ADMIN_EMAILS[0]!;
+    const owner = PLACEHOLDER_OWNER_EMAILS[0]!;
     const ownerIn = input({ account: { email: owner, emailConfirmed: true }, signIns: [signIn({ email: owner, slackUserId: "U0OWNER" })] });
     expect(kudosGate({ ...ownerIn, people: [] })).toEqual({ ok: false, reason: "not_on_team" });
     expect(kudosGate({ ...ownerIn, people: [person({ id: "p-owner", email: owner, slackUserId: "U0OWNER" })] }).ok).toBe(true);

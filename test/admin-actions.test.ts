@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
-import { MemoryStore } from "@/lib/data/memory-store";
+import { MemoryStore, PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import { FakeSlackClient } from "@/lib/slack/fake-client";
 
 const ctx = vi.hoisted(() => ({
@@ -14,6 +13,7 @@ vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, get
 vi.mock("@/lib/data", () => ({
   getAdminDeps: async () => ({ store: ctx.store, slack: ctx.slack }),
   getUserStore: async () => ctx.store,
+  getOwnerReader: () => ctx.store,
   getPointsWriter: async () => ctx.store,
 }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
@@ -64,7 +64,7 @@ describe("admin server actions", () => {
   }
 
   it("runs for an allowlisted admin", async () => {
-    ctx.user = { id: "u2", email: ADMIN_EMAILS[0]!, emailVerified: true };
+    ctx.user = { id: "u2", email: PLACEHOLDER_OWNER_EMAILS[0]!, emailVerified: true };
     expect(await actions.saveSettingsAction(null, form({ kudosChannelId: "C0NEWCHAN1", weeklyRecapEnabled: "on" }))).toMatchObject({ ok: true });
     expect(ctx.store.settings).toMatchObject({ kudosChannelId: "C0NEWCHAN1", weeklyRecapEnabled: true, celebrationsEnabled: false });
     expect(await actions.syncSlackUsersAction(null, form())).toMatchObject({ ok: true });
@@ -75,7 +75,7 @@ describe("admin server actions", () => {
   });
 
   it("validates input for admins", async () => {
-    ctx.user = { id: "u2", email: ADMIN_EMAILS[0]!, emailVerified: true };
+    ctx.user = { id: "u2", email: PLACEHOLDER_OWNER_EMAILS[0]!, emailVerified: true };
     expect(await actions.saveSettingsAction(null, form({ kudosChannelId: "#kudos" }))).toMatchObject({ ok: false });
     expect(await actions.runRecapAction(null, form({ asOf: "2026-02-30" }))).toMatchObject({ ok: false });
   });

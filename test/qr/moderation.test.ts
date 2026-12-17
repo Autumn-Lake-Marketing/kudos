@@ -8,7 +8,7 @@
  */
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
+import { PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import type { SessionUser } from "@/lib/auth/authorize";
 import type { Person, QrCode, QrRecognition } from "@/lib/domain/types";
 import { ensurePeople } from "@/lib/people/sync";
@@ -24,6 +24,7 @@ const ctx = vi.hoisted(() => ({ user: null as SessionUser | null, env: null as u
 vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
 vi.mock("@/lib/data", () => ({
   getUserStore: async () => ctx.env.store,
+  getOwnerReader: () => ctx.env.store,
   getAdminDeps: async () => ({ store: ctx.env.store, slack: ctx.env.slack }),
   getPointsWriter: async () => ctx.env.store,
   getQrStore: () => ctx.env.store,
@@ -84,7 +85,7 @@ beforeEach(async () => {
   vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://kudos-staging.example.com");
   ctx.env = setup();
   ctx.deferred = [];
-  ctx.env.slack.users.push({ id: "U0OWNER", profile: { email: ADMIN_EMAILS[0]!, display_name: "Owner" } });
+  ctx.env.slack.users.push({ id: "U0OWNER", profile: { email: PLACEHOLDER_OWNER_EMAILS[0]!, display_name: "Owner" } });
   people = await ensurePeople(ctx.env.deps, ["U0GIVER", "U0ALICE", "U0BOB", "U0CARA", "U0OWNER"]);
   await ctx.env.store.setRole(pid("U0CARA"), "admin");
   ctx.user = as(people.get("U0CARA")!.email!);
@@ -130,7 +131,7 @@ describe("the QR inbox", () => {
     expect(ctx.env.slack.updatedMessages.length).toBeGreaterThanOrEqual(2);
     for (const m of ctx.env.slack.updatedMessages) expect(JSON.stringify(m.blocks)).not.toContain(QR_APPROVE_ACTION_ID);
     // Another admin approving again: nothing posted, told who did it.
-    ctx.user = as(ADMIN_EMAILS[0]!);
+    ctx.user = as(PLACEHOLDER_OWNER_EMAILS[0]!);
     expect(await moderateQrAction(null, form({ id: note.id, decision: "approve" }))).toMatchObject({ ok: false, message: expect.stringMatching(/^Already approved by .+\. Nothing changed\.$/) });
     await runDeferred();
     expect(channelPosts()).toHaveLength(1);
@@ -153,7 +154,7 @@ describe("the QR inbox", () => {
     const sent = await ctx.env.store.submitQr({ codeId: code.id, mode: "internal", requestKey: key(), clientHash: "client-hash-000000002", recipientIds: [pid("U0ALICE")], message: "Thanks for the <!here> cover", giverId: pid("U0CARA"), timeZone: "Asia/Hebron" });
     if (sent.kind !== "recognition") throw new Error("expected a note");
     expect(await moderateQrAction(null, form({ id: sent.recognition.id, decision: "approve" }))).toEqual({ ok: false, message: "You can't moderate your own note. Another admin will." });
-    ctx.user = as(ADMIN_EMAILS[0]!);
+    ctx.user = as(PLACEHOLDER_OWNER_EMAILS[0]!);
     expect(await moderateQrAction(null, form({ id: sent.recognition.id, decision: "approve" }))).toEqual({ ok: true, message: "Approved. It's sent as a kudos from them and is being posted in the kudos channel." });
     await runDeferred();
     const kudos = ctx.env.store.kudos.filter((k) => k.source === "qr");

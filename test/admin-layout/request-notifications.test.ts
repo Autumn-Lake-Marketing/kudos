@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
+import { PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import type { KudosRole, Person, Redemption } from "@/lib/domain/types";
 import { EMAIL_STATUS_TEXT, emailMode, emailStatus, mailerFromEnv, RESEND_API_URL, type EmailMessage, type Mailer } from "@/lib/email/mailer";
 import { requestEmail } from "@/lib/email/request-email";
@@ -19,7 +19,7 @@ import { setup } from "../slack/fixtures";
 
 const SITE = "https://kudos.example.com";
 const TZ = "Asia/Hebron";
-const OWNER_EMAIL = ADMIN_EMAILS[0]!;
+const OWNER_EMAIL = PLACEHOLDER_OWNER_EMAILS[0]!;
 const RESPONSE_URL = "https://hooks.slack.com/actions/T0FAKE/1/fake";
 
 /** A mailer that keeps what it was asked to send. */

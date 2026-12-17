@@ -5,9 +5,8 @@ import { redirect } from "next/navigation";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
-import { MemoryStore } from "@/lib/data/memory-store";
+import { MemoryStore, PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import { ADMIN_TITLE, ROOT_TITLE, titleFrom } from "@/lib/meta/titles";
 import { buildFakeData } from "@/lib/seed/fake-data";
 
@@ -16,6 +15,7 @@ const ctx = vi.hoisted(() => ({ user: null as SessionUser | null, store: null as
 vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
 vi.mock("@/lib/data", () => ({
   getUserStore: async () => ctx.store,
+  getOwnerReader: () => ctx.store,
   getAdminDeps: async () => ({ store: ctx.store }),
   getPointsWriter: async () => ctx.store,
 }));
@@ -222,7 +222,7 @@ describe("every page has a tab title", () => {
 
 // ---- Dynamic titles: names only for who may see the page ----
 
-const OWNER: SessionUser = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true };
+const OWNER: SessionUser = { id: "u-owner", email: PLACEHOLDER_OWNER_EMAILS[0]!, emailVerified: true };
 const MEMBER: SessionUser = { id: "u-member", email: "nobody.special@example.com", emailVerified: true };
 const params = (id: string) => ({ params: Promise.resolve({ id }) });
 

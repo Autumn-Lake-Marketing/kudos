@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
+import { PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import type { KudosRole, Person, Redemption } from "@/lib/domain/types";
 import { ensurePeople } from "@/lib/people/sync";
 import { handleNewRequest } from "@/lib/redemptions/approvals";
@@ -13,7 +13,7 @@ import { setup } from "./fixtures";
 
 const SITE = "https://kudos.example.com";
 const RESPONSE_URL = "https://hooks.slack.com/actions/T0FAKE/1/fake";
-const OWNER_EMAIL = ADMIN_EMAILS[0]!;
+const OWNER_EMAIL = PLACEHOLDER_OWNER_EMAILS[0]!;
 
 /**
  * A workspace with a requester (Alice), a member (Bob), an owner, an admin, a super admin, a

@@ -6,9 +6,8 @@
  */
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
-import { MemoryStore } from "@/lib/data/memory-store";
+import { MemoryStore, PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import type { KudosRole } from "@/lib/domain/types";
 import { checkImportPath, importObjectPath, parseImportManifest, pathInFolder } from "@/lib/premium/photo-import";
 import { buildFakeData } from "@/lib/seed/fake-data";
@@ -19,6 +18,7 @@ vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, get
 vi.mock("@/lib/data", () => ({
   getAdminDeps: async () => ({ store: ctx.store, slack: null }),
   getUserStore: async () => ctx.store,
+  getOwnerReader: () => ctx.store,
   getPointsWriter: async () => ctx.store,
   getNotificationSlack: () => null,
 }));
@@ -37,7 +37,7 @@ const { checkGiftImportAction, importGiftPhotosAction } = await import("@/app/ad
 const { default: ImportPage } = await import("@/app/admin/rewards/gift-shelf/import/page");
 const { default: GiftShelfPage } = await import("@/app/admin/rewards/gift-shelf/page");
 
-const OWNER: SessionUser = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true, signInMethod: "slack" };
+const OWNER: SessionUser = { id: "u-owner", email: PLACEHOLDER_OWNER_EMAILS[0]!, emailVerified: true, signInMethod: "slack" };
 const as = (email: string): SessionUser => ({ id: `u-${email}`, email, emailVerified: true, signInMethod: "slack" });
 const DANIEL = "daniel.levi@example.com";
 const MAYA = "maya.cohen@example.com";

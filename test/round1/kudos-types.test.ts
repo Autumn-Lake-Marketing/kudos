@@ -1,8 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
-import { MemoryStore } from "@/lib/data/memory-store";
+import { MemoryStore, PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import { buildFakeData } from "@/lib/seed/fake-data";
 import { BUILTIN_KUDOS_TYPES, builtinKudosTypes, canUseType, cardHeadline, KUDOS_TYPE_COLORS, parseKudosTypeForm, textColorFor, usableTypes } from "@/lib/kudos/types";
 import { readFileSync } from "node:fs";
@@ -10,7 +9,7 @@ import path from "node:path";
 
 const ctx = vi.hoisted(() => ({ user: null as SessionUser | null, store: null as unknown as MemoryStore }));
 vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
-vi.mock("@/lib/data", () => ({ getUserStore: async () => ctx.store, getAdminDeps: async () => ({ store: ctx.store, slack: null }), getPointsWriter: async () => ctx.store }));
+vi.mock("@/lib/data", () => ({ getUserStore: async () => ctx.store, getOwnerReader: () => ctx.store, getAdminDeps: async () => ({ store: ctx.store, slack: null }), getPointsWriter: async () => ctx.store }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/navigation", () => ({
   usePathname: () => null,
@@ -27,7 +26,7 @@ const { default: ListPage } = await import("@/app/admin/recognition/kudos-types/
 const { default: EditPage } = await import("@/app/admin/recognition/kudos-types/[id]/page");
 const { default: NewPage } = await import("@/app/admin/recognition/kudos-types/new/page");
 
-const OWNER: SessionUser = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true };
+const OWNER: SessionUser = { id: "u-owner", email: PLACEHOLDER_OWNER_EMAILS[0]!, emailVerified: true };
 const MEMBER: SessionUser = { id: "u-maya", email: "maya.cohen@example.com", emailVerified: true };
 const png = (bytes: number, type = "image/png") => new File([new Uint8Array(bytes)], "card.png", { type });
 const form = (fields: Record<string, string | File>) => {

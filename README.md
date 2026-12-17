@@ -168,9 +168,14 @@ provider on in [step 5](#5-create-the-slack-app-from-the-manifest). Not ready fo
 1. Kudos only lets in people in its team directory, so add yourself first: in Slack, open the
    **Kudos** app's **Home** tab (or type `/kudos`), which adds you. Then open your staging address
    and click **Sign in with Slack** with your Slack account in the test workspace whose email is
-   one of the admin emails (`avweinreb@autumnlakemarketing.com`, `avweinreb@gmail.com` or
-   `avi@autumnlakemarketing.com`). With open access on, there's no sign-in: you land straight on
-   the home page.
+   an owner's: one in the `public.admin_allowlist` table (owners have super admin permissions).
+   The table is the only list of owners and lives in the database, not in the code: a fresh
+   database has three placeholders (`owner-1@example.com`, `owner-2@example.com`,
+   `owner-3@example.com`), and a real owner is added by hand in Supabase (SQL editor:
+   `insert into public.admin_allowlist (email) values ('you@yourcompany.example');`, lowercase),
+   never through the app or a migration (that would put the address in the repo). If the table can't be read or is empty, nobody is an owner and
+   only roles (Admin → People) give admin access. With open access on, there's no sign-in: you land
+   straight on the home page.
 2. Click **Admin → Settings**, choose **#kudos** as the kudos channel (and, if you want, a
    separate celebrations channel), and save.
 3. Click **Admin → People → Sync Slack users now** to pull in your test workspace's members.
@@ -197,14 +202,17 @@ Until Sign in with Slack is set up (step 5), you can let staging skip sign-in co
    `KUDOS_OPEN_ACCESS` with the value `1` **and** `KUDOS_ENVIRONMENT` with the value `staging`.
    Both are needed: kudos-staging is itself a Vercel "production" deployment, so the app can't
    tell staging apart on its own.
-2. Optional: add `KUDOS_OPEN_ACCESS_EMAIL` to choose who every visitor counts as. If you leave
-   it out, it's `avweinreb@autumnlakemarketing.com`, which is already an admin.
+2. Add `KUDOS_OPEN_ACCESS_EMAIL`: who every visitor counts as (they get admin only if that email
+   is an owner's, in `public.admin_allowlist`, or an admin's by role). It's required: there's no
+   default, and without it open access stays off (everyone signs in with Slack, and the log says
+   why once).
 3. Redeploy.
 
 Open access is refused (everyone signs in with Slack as usual, and the log says why once) when
-`KUDOS_ENVIRONMENT` is `production`, when it isn't set on Vercel, or when the host in
+`KUDOS_ENVIRONMENT` is `production`, when it isn't set on Vercel, when the host in
 `NEXT_PUBLIC_SITE_URL` is listed in `KUDOS_PRODUCTION_HOSTS` (comma-separated, e.g. the real
-site's domain). So switching it on by mistake on the real site does nothing.
+site's domain), or when `KUDOS_OPEN_ACCESS_EMAIL` is unset or blank. So switching it on by mistake
+on the real site does nothing.
 
 Now anyone who opens the staging address skips sign-in, is treated as that email, and can
 use **Admin**. The pages show the real staging data from Supabase (not the fake demo data),
@@ -390,10 +398,20 @@ Setting it up ([staging steps 3 and 5](#3-sign-in-addresses-supabase)):
 
 ## Admins
 
-Admin access is limited to the three emails above (the **owners**), plus anyone given the
+Admin access is limited to the **owners**, plus anyone given the
 [Admin or Super admin role](#roles-member-admin-super-admin). The owners list lives in one place,
-[`src/lib/auth/allowlist.ts`](src/lib/auth/allowlist.ts), and the database gets the same list
-from a migration (a test checks they match). To change owners, edit both in one pull request.
+the `public.admin_allowlist` table in the database (row level security uses it too); no owner's
+address is written in this repo. The app reads the table on the server with the service role,
+once per request ([`src/lib/auth/owners.ts`](src/lib/auth/owners.ts); the rules are in
+[`src/lib/auth/allowlist.ts`](src/lib/auth/allowlist.ts)). If it can't be read, or is empty,
+nobody counts as an owner and only roles give admin access (the server logs why, without any
+email). A fresh database (a new local setup, the tests) gets three placeholders,
+`owner-1@example.com`, `owner-2@example.com` and `owner-3@example.com`. To add or remove an owner,
+change the table by hand in Supabase's SQL editor (`insert into public.admin_allowlist (email)
+values ('…');` / `delete from public.admin_allowlist where email = '…';`, lowercase). Not with a
+migration, which would put the address in this repo, and there's no screen for it in the app on
+purpose. A CI check
+(`npm run check:personal-emails`) fails if the owner's personal addresses come back into the repo.
 Everyone else who signs in with Slack and is in the team directory (synced from Slack) sees
 their own kudos and the team feed. Owners sign in the same way (see
 [Sign in with Slack](#sign-in-with-slack)): their email must also be on the team.
@@ -2110,11 +2128,13 @@ npm install
 cp .env.example .env.local   # fill in values, or use demo mode below
 npm run dev                  # http://localhost:3000
 npm run build && npm run lint && npm run typecheck && npm test
+npm run check:personal-emails   # no owner's personal address in any tracked file (CI runs it too)
 ```
 
 - **Demo mode** (no Supabase or Slack needed): set `KUDOS_DEMO_MODE=1` in `.env.local` and run
   `npm run dev`. It serves the fake seed from memory, signs you in as `KUDOS_DEMO_USER_EMAIL`
-  (default `maya.cohen@example.com`) and uses a fake Slack. It only works under `next dev` and
+  (default `maya.cohen@example.com`, a member; `owner-1@example.com` is the demo's owner, with
+  super admin permissions) and uses a fake Slack. It only works under `next dev` and
   never on Vercel or in production builds. (Open access, above, is the staging option: it
   works on Vercel and uses the real Supabase data.)
 - **Local Supabase** (needs Docker): `npx supabase start` then `npx supabase db reset` applies

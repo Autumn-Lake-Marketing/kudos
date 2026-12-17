@@ -1,9 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
 import { handleMcpPost } from "@/lib/coach/mcp";
 import { hashToken } from "@/lib/coach/tokens";
-import { MemoryStore } from "@/lib/data/memory-store";
+import { MemoryStore, PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import type { CoachDraftInput } from "@/lib/data/store";
 import type { KudosRole, Person } from "@/lib/domain/types";
 import { buildFakeData } from "@/lib/seed/fake-data";
@@ -26,6 +25,7 @@ vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, get
 vi.mock("@/lib/data", () => ({
   getAdminDeps: async () => ({ store: ctx.store, slack: ctx.slack }),
   getUserStore: async () => ctx.store,
+  getOwnerReader: () => ctx.store,
   getPointsWriter: async () => ctx.store,
   getCoachStore: () => ctx.store,
   getNotificationSlack: () => ctx.slack,
@@ -107,7 +107,7 @@ beforeEach(async () => {
   vi.stubGlobal("fetch", gifFetch);
   ctx.store = MemoryStore.fromFakeData(buildFakeData(), new Date(), { kudosChannelId: "C0KUDOS" });
   ctx.slack = new FakeSlackClient();
-  const people = ctx.store.people.filter((p) => p.email && p.isActive && !p.isGuest && !p.isBot && !ADMIN_EMAILS.includes(p.email));
+  const people = ctx.store.people.filter((p) => p.email && p.isActive && !p.isGuest && !p.isBot && !PLACEHOLDER_OWNER_EMAILS.includes(p.email));
   [admin, boss, manager, member] = [people[0]!, people[1]!, people[2]!, people[3]!];
   setRole(admin, "admin");
   setRole(boss, "super_admin");

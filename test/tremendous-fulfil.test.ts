@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
-import { MemoryStore } from "@/lib/data/memory-store";
+import { MemoryStore, PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import type { Prize } from "@/lib/domain/types";
 import { checkVendorOrder, fulfil, type FulfilInput } from "@/lib/fulfillment/fulfil";
 import { buildFakeData } from "@/lib/seed/fake-data";
@@ -19,6 +18,7 @@ vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, get
 vi.mock("@/lib/data", () => ({
   getAdminDeps: async () => ({ store: ctx.store, slack: ctx.slack }),
   getUserStore: async () => ctx.store,
+  getOwnerReader: () => ctx.store,
   getPointsWriter: async () => ctx.store,
   getNotificationSlack: () => ctx.slack,
 }));
@@ -37,7 +37,7 @@ const { GET: exportLedger } = await import("@/app/admin/export/ledger/route");
 const { statusDm } = await import("@/lib/redemptions/notify");
 const { clearCatalogCache } = await import("@/lib/fulfillment/tremendous/catalog");
 
-const ADMIN_EMAIL = ADMIN_EMAILS[0]!;
+const ADMIN_EMAIL = PLACEHOLDER_OWNER_EMAILS[0]!;
 const ADMIN: SessionUser = { id: "u-admin", email: ADMIN_EMAIL, emailVerified: true };
 const OFF = {};
 

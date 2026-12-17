@@ -2,9 +2,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
-import { MemoryStore } from "@/lib/data/memory-store";
+import { MemoryStore, PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import { axisLabels, chartSummary, labelWidth, weekAxis, type AxisLabel } from "@/lib/analytics/axis";
 import { DEFAULT_RANGE, kudosCsvFilename, parseRange, RANGES, rangeWeeks, type RangeId } from "@/lib/analytics/ranges";
 import { buildFakeData } from "@/lib/seed/fake-data";
@@ -13,7 +12,7 @@ import { addMonths } from "@/lib/time/zoned";
 const ctx = vi.hoisted(() => ({ user: null as SessionUser | null, store: null as unknown as MemoryStore }));
 
 vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
-vi.mock("@/lib/data", () => ({ getUserStore: async () => ctx.store }));
+vi.mock("@/lib/data", () => ({ getUserStore: async () => ctx.store, getOwnerReader: () => ctx.store }));
 vi.mock("next/navigation", () => ({
   usePathname: () => null,
   redirect: (url: string) => {
@@ -27,7 +26,7 @@ vi.mock("next/navigation", () => ({
 const { default: AnalyticsPage } = await import("@/app/admin/page");
 const { GET: exportCsv } = await import("@/app/admin/export/route");
 
-const ADMIN: SessionUser = { id: "u-admin", email: ADMIN_EMAILS[0]!, emailVerified: true };
+const ADMIN: SessionUser = { id: "u-admin", email: PLACEHOLDER_OWNER_EMAILS[0]!, emailVerified: true };
 const HEBRON = "Asia/Hebron";
 /** Sunday Nov 15 2026, noon in Hebron. */
 const NOW = new Date("2026-11-15T10:00:00Z");

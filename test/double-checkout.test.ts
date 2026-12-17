@@ -1,8 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
-import { MemoryStore } from "@/lib/data/memory-store";
+import { MemoryStore, PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import type { Prize } from "@/lib/domain/types";
 import { AUTO_APPROVER, autoApproveGiftCard } from "@/lib/redemptions/auto-approve";
 import { balanceOf } from "@/lib/points/math";
@@ -26,6 +25,7 @@ vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, get
 vi.mock("@/lib/data", () => ({
   getAdminDeps: async () => ({ store: ctx.store, slack: ctx.slack }),
   getUserStore: async () => ctx.store,
+  getOwnerReader: () => ctx.store,
   getPointsWriter: async () => ctx.store,
   getNotificationSlack: () => ctx.slack,
 }));
@@ -40,7 +40,7 @@ vi.mock("next/navigation", () => ({
 
 const { requestRedemptionAction } = await import("@/app/prizes/actions");
 
-const ADMIN_EMAIL = ADMIN_EMAILS[0]!;
+const ADMIN_EMAIL = PLACEHOLDER_OWNER_EMAILS[0]!;
 const MAYA_EMAIL = "maya.cohen@example.com";
 const MAYA: SessionUser = { id: "u-maya", email: MAYA_EMAIL, emailVerified: true };
 

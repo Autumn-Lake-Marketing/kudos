@@ -3,7 +3,7 @@ import { createTestDatabase, SKIP_MESSAGE, TEST_DATABASE_URL, type TestDatabase 
 
 const P = (n: number) => `79000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
 const KEY = (n: number) => `cccccccc-dddd-4eee-8fff-${n.toString().padStart(12, "0")}`;
-const ADMIN = "avweinreb@autumnlakemarketing.com";
+const ADMIN = "owner-1@example.com";
 const TZ = "Asia/Hebron";
 
 if (!TEST_DATABASE_URL) console.warn(SKIP_MESSAGE);

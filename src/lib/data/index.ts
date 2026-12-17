@@ -67,6 +67,16 @@ export function getCoachStore(): KudosStore {
   return new SupabaseStore(createServiceSupabase());
 }
 
+/**
+ * For the owner list only (admin_allowlist, read by getOwnerEmails() in src/lib/auth/owners.ts): the
+ * service role, because row level security shows the table only to admins and the owner check
+ * runs before anyone is known to be one. Nothing else is read through it.
+ */
+export function getOwnerReader(): Pick<KudosStore, "listOwnerEmails"> {
+  if (isDemoMode()) return demoDeps().store;
+  return new SupabaseStore(createServiceSupabase());
+}
+
 /** Slack client for redemption notifications, or null when the bot token isn't set (nothing is sent). */
 export function getNotificationSlack(): SlackClient | null {
   if (isDemoMode()) return demoDeps().slack;

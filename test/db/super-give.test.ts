@@ -1,6 +1,6 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
+import { PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import { MAX_POINTS_PER_PERSON } from "@/lib/points/math";
 import { readMigrations, stripComments } from "./migrations";
 import { actAsSuperuser, createDatabase } from "./pglite";
@@ -43,7 +43,7 @@ describe("super give migration (static)", () => {
     expect(sql).toMatch(/grant execute on function public\.create_kudos_with_points\(uuid, uuid\[\], integer\[\], uuid, text, text, text, text\) to service_role/);
     expect(sql).toMatch(/security invoker/);
     expect(MIGRATION.sql).not.toContain(AVI_PERSON_ID);
-    for (const email of ADMIN_EMAILS) expect(MIGRATION.sql.toLowerCase()).not.toContain(email);
+    for (const email of PLACEHOLDER_OWNER_EMAILS) expect(MIGRATION.sql.toLowerCase()).not.toContain(email);
   });
 
   it("decides any amount from the counted role read under the giver's lock, with the same limit as the app", () => {

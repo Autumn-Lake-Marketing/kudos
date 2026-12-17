@@ -8,12 +8,14 @@ import {
   authorizeFulfilment,
   canManageGiving,
   type AdminDecision,
+  type AdminLookup,
   type AdminUser,
   type FulfilmentAccess,
   type FulfilmentDecision,
   type FulfilmentUser,
   type SessionUser,
 } from "./authorize";
+import { isOwnerEmail } from "./owners";
 import { getSessionState, getSessionUser } from "./session";
 import { roleForEmail } from "./super-admin";
 
@@ -25,15 +27,22 @@ export class NotAdminError extends Error {
 }
 
 /**
- * The admin decision for `user`: an allowlisted email (an owner), or else their Kudos role (admin
- * or super admin, from their person row, read through their own RLS-scoped store). The role is
- * only looked up for someone who passed every other check (a Slack sign-in that passed the Kudos
- * gate, verified email); a lookup that fails counts as "member" (fail closed).
+ * The admin decision for `user`: an email in admin_allowlist (an owner: getOwnerEmails(), the
+ * service role, once per request), or else their Kudos role (admin or super admin, from their
+ * person row, read through their own RLS-scoped store). Both are only looked up for someone who
+ * passed every other check (a Slack sign-in that passed the Kudos gate, verified email); a lookup
+ * that fails counts as "not an owner" / "member" (fail closed).
  */
 async function adminDecision(user: SessionUser | null): Promise<AdminDecision> {
   const decision = authorizeAdmin(user);
   if (decision.ok || decision.reason !== "not_allowlisted" || !user?.email) return decision;
-  return authorizeAdmin(user, { role: await sessionRole(user.email) });
+  return authorizeAdmin(user, await adminLookup(user.email));
+}
+
+/** Whether the email is an owner's, and its counted role (read at the same time; each fails closed). */
+async function adminLookup(email: string): Promise<AdminLookup> {
+  const [owner, role] = await Promise.all([isOwnerEmail(email), sessionRole(email)]);
+  return { owner, role };
 }
 
 /**
@@ -54,7 +63,7 @@ const sessionRole = cache(async (email: string): Promise<KudosRole> => {
 async function fulfilmentDecision(user: SessionUser | null): Promise<FulfilmentDecision> {
   const decision = authorizeFulfilment(user);
   if (decision.ok || decision.reason !== "not_allowlisted" || !user?.email) return decision;
-  return authorizeFulfilment(user, { role: await sessionRole(user.email) });
+  return authorizeFulfilment(user, await adminLookup(user.email));
 }
 
 /** Whether the signed-in user may use Kudos admin (for showing the Admin link and admin-only details). */

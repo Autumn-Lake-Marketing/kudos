@@ -41,7 +41,8 @@
       "feat/kudos-types-gifs": false,
       "feat/kudos-admin-layout": false,
       "feat/kudos-coach-connector": false,
-      "feat/kudos-testing": false
+      "feat/kudos-testing": false,
+      "feat/kudos-admin-emails": false
     }
   }
 }

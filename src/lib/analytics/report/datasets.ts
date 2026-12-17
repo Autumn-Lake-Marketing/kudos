@@ -1,4 +1,4 @@
-import { isAdminEmail } from "@/lib/auth/allowlist";
+import { isOwner, type OwnerEmails } from "@/lib/auth/allowlist";
 import { formatBirthday, formatStartDate } from "@/lib/celebrations/dates";
 import { prefsMap, prefsOf } from "@/lib/celebrations/prefs";
 import type { KudosStore } from "@/lib/data/store";
@@ -18,6 +18,8 @@ export interface ReportContext {
   store: KudosStore;
   settings: Settings;
   timeZone: string;
+  /** The owners (admin_allowlist, getOwnerEmails()): their role column says "owner". */
+  owners: OwnerEmails;
 }
 
 /** The redemptions sheet: today's redemptions CSV without the tracking link (no links in the report). */
@@ -108,7 +110,7 @@ async function peopleSheet(ctx: ReportContext, { people, groups, segment }: Shar
     .map((p) => {
       const birthday = dates.find((d) => d.personId === p.id && d.kind === "birthday");
       const start = dates.find((d) => d.personId === p.id && d.kind === "work_anniversary");
-      const role = isAdminEmail(p.email) ? "owner" : countedRole(p, roles.get(p.id));
+      const role = isOwner(ctx.owners, p.email) ? "owner" : countedRole(p, roles.get(p.id));
       return [
         p.realName ?? p.displayName,
         p.email,
