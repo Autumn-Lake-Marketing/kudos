@@ -7,9 +7,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
-import { MemoryStore } from "@/lib/data/memory-store";
+import { MemoryStore, PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import { PointsRuleError } from "@/lib/data/store";
 import { SupabaseStore } from "@/lib/data/supabase-store";
 import type { KudosRole, Prize } from "@/lib/domain/types";
@@ -24,6 +23,7 @@ vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, get
 vi.mock("@/lib/data", () => ({
   getAdminDeps: async () => ({ store: ctx.store, slack: null }),
   getUserStore: async () => ctx.store,
+  getOwnerReader: () => ctx.store,
   getPointsWriter: async () => ctx.store,
   getNotificationSlack: () => null,
 }));
@@ -44,7 +44,7 @@ const { removePrizeImageAction, savePrizeAction } = await import("@/app/admin/po
 const { default: EditPrizePage } = await import("@/app/admin/prizes/[id]/page");
 const { default: GiftShelfPage } = await import("@/app/admin/rewards/gift-shelf/page");
 
-const OWNER: SessionUser = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true, signInMethod: "slack" };
+const OWNER: SessionUser = { id: "u-owner", email: PLACEHOLDER_OWNER_EMAILS[0]!, emailVerified: true, signInMethod: "slack" };
 const as = (email: string): SessionUser => ({ id: `u-${email}`, email, emailVerified: true, signInMethod: "slack" });
 const MAYA = "maya.cohen@example.com";
 const DANIEL = "daniel.levi@example.com";

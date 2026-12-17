@@ -1,5 +1,4 @@
 import type { KudosRole } from "@/lib/domain/types";
-import { isAdminEmail } from "./allowlist";
 
 export interface SessionUser {
   id: string;
@@ -17,9 +16,9 @@ export interface SessionUser {
 }
 
 /**
- * How someone is a Kudos admin. owner: an email on the allowlist (admin_allowlist), with super
- * admin permissions (but not unlimited giving, which follows their own person row). super_admin
- * and admin: their role in Admin > People.
+ * How someone is a Kudos admin. owner: an email in the admin_allowlist table (allowlist.ts), with
+ * super admin permissions (but not unlimited giving, which follows their own person row).
+ * super_admin and admin: their role in Admin > People.
  */
 export type AdminAccess = "owner" | "super_admin" | "admin";
 
@@ -45,16 +44,26 @@ export function canManageGiving(user: Pick<AdminUser, "access">): boolean {
 }
 
 /**
- * Pure admin check used by every admin page, server action and API route. `role`: the Kudos role
- * of the teammate the signed-in email belongs to (looked up on the server by guards.ts, only for
- * someone not on the allowlist; is_admin() in Postgres has the same rule).
+ * What guards.ts looked up on the server for the signed-in email, only once every other check
+ * passed. `owner`: the email is in admin_allowlist (getOwnerEmails(), fail closed). `role`: the
+ * Kudos role of the teammate it belongs to. is_admin() in Postgres has the same rule.
  */
-export function authorizeAdmin(user: SessionUser | null, options: { role?: KudosRole } = {}): AdminDecision {
+export interface AdminLookup {
+  owner?: boolean;
+  role?: KudosRole;
+}
+
+/**
+ * Pure admin check used by every admin page, server action and API route, with what guards.ts
+ * looked up (AdminLookup). Without a lookup nobody is an owner or has a role, so the result is
+ * "not_allowlisted" for every signed-in teammate who passed the other checks.
+ */
+export function authorizeAdmin(user: SessionUser | null, options: AdminLookup = {}): AdminDecision {
   if (!user) return { ok: false, reason: "signed_out" };
   if (!user.email || !user.emailVerified) return { ok: false, reason: "unverified_email" };
   // Admin access is Slack sign-in only, whatever else Supabase Auth allows.
   if (user.signInMethod === "other") return { ok: false, reason: "not_slack" };
-  const access: AdminAccess | null = isAdminEmail(user.email)
+  const access: AdminAccess | null = options.owner === true
     ? "owner"
     : options.role === "super_admin"
       ? "super_admin"
@@ -75,7 +84,7 @@ export function isAdminAccess(access: FulfilmentAccess | null | undefined): acce
  * teammate whose counted role is rewards manager (is_rewards_manager() in Postgres has the same
  * rule). Never loosens authorizeAdmin(): an admin decision is used as it is.
  */
-export function authorizeFulfilment(user: SessionUser | null, options: { role?: KudosRole } = {}): FulfilmentDecision {
+export function authorizeFulfilment(user: SessionUser | null, options: AdminLookup = {}): FulfilmentDecision {
   const admin = authorizeAdmin(user, options);
   if (admin.ok || admin.reason !== "not_allowlisted") return admin;
   if (options.role !== "rewards_manager" || !user?.email) return admin;

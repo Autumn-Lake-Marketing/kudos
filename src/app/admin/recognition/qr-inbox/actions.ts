@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import type { ActionResult } from "@/app/admin/actions";
 import { assertAdmin } from "@/lib/auth/guards";
+import { getOwnerEmails } from "@/lib/auth/owners";
 import { getAdminDeps, getNotificationSlack, getPointsWriter } from "@/lib/data";
 import { PointsRuleError } from "@/lib/data/store";
 import { afterQrDecision, alreadyDecidedText, decideQr, type QrDecision } from "@/lib/qr/moderation";
@@ -32,7 +33,7 @@ export async function moderateQrAction(_prev: ActionResult, formData: FormData):
   if (charLength(note) > MAX_QR_NOTE) return { ok: false, message: `Keep the note to ${MAX_QR_NOTE} characters.` };
   const { store } = await getAdminDeps();
   const admin = await store.getPersonByEmail(user.email);
-  if (!admin || !isRedemptionAdmin(admin, await store.getPersonGiving(admin.id))) {
+  if (!admin || !isRedemptionAdmin(admin, await store.getPersonGiving(admin.id), await getOwnerEmails())) {
     return { ok: false, message: "We couldn't match you to a teammate in the directory, so you can't moderate notes here." };
   }
   const writer = await getPointsWriter();

@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
-import { MemoryStore } from "@/lib/data/memory-store";
+import { MemoryStore, PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import type { Redemption } from "@/lib/domain/types";
 import { needsAction } from "@/lib/redemptions/queue";
 import { buildFakeData } from "@/lib/seed/fake-data";
@@ -12,7 +11,7 @@ import { renderHtml } from "../render";
 
 const ctx = vi.hoisted(() => ({ user: null as SessionUser | null, store: null as unknown as MemoryStore }));
 vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
-vi.mock("@/lib/data", () => ({ getUserStore: async () => ctx.store, getPointsWriter: async () => ctx.store, getAdminDeps: async () => ({ store: ctx.store }), getNotificationSlack: () => null }));
+vi.mock("@/lib/data", () => ({ getUserStore: async () => ctx.store, getOwnerReader: () => ctx.store, getPointsWriter: async () => ctx.store, getAdminDeps: async () => ({ store: ctx.store }), getNotificationSlack: () => null }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/server", () => ({ after: () => {} }));
 vi.mock("next/navigation", () => ({
@@ -28,7 +27,7 @@ vi.mock("next/navigation", () => ({
 const overview = await import("@/app/admin/overview/page");
 const OverviewPage = overview.default;
 
-const OWNER: SessionUser = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true };
+const OWNER: SessionUser = { id: "u-owner", email: PLACEHOLDER_OWNER_EMAILS[0]!, emailVerified: true };
 const MAYA: SessionUser = { id: "u-maya", email: "maya.cohen@example.com", emailVerified: true };
 const NOW = new Date();
 

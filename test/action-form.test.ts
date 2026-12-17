@@ -3,9 +3,8 @@ import { act, createElement, startTransition, use, useLayoutEffect, useState, ty
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActionResult } from "@/app/admin/actions";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
-import { MemoryStore } from "@/lib/data/memory-store";
+import { MemoryStore, PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import { balanceOf } from "@/lib/points/math";
 import { buildFakeData } from "@/lib/seed/fake-data";
 import { FakeSlackClient } from "@/lib/slack/fake-client";
@@ -21,6 +20,7 @@ vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, get
 vi.mock("@/lib/data", () => ({
   getAdminDeps: async () => ({ store: ctx.store, slack: new FakeSlackClient() }),
   getUserStore: async () => ctx.store,
+  getOwnerReader: () => ctx.store,
   getPointsWriter: async () => ctx.store,
   getNotificationSlack: () => null,
 }));
@@ -248,7 +248,7 @@ describe("ActionForm", () => {
 describe("Admin > Points: adding points", () => {
   it("the real adjustment action saves, the button resets and the success message shows, even while the page refresh hangs", async () => {
     ctx.store = MemoryStore.fromFakeData(buildFakeData(), new Date(), { kudosChannelId: "C0KUDOS" });
-    ctx.user = { id: "u-admin", email: ADMIN_EMAILS[0]!, emailVerified: true };
+    ctx.user = { id: "u-admin", email: PLACEHOLDER_OWNER_EMAILS[0]!, emailVerified: true };
     ctx.onRevalidate = refreshForever;
     const person = ctx.store.people.find((p) => p.isActive && !p.isBot)!;
     const before = balanceOf(ctx.store.ledger, person.id).available;

@@ -1,6 +1,6 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
+import { PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import { actAs, actAsSuperuser, createDatabase } from "./pglite";
 import { readMigrations, stripComments } from "./migrations";
 
@@ -9,7 +9,7 @@ const KEY = (n: number) => `aaaaaaaa-bbbb-4ccc-8ddd-${n.toString().padStart(12, 
 const PRIZE = P(90);
 const D10 = P(91);
 const D25 = P(92);
-const admin = ADMIN_EMAILS[0]!;
+const admin = PLACEHOLDER_OWNER_EMAILS[0]!;
 
 const MIGRATION = readMigrations().find((m) => m.file.includes("points_safety"))!;
 

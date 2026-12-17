@@ -1,10 +1,9 @@
 import { readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import { authorizeAdmin, authorizeFulfilment, isAdminAccess, type SessionUser } from "@/lib/auth/authorize";
 import { isFulfilmentPath } from "@/lib/auth/fulfilment-paths";
-import { MemoryStore } from "@/lib/data/memory-store";
+import { MemoryStore, PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import type { KudosRole, Person } from "@/lib/domain/types";
 import { buildFakeData } from "@/lib/seed/fake-data";
 import { premiumShelfRows } from "@/lib/seed/premium-shelf";
@@ -25,6 +24,7 @@ vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, get
 vi.mock("@/lib/data", () => ({
   getAdminDeps: async () => ({ store: ctx.store, slack: ctx.slack }),
   getUserStore: async () => ctx.store,
+  getOwnerReader: () => ctx.store,
   getPointsWriter: async () => ctx.store,
   getNotificationSlack: () => ctx.slack,
   getQrStore: () => ctx.store,
@@ -85,7 +85,7 @@ beforeEach(() => {
   ctx.store.prizes.push(...shelf.prizes);
   for (const s of shelf.sourcing) ctx.store.sourcing.set(s.prizeId, s);
   ctx.slack = new FakeSlackClient();
-  const people = ctx.store.people.filter((p) => p.email && p.isActive && !p.isGuest && !p.isBot && !ADMIN_EMAILS.includes(p.email));
+  const people = ctx.store.people.filter((p) => p.email && p.isActive && !p.isGuest && !p.isBot && !PLACEHOLDER_OWNER_EMAILS.includes(p.email));
   [manager, member, head, boss] = [people[0]!, people[1]!, people[2]!, people[3]!];
   setRole(manager, "rewards_manager");
   setRole(head, "admin");
@@ -100,7 +100,8 @@ describe("the access rule (pure)", () => {
   it("a counted rewards manager may handle requests; admins as before; nobody else", () => {
     expect(authorizeFulfilment(user, { role: "rewards_manager" })).toEqual({ ok: true, user: { ...user, access: "rewards_manager" } });
     for (const role of ["admin", "super_admin"] as const) expect(authorizeFulfilment(user, { role })).toEqual(authorizeAdmin(user, { role }));
-    expect(authorizeFulfilment(as(ADMIN_EMAILS[0]!))).toMatchObject({ ok: true, user: { access: "owner" } });
+    expect(authorizeFulfilment(as(PLACEHOLDER_OWNER_EMAILS[0]!), { owner: true })).toMatchObject({ ok: true, user: { access: "owner" } });
+    expect(authorizeFulfilment(as(PLACEHOLDER_OWNER_EMAILS[0]!), { owner: true, role: "rewards_manager" })).toMatchObject({ ok: true, user: { access: "owner" } });
     expect(authorizeFulfilment(user, { role: "member" })).toEqual({ ok: false, reason: "not_allowlisted" });
     expect(authorizeFulfilment(user)).toEqual({ ok: false, reason: "not_allowlisted" });
     // The same sign-in checks first.
@@ -334,7 +335,7 @@ describe("only super admins and owners give the role", () => {
     expect(done!.message).toContain("is now a rewards manager: Requests and the Order queue");
     expect((await ctx.store.getPersonGiving(member.id))?.role).toBe("rewards_manager");
     expect(await adminActions.setRoleAction(null, form({ personId: member.id, role: "rewards_manager" }))).toMatchObject({ ok: true, message: expect.stringContaining("is already a rewards manager") });
-    ctx.user = as(ADMIN_EMAILS[0]!);
+    ctx.user = as(PLACEHOLDER_OWNER_EMAILS[0]!);
     expect(await adminActions.setRoleAction(null, form({ personId: member.id, role: "member" }))).toMatchObject({ ok: true });
   });
 

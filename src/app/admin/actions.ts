@@ -1,8 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import { assertAdmin, assertSuperAdmin } from "@/lib/auth/guards";
+import { getOwnerEmails } from "@/lib/auth/owners";
 import { savePersonDates } from "@/lib/celebrations/admin";
 import { applyCelebrationImport, planCelebrationImport } from "@/lib/celebrations/import";
 import { runDailyCelebrations } from "@/lib/celebrations/run";
@@ -58,8 +58,9 @@ export async function savePersonDatesAction(_prev: ActionResult, formData: FormD
  * and owners only (assertSuperAdmin(); the database's policies say the same). `role` is the state to
  * set, so sending the same form twice changes nothing more. Only an active teammate (not a guest or
  * a bot) can be given rewards manager, admin or super admin; anyone can be made a member, yourself
- * included (you keep admin only if your email is on the allowlist). The last super admin can't be
- * changed while there's no owner (leavesNoSuperAdmin(); owners always exist today).
+ * included (you keep admin only if your email is in admin_allowlist, an owner). The last super admin
+ * can't be changed while there's no owner (leavesNoSuperAdmin(), counting the admin_allowlist rows;
+ * an owner list that can't be read counts as none, which only ever refuses the change).
  */
 /** "a member", "a rewards manager", "an admin", "a super admin". */
 const ROLE_ARTICLE: Readonly<Record<KudosRole, string>> = { member: "a member", rewards_manager: "a rewards manager", admin: "an admin", super_admin: "a super admin" };
@@ -84,11 +85,13 @@ export async function setRoleAction(_prev: ActionResult, formData: FormData): Pr
     }
     before = (await store.getPersonGiving(personId))?.role ?? "member";
     if (before === role) return { ok: true, message: `${name} is already ${ROLE_ARTICLE[role]}.` };
-    if (before === "super_admin" && ADMIN_EMAILS.length === 0) {
+    // Fail closed: getOwnerEmails() is empty when admin_allowlist can't be read, so this check runs.
+    const ownerCount = (await getOwnerEmails()).size;
+    if (before === "super_admin" && ownerCount === 0) {
       const supers = (await store.listPersonGiving()).filter((g) => g.role === "super_admin");
       const people = await Promise.all(supers.map((g) => store.getPerson(g.personId)));
       const superAdminIds = supers.filter((g, i) => isSuperAdmin(people[i], g)).map((g) => g.personId);
-      if (leavesNoSuperAdmin({ ownerCount: ADMIN_EMAILS.length, superAdminIds, personId, role })) {
+      if (leavesNoSuperAdmin({ ownerCount, superAdminIds, personId, role })) {
         return { ok: false, message: `${name} is the last super admin. Make someone else a super admin first.` };
       }
     }

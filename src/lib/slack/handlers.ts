@@ -15,7 +15,7 @@ import { openAwardModal, submitAwardModal, type AwardModalView } from "./awards"
 import { AWARD_MODAL_CALLBACK_ID, CHALLENGE_CLAIM_ACTION_ID, CHALLENGE_CLAIM_CALLBACK_ID, CLAIM_REJECT_CALLBACK_ID, GIVE_AWARD_ACTION_ID } from "./ids";
 import { handleClaimButton, openClaimModal, submitClaimModal, submitRejectModal, type ClaimModalView, type RejectModalView } from "./challenges";
 import { handleQrButton } from "./qr";
-import { isAdminEmail } from "@/lib/auth/allowlist";
+import { isOwner, ownersFrom } from "@/lib/auth/allowlist";
 import { appLink, appTimezone } from "@/lib/config";
 import { PointsRuleError, type SavedKudos } from "@/lib/data/store";
 import type { Kudos, Settings } from "@/lib/domain/types";
@@ -229,13 +229,13 @@ async function helpAudience(deps: SlackHandlerDeps, slackUserId: string, setting
   const base = { hasTypes: types.some((t) => t.isActive && t.permission === "all_members"), pointsEnabled: settings.pointsEnabled, surveysEnabled: settings.surveysEnabled };
   // Not found, a guest, someone from another organization or someone who left: no points to give, not an admin here.
   if (!me || !me.id || me.isGuest || !me.isActive) return { ...base, surveysEnabled: false, canGivePoints: false, isAdmin: false };
-  const giving = await givingFor(deps.store, me.id, settings);
+  const [giving, owners] = await Promise.all([givingFor(deps.store, me.id, settings), ownersFrom(deps.store)]);
   return {
     ...base,
     canGivePoints: settings.pointsEnabled && giving.canGive,
-    // Owners as notifyAdminsOfRequest() finds them in Slack (active, allowlisted email), or their counted
-    // role, which gives admin access only with an email (roleForEmail(), is_admin()).
-    isAdmin: isAdminEmail(me.email) || (Boolean(me.email?.trim()) && hasAdminRole(giving.role)),
+    // Owners as notifyAdminsOfRequest() finds them in Slack (active, an email in admin_allowlist), or
+    // their counted role, which gives admin access only with an email (roleForEmail(), is_admin()).
+    isAdmin: isOwner(owners, me.email) || (Boolean(me.email?.trim()) && hasAdminRole(giving.role)),
   };
 }
 

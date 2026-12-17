@@ -1,9 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { renderHtml } from "./render";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
-import { MemoryStore } from "@/lib/data/memory-store";
+import { MemoryStore, PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import type { Prize } from "@/lib/domain/types";
 import { buildFakeData } from "@/lib/seed/fake-data";
 import { FakeSlackClient } from "@/lib/slack/fake-client";
@@ -20,6 +19,7 @@ vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, get
 vi.mock("@/lib/data", () => ({
   getAdminDeps: async () => ({ store: ctx.store, slack: ctx.slack }),
   getUserStore: async () => ctx.store,
+  getOwnerReader: () => ctx.store,
   getPointsWriter: async () => ctx.store,
   getNotificationSlack: () => ctx.slack,
   // As in demo mode: the person matched from the sign-in, checked again by the store.
@@ -46,7 +46,7 @@ const { CANCEL_ACTION_ID } = await import("@/lib/slack/ids");
 const { CANCEL_NOT_YOURS_TEXT } = await import("@/lib/redemptions/approvals");
 const { redeemablePrizes } = await import("@/lib/slack/redeem");
 
-const ADMIN: SessionUser = { id: "u-admin", email: ADMIN_EMAILS[0]!, emailVerified: true, signInMethod: "slack" };
+const ADMIN: SessionUser = { id: "u-admin", email: PLACEHOLDER_OWNER_EMAILS[0]!, emailVerified: true, signInMethod: "slack" };
 const MAYA_EMAIL = "maya.cohen@example.com";
 const DANIEL_EMAIL = "daniel.levi@example.com";
 const as = (email: string): SessionUser => ({ id: `u-${email}`, email, emailVerified: true, signInMethod: "slack" });

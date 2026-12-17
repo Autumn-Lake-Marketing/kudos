@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
+import { PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import type { Prize } from "@/lib/domain/types";
 import { ensurePeople } from "@/lib/people/sync";
 import { examplePrizes } from "@/lib/seed/fake-points";
@@ -36,7 +36,7 @@ async function world(balance = 1000) {
     questions: [{ label: "Size", choices: ["S", "M", "L"], required: true }],
   };
   ctx.store.prizes.push(anyCard, tee);
-  ctx.slack.users.push({ id: "U0OWNER", profile: { email: ADMIN_EMAILS[0], display_name: "Owner" } });
+  ctx.slack.users.push({ id: "U0OWNER", profile: { email: PLACEHOLDER_OWNER_EMAILS[0], display_name: "Owner" } });
   const people = await ensurePeople(ctx.deps, ["U0ALICE", "U0OWNER"]);
   const alice = people.get("U0ALICE")!;
   if (balance) await ctx.store.adjustPoints({ personId: alice.id, amount: balance, reason: "test balance", actor: "test" });
@@ -149,7 +149,7 @@ describe("opening the redeem modal", () => {
   it("“Redeem another reward” on a declined request's DM opens it too", async () => {
     const w = await world();
     const r = await w.store.requestRedemption({ personId: w.alice.id, prizeId: w.tee.id, denominationId: null, variantId: null, shipping: null, answers: [{ label: "Size", value: "M" }] });
-    await w.store.actOnRedemption({ redemptionId: r.id, action: "decline", actor: ADMIN_EMAILS[0]! });
+    await w.store.actOnRedemption({ redemptionId: r.id, action: "decline", actor: PLACEHOLDER_OWNER_EMAILS[0]! });
     const { statusDm } = await import("@/lib/redemptions/notify");
     const dm = statusDm((await w.store.getRedemption(r.id))!, null);
     const button = (dm.blocks.find((b) => b.type === "actions")!.elements as { action_id: string; value: string }[])[0]!;

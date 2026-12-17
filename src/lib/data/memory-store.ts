@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { isAdminEmail } from "@/lib/auth/allowlist";
+import { isOwner, ownerEmailSet } from "@/lib/auth/allowlist";
 import { DEFAULT_DOLLARS_PER_POINT, DEFAULT_MONTHLY_ALLOWANCE, DEFAULT_POINT_OPTIONS } from "@/lib/config";
 import { builtinKudosTypes } from "@/lib/kudos/types";
 import { defaultGifSettings } from "@/lib/gifs/settings";
@@ -210,11 +210,22 @@ const charLength = (text: string) => [...text].length;
 const ago = (now: Date, minutes: number | undefined) => (minutes === undefined ? null : new Date(now.getTime() - minutes * 60_000));
 
 /**
+ * The owners a fresh database has: the init migration seeds these three placeholders into
+ * admin_allowlist (test/db/allowlist.test.ts keeps the two the same). MemoryStore starts with them,
+ * so the unit tests and demo mode have owners (sign in to the demo as one with
+ * KUDOS_DEMO_USER_EMAIL=owner-1@example.com). Fake addresses only: real owners live in the
+ * database, never in the code.
+ */
+export const PLACEHOLDER_OWNER_EMAILS: readonly string[] = ["owner-1@example.com", "owner-2@example.com", "owner-3@example.com"];
+
+/**
  * In-memory store for unit tests and local demo mode. Mirrors the database constraints we rely
  * on, including the Phase 2 Postgres functions: every points write checks and writes with no
  * await in between, so (like a locked transaction) concurrent calls can't interleave.
  */
 export class MemoryStore implements KudosStore {
+  /** The owners, like the admin_allowlist table (a test may change or empty it). */
+  ownerEmails: string[] = [...PLACEHOLDER_OWNER_EMAILS];
   people: Person[] = [];
   kudos: Kudos[] = [];
   celebrations: CelebrationDate[] = [];
@@ -719,6 +730,10 @@ export class MemoryStore implements KudosStore {
   async getPointsConfig(): Promise<PointsConfig> {
     const { pointsEnabled, monthlyAllowance, pointOptions, leaderboardEnabled, givingEnabledDefault, allowancePeriod, allowanceResetAt, givingMode, dollarsPerPoint } = this.settings;
     return { pointsEnabled, monthlyAllowance, pointOptions: [...pointOptions], leaderboardEnabled, givingEnabledDefault, allowancePeriod, allowanceResetAt, givingMode, dollarsPerPoint };
+  }
+
+  async listOwnerEmails() {
+    return [...this.ownerEmails];
   }
 
   async getPersonGiving(personId: string) {
@@ -1926,7 +1941,7 @@ export class MemoryStore implements KudosStore {
     if (t.permission === "admins_only") {
       const p = this.people.find((x) => x.id === input.giverId);
       const role = this.giving.get(input.giverId)?.role;
-      const admin = Boolean(p && p.isActive && !p.isGuest && !p.isBot && ((p.email && isAdminEmail(p.email)) || role === "admin" || role === "super_admin"));
+      const admin = Boolean(p && p.isActive && !p.isGuest && !p.isBot && (this.isOwnerEmail(p.email) || role === "admin" || role === "super_admin"));
       if (!admin) throw new PointsRuleError(`Only admins can use the “${t.title}” card`);
     }
     if (k.typeId === t.id) return { set: false };
@@ -2440,10 +2455,15 @@ export class MemoryStore implements KudosStore {
     return { changed: true };
   }
 
+  /** An email in admin_allowlist (is_admin()'s owner rule). */
+  private isOwnerEmail(email: string | null | undefined): boolean {
+    return isOwner(ownerEmailSet(this.ownerEmails), email);
+  }
+
   private isAdminPersonId(personId: string): boolean {
     const p = this.people.find((x) => x.id === personId);
     if (!isCountedPerson(p)) return false;
-    if (p!.email && isAdminEmail(p!.email)) return true;
+    if (this.isOwnerEmail(p!.email)) return true;
     return hasAdminRole(countedRole(p, this.giving.get(personId)));
   }
 
@@ -2984,7 +3004,7 @@ export class MemoryStore implements KudosStore {
 
   /** kudos_is_admin_person(): an owner (allowlisted email) or a counted admin / super admin role. */
   private async isAdminPersonNow(p: Person): Promise<boolean> {
-    if (p.email && isAdminEmail(p.email)) return true;
+    if (this.isOwnerEmail(p.email)) return true;
     const role = this.giving.get(p.id)?.role;
     return role === "admin" || role === "super_admin";
   }

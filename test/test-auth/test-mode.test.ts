@@ -154,7 +154,7 @@ describe("the test users", () => {
     for (const key of ["owner", "maya.cohen@example.com", "__proto__", "constructor", "toString", "", null, 1, { user: "admin" }]) {
       expect(testUser(key), String(key)).toBeNull();
     }
-    for (const email of ["maya.cohen@example.com", "e2e-admin@example.com.evil.com", "E2E-admin@example.com", "e2e-admin@autumnlakemarketing.com", "e2e-@example.com", null]) {
+    for (const email of ["maya.cohen@example.com", "e2e-admin@example.com.evil.com", "E2E-admin@example.com", "e2e-admin@mail.example.com", "e2e-@example.com", null]) {
       expect(isTestEmail(email), String(email)).toBe(false);
     }
   });

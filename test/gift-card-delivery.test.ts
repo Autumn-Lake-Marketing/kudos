@@ -1,9 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
-import { MemoryStore } from "@/lib/data/memory-store";
+import { MemoryStore, PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import type { Prize } from "@/lib/domain/types";
 import { AUTO_APPROVER } from "@/lib/redemptions/auto-approve";
 import { buildFakeData } from "@/lib/seed/fake-data";
@@ -23,6 +22,7 @@ vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, get
 vi.mock("@/lib/data", () => ({
   getAdminDeps: async () => ({ store: ctx.store, slack: ctx.slack }),
   getUserStore: async () => ctx.store,
+  getOwnerReader: () => ctx.store,
   getPointsWriter: async () => ctx.store,
   getNotificationSlack: () => (ctx.slackOn ? ctx.slack : null),
 }));
@@ -43,7 +43,7 @@ const { requestRedemptionAction } = await import("@/app/prizes/actions");
 const { default: FulfillmentPage } = await import("@/app/admin/redemptions/page");
 const { default: AdminRedemptionPage } = await import("@/app/admin/redemptions/[id]/page");
 
-const ADMIN_EMAIL = ADMIN_EMAILS[0]!;
+const ADMIN_EMAIL = PLACEHOLDER_OWNER_EMAILS[0]!;
 const ADMIN: SessionUser = { id: "u-admin", email: ADMIN_EMAIL, emailVerified: true };
 const MAYA_EMAIL = "maya.cohen@example.com";
 const MAYA: SessionUser = { id: "u-maya", email: MAYA_EMAIL, emailVerified: true };

@@ -1,6 +1,6 @@
 import type pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
+import { PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import { signInStatements } from "../db/supabase-stub";
 import { createTestDatabase, SKIP_MESSAGE, TEST_DATABASE_URL, type TestDatabase } from "./harness";
 
@@ -167,7 +167,7 @@ describe.skipIf(!TEST_DATABASE_URL)("surveys (Postgres, many connections)", () =
       asMember.release(true);
     }
 
-    const asOwner = await signedIn(ADMIN_EMAILS[0]!);
+    const asOwner = await signedIn(PLACEHOLDER_OWNER_EMAILS[0]!);
     try {
       const rows = (await asOwner.query<{ round_id: string; person_id: string }>("select round_id, person_id from public.kudos_survey_responses order by round_id")).rows;
       expect(rows.every((r) => r.person_id !== null)).toBe(true);

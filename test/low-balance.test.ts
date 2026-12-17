@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
-import { MemoryStore } from "@/lib/data/memory-store";
+import { MemoryStore, PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import { buildFakeData } from "@/lib/seed/fake-data";
 import { FakeSlackClient } from "@/lib/slack/fake-client";
 import { FakeTremendous, TREMENDOUS_ON } from "./fake-tremendous";
@@ -32,7 +31,7 @@ beforeEach(async () => {
   store = MemoryStore.fromFakeData(buildFakeData(), new Date(), { kudosChannelId: "C0KUDOS" });
   store.people.forEach((p, i) => (p.slackUserId = `U0SEED${String(i + 1).padStart(2, "0")}`));
   // The owner is in Slack too; Daniel is an admin, Noa a super admin; Maya is a member.
-  store.people.push({ ...person(MAYA_EMAIL), id: "owner-1", email: ADMIN_EMAILS[0]!, slackUserId: "U0OWNER", displayName: "Owner", realName: "Owner" });
+  store.people.push({ ...person(MAYA_EMAIL), id: "owner-1", email: PLACEHOLDER_OWNER_EMAILS[0]!, slackUserId: "U0OWNER", displayName: "Owner", realName: "Owner" });
   await store.setRole(person(DANIEL_EMAIL).id, "admin");
   await store.setRole(person(NOA_EMAIL).id, "super_admin");
   slack = new FakeSlackClient();
@@ -132,7 +131,7 @@ describe("low balance alert", () => {
     setBalance(60);
     const coffee = store.prizes.find((p) => p.type === "gift_card")!;
     for (const d of coffee.denominations) d.tremendousProductId = "FAKECOFFEE1";
-    await store.adjustPoints({ personId: person(MAYA_EMAIL).id, amount: 1000, reason: "test", actor: ADMIN_EMAILS[0]! });
+    await store.adjustPoints({ personId: person(MAYA_EMAIL).id, amount: 1000, reason: "test", actor: PLACEHOLDER_OWNER_EMAILS[0]! });
     const r = await store.requestRedemption({ personId: person(MAYA_EMAIL).id, prizeId: coffee.id, denominationId: coffee.denominations[0]!.id, variantId: null, shipping: null });
     await handleNewRequest({ store, slack }, r, coffee);
     expect(alerts()).toHaveLength(0);

@@ -929,6 +929,12 @@ export interface KudosStore {
   adjustPointsBulk(input: BulkAdjustmentInput): Promise<LedgerEntry[]>;
   /** "Give points" (bulk) once per form (adjust_points_bulk_once()): a repeat returns the first entries, created = false. */
   adjustPointsBulkOnce(input: BulkAdjustmentInput & { requestKey: string }): Promise<{ created: boolean; entries: LedgerEntry[] }>;
+  /**
+   * The owners: every email in admin_allowlist (lowercase), the only list of owners (allowlist.ts).
+   * Row level security shows the table to admins only, so the app reads it with the service role
+   * (getOwnerReader()) or with a store that already is the service role (Slack, crons).
+   */
+  listOwnerEmails(): Promise<string[]>;
   /** A person's own giving settings (null = all defaults). With a member's session, RLS allows their own only. */
   getPersonGiving(personId: string): Promise<PersonGiving | null>;
   /** Everyone's own giving settings (admins). */

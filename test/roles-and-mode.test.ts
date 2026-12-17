@@ -1,8 +1,7 @@
 import { renderHtml } from "./render";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
-import { MemoryStore } from "@/lib/data/memory-store";
+import { MemoryStore, PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import type { KudosRole } from "@/lib/domain/types";
 import { leavesNoSuperAdmin } from "@/lib/points/giving";
 import { buildFakeData } from "@/lib/seed/fake-data";
@@ -18,6 +17,7 @@ vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, get
 vi.mock("@/lib/data", () => ({
   getAdminDeps: async () => ({ store: ctx.store, slack: ctx.slack }),
   getUserStore: async () => ctx.store,
+  getOwnerReader: () => ctx.store,
   getPointsWriter: async () => ctx.store,
   getNotificationSlack: () => ctx.slack,
 }));
@@ -43,7 +43,7 @@ const { default: PointsAdminPage } = await import("@/app/admin/points/page");
 const { default: SettingsPage } = await import("@/app/admin/settings/page");
 const { default: HomePage } = await import("@/app/page");
 
-const OWNER: SessionUser = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true, signInMethod: "slack" };
+const OWNER: SessionUser = { id: "u-owner", email: PLACEHOLDER_OWNER_EMAILS[0]!, emailVerified: true, signInMethod: "slack" };
 const MAYA_EMAIL = "maya.cohen@example.com";
 const DANIEL_EMAIL = "daniel.levi@example.com";
 const NOA_EMAIL = "noa.shapiro@example.com";
@@ -130,14 +130,13 @@ describe("setRoleAction (the role picker in Admin > People)", () => {
     expect(ctx.store.giving.size).toBe(0);
   });
 
-  it("the last-super-admin guard only refuses when there's no owner (owners always exist, so a confirm is enough)", () => {
+  it("the last-super-admin guard only refuses when there's no owner (with any owner a confirm is enough; test/owners.test.ts runs it through the action)", () => {
     expect(leavesNoSuperAdmin({ ownerCount: 0, superAdminIds: ["a"], personId: "a", role: "admin" })).toBe(true);
     expect(leavesNoSuperAdmin({ ownerCount: 0, superAdminIds: ["a"], personId: "a", role: "member" })).toBe(true);
     expect(leavesNoSuperAdmin({ ownerCount: 0, superAdminIds: ["a", "b"], personId: "a", role: "member" })).toBe(false);
     expect(leavesNoSuperAdmin({ ownerCount: 0, superAdminIds: ["a"], personId: "a", role: "super_admin" })).toBe(false);
     expect(leavesNoSuperAdmin({ ownerCount: 0, superAdminIds: ["b"], personId: "a", role: "member" })).toBe(false);
     expect(leavesNoSuperAdmin({ ownerCount: 1, superAdminIds: ["a"], personId: "a", role: "member" })).toBe(false);
-    expect(ADMIN_EMAILS.length).toBeGreaterThan(0);
   });
 
   it("asks before each change, with what the new role means", () => {

@@ -7,8 +7,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionUser } from "@/lib/auth/authorize";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
-import { MemoryStore } from "@/lib/data/memory-store";
+import { MemoryStore, PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import { buildFakeData } from "@/lib/seed/fake-data";
 import { FakeSlackClient } from "@/lib/slack/fake-client";
 import type { SurveyInput } from "@/lib/surveys/rules";
@@ -18,6 +17,7 @@ vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, get
 vi.mock("@/lib/data", () => ({
   getAdminDeps: async () => ({ store: ctx.store, slack: ctx.slack }),
   getUserStore: async () => ctx.store,
+  getOwnerReader: () => ctx.store,
   getPointsWriter: async () => ctx.store,
   getNotificationSlack: () => ctx.slack,
 }));
@@ -36,7 +36,7 @@ vi.mock("next/navigation", () => ({
 const { default: ResultsPage } = await import("@/app/admin/surveys/[id]/results/page");
 const { GET: exportGET } = await import("@/app/admin/surveys/[id]/export/route");
 
-const OWNER: SessionUser = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true, signInMethod: "slack" };
+const OWNER: SessionUser = { id: "u-owner", email: PLACEHOLDER_OWNER_EMAILS[0]!, emailVerified: true, signInMethod: "slack" };
 const MEMBER: SessionUser = { id: "u-noa", email: "noa.shapiro@example.com", emailVerified: true, signInMethod: "slack" };
 const DAY = 86_400_000;
 const SECRET_TEXT = "the coffee machine needs fixing";

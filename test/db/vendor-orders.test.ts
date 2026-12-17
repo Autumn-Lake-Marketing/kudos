@@ -1,10 +1,10 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
+import { PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import { actAsSuperuser, createDatabase } from "./pglite";
 
 const P = (n: number) => `7a000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
-const admin = ADMIN_EMAILS[0]!;
+const admin = PLACEHOLDER_OWNER_EMAILS[0]!;
 
 describe("vendor orders in Postgres (PGlite)", () => {
   let db: PGlite;

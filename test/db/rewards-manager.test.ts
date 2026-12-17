@@ -1,6 +1,6 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
+import { PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import { readMigrations, stripComments } from "./migrations";
 import { actAs, actAsAnon, actAsSuperuser, createDatabase } from "./pglite";
 import { ALL_TABLES } from "./tables";
@@ -254,7 +254,7 @@ describe("Rewards manager role (PGlite)", () => {
   });
 
   it("the reminder log: service role only; one claim per request and stage, a lease a cut-off run leaves runs out, a sent one is never claimed again", async () => {
-    for (const email of [EMAIL[MANAGER]!, EMAIL[HEAD]!, ADMIN_EMAILS[0]!]) {
+    for (const email of [EMAIL[MANAGER]!, EMAIL[HEAD]!, PLACEHOLDER_OWNER_EMAILS[0]!]) {
       await actAs(db, email);
       await expect(rows("select * from public.kudos_request_reminders")).rejects.toThrow(/permission denied/);
       await expect(rows("insert into public.kudos_request_reminders (redemption_id, stage) values ($1, 'approved')", [R_MEMBER])).rejects.toThrow(/permission denied/);

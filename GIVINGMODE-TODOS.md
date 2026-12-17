@@ -32,7 +32,7 @@ The PR goes into `feat/kudos-phase1`, never `main`. Nothing is deployed, merged 
 - **Roles live in `people_giving_settings`** (next to the giving switch and amounts), like the
   flag did: that table's rows are exactly what only super admins may change, Slack profile syncs
   never touch it, and members can read only their own row.
-- **Owners** (the allowlist: `ADMIN_EMAILS` / `admin_allowlist`) have super admin permissions on
+- **Owners** (the allowlist: the `admin_allowlist` table) have super admin permissions on
   the site and in the database (`is_super_admin_user()`), with or without a person row, so nobody
   is locked out and Avi can name the first super admin. **Their giving follows their own person
   row's role**: no unlimited points unless their row is Super admin, and in admin-only mode an
@@ -63,8 +63,9 @@ The PR goes into `feat/kudos-phase1`, never `main`. Nothing is deployed, merged 
   depends on the role picked, `ActionForm` `confirmByField`); saving the role already saved says
   "already" and asks nothing. Guests, bots and people who left get no picker, unless they still
   have a role, which can then only be set back to Member.
-- **Last super admin guard**: refused only when no owner exists (the allowlist is never empty
-  today, so in practice the confirm dialog is the guard, as the brief says). It's a pure
+- **Last super admin guard**: refused only when no owner exists (owners are the `admin_allowlist`
+  table's rows now; an unreadable table counts as none, which only ever refuses; with an owner the
+  confirm dialog is the guard, as the brief says). It's a pure
   `leavesNoSuperAdmin()` with its own tests.
 - **Admin > Points for a member in admin-only mode** shows "Giving off: admin-only point giving is
   on"; a super admin can still edit that member's own settings (they apply in Everyone mode), and

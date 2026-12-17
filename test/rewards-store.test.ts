@@ -7,9 +7,8 @@
 import type { Metadata } from "next";
 import { renderHtml } from "./render";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
-import { MemoryStore } from "@/lib/data/memory-store";
+import { MemoryStore, PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import type { Prize } from "@/lib/domain/types";
 import { ROOT_TITLE } from "@/lib/meta/titles";
 import { CATEGORIES, CATEGORY_LABELS } from "@/lib/points/catalogue";
@@ -25,6 +24,7 @@ const ctx = vi.hoisted(() => ({ user: null as SessionUser | null, store: null as
 vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
 vi.mock("@/lib/data", () => ({
   getUserStore: async () => ctx.store,
+  getOwnerReader: () => ctx.store,
   getPointsWriter: async () => ctx.store,
   getAdminDeps: async () => ({ store: ctx.store }),
 }));
@@ -59,7 +59,7 @@ const NOW = new Date("2026-12-15T10:00:00Z");
 const DAY = 24 * 60 * 60 * 1000;
 const MAYA: SessionUser = { id: "u-maya", email: "maya.cohen@example.com", emailVerified: true, signInMethod: "slack" };
 const STRANGER: SessionUser = { id: "u-x", email: "not.on.the.team@example.com", emailVerified: true, signInMethod: "slack" };
-const OWNER: SessionUser = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true, signInMethod: "slack" };
+const OWNER: SessionUser = { id: "u-owner", email: PLACEHOLDER_OWNER_EMAILS[0]!, emailVerified: true, signInMethod: "slack" };
 
 const q = (query: Record<string, string> = {}) => ({ searchParams: Promise.resolve(query) });
 const home = async (query: Record<string, string> = {}) => await renderHtml(RewardsHome.default(q(query)));

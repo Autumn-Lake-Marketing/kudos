@@ -13,6 +13,10 @@ on:
         description: "Make new screenshot baselines (uploaded as the e2e-screenshots artifact)"
         type: boolean
         default: false
+      docs_screenshots:
+        description: "Also take the docs' admin screenshots as a test teammate (e2e/specs/docs-screenshots.spec.ts; in the playwright-report artifact)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -43,6 +47,9 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # No personal address of the owner (or the blocked domains) in any tracked file, text or
+      # binary: scripts/check-no-personal-emails.ts. Owners live in the admin_allowlist table.
+      - run: npm run check:personal-emails
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
@@ -101,6 +108,8 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: Browser tests and screenshot comparisons
         run: npm run e2e -- ${{ inputs.update_screenshots && '--update-snapshots' || '' }}
+        env:
+          E2E_DOCS_SCREENSHOTS: ${{ inputs.docs_screenshots && '1' || '' }}
       - name: Upload the Playwright report (traces, videos, screenshots and diffs)
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4

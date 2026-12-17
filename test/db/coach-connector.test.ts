@@ -1,6 +1,6 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
+import { PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import { MAX_PENDING_DRAFTS_PER_BOT, MAX_REFUSALS_LOGGED_PER_MINUTE, POST_CLAIM_MINUTES } from "@/lib/coach/limits";
 import { readMigrations, stripComments } from "./migrations";
 import { actAs, actAsAnon, actAsSuperuser, createDatabase } from "./pglite";
@@ -222,12 +222,12 @@ describe("Kudos Coach migration (PGlite)", () => {
         expect(await errorOf(() => rows(write)), write).toMatch(/permission denied/);
       }
       // An owner (allowlisted) reads them too.
-      await actAs(db, ADMIN_EMAILS[0]!);
+      await actAs(db, PLACEHOLDER_OWNER_EMAILS[0]!);
       expect((await rows("select id from public.kudos_coach_drafts")).length).toBeGreaterThan(0);
     });
 
     it("no session may run the service-role functions", async () => {
-      for (const email of [EMAIL[MEMBER]!, EMAIL[HEAD]!, ADMIN_EMAILS[0]!]) {
+      for (const email of [EMAIL[MEMBER]!, EMAIL[HEAD]!, PLACEHOLDER_OWNER_EMAILS[0]!]) {
         await actAs(db, email);
         expect(await errorOf(() => rows("select public.kudos_bot_auth($1)", [HASH("a")])), email).toMatch(/permission denied/);
         await actAs(db, email);

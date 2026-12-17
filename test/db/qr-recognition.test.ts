@@ -10,7 +10,7 @@
  */
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
+import { PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import { linkCount, slackSafe } from "@/lib/qr/text";
 import { readMigrations, stripComments } from "./migrations";
 import { actAs, actAsAnon, actAsSuperuser, createDatabase } from "./pglite";
@@ -31,7 +31,7 @@ const EMAIL: Record<string, string> = {
   [DAN]: "dan.qr@example.com",
   [HEAD]: "head.qr@example.com",
 };
-const OWNER = ADMIN_EMAILS[0]!;
+const OWNER = PLACEHOLDER_OWNER_EMAILS[0]!;
 const TOKEN = (n: number) => `${"t".repeat(40)}${n.toString().padStart(3, "0")}`;
 const HASH = (n: number) => `client-hash-${n.toString().padStart(8, "0")}`;
 

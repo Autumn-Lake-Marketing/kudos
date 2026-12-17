@@ -1,7 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
 import type { Prize } from "@/lib/domain/types";
 import { FakeTremendous, TREMENDOUS_ON } from "./fake-tremendous";
@@ -10,6 +9,7 @@ const ctx = vi.hoisted(() => ({ user: null as unknown, store: null as unknown })
 vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
 vi.mock("@/lib/data", () => ({
   getUserStore: async () => ctx.store,
+  getOwnerReader: () => ctx.store,
   getAdminDeps: async () => ({ store: ctx.store, slack: null }),
   getPointsWriter: async () => ctx.store,
   getNotificationSlack: () => null,
@@ -26,7 +26,7 @@ vi.mock("next/navigation", () => ({
   },
 }));
 import { applyCelebrationImport, planCelebrationImport } from "@/lib/celebrations/import";
-import { MemoryStore } from "@/lib/data/memory-store";
+import { MemoryStore, PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import { SupabaseStore } from "@/lib/data/supabase-store";
 import { parseDollars, parsePrizeForm } from "@/lib/points/prize-form";
 import { buildFakeData } from "@/lib/seed/fake-data";
@@ -111,7 +111,7 @@ const { default: EditPrizePage } = await import("@/app/admin/prizes/[id]/page");
 const { clearCatalogCache } = await import("@/lib/fulfillment/tremendous/catalog");
 
 const FLOWERS = "R9A68O19ERNZ";
-const ADMIN: SessionUser = { id: "u-admin", email: ADMIN_EMAILS[0]!, emailVerified: true };
+const ADMIN: SessionUser = { id: "u-admin", email: PLACEHOLDER_OWNER_EMAILS[0]!, emailVerified: true };
 
 describe("editing a gift card and pressing Save changes", () => {
   let store: MemoryStore;

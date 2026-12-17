@@ -5,7 +5,7 @@ const P = (n: number) => `79500000-0000-4000-8000-${n.toString().padStart(12, "0
 const PRIZE = "79510000-0000-4000-8000-000000000001";
 const ANY = "79510000-0000-4000-8000-000000000002";
 const KEY = (n: number) => `slack-pg-key-${n.toString().padStart(10, "0")}`;
-const ADMIN = "avweinreb@autumnlakemarketing.com";
+const ADMIN = "owner-1@example.com";
 
 if (!TEST_DATABASE_URL) console.warn(SKIP_MESSAGE);
 

@@ -5,9 +5,8 @@
  */
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
-import { MemoryStore } from "@/lib/data/memory-store";
+import { MemoryStore, PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import type { KudosRole } from "@/lib/domain/types";
 import { clearCatalogCache } from "@/lib/fulfillment/tremendous/catalog";
 import { catalogPrizeId } from "@/lib/fulfillment/tremendous/sync-plan";
@@ -20,6 +19,7 @@ vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, get
 vi.mock("@/lib/data", () => ({
   getAdminDeps: async () => ({ store: ctx.store, slack: null }),
   getUserStore: async () => ctx.store,
+  getOwnerReader: () => ctx.store,
   getPointsWriter: async () => ctx.store,
   getNotificationSlack: () => null,
 }));
@@ -38,7 +38,7 @@ vi.mock("next/navigation", () => ({
 const { default: AdminPrizesPage } = await import("@/app/admin/prizes/page");
 const { savePrizeAction, syncGiftCardsAction } = await import("@/app/admin/points-actions");
 
-const OWNER: SessionUser = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true, signInMethod: "slack" };
+const OWNER: SessionUser = { id: "u-owner", email: PLACEHOLDER_OWNER_EMAILS[0]!, emailVerified: true, signInMethod: "slack" };
 const DANIEL_EMAIL = "daniel.levi@example.com";
 const MAYA_EMAIL = "maya.cohen@example.com";
 const as = (email: string): SessionUser => ({ id: `u-${email}`, email, emailVerified: true, signInMethod: "slack" });

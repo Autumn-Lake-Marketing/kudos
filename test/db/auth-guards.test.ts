@@ -1,11 +1,11 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
+import { PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import { actAs, actAsAnon, actAsSuperuser, createDatabase } from "./pglite";
 
 describe("auth guards in Postgres (PGlite)", () => {
   let db: PGlite;
-  const admin = ADMIN_EMAILS[0]!;
+  const admin = PLACEHOLDER_OWNER_EMAILS[0]!;
   const member = "maya.cohen@example.com";
   const one = async <T>(sql: string) => (await db.query<T>(sql)).rows[0] as T;
 

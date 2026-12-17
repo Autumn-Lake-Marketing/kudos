@@ -1,6 +1,6 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
+import { PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import { WEEK_STARTS_ON } from "@/lib/config";
 import type { AllowancePeriod } from "@/lib/domain/types";
 import { ALLOWANCE_PERIODS, allowanceWindow } from "@/lib/points/giving";
@@ -58,7 +58,7 @@ describe("giving controls migration (static)", () => {
 
 describe("giving controls in Postgres (PGlite)", () => {
   let db: PGlite;
-  const admin = ADMIN_EMAILS[0]!;
+  const admin = PLACEHOLDER_OWNER_EMAILS[0]!;
 
   async function asService() {
     await actAsSuperuser(db);

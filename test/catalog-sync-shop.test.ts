@@ -6,9 +6,8 @@
  */
 import { renderHtml } from "./render";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
-import { MemoryStore } from "@/lib/data/memory-store";
+import { MemoryStore, PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import { clearCatalogCache } from "@/lib/fulfillment/tremendous/catalog";
 import { syncTremendousCatalog } from "@/lib/fulfillment/tremendous/sync";
 import { catalogPrizeId } from "@/lib/fulfillment/tremendous/sync-plan";
@@ -23,6 +22,7 @@ const ctx = vi.hoisted(() => ({ user: null as SessionUser | null, store: null as
 vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
 vi.mock("@/lib/data", () => ({
   getUserStore: async () => ctx.store,
+  getOwnerReader: () => ctx.store,
   getPointsWriter: async () => ctx.store,
   getNotificationSlack: () => ctx.slack,
   getAdminDeps: async () => ({ store: ctx.store, slack: ctx.slack }),
@@ -214,7 +214,7 @@ describe("Rewards (member GET) after the catalog sync", () => {
   it("the admin's edit page says a hidden card is hidden and has no shop link", async () => {
     fake.products = fake.products.filter((p) => p.id !== "FAKEGONE001");
     await sync();
-    ctx.user = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true };
+    ctx.user = { id: "u-owner", email: PLACEHOLDER_OWNER_EMAILS[0]!, emailVerified: true };
     const page = await renderHtml(EditPrizePage({ params: Promise.resolve({ id: catalogPrizeId("FAKEGONE001") }), searchParams: Promise.resolve({}) }));
     expect(page).toContain("Hidden: Tremendous can");
     expect(page).not.toContain("View in shop");

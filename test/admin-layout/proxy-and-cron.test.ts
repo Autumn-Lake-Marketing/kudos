@@ -10,7 +10,7 @@ const ctx = vi.hoisted(() => ({ user: null as { id: string } | null, store: null
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({ auth: { getUser: async () => (ctx.user ? { data: { user: ctx.user }, error: null } : { data: { user: null }, error: new Error("Auth session missing!") }) } }),
 }));
-vi.mock("@/lib/data", () => ({ getPointsWriter: async () => ctx.store, getNotificationSlack: () => null }));
+vi.mock("@/lib/data", () => ({ getPointsWriter: async () => ctx.store, getOwnerReader: () => ctx.store, getNotificationSlack: () => null }));
 
 const { proxy } = await import("@/proxy");
 const route = await import("@/app/api/cron/request-reminders/route");

@@ -1,9 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { renderHtml } from "./render";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
-import { MemoryStore } from "@/lib/data/memory-store";
+import { MemoryStore, PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import { buildFakeData } from "@/lib/seed/fake-data";
 import { FakeSlackClient } from "@/lib/slack/fake-client";
 import { storePageHtml } from "./store-pages";
@@ -18,6 +17,7 @@ const ctx = vi.hoisted(() => ({
 vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
 vi.mock("@/lib/data", () => ({
   getUserStore: async () => ctx.store,
+  getOwnerReader: () => ctx.store,
   getPointsWriter: async () => ctx.store,
   getNotificationSlack: () => ctx.slack,
   getAdminDeps: async () => ({ store: ctx.store, slack: ctx.slack }),
@@ -235,7 +235,7 @@ describe("shop pages", () => {
     expect(page).toContain("Shipped");
     const someoneElses = ctx.store.redemptions.find((r) => r.personId !== maya.id)!;
     await expect(RedemptionPage({ params: Promise.resolve({ id: someoneElses.id }), searchParams: Promise.resolve({}) })).rejects.toThrow("NOT_FOUND");
-    ctx.user = { id: "u-admin", email: ADMIN_EMAILS[0]!, emailVerified: true };
+    ctx.user = { id: "u-admin", email: PLACEHOLDER_OWNER_EMAILS[0]!, emailVerified: true };
     await expect(RedemptionPage({ params: Promise.resolve({ id: someoneElses.id }), searchParams: Promise.resolve({}) })).resolves.toBeTruthy();
   });
 
@@ -252,7 +252,7 @@ describe("shop pages", () => {
     const asMaya = await page();
     expect(asMaya).not.toContain("TEST-CODE-9191");
     expect(asMaya).toContain("We can&#x27;t show this gift card right now. Please ask an admin to check it.");
-    ctx.user = { id: "u-admin", email: ADMIN_EMAILS[0]!, emailVerified: true };
+    ctx.user = { id: "u-admin", email: PLACEHOLDER_OWNER_EMAILS[0]!, emailVerified: true };
     const asAdmin = await page();
     expect(asAdmin).not.toContain("TEST-CODE-9191");
     expect(asAdmin).toContain("can&#x27;t be read with the current KUDOS_GIFT_CODE_KEY");

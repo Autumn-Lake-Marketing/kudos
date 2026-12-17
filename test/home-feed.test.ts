@@ -11,7 +11,7 @@ const ctx = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
-vi.mock("@/lib/data", () => ({ getUserStore: async () => ctx.store }));
+vi.mock("@/lib/data", () => ({ getUserStore: async () => ctx.store, getOwnerReader: () => ctx.store }));
 vi.mock("next/navigation", () => ({
   usePathname: () => null,
   redirect: (url: string) => {

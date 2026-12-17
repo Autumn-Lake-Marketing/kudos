@@ -208,8 +208,9 @@ export function hasAdminRole(role: KudosRole): boolean {
 
 /**
  * The brief's guard against locking everyone out: changing `personId` to `role` would leave no
- * super admin while there's no owner (allowlisted email). Owners can always manage giving, so
- * with any owner (today, always) this never refuses and a plain confirm is enough.
+ * super admin while there's no owner (an email in admin_allowlist; `ownerCount` is 0 when the
+ * table can't be read). Owners can always manage giving, so with any owner this never refuses and
+ * a plain confirm is enough.
  * `superAdminIds`: the people whose super admin role counts now (isSuperAdmin()).
  */
 export function leavesNoSuperAdmin(input: { ownerCount: number; superAdminIds: readonly string[]; personId: string; role: KudosRole }): boolean {

@@ -10,7 +10,7 @@
  */
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
+import { PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import { awardWindow } from "@/lib/awards/rules";
 import { readMigrations, stripComments } from "./migrations";
 import { actAs, actAsAnon, actAsSuperuser, createDatabase } from "./pglite";
@@ -33,7 +33,7 @@ const EMAIL: Record<string, string> = {
   [HEAD]: "head.award@example.com",
   [BOSS]: "boss.award@example.com",
 };
-const OWNER = ADMIN_EMAILS[0]!;
+const OWNER = PLACEHOLDER_OWNER_EMAILS[0]!;
 const TZ = "Asia/Hebron";
 
 const MIGRATIONS = readMigrations();

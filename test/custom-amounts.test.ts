@@ -1,9 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { renderHtml } from "./render";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
-import { MemoryStore } from "@/lib/data/memory-store";
+import { MemoryStore, PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import type { Prize } from "@/lib/domain/types";
 import { amountProblem, checkAnswers, parseAmount, parseQuestions, pointsForAmount } from "@/lib/points/amounts";
 import { isInStock, minCost, prizeOptions } from "@/lib/points/catalogue";
@@ -23,6 +22,7 @@ vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, get
 vi.mock("@/lib/data", () => ({
   getAdminDeps: async () => ({ store: ctx.store, slack: ctx.slack }),
   getUserStore: async () => ctx.store,
+  getOwnerReader: () => ctx.store,
   getPointsWriter: async () => ctx.store,
   getNotificationSlack: () => ctx.slack,
 }));
@@ -45,7 +45,7 @@ const { default: PrizePage } = await import("@/app/rewards/[id]/page");
 const { clearCatalogCache } = await import("@/lib/fulfillment/tremendous/catalog");
 const { approvalPlan } = await import("@/lib/redemptions/approvals");
 
-const ADMIN: SessionUser = { id: "u-admin", email: ADMIN_EMAILS[0]!, emailVerified: true };
+const ADMIN: SessionUser = { id: "u-admin", email: PLACEHOLDER_OWNER_EMAILS[0]!, emailVerified: true };
 const MAYA_EMAIL = "maya.cohen@example.com";
 const MAYA: SessionUser = { id: "u-maya", email: MAYA_EMAIL, emailVerified: true };
 

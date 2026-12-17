@@ -1,8 +1,7 @@
 import { NextRequest } from "next/server";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
-import { MemoryStore } from "@/lib/data/memory-store";
+import { MemoryStore, PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import type { Person } from "@/lib/domain/types";
 import { buildFakeData } from "@/lib/seed/fake-data";
 
@@ -78,7 +77,7 @@ const { default: NotAllowedPage } = await import("@/app/not-allowed/page");
 const TEAM = "T0KUDOS";
 const MEMBER = "member.one@example.com";
 const ADMIN = "admin.one@example.com";
-const OWNER = ADMIN_EMAILS[0]!;
+const OWNER = PLACEHOLDER_OWNER_EMAILS[0]!;
 
 const teammate = (id: string, email: string, slackUserId: string, over: Partial<Person> = {}): Person => ({
   id,
@@ -150,6 +149,7 @@ beforeEach(async () => {
   vi.stubEnv("VERCEL", "1");
   vi.stubEnv("KUDOS_DEMO_MODE", "");
   vi.stubEnv("KUDOS_OPEN_ACCESS", "");
+  vi.stubEnv("KUDOS_OPEN_ACCESS_EMAIL", "");
   vi.stubEnv("KUDOS_ENVIRONMENT", "");
   vi.stubEnv("KUDOS_PRODUCTION_HOSTS", "");
   vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://kudos.example.com");
@@ -358,6 +358,7 @@ describe("/auth/refused signs out only a session the gate refuses", () => {
   it("with staging open access on, a refused session is signed out and goes home (as the stand-in)", async () => {
     vi.stubEnv("KUDOS_OPEN_ACCESS", "1");
     vi.stubEnv("KUDOS_ENVIRONMENT", "staging");
+    vi.stubEnv("KUDOS_OPEN_ACCESS_EMAIL", OWNER);
     ctx.user = googleUser(OWNER);
     expect(location(await refused(request("/auth/refused")))).toBe("https://kudos.example.com/");
     expect(ctx.signOuts).toBe(1);
@@ -431,9 +432,19 @@ describe("admin: owners, admins and super admins only (pages, actions and routes
 });
 
 describe("staging open access is guarded as before", () => {
+  it("on staging without KUDOS_OPEN_ACCESS_EMAIL (no default any more), sign-in is required", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubEnv("KUDOS_OPEN_ACCESS", "1");
+    vi.stubEnv("KUDOS_ENVIRONMENT", "staging");
+    vi.stubEnv("KUDOS_OPEN_ACCESS_EMAIL", "");
+    expect(await getSessionUser()).toBeNull();
+    await expect(requireAdminPage("/admin")).rejects.toThrow("REDIRECT:/login?next=%2Fadmin");
+  });
+
   it("on staging, a visitor with no session is the stand-in admin", async () => {
     vi.stubEnv("KUDOS_OPEN_ACCESS", "1");
     vi.stubEnv("KUDOS_ENVIRONMENT", "staging");
+    vi.stubEnv("KUDOS_OPEN_ACCESS_EMAIL", OWNER);
     await expect(requireAdminPage()).resolves.toMatchObject({ id: "open-access", access: "owner" });
   });
 
@@ -449,6 +460,7 @@ describe("staging open access is guarded as before", () => {
   it("a refused real session never becomes the stand-in, even on staging", async () => {
     vi.stubEnv("KUDOS_OPEN_ACCESS", "1");
     vi.stubEnv("KUDOS_ENVIRONMENT", "staging");
+    vi.stubEnv("KUDOS_OPEN_ACCESS_EMAIL", OWNER);
     ctx.user = googleUser(OWNER);
     expect(await getSessionUser()).toBeNull();
     await expect(requireAdminPage()).rejects.toThrow("REDIRECT:/auth/refused");

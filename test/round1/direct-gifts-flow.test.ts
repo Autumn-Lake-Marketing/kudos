@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
+import { PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import type { SessionUser } from "@/lib/auth/authorize";
 import type { MemoryStore } from "@/lib/data/memory-store";
 import type { Prize } from "@/lib/domain/types";
@@ -23,6 +23,7 @@ const ctx = vi.hoisted(() => ({
 vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
 vi.mock("@/lib/data", () => ({
   getUserStore: async () => ctx.store,
+  getOwnerReader: () => ctx.store,
   getPointsWriter: async () => ctx.store,
   getNotificationSlack: () => ctx.slack,
   getAdminDeps: async () => ({ store: ctx.store, slack: ctx.slack }),
@@ -45,7 +46,7 @@ const { default: DirectGiftsPage } = await import("@/app/admin/rewards/direct-gi
 const { default: ReportsPage } = await import("@/app/admin/rewards/reports/page");
 const { GET: exportSpend } = await import("@/app/admin/export/spend/route");
 
-const OWNER: SessionUser = { id: "u-owner", email: ADMIN_EMAILS[0]!, emailVerified: true };
+const OWNER: SessionUser = { id: "u-owner", email: PLACEHOLDER_OWNER_EMAILS[0]!, emailVerified: true };
 const ALICE_EMAIL = "alice.adams@example.com";
 const form = (fields: Record<string, string>) => {
   const f = new FormData();

@@ -1,6 +1,6 @@
 ---
 name: verify-kudos
-description: How to prove a Kudos change works before anyone looks at it - start the throwaway local test database, seed and reset it, run the unit tests and the Playwright browser tests (give kudos, redeem, admin overview, approve / mark redeemed, sign-in) and the screenshot comparisons, sign in with test auth and click through like a user, read a failure and its trace, and update screenshot baselines on purpose. Use before saying a Kudos change is done, when CI's `e2e` job fails, or when Avi reports a bug (it becomes a test).
+description: How to prove a Kudos change works before anyone looks at it - start the throwaway local test database, seed and reset it, run the unit tests and the Playwright browser tests (give kudos, redeem, admin overview, approve / mark redeemed, sign-in, owners) and the screenshot comparisons, decide owners (the admin_allowlist table, fail closed) and open access, run the personal-email check, sign in with test auth and click through like a user, read a failure and its trace, and update screenshot baselines on purpose. Use before saying a Kudos change is done, when CI's `e2e` job fails, or when Avi reports a bug (it becomes a test).
 ---
 
 # Verify Kudos
@@ -25,7 +25,40 @@ then read its report (below). Lint, typecheck, `npm test` and the build are fine
 | `e2e/specs/admin-overview.spec.ts` | | an overview count that doesn't match the seeded requests, or doesn't move after Approve; a rewards manager seeing admin-only queues or reaching other admin pages; a member reaching admin |
 | `e2e/specs/admin-redemptions.spec.ts` | | Approve / Mark redeemed not changing the status; points spent twice (a resent "Mark redeemed"); a rewards manager losing what the request pages allow |
 | `e2e/specs/sign-in.spec.ts` | | a page opening signed out; a forged session cookie getting in; test sign-in working without its secret or for someone who isn't a seeded test teammate |
+| `e2e/specs/owners.spec.ts` | | a fresh database seeding anything but the three `owner-…@example.com` placeholders; an email in `admin_allowlist` not getting owner access (super admin controls), or keeping it once taken out; an empty table letting a member in or taking access from a role |
 | `e2e/specs/screenshots.spec.ts` | | layout or style changes nobody meant on the rewards store (member) and the admin overview (admin, rewards manager) |
+| Personal-email check | `npm run check:personal-emails` (CI `checks`, before the tests) | the owner's personal addresses or the blocked domains back in any tracked file, text or binary (PNG text chunks, PDF streams, raw bytes); prints file and line only |
+
+## Owners, admins and open access
+
+- **Owners** (super admin permissions, whatever their own role) are the emails in the database
+  table `public.admin_allowlist`, and nowhere else: never in the code, docs, tests or screenshots
+  (the repo may be public). The app reads the table on the server with the service role, once per
+  request (`getOwnerEmails()` in `src/lib/auth/owners.ts`; rules in `src/lib/auth/allowlist.ts`).
+  **Fail closed:** if the table can't be read (or is empty), nobody is an owner, the server logs one
+  line without any email, and only roles (Admin → People) give admin access. The last super admin
+  can't be demoted while there are no owners (an unreadable table counts as none).
+- **Adding or removing an owner** is Avi's call and a database change, never something the app
+  does: a migration, or by hand in Supabase's SQL editor on the right project
+  (`insert into public.admin_allowlist (email) values ('…');` /
+  `delete from public.admin_allowlist where email = '…';`, lowercase). Check with
+  `select count(*) from public.admin_allowlist;`. Never put a real address in a migration, test or
+  doc in this repo.
+- **Fresh databases** (this local stack, CI, the unit tests' PGlite, `MemoryStore`, demo mode) have
+  three placeholders: `owner-1@example.com`, `owner-2@example.com`, `owner-3@example.com`. No test
+  teammate is an owner and test sign-in can't make one; `e2e/specs/owners.spec.ts` adds a test
+  teammate's email to the throwaway table inside a test (the reset takes it out). Demo mode: sign in
+  as the demo owner with `KUDOS_DEMO_USER_EMAIL=owner-1@example.com`.
+- **Staging open access** (`KUDOS_OPEN_ACCESS=1`, `KUDOS_ENVIRONMENT=staging`) needs
+  `KUDOS_OPEN_ACCESS_EMAIL` now: there's no default. Unset or blank, open access is refused
+  (everyone signs in with Slack) and the log says why once.
+- **The personal-email check:** `npm run check:personal-emails` scans every tracked file
+  (`git ls-files`; commit new files first) for the owner's personal addresses (known only by their
+  SHA-256 in `scripts/personal-emails.ts`, also inside longer lookalikes and with an encoded `@`)
+  and two blocked domains (built from parts there), in text and in binary files' bytes and
+  compressed text. It prints `file:line` (or `file (binary)`) only. `-- --ref <commit>` checks an
+  older commit's files. Pixels and video frames can't be read: look at every screenshot or video you
+  add, and take them as a test teammate (`e2e-…@example.com`), never in demo mode as a real person.
 
 ## Start the local test database
 
@@ -179,6 +212,12 @@ Changing a page on purpose:
    mcr.microsoft.com/playwright:v1.65.2-noble npm run e2e:update` (with the env above).
 4. Commit the PNGs with a line in the PR saying what changed and why, and put the new pictures in
    the PR so the reviewer sees them.
+
+The admin pictures in `docs/screenshots` are taken the same way, as the seeded super admin, never as
+a real person: Actions → CI → Run workflow on your branch with **docs_screenshots** checked
+(`e2e/specs/docs-screenshots.spec.ts`, skipped otherwise), then take them from the
+**playwright-report** artifact's `test-results/docs-screenshots/`, look at each, and copy it over the
+doc's picture.
 
 ## Every bug Avi reports becomes a test
 

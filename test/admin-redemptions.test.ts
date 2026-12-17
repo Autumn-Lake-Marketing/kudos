@@ -1,8 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
-import { MemoryStore } from "@/lib/data/memory-store";
+import { MemoryStore, PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import type { Prize, Redemption, RedemptionStatus } from "@/lib/domain/types";
 import { REDEMPTION_STATUSES } from "@/lib/points/redemptions";
 import { inFilter, needsAttention, parseQueueFilter, primaryAction, queueStage } from "@/lib/redemptions/queue";
@@ -15,6 +14,7 @@ vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, get
 vi.mock("@/lib/data", () => ({
   getAdminDeps: async () => ({ store: ctx.store, slack: new FakeSlackClient() }),
   getUserStore: async () => ctx.store,
+  getOwnerReader: () => ctx.store,
   getPointsWriter: async () => ctx.store,
   getNotificationSlack: () => new FakeSlackClient(),
 }));
@@ -33,7 +33,7 @@ vi.mock("next/navigation", () => ({
 const { default: ListPage } = await import("@/app/admin/redemptions/page");
 const { default: DetailPage } = await import("@/app/admin/redemptions/[id]/page");
 
-const ADMIN: SessionUser = { id: "u-admin", email: ADMIN_EMAILS[0]!, emailVerified: true };
+const ADMIN: SessionUser = { id: "u-admin", email: PLACEHOLDER_OWNER_EMAILS[0]!, emailVerified: true };
 const MEMBER: SessionUser = { id: "u-maya", email: "maya.cohen@example.com", emailVerified: true };
 
 const list = async (status?: string) => renderToStaticMarkup(await ListPage({ searchParams: Promise.resolve(status ? { status } : {}) }));

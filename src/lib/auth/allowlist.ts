@@ -1,19 +1,65 @@
+import type { KudosStore } from "@/lib/data/store";
+
 /**
- * The admin allowlist — the single source of truth for who can use the admin dashboard,
- * admin server actions and admin API routes. The `admin_allowlist` table (used by RLS) is
- * seeded from this list by migration and a test keeps the two in sync.
+ * Owners: the emails in the `admin_allowlist` table, the one list of owners. An owner has super
+ * admin permissions (AdminAccess "owner"); is_admin() and is_super_admin_user() in Postgres read the
+ * same table. No email lives in the code: the table is changed only by a migration or by hand in
+ * the database (never through the app), and a fresh database seeds three `owner-…@example.com`
+ * placeholders. The app reads it on the server only: getOwnerEmails() (owners.ts, the service role,
+ * once per request) or readOwnerEmails() with a store it already has. Both fail closed: when the
+ * table can't be read, nobody is an owner (roles keep working).
+ *
+ * This file stays free of server-only imports (the open-access check in src/proxy.ts uses
+ * normalizeEmail()).
  */
-export const ADMIN_EMAILS: readonly string[] = [
-  "avweinreb@autumnlakemarketing.com",
-  "avweinreb@gmail.com",
-  "avi@autumnlakemarketing.com",
-];
 
 export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }
 
-export function isAdminEmail(email: string | null | undefined): boolean {
+/** The owners' emails, normalised (normalizeEmail()). */
+export type OwnerEmails = ReadonlySet<string>;
+
+/** Nobody is an owner (the table is empty or couldn't be read). */
+export const NO_OWNERS: OwnerEmails = new Set<string>();
+
+/** The owners from the table's rows: normalised, blanks dropped. */
+export function ownerEmailSet(emails: Iterable<string | null | undefined>): OwnerEmails {
+  const out = new Set<string>();
+  for (const email of emails) {
+    const normal = typeof email === "string" ? normalizeEmail(email) : "";
+    if (normal) out.add(normal);
+  }
+  return out;
+}
+
+/** Whether `email` is an owner's (an exact match after normalizeEmail(): case and spaces ignored). */
+export function isOwner(owners: OwnerEmails, email: string | null | undefined): boolean {
   if (!email) return false;
-  return ADMIN_EMAILS.includes(normalizeEmail(email));
+  const normal = normalizeEmail(email);
+  return normal !== "" && owners.has(normal);
+}
+
+/** An error for the log with every email-like word blanked (the log never carries an address). */
+function logSafe(error: unknown): string {
+  const text = error instanceof Error ? `${error.name}: ${error.message}` : typeof error;
+  return text.replace(/[^\s@'"<>(),;:]+@[^\s@'"<>(),;:]+/g, "[email]");
+}
+
+/**
+ * The owners, read with `load` (the store's listOwnerEmails()): fail closed, so when the read fails
+ * nobody is an owner, with one error in the log (never an email).
+ */
+export async function readOwnerEmails(load: () => Promise<readonly string[]> | readonly string[]): Promise<OwnerEmails> {
+  try {
+    return ownerEmailSet(await load());
+  } catch (error) {
+    console.error(`Couldn't read the owner list (admin_allowlist); nobody counts as an owner for now: ${logSafe(error)}`);
+    return NO_OWNERS;
+  }
+}
+
+/** readOwnerEmails() from a store (Slack handlers, notifications, the in-memory store's callers). */
+export function ownersFrom(store: Pick<KudosStore, "listOwnerEmails">): Promise<OwnerEmails> {
+  return readOwnerEmails(() => store.listOwnerEmails());
 }

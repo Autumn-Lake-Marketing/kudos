@@ -112,15 +112,18 @@ create trigger settings_set_updated_at before update on public.settings
   for each row execute function public.set_updated_at();
 insert into public.settings (id) values (true);
 
--- Mirrors ADMIN_EMAILS in src/lib/auth/allowlist.ts (a unit test keeps them in sync).
+-- The owners (super admin permissions), the only list of them: the app reads this table on the
+-- server (src/lib/auth/owners.ts) and is_admin() reads it here. It holds no real address in the
+-- repo: a fresh database gets three placeholders, and real owners are added by a migration or by
+-- hand in the database, never through the app.
 create table public.admin_allowlist (
   email text primary key check (email = lower(email)),
   created_at timestamptz not null default now()
 );
 insert into public.admin_allowlist (email) values
-  ('avweinreb@autumnlakemarketing.com'),
-  ('avweinreb@gmail.com'),
-  ('avi@autumnlakemarketing.com');
+  ('owner-1@example.com'),
+  ('owner-2@example.com'),
+  ('owner-3@example.com');
 
 -- ---------------------------------------------------------------------------
 -- Auth helpers used by policies

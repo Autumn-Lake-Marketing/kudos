@@ -5,9 +5,8 @@
  * MemoryStore only; nothing is uploaded anywhere.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
-import { MemoryStore } from "@/lib/data/memory-store";
+import { MemoryStore, PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import { MAX_UPLOAD_BYTES_PER_REQUEST, UPLOAD_TOO_BIG_TEXT } from "@/lib/points/prize-photos";
 import { buildFakeData } from "@/lib/seed/fake-data";
 import nextConfig from "../next.config";
@@ -18,6 +17,7 @@ vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, get
 vi.mock("@/lib/data", () => ({
   getAdminDeps: async () => ({ store: ctx.store, slack: null }),
   getUserStore: async () => ctx.store,
+  getOwnerReader: () => ctx.store,
   getPointsWriter: async () => ctx.store,
   getNotificationSlack: () => null,
 }));
@@ -32,7 +32,7 @@ vi.mock("next/navigation", () => ({
 const actions = await import("@/app/admin/points-actions");
 
 const MB = 1024 * 1024;
-const ADMIN: SessionUser = { id: "u-admin", email: ADMIN_EMAILS[0]!, emailVerified: true };
+const ADMIN: SessionUser = { id: "u-admin", email: PLACEHOLDER_OWNER_EMAILS[0]!, emailVerified: true };
 /** A JPEG-looking file of `bytes` bytes (the JPEG start bytes, then padding). */
 const jpeg = (bytes: number, name = "photo.jpg") => {
   const body = new Uint8Array(bytes);

@@ -6,7 +6,6 @@
  * Block Kit guard.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { Prize, PrizeDenomination } from "@/lib/domain/types";
 import { ensurePeople } from "@/lib/people/sync";
 import { assertValidBlocks, blockKitProblems, BlockKitError, clip, guardBlockKit, repairBlocks } from "@/lib/slack/blockkit";
@@ -14,7 +13,7 @@ import type { Block } from "@/lib/slack/client";
 import { handleInteraction, handleSlashCommand } from "@/lib/slack/handlers";
 import { PRIZES_COMMAND, REDEEM_MODAL_CALLBACK_ID, REDEEM_OPEN_ACTION_ID } from "@/lib/slack/ids";
 import { NOTHING_TO_REDEEM_TEXT, PRIZE_BLOCK, PRIZE_SELECT, redeemModal } from "@/lib/slack/redeem";
-import { MemoryStore } from "@/lib/data/memory-store";
+import { MemoryStore, PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import { statusDm } from "@/lib/redemptions/notify";
 import { buildFakeData } from "@/lib/seed/fake-data";
 import { redeemButtons } from "@/lib/slack/shop";
@@ -85,7 +84,7 @@ async function world(count = 36) {
   const ctx = setup();
   ctx.store.prizes = bigShop(count);
   ctx.slack.users.push(
-    { id: "U0OWNER", profile: { email: ADMIN_EMAILS[0], display_name: "Owner" } },
+    { id: "U0OWNER", profile: { email: PLACEHOLDER_OWNER_EMAILS[0], display_name: "Owner" } },
     { id: "U0ADMIN", profile: { email: "ada.admin@example.com", display_name: "Ada" } },
   );
   const people = await ensurePeople(ctx.deps, ["U0ALICE", "U0OWNER", "U0ADMIN"]);

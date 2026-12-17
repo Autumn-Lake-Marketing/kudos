@@ -97,7 +97,7 @@ describe("F11: save_prize() saves a prize all at once (PGlite)", () => {
   });
 
   it("is for the service role only", async () => {
-    await actAs(db, "avweinreb@autumnlakemarketing.com");
+    await actAs(db, "owner-1@example.com");
     await expect(db.query("select public.save_prize($1, false, '{}'::jsonb)", [CARD])).rejects.toThrow(/permission denied/);
   });
 });

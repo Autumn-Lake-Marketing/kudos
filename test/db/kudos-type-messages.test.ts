@@ -14,7 +14,7 @@ import { actAs, actAsAnon, actAsSuperuser, createDatabase } from "./pglite";
 const MIGRATIONS = readMigrations();
 const FILE = "20261216000100_kudos_types_messages_gifs.sql";
 const MIGRATION = MIGRATIONS.find((m) => m.file === FILE)!;
-const OWNER = "avweinreb@autumnlakemarketing.com";
+const OWNER = "owner-1@example.com";
 const MEMBER = "maya.cohen@example.com";
 const MAYA = "10000000-0000-4000-8000-000000000001";
 const DANIEL = "10000000-0000-4000-8000-000000000002";

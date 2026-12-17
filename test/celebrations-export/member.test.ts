@@ -20,6 +20,7 @@ vi.mock("@/lib/data", async () => {
   const member = await import("@/lib/celebrations/member");
   return {
     getUserStore: async () => ctx.store,
+  getOwnerReader: () => ctx.store,
     getPointsWriter: async () => ctx.store,
     ownCelebrations: async (personId: string) => member.celebrationsFor(ctx.store, personId),
   };

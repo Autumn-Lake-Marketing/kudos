@@ -68,6 +68,9 @@ const slackIdentity = (email: string, team: string | null = "T0KUDOS", userId = 
   identity_data: { sub: userId, provider_id: userId, email, email_verified: true, custom_claims: { "https://slack.com/team_id": team } },
 });
 
+// Who visitors count as on staging: a fake owner (the init migration's placeholder), never a real address.
+const STAND_IN = "owner-1@example.com";
+
 const REAL_USER: FakeAuthUser = {
   id: "6f1c2a9e-1111-4b2b-9c3d-000000000001",
   email: "maya.cohen@example.com",
@@ -159,21 +162,22 @@ describe("open access off (the default): sign-in is required", () => {
   });
 });
 
-describe("open access on (KUDOS_OPEN_ACCESS=1, KUDOS_ENVIRONMENT=staging) on a Vercel production build", () => {
+describe("open access on (KUDOS_OPEN_ACCESS=1, KUDOS_ENVIRONMENT=staging, KUDOS_OPEN_ACCESS_EMAIL) on a Vercel production build", () => {
   beforeEach(() => {
     vi.stubEnv("KUDOS_OPEN_ACCESS", "1");
     vi.stubEnv("KUDOS_ENVIRONMENT", "staging");
+    vi.stubEnv("KUDOS_OPEN_ACCESS_EMAIL", STAND_IN);
   });
 
-  it("a visitor without a session is the default admin, with a verified email", async () => {
+  it("a visitor without a session is KUDOS_OPEN_ACCESS_EMAIL, with a verified email (an admin when that email is an owner's)", async () => {
     const user = await getSessionUser();
-    expect(user).toEqual({ id: "open-access", email: "avweinreb@autumnlakemarketing.com", emailVerified: true });
-    expect(authorizeAdmin(user).ok).toBe(true);
+    expect(user).toEqual({ id: "open-access", email: STAND_IN, emailVerified: true });
+    expect(authorizeAdmin(user, { owner: true }).ok).toBe(true);
   });
 
   it("KUDOS_OPEN_ACCESS_EMAIL picks who visitors count as", async () => {
-    vi.stubEnv("KUDOS_OPEN_ACCESS_EMAIL", "avi@autumnlakemarketing.com");
-    expect(await getSessionUser()).toMatchObject({ email: "avi@autumnlakemarketing.com", emailVerified: true });
+    vi.stubEnv("KUDOS_OPEN_ACCESS_EMAIL", " Owner-2@Example.com ");
+    expect(await getSessionUser()).toMatchObject({ email: "owner-2@example.com", emailVerified: true });
   });
 
   it("a real session still wins over the stand-in", async () => {
@@ -229,6 +233,7 @@ describe("demo mode is unchanged", () => {
     vi.stubEnv("VERCEL", "1");
     vi.stubEnv("KUDOS_OPEN_ACCESS", "1");
     vi.stubEnv("KUDOS_ENVIRONMENT", "staging");
+    vi.stubEnv("KUDOS_OPEN_ACCESS_EMAIL", STAND_IN);
     expect(await getSessionUser()).toMatchObject({ id: "open-access" });
     expect(await storeClientKind()).toBe("service");
   });
@@ -265,6 +270,14 @@ describe("F2: open access is refused outside an explicit staging opt-in (fails c
     await expectSignInRequired();
   });
 
+  it("no KUDOS_OPEN_ACCESS_EMAIL (unset or blank: there's no default), even on staging", async () => {
+    vi.stubEnv("KUDOS_ENVIRONMENT", "staging");
+    for (const email of ["", "   "]) {
+      vi.stubEnv("KUDOS_OPEN_ACCESS_EMAIL", email);
+      await expectSignInRequired();
+    }
+  });
+
   it("any other KUDOS_ENVIRONMENT value", async () => {
     vi.stubEnv("KUDOS_ENVIRONMENT", "prod");
     await expectSignInRequired();
@@ -274,6 +287,7 @@ describe("F2: open access is refused outside an explicit staging opt-in (fails c
     vi.stubEnv("KUDOS_ENVIRONMENT", "staging");
     vi.stubEnv("KUDOS_PRODUCTION_HOSTS", "kudos.example.com");
     vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://kudos-staging.example.com");
+    vi.stubEnv("KUDOS_OPEN_ACCESS_EMAIL", STAND_IN);
     expect(await getSessionUser()).toMatchObject({ id: "open-access" });
   });
 });
@@ -281,7 +295,7 @@ describe("F2: open access is refused outside an explicit staging opt-in (fails c
 describe("only Slack sign-ins count (the Kudos gate, src/lib/auth/slack-gate.ts)", () => {
   it("a session from another sign-in method (no Slack identity) is refused and gets nothing, even an owner's", async () => {
     for (const provider of ["google", "email"]) {
-      ctx.realUser = { ...REAL_USER, email: "avweinreb@autumnlakemarketing.com", app_metadata: { provider, providers: [provider] }, identities: [] };
+      ctx.realUser = { ...REAL_USER, email: STAND_IN, app_metadata: { provider, providers: [provider] }, identities: [] };
       expect(await getSessionUser()).toBeNull();
       expect(await getSessionState()).toEqual({ kind: "refused", reason: "not_slack" });
       await expect(loginPage()).rejects.toThrow(/^REDIRECT:\/auth\/refused$/);
@@ -322,9 +336,10 @@ describe("only Slack sign-ins count (the Kudos gate, src/lib/auth/slack-gate.ts)
   it("the staging stand-in is unaffected", async () => {
     vi.stubEnv("KUDOS_OPEN_ACCESS", "1");
     vi.stubEnv("KUDOS_ENVIRONMENT", "staging");
+    vi.stubEnv("KUDOS_OPEN_ACCESS_EMAIL", STAND_IN);
     const user = await getSessionUser();
     expect(user?.signInMethod).toBeUndefined();
-    expect(authorizeAdmin(user).ok).toBe(true);
+    expect(authorizeAdmin(user, { owner: true }).ok).toBe(true);
   });
 });
 

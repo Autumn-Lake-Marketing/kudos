@@ -3,6 +3,7 @@ import { parseReportRequest, reportFilename } from "@/lib/analytics/report/param
 import { checkSheetSizes, ReportTooBigError, rowCount } from "@/lib/analytics/report/types";
 import { sheetCsvStream, workbook, zipCsv } from "@/lib/analytics/report/write";
 import { assertAdmin, NotAdminError } from "@/lib/auth/guards";
+import { getOwnerEmails } from "@/lib/auth/owners";
 import { appTimezone } from "@/lib/config";
 import { getPointsWriter, getUserStore } from "@/lib/data";
 import { toIsoDate, zonedDate } from "@/lib/time/zoned";
@@ -39,7 +40,7 @@ export async function GET(request: Request) {
 
   let built: Awaited<ReturnType<typeof buildReport>>;
   try {
-    built = await buildReport({ store, settings, timeZone }, req);
+    built = await buildReport({ store, settings, timeZone, owners: await getOwnerEmails() }, req);
   } catch (error) {
     console.error("report failed", error instanceof Error ? error.name : typeof error);
     return plain("Sorry, the report couldn't be built. Please try again.", 500);

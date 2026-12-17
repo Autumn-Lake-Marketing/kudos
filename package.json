@@ -21,7 +21,8 @@
     "e2e:reset": "tsx e2e/cli.ts reset",
     "e2e:sign-in": "tsx e2e/cli.ts sign-in",
     "seed:generate": "tsx scripts/generate-seed.ts",
-    "seed:premium": "tsx scripts/generate-premium-seed.ts"
+    "seed:premium": "tsx scripts/generate-premium-seed.ts",
+    "check:personal-emails": "tsx scripts/check-no-personal-emails.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "6.3.1",

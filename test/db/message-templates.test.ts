@@ -7,7 +7,7 @@ import { SUPABASE_STUB } from "./supabase-stub";
 
 const MIGRATIONS = readMigrations();
 const MIGRATION = MIGRATIONS.find((m) => m.file.includes("message_templates"))!;
-const ADMIN = "avweinreb@autumnlakemarketing.com";
+const ADMIN = "owner-1@example.com";
 const MEMBER = "maya.cohen@example.com";
 
 // Test-only ids (never clash with the seed or the other DB tests).

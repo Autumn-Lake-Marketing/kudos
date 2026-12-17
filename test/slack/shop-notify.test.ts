@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
+import { PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import type { Redemption, RedemptionStatus } from "@/lib/domain/types";
 import { ensurePeople } from "@/lib/people/sync";
 import { notifyAdminsOfRequest, notifyRequester, statusDm } from "@/lib/redemptions/notify";
@@ -160,7 +160,7 @@ describe("redemption status DMs", () => {
 describe("admin notice on new requests", () => {
   async function withAdmin() {
     const ctx = await shop({ balance: 500 });
-    ctx.slack.users.push({ id: "U0ADMIN", profile: { email: ADMIN_EMAILS[0], display_name: "Avi" } });
+    ctx.slack.users.push({ id: "U0ADMIN", profile: { email: PLACEHOLDER_OWNER_EMAILS[0], display_name: "Avi" } });
     await ensurePeople(ctx.deps, ["U0ADMIN"]);
     const shirt = ctx.store.prizes[3]!;
     const r = await ctx.store.requestRedemption({

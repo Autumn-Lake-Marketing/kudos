@@ -1,9 +1,8 @@
 import { renderHtml } from "./render";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_EMAILS } from "@/lib/auth/allowlist";
 import type { SessionUser } from "@/lib/auth/authorize";
 import { isSuperAdminEmail } from "@/lib/auth/super-admin";
-import { MemoryStore } from "@/lib/data/memory-store";
+import { MemoryStore, PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import { buildFakeData } from "@/lib/seed/fake-data";
 import { FakeSlackClient } from "@/lib/slack/fake-client";
 
@@ -23,6 +22,7 @@ vi.mock("@/lib/data", () => ({
     return ctx.store;
   },
   getPointsWriter: async () => ctx.store,
+  getOwnerReader: () => ctx.store,
   getNotificationSlack: () => ctx.slack,
 }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
@@ -46,7 +46,7 @@ const { default: PointsAdminPage } = await import("@/app/admin/points/page");
 const { default: HomePage } = await import("@/app/page");
 const { default: LeaderboardPage } = await import("@/app/leaderboard/page");
 
-const ADMIN: SessionUser = { id: "u-admin", email: ADMIN_EMAILS[0]!, emailVerified: true, signInMethod: "slack" };
+const ADMIN: SessionUser = { id: "u-admin", email: PLACEHOLDER_OWNER_EMAILS[0]!, emailVerified: true, signInMethod: "slack" };
 const MAYA_EMAIL = "maya.cohen@example.com";
 const MAYA: SessionUser = { id: "u-maya", email: MAYA_EMAIL, emailVerified: true, signInMethod: "slack" };
 const DANIEL_EMAIL = "daniel.levi@example.com";
