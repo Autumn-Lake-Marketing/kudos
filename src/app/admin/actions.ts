@@ -86,6 +86,7 @@ export async function setRoleAction(_prev: ActionResult, formData: FormData): Pr
     before = (await store.getPersonGiving(personId))?.role ?? "member";
     if (before === role) return { ok: true, message: `${name} is already ${ROLE_ARTICLE[role]}.` };
     // Fail closed: getOwnerEmails() is empty when admin_allowlist can't be read, so this check runs.
+    // (A fresh database's placeholder rows count as owners, as the code list always did before.)
     const ownerCount = (await getOwnerEmails()).size;
     if (before === "super_admin" && ownerCount === 0) {
       const supers = (await store.listPersonGiving()).filter((g) => g.role === "super_admin");

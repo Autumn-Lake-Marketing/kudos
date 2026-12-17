@@ -2,32 +2,26 @@
  * The repo-wide personal-email check (scripts/check-no-personal-emails.ts): finds the owner's
  * personal addresses and two domains in a file's text, or in a binary file's raw bytes and its
  * compressed text (PNG text chunks, PDF streams). Pure, so it's tested with a made-up address
- * (test/personal-emails.test.ts). The addresses are never written here: only the SHA-256 of each
- * (lowercase) address, and the domains are built from parts, so this file can't trip itself.
+ * (test/personal-emails.test.ts). The addresses are never written here. The two on a blocked
+ * domain need no entry of their own (the domain rule finds every text that has them, and a hash of
+ * a short address on a known domain could be guessed back), so only the third (a webmail address)
+ * is listed, by its SHA-256; the domains are built from parts, so this file can't trip itself.
  */
 import { createHash } from "node:crypto";
 import { inflateSync } from "node:zlib";
 
-/** SHA-256 (hex) of each blocked address, lowercase. */
-export const BLOCKED_ADDRESS_HASHES: readonly string[] = [
-  "fb02aee38c891c711b97955a829428cf84b999ef277686625272169c61c99fdc",
-  "84df4f295a6d99af0725d18203a594541e1a1d31313edcb8812d5526488112a4",
-  "e03c7756ad9d1b7cea158300130a7813bbfd73620693398b1f56b350cd6cf862",
-];
-
-/** The blocked addresses' lengths (to hash windows of exactly those lengths). */
-export const BLOCKED_ADDRESS_LENGTHS: readonly number[] = [33, 19, 27];
+/** SHA-256 (hex) of each blocked address that isn't on a blocked domain, lowercase. */
+export const BLOCKED_ADDRESS_HASHES: readonly string[] = ["84df4f295a6d99af0725d18203a594541e1a1d31313edcb8812d5526488112a4"];
 
 /** Domains that may never appear anywhere (lowercase; built from parts so the literal isn't here). */
 export const BLOCKED_DOMAINS: readonly string[] = [["autumn", "hc", ".", "net"].join(""), ["autumnlake", "marketing", ".", "com"].join("")];
 
 export interface Rules {
   hashes: ReadonlySet<string>;
-  lengths: readonly number[];
   domains: readonly string[];
 }
 
-export const DEFAULT_RULES: Rules = { hashes: new Set(BLOCKED_ADDRESS_HASHES), lengths: BLOCKED_ADDRESS_LENGTHS, domains: BLOCKED_DOMAINS };
+export const DEFAULT_RULES: Rules = { hashes: new Set(BLOCKED_ADDRESS_HASHES), domains: BLOCKED_DOMAINS };
 
 export function sha256(text: string): string {
   return createHash("sha256").update(text, "utf8").digest("hex");
@@ -35,8 +29,7 @@ export function sha256(text: string): string {
 
 /** Rules for a test: its own made-up addresses (hashed here) and domains. */
 export function rulesFor(addresses: readonly string[], domains: readonly string[] = []): Rules {
-  const lower = addresses.map((a) => a.toLowerCase());
-  return { hashes: new Set(lower.map(sha256)), lengths: [...new Set(lower.map((a) => a.length))], domains: domains.map((d) => d.toLowerCase()) };
+  return { hashes: new Set(addresses.map((a) => sha256(a.toLowerCase()))), domains: domains.map((d) => d.toLowerCase()) };
 }
 
 /** Something email-like: the characters an address may have on each side of an "@". */
@@ -47,15 +40,16 @@ function decodeAt(text: string): string {
   return text.replace(/%40|&#0*64;|&#x0*40;|\\u0040|\\x40|&commat;/g, "@");
 }
 
-/** Whether a token is, or contains, a blocked address (every window of a blocked length around its "@"). */
+/** Longest part of a token on each side of its "@" that a window looks at (addresses are short). */
+const MAX_SIDE = 64;
+
+/** Whether a token is, or contains, a blocked address (every window around its "@", hashed). */
 function tokenHasBlockedAddress(token: string, rules: Rules): boolean {
+  if (rules.hashes.size === 0) return false;
   const at = token.indexOf("@");
-  for (const length of rules.lengths) {
-    if (length > token.length) continue;
-    const first = Math.max(0, at - length + 1);
-    const last = Math.min(at, token.length - length);
-    for (let start = first; start <= last; start++) {
-      if (rules.hashes.has(sha256(token.slice(start, start + length)))) return true;
+  for (let start = Math.max(0, at - MAX_SIDE); start < at; start++) {
+    for (let end = at + 2; end <= Math.min(token.length, at + 1 + MAX_SIDE); end++) {
+      if (rules.hashes.has(sha256(token.slice(start, end)))) return true;
     }
   }
   return false;
@@ -74,8 +68,20 @@ export function blockedLines(text: string, rules: Rules = DEFAULT_RULES): number
   return text.split("\n").flatMap((line, i) => (hasBlocked(line, rules) ? [i + 1] : []));
 }
 
-/** A file is binary when its start has a NUL byte (what git does). */
+/** Formats whose text may be compressed or encoded: always read as binary, whatever their start holds. */
+const BINARY_SIGNATURES: readonly Buffer[] = [
+  Buffer.from("%PDF", "latin1"),
+  Buffer.from([0x89, 0x50, 0x4e, 0x47]), // PNG
+  Buffer.from("GIF8", "latin1"),
+  Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), // WebM / Matroska
+  Buffer.from([0xff, 0xd8, 0xff]), // JPEG
+  Buffer.from("RIFF", "latin1"), // WebP
+];
+
+/** A file is binary when it starts like one of those formats, or its start has a NUL byte (what git does). */
 export function isBinary(bytes: Uint8Array): boolean {
+  const start = Buffer.from(bytes.subarray(0, 8));
+  if (BINARY_SIGNATURES.some((sig) => start.subarray(0, sig.length).equals(sig))) return true;
   return bytes.subarray(0, 8000).includes(0);
 }
 

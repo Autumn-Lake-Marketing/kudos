@@ -64,11 +64,15 @@ describe("server-side admin guards", () => {
     await expect(assertSuperAdmin()).resolves.toMatchObject({ access: "owner" });
   });
 
-  it("matches an owner's email whatever its case and surrounding spaces, on either side", async () => {
-    db.owners = [" Owner-3@Example.COM "];
+  it("matches an owner's email whatever its case (and the sign-in's surrounding spaces), never a lookalike", async () => {
+    db.owners = ["Owner-3@Example.COM"];
     session.user = slack("OWNER-3@example.com ");
     await expect(assertAdmin()).resolves.toMatchObject({ access: "owner" });
     session.user = slack("owner-3@example.com.example.com");
+    await expect(assertAdmin()).rejects.toThrow(/not_allowlisted/);
+    // A row with stray spaces is no owner (is_admin() wouldn't match it either).
+    db.owners = [" owner-3@example.com "];
+    session.user = slack("owner-3@example.com");
     await expect(assertAdmin()).rejects.toThrow(/not_allowlisted/);
   });
 

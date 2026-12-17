@@ -171,9 +171,9 @@ provider on in [step 5](#5-create-the-slack-app-from-the-manifest). Not ready fo
    an owner's: one in the `public.admin_allowlist` table (owners have super admin permissions).
    The table is the only list of owners and lives in the database, not in the code: a fresh
    database has three placeholders (`owner-1@example.com`, `owner-2@example.com`,
-   `owner-3@example.com`), and a real owner is added by a migration or by hand in Supabase (SQL
-   editor: `insert into public.admin_allowlist (email) values ('you@yourcompany.example');`,
-   lowercase), never through the app. If the table can't be read or is empty, nobody is an owner and
+   `owner-3@example.com`), and a real owner is added by hand in Supabase (SQL editor:
+   `insert into public.admin_allowlist (email) values ('you@yourcompany.example');`, lowercase),
+   never through the app or a migration (that would put the address in the repo). If the table can't be read or is empty, nobody is an owner and
    only roles (Admin → People) give admin access. With open access on, there's no sign-in: you land
    straight on the home page.
 2. Click **Admin → Settings**, choose **#kudos** as the kudos channel (and, if you want, a
@@ -407,9 +407,10 @@ once per request ([`src/lib/auth/owners.ts`](src/lib/auth/owners.ts); the rules 
 nobody counts as an owner and only roles give admin access (the server logs why, without any
 email). A fresh database (a new local setup, the tests) gets three placeholders,
 `owner-1@example.com`, `owner-2@example.com` and `owner-3@example.com`. To add or remove an owner,
-change the table: a migration, or by hand in Supabase's SQL editor (`insert into
-public.admin_allowlist (email) values ('…');` / `delete from public.admin_allowlist where email =
-'…';`, lowercase). There's no screen for it in the app on purpose. A CI check
+change the table by hand in Supabase's SQL editor (`insert into public.admin_allowlist (email)
+values ('…');` / `delete from public.admin_allowlist where email = '…';`, lowercase). Not with a
+migration, which would put the address in this repo, and there's no screen for it in the app on
+purpose. A CI check
 (`npm run check:personal-emails`) fails if the owner's personal addresses come back into the repo.
 Everyone else who signs in with Slack and is in the team directory (synced from Slack) sees
 their own kudos and the team feed. Owners sign in the same way (see

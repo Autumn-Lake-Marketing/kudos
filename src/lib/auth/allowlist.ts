@@ -3,9 +3,9 @@ import type { KudosStore } from "@/lib/data/store";
 /**
  * Owners: the emails in the `admin_allowlist` table, the one list of owners. An owner has super
  * admin permissions (AdminAccess "owner"); is_admin() and is_super_admin_user() in Postgres read the
- * same table. No email lives in the code: the table is changed only by a migration or by hand in
- * the database (never through the app), and a fresh database seeds three `owner-…@example.com`
- * placeholders. The app reads it on the server only: getOwnerEmails() (owners.ts, the service role,
+ * same table. No email lives in the code: the table is changed only by hand in the database (never
+ * through the app, and never by a migration, which would put an address in the repo), and a fresh
+ * database seeds three `owner-…@example.com` placeholders. The app reads it on the server only: getOwnerEmails() (owners.ts, the service role,
  * once per request) or readOwnerEmails() with a store it already has. Both fail closed: when the
  * table can't be read, nobody is an owner (roles keep working).
  *
@@ -23,17 +23,18 @@ export type OwnerEmails = ReadonlySet<string>;
 /** Nobody is an owner (the table is empty or couldn't be read). */
 export const NO_OWNERS: OwnerEmails = new Set<string>();
 
-/** The owners from the table's rows: normalised, blanks dropped. */
+/**
+ * The owners from the table's rows, compared the way is_admin() compares them: lowercase (the
+ * column is lowercase already), never trimmed, so a row with stray spaces matches nobody here or
+ * in the database. Empty rows are dropped.
+ */
 export function ownerEmailSet(emails: Iterable<string | null | undefined>): OwnerEmails {
   const out = new Set<string>();
-  for (const email of emails) {
-    const normal = typeof email === "string" ? normalizeEmail(email) : "";
-    if (normal) out.add(normal);
-  }
+  for (const email of emails) if (typeof email === "string" && email !== "") out.add(email.toLowerCase());
   return out;
 }
 
-/** Whether `email` is an owner's (an exact match after normalizeEmail(): case and spaces ignored). */
+/** Whether `email` (a sign-in's or a person's: case and spaces ignored) is an owner's: an exact row match. */
 export function isOwner(owners: OwnerEmails, email: string | null | undefined): boolean {
   if (!email) return false;
   const normal = normalizeEmail(email);

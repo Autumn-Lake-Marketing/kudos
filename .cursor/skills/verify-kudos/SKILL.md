@@ -38,12 +38,13 @@ then read its report (below). Lint, typecheck, `npm test` and the build are fine
   **Fail closed:** if the table can't be read (or is empty), nobody is an owner, the server logs one
   line without any email, and only roles (Admin → People) give admin access. The last super admin
   can't be demoted while there are no owners (an unreadable table counts as none).
-- **Adding or removing an owner** is Avi's call and a database change, never something the app
-  does: a migration, or by hand in Supabase's SQL editor on the right project
+- **Adding or removing an owner** is Avi's call and a change by hand in the database, never
+  something the app or the repo does: Supabase's SQL editor on the right project
   (`insert into public.admin_allowlist (email) values ('…');` /
-  `delete from public.admin_allowlist where email = '…';`, lowercase). Check with
-  `select count(*) from public.admin_allowlist;`. Never put a real address in a migration, test or
-  doc in this repo.
+  `delete from public.admin_allowlist where email = '…';`, lowercase, no spaces). Check with
+  `select count(*) from public.admin_allowlist;`. Not a migration: that would put the address in the
+  repo (and `test/db/allowlist.test.ts` allows only the init migration's placeholders). Never put a
+  real address in a migration, test or doc here.
 - **Fresh databases** (this local stack, CI, the unit tests' PGlite, `MemoryStore`, demo mode) have
   three placeholders: `owner-1@example.com`, `owner-2@example.com`, `owner-3@example.com`. No test
   teammate is an owner and test sign-in can't make one; `e2e/specs/owners.spec.ts` adds a test

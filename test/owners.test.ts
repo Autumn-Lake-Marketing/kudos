@@ -97,10 +97,12 @@ describe("1. an owner (an email in admin_allowlist) gets owner access", () => {
     expect(await setRole(DANIEL, "admin")).toMatchObject({ ok: true });
   });
 
-  it("matches the table's email whatever its case or spaces", async () => {
-    ctx.store.ownerEmails = [`  ${OWNER_EMAIL.toUpperCase()} `];
+  it("matches the table's email whatever its case (a padded row matches nobody, as in is_admin())", async () => {
+    ctx.store.ownerEmails = [OWNER_EMAIL.toUpperCase()];
     ctx.user = as(OWNER_EMAIL.replace("owner", "OWNER"));
     expect(await assertSuperAdmin()).toMatchObject({ access: "owner" });
+    ctx.store.ownerEmails = [` ${OWNER_EMAIL} `];
+    await expect(assertAdmin()).rejects.toThrow(/not_allowlisted/);
   });
 
   it("an owner who lowers their own role keeps owner access", async () => {

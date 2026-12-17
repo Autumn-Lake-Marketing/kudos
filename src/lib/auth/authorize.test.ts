@@ -22,8 +22,12 @@ describe("owners (the admin_allowlist table)", () => {
     }
   });
 
-  it("normalises the table's rows (case, spaces, blanks)", () => {
-    expect([...ownerEmailSet([" Owner-1@Example.com ", "", "   ", null, undefined, "owner-1@example.com"])]).toEqual(["owner-1@example.com"]);
+  it("reads the table's rows as is_admin() compares them: lowercase, never trimmed; blanks dropped", () => {
+    expect([...ownerEmailSet(["Owner-1@Example.com", "", null, undefined, "owner-1@example.com"])]).toEqual(["owner-1@example.com"]);
+    // A row with stray spaces matches nobody, here as in the database (a.email = auth_email()).
+    const padded = ownerEmailSet([" owner-2@example.com "]);
+    expect(isOwner(padded, "owner-2@example.com")).toBe(false);
+    expect(isOwner(padded, " owner-2@example.com ")).toBe(false);
   });
 
   // Lookalikes stay on example.com so no real mailbox appears in test data.

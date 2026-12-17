@@ -5,7 +5,6 @@ import { deflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import {
   BLOCKED_ADDRESS_HASHES,
-  BLOCKED_ADDRESS_LENGTHS,
   BLOCKED_DOMAINS,
   blockedLines,
   checkFile,
@@ -33,10 +32,10 @@ function png(chunks: { type: string; data: Buffer }[]): Buffer {
 }
 
 describe("the personal-email check's rules", () => {
-  it("knows the three addresses only by their SHA-256, and the two domains only from parts", () => {
-    expect(BLOCKED_ADDRESS_HASHES).toHaveLength(3);
-    for (const h of BLOCKED_ADDRESS_HASHES) expect(h).toMatch(/^[0-9a-f]{64}$/);
-    expect(BLOCKED_ADDRESS_LENGTHS).toHaveLength(3);
+  it("knows the one address off the blocked domains only by its SHA-256 (no length), and the two domains only from parts", () => {
+    // The other two addresses are on a blocked domain: the domain rule finds them, and no hash of
+    // a short address on a known domain (which could be guessed back) is kept for them.
+    expect(BLOCKED_ADDRESS_HASHES).toEqual(["84df4f295a6d99af0725d18203a594541e1a1d31313edcb8812d5526488112a4"]);
     expect(BLOCKED_DOMAINS.map(sha256)).toEqual([
       "fecc0814fe5939da89e7692e2f496aae981da0b2a5794962eaa56d769b300e63",
       "b5d0cd97d595d20e51d37dc5af9250a4df492df6453602aac9ec6c0b5f6c735c",
@@ -51,6 +50,11 @@ describe("text", () => {
     expect(hasBlocked(`write to ${FAKE} today`, RULES)).toBe(true);
     expect(hasBlocked(FAKE.toUpperCase(), RULES)).toBe(true);
     expect(blockedLines(`one\ntwo <${FAKE}>\nthree\n'${FAKE}'`, RULES)).toEqual([2, 4]);
+  });
+
+  it("finds the address among several in a long token, and in a token with a long local part", () => {
+    expect(hasBlocked(`${"a".repeat(90)}.${FAKE}`, RULES)).toBe(true);
+    expect(hasBlocked(`list:${FAKE},maya.cohen@example.com`, RULES)).toBe(true);
   });
 
   it("finds a token that contains the address (lookalikes built on it)", () => {
@@ -105,6 +109,15 @@ describe("binary files", () => {
   it("a PDF's compressed streams", () => {
     const stream = deflateSync(Buffer.from(`BT (${FAKE}) Tj ET`));
     const pdf = Buffer.concat([Buffer.from("%PDF-1.7\n%\0\xff\n1 0 obj << /Filter /FlateDecode >>\nstream\n", "latin1"), stream, Buffer.from("\nendstream\nendobj\n%%EOF", "latin1")]);
+    expect(checkFile("doc.pdf", pdf, RULES)).toEqual([{ file: "doc.pdf", binary: true }]);
+  });
+
+  it("a PDF whose first 8,000 bytes are plain text (no NUL) is still read as a PDF", () => {
+    const stream = deflateSync(Buffer.from(`BT (${FAKE}) Tj ET`));
+    const head = `%PDF-1.7\n${"% a long plain-text header line\n".repeat(400)}1 0 obj << /Filter /FlateDecode >>\nstream\n`;
+    expect(head.length).toBeGreaterThan(8000);
+    const pdf = Buffer.concat([Buffer.from(head, "latin1"), stream, Buffer.from("\nendstream\nendobj\n%%EOF", "latin1")]);
+    expect(pdf.subarray(0, 8000).includes(0)).toBe(false);
     expect(checkFile("doc.pdf", pdf, RULES)).toEqual([{ file: "doc.pdf", binary: true }]);
   });
 });

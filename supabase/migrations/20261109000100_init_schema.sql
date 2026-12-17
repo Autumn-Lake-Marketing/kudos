@@ -114,8 +114,8 @@ insert into public.settings (id) values (true);
 
 -- The owners (super admin permissions), the only list of them: the app reads this table on the
 -- server (src/lib/auth/owners.ts) and is_admin() reads it here. It holds no real address in the
--- repo: a fresh database gets three placeholders, and real owners are added by a migration or by
--- hand in the database, never through the app.
+-- repo: a fresh database gets three placeholders, and real owners are added by hand in the
+-- database only (never through the app or a migration).
 create table public.admin_allowlist (
   email text primary key check (email = lower(email)),
   created_at timestamptz not null default now()

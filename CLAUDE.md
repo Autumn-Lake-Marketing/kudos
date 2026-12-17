@@ -51,8 +51,8 @@ lists, nothing from its "Out of scope".
   answers exactly when they're an admin); the pure rules are in `src/lib/auth/allowlist.ts`
   (`isOwner()`, `readOwnerEmails()`: fail closed, an empty or unreadable table = no owners, one log
   line with no email). A fresh database seeds `owner-1..3@example.com` (MemoryStore starts with the
-  same, `PLACEHOLDER_OWNER_EMAILS`); real owners are added by a migration or by hand in the
-  database, never through the app. `npm run check:personal-emails` (CI `checks`) fails on the
+  same, `PLACEHOLDER_OWNER_EMAILS`); real owners are added by hand in the database only (never
+  through the app, never by a migration). `npm run check:personal-emails` (CI `checks`) fails on the
   owner's personal addresses or blocked domains in any tracked file. Super admins (below) are the
   only other admins.
 - Slack calls go through the `SlackClient` interface (`src/lib/slack/client.ts`); tests use the fake.
