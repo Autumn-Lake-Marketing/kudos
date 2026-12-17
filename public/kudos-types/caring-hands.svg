@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Heart held in hands">
+  <circle cx="128" cy="128" r="118" fill="#ffffff" fill-opacity="0.16"/>
+  <path d="M128 150l-10-9c-32-28-52-46-52-70 0-18 14-32 32-32 12 0 22 6 30 16 8-10 18-16 30-16 18 0 32 14 32 32 0 24-20 42-52 70z" fill="#ffffff"/>
+  <path d="M48 140c0 40 36 70 80 70" fill="none" stroke="#ffffff" stroke-width="18" stroke-linecap="round"/>
+  <path d="M208 140c0 40-36 70-80 70" fill="none" stroke="#ffffff" stroke-opacity="0.7" stroke-width="18" stroke-linecap="round"/>
+</svg>

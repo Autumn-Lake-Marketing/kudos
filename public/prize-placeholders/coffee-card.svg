@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480" role="img" aria-label="Gift card with a coffee cup">
+  <defs><linearGradient id="card" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8a5a3c"/><stop offset="1" stop-color="#5e3a24"/></linearGradient></defs>
+  <rect width="640" height="480" fill="#f6eadf"/>
+  <rect x="110" y="110" width="420" height="260" rx="26" fill="url(#card)"/>
+  <rect x="110" y="300" width="420" height="22" fill="#ffffff" fill-opacity="0.18"/>
+  <g transform="translate(215 150)">
+    <path d="M0 20h150l-14 120a20 20 0 0 1-20 18H34a20 20 0 0 1-20-18z" fill="#fdf7f1"/>
+    <path d="M150 50h18a28 28 0 0 1 0 56h-24" fill="none" stroke="#fdf7f1" stroke-width="14"/>
+    <path d="M40 0c-10 10 10 14 0 24M75 -6c-10 12 10 16 0 30M110 0c-10 10 10 14 0 24" fill="none" stroke="#fdf7f1" stroke-opacity="0.7" stroke-width="6" stroke-linecap="round"/>
+  </g>
+  <circle cx="470" cy="150" r="14" fill="#f2b84b"/>
+</svg>

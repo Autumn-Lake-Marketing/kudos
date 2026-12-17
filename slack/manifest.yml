@@ -1,0 +1,79 @@
+# Slack app manifest for Kudos.
+# Create the app at https://api.slack.com/apps -> "Create New App" -> "From a manifest",
+# pick your TEST workspace, paste this file, then replace every
+# https://YOUR-APP.vercel.app with your staging URL (Vercel project domain) and
+# YOUR-PROJECT-REF with the Supabase project's ref (Sign in with Slack's redirect URL).
+display_information:
+  name: Kudos
+  description: Thank and recognize your teammates.
+  background_color: "#3b2a6b"
+  long_description: >-
+    Kudos lets anyone thank a teammate with /kudos or the "Give kudos" message shortcut. In the
+    form, pick a kudos type for its card, a ready-to-send message you can edit, and a GIF.
+    Each kudos is posted as a card in the kudos channel and sent to the people recognized.
+    Kudos can carry points from a monthly allowance, which teammates spend in the prize shop
+    (/kudos-balance and /kudos-prizes). Kudos also posts a weekly recognition recap and celebrates
+    birthdays and work anniversaries. The Home tab has buttons to give kudos and your points.
+    /kudos-help lists everything you can do.
+features:
+  app_home:
+    home_tab_enabled: true # the Home tab: give kudos, your points, links (app_home_opened below)
+    messages_tab_enabled: true
+    messages_tab_read_only_enabled: true
+  bot_user:
+    display_name: Kudos
+    always_online: true
+  # Slack's autocomplete lists one row per command, so typing /ku shows all four.
+  slash_commands:
+    - command: /kudos
+      url: https://YOUR-APP.vercel.app/api/slack/commands
+      description: Give kudos to teammates
+      usage_hint: "@person your message (admins: +points)"
+      should_escape: true
+    - command: /kudos-balance
+      url: https://YOUR-APP.vercel.app/api/slack/commands
+      description: See your points balance
+      should_escape: true
+    - command: /kudos-prizes
+      url: https://YOUR-APP.vercel.app/api/slack/commands
+      description: See prizes you can redeem
+      should_escape: true
+    - command: /kudos-help
+      url: https://YOUR-APP.vercel.app/api/slack/commands
+      description: Everything you can do with Kudos
+      should_escape: true
+  shortcuts:
+    - name: Give kudos
+      type: message
+      callback_id: give_kudos_message
+      description: Recognize the author of this message
+oauth_config:
+  # Sign in with Slack (the website): Supabase Auth's Slack (OIDC) provider sends people to Slack
+  # and Slack sends them back to Supabase here. It asks for openid, email and profile at sign-in;
+  # they aren't install scopes (Slack wants them in a separate OAuth flow from the bot's).
+  redirect_urls:
+    - https://YOUR-PROJECT-REF.supabase.co/auth/v1/callback
+  scopes:
+    bot:
+      - commands # the /kudos commands and the message shortcut
+      - chat:write # post kudos cards, recaps, celebrations and DMs
+      - chat:write.public # post in public channels without being invited first
+      - im:write # open DMs to recipients
+      - users:read # Slack user sync
+      - users:read.email # match Slack users to their sign-ins by email
+      - channels:read # list public channels in admin channel settings
+settings:
+  event_subscriptions:
+    request_url: https://YOUR-APP.vercel.app/api/slack/events
+    bot_events:
+      - team_join # new teammate -> add to people
+      - user_change # profile change / deactivation -> update people
+      - app_home_opened # someone opened the Home tab -> publish it (views.publish needs no new scope)
+  interactivity:
+    is_enabled: true
+    request_url: https://YOUR-APP.vercel.app/api/slack/interactions
+    # Select Menus -> Options Load URL: the Give kudos form's points field lists its amounts from here.
+    message_menu_options_url: https://YOUR-APP.vercel.app/api/slack/options
+  org_deploy_enabled: false
+  socket_mode_enabled: false
+  token_rotation_enabled: false
