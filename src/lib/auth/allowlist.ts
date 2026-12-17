@@ -25,12 +25,13 @@ export const NO_OWNERS: OwnerEmails = new Set<string>();
 
 /**
  * The owners from the table's rows, compared the way is_admin() compares them: lowercase (the
- * column is lowercase already), never trimmed, so a row with stray spaces matches nobody here or
- * in the database. Empty rows are dropped.
+ * column is lowercase already), never trimmed. A row with stray spaces (or an empty one) matches
+ * nobody, here or in the database, so it isn't kept: it doesn't count as an owner anywhere, the
+ * last-super-admin guard's count included.
  */
 export function ownerEmailSet(emails: Iterable<string | null | undefined>): OwnerEmails {
   const out = new Set<string>();
-  for (const email of emails) if (typeof email === "string" && email !== "") out.add(email.toLowerCase());
+  for (const email of emails) if (typeof email === "string" && email !== "" && email === email.trim()) out.add(email.toLowerCase());
   return out;
 }
 

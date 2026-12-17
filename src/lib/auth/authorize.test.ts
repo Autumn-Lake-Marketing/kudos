@@ -24,8 +24,10 @@ describe("owners (the admin_allowlist table)", () => {
 
   it("reads the table's rows as is_admin() compares them: lowercase, never trimmed; blanks dropped", () => {
     expect([...ownerEmailSet(["Owner-1@Example.com", "", null, undefined, "owner-1@example.com"])]).toEqual(["owner-1@example.com"]);
-    // A row with stray spaces matches nobody, here as in the database (a.email = auth_email()).
-    const padded = ownerEmailSet([" owner-2@example.com "]);
+    // A row with stray spaces matches nobody, here as in the database (a.email = auth_email()), so
+    // it isn't kept: it never counts as an owner (the last-super-admin guard counts the set).
+    const padded = ownerEmailSet([" owner-2@example.com ", "owner-3@example.com\t", "   "]);
+    expect(padded.size).toBe(0);
     expect(isOwner(padded, "owner-2@example.com")).toBe(false);
     expect(isOwner(padded, " owner-2@example.com ")).toBe(false);
   });

@@ -168,7 +168,9 @@ describe("4. the last super admin", () => {
     ctx.user = as(TAMAR);
   });
 
-  it("can't be removed while there are no owners", async () => {
+  it("can't be removed while there are no owners (rows nobody can match, with stray spaces, count as none)", async () => {
+    ctx.store.ownerEmails = [" owner-1@example.com "];
+    expect(await setRole(TAMAR, "member")).toMatchObject({ ok: false, message: expect.stringContaining("is the last super admin") });
     ctx.store.ownerEmails = [];
     expect(await setRole(TAMAR, "admin")).toMatchObject({ ok: false, message: expect.stringContaining("is the last super admin") });
     expect(await setRole(TAMAR, "member")).toMatchObject({ ok: false, message: expect.stringContaining("is the last super admin") });
