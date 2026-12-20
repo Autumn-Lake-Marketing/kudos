@@ -37,16 +37,25 @@ Ticked after every step with its commit and tests.
   `test/coach/{mcp,docs,admin,special-dates}.test.ts`, DB tests, `e2e/specs/coach-scheduled.spec.ts`
 - [x] 8. Docs: CLAUDE.md, README (schedule table, tools, Coach drafts, Special dates, staging
   steps), `supabase/README.md`, verify-kudos skill, this file
-- [ ] 9. PR into `feat/kudos-phase1`: checklist marked with proof (CI screenshots / video as test
-  teammates), migration named at the top; `checks` + `e2e` green
-- [ ] 10. Review stack (Codex, Fable, Grok; Neon skipped for Kudos) ≥ 9, no blockers; stop at
-  ready-to-merge
+- [x] 9. PR #34 into `feat/kudos-phase1`: checklist marked with proof (CI screenshots and videos as
+  `e2e-admin@example.com`, `docs/screenshots/scheduled-announcements/`), migration named at the
+  top; `checks` + `e2e` green on every code head (`cce791f`, `d52f589`)
+- [x] 10. Review stack (Codex, Fable, Grok; Neon skipped for Kudos) ≥ 9, no blockers: **passed**;
+  stopped at ready-to-merge (not merged: the brief's merge rule for migrations)
   - Round 1 (54a5d7e): Fable 9, Codex 9, Grok 9, all approve; Gemini Neon skipped (forced, Kudos).
     Passed. Fable's five nits fixed anyway (a focused round 2 checks them, since two change
     behaviour): F1 the bot's 50-waiting cap leaves out scheduled drafts; F2 a failed Post now on a
     scheduled draft says its schedule was cancelled; F3 a scheduled post found more than 3 hours late
     isn't posted (decision 21); F4 the list shows a draft held by an interrupted run as Held; F5
     two comments.
+  - Round 2 (focused on `d52f589`): Fable 9, Codex 9, Grok 9, all approve, F1–F5 confirmed.
+    Declined: Fable F6 (the "schedule was cancelled" note only in the clicking admin's message:
+    other admins see the draft back in Waiting with the Slack error, so the schedule is visibly
+    gone) and F7 (one `isHeld()` helper for the two held checks: both use `POST_CLAIM_MINUTES` the
+    same way; a refactor with no behaviour change).
+  - Note: the very first push (`1f01556`, this file only) was built by Vercel as a Preview of the
+    base code, because `vercel.json` didn't list the branch yet (added in `1f295a5`). No build
+    since; nothing reached production.
 
 ## Acceptance checklist
 | # | Flow | Expected |
