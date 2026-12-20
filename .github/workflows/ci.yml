@@ -99,7 +99,7 @@ jobs:
           cat "$RUNNER_TEMP/supabase.env" >> "$GITHUB_ENV"
       - name: Make this run's test secrets (random, CI only; not credentials)
         run: |
-          for name in KUDOS_TEST_AUTH_SECRET E2E_SLACK_SIGNING_SECRET; do
+          for name in KUDOS_TEST_AUTH_SECRET E2E_SLACK_SIGNING_SECRET E2E_CRON_SECRET; do
             value="$(openssl rand -hex 32)"
             echo "::add-mask::$value"
             echo "$name=$value" >> "$GITHUB_ENV"

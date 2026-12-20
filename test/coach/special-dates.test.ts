@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fromFixed, hanukkah, hebrewYearLength, isHebrewLeapYear, passover, roshHashanah, toFixed, yomKippur } from "@/lib/dates/hebrew";
-import { BUILTIN_DATES, BUILTIN_KEYS, checkSpecialDate, everySpecialDate, nextBuiltin, nextCustom, upcomingSpecialDates } from "@/lib/dates/special";
+import { BUILTIN_DATES, BUILTIN_KEYS, checkSpecialDate, everySpecialDate, HOLIDAY_SETS, nextBuiltin, nextCustom, upcomingSpecialDates } from "@/lib/dates/special";
 import type { BuiltinDateKey, SpecialDate } from "@/lib/domain/types";
 import { toIsoDate, type CalendarDate } from "@/lib/time/zoned";
 import { readMigrations } from "../db/migrations";
@@ -79,6 +79,17 @@ describe("built-in dates", () => {
       christmas_eve: "2026-12-24",
       christmas_day: "2026-12-25",
       new_years_eve: "2026-12-31",
+      // Added with the holiday sets (Dec 20, 2026).
+      tu_bishvat: "2026-02-02",
+      purim: "2026-03-03",
+      yom_hashoah: "2026-04-14",
+      yom_hazikaron: "2026-04-21",
+      yom_haatzmaut: "2026-04-22",
+      lag_baomer: "2026-05-05",
+      shavuot: "2026-05-22",
+      tisha_bav: "2026-07-23",
+      sukkot: "2026-09-26",
+      shemini_atzeret: "2026-10-03",
     });
   });
 
@@ -99,6 +110,17 @@ describe("built-in dates", () => {
       christmas_eve: "2027-12-24",
       christmas_day: "2027-12-25",
       new_years_eve: "2027-12-31",
+      // Added with the holiday sets (Dec 20, 2026). 5787 is a leap year: Purim is 14 Adar II.
+      tu_bishvat: "2027-01-23",
+      purim: "2027-03-23",
+      yom_hashoah: "2027-05-04",
+      yom_hazikaron: "2027-05-11",
+      yom_haatzmaut: "2027-05-12",
+      lag_baomer: "2027-05-25",
+      shavuot: "2027-06-11",
+      tisha_bav: "2027-08-12",
+      sukkot: "2027-10-16",
+      shemini_atzeret: "2027-10-23",
     });
   });
 
@@ -114,10 +136,16 @@ describe("built-in dates", () => {
     }
   });
 
-  it("the migration's builtin_key check lists exactly these keys", () => {
-    const sql = readMigrations().find((m) => m.file === "20261218000100_kudos_coach_connector.sql")!.sql;
-    const listed = /builtin_key is null or builtin_key in \(([^)]*)\)/.exec(sql)![1]!.match(/'([a-z_]+)'/g)!.map((s) => s.slice(1, -1));
-    expect([...listed].sort()).toEqual([...BUILTIN_KEYS].sort());
+  it("the latest migration's builtin_key check lists exactly these keys (the connector's first 15 among them)", () => {
+    const keysIn = (file: string) => {
+      const sql = readMigrations().find((m) => m.file === file)!.sql;
+      return /builtin_key is null or builtin_key in \(([^)]*)\)/.exec(sql)![1]!.match(/'([a-z_]+)'/g)!.map((s) => s.slice(1, -1));
+    };
+    // The newest migration that sets the check is the one in force.
+    const latest = readMigrations().filter((m) => /builtin_key is null or builtin_key in \(/.test(m.sql)).at(-1)!.file;
+    expect(latest).toBe("20261220000100_kudos_scheduled_announcements.sql");
+    expect([...keysIn(latest)].sort()).toEqual([...BUILTIN_KEYS].sort());
+    for (const key of keysIn("20261218000100_kudos_coach_connector.sql")) expect(BUILTIN_KEYS, key).toContain(key);
   });
 
   it("next occurrence: this year's when it's still to come (today counts), else next year's", () => {
@@ -165,22 +193,22 @@ describe("the upcoming list", () => {
 
   it("built-ins and custom dates, soonest first; hidden built-ins left out (unless asked for)", () => {
     const saved = [custom({ id: "c1", name: "Year-end party", month: 12, day: 18 }), custom({ id: "h", builtinKey: "christmas_eve", hidden: true, month: null, day: null, name: "Christmas Eve" })];
-    const list = upcomingSpecialDates({ today, days: 30, saved });
+    const list = upcomingSpecialDates({ today, days: 30, saved, sets: HOLIDAY_SETS });
     expect(list.map((d) => [iso(d.date), d.name, d.builtin, d.inDays])).toEqual([
       ["2026-12-18", "Year-end party", false, 2],
       ["2026-12-25", "Christmas Day", true, 9],
       ["2026-12-31", "New Year's Eve", true, 15],
       ["2027-01-01", "New Year's Day", true, 16],
     ]);
-    const all = upcomingSpecialDates({ today, days: 30, saved, includeHidden: true });
+    const all = upcomingSpecialDates({ today, days: 30, saved, sets: HOLIDAY_SETS, includeHidden: true });
     expect(all.map((d) => d.name)).toContain("Christmas Eve");
   });
 
   it("the window includes today and ends after `days` days", () => {
-    expect(upcomingSpecialDates({ today: { year: 2026, month: 12, day: 25 }, days: 1, saved: [] }).map((d) => d.name)).toEqual(["Christmas Day"]);
-    expect(upcomingSpecialDates({ today, days: 0, saved: [] })).toEqual([]);
+    expect(upcomingSpecialDates({ today: { year: 2026, month: 12, day: 25 }, days: 1, saved: [], sets: HOLIDAY_SETS }).map((d) => d.name)).toEqual(["Christmas Day"]);
+    expect(upcomingSpecialDates({ today, days: 0, saved: [], sets: HOLIDAY_SETS })).toEqual([]);
     // A year ahead of Dec 16, 2026: every built-in but Hanukkah (Dec 5 is past; the next is Dec 25, 2027, 374 days away).
-    const year = upcomingSpecialDates({ today, days: 366, saved: [] });
+    const year = upcomingSpecialDates({ today, days: 366, saved: [], sets: HOLIDAY_SETS });
     expect(year.filter((d) => d.builtin)).toHaveLength(BUILTIN_KEYS.length - 1);
     expect(year.map((d) => d.name)).not.toContain("Hanukkah (first day)");
     // The admin page lists every built-in (hidden ones too) at its next occurrence, and no past one-off date.

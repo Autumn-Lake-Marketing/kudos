@@ -3,10 +3,12 @@
 import { revalidatePath } from "next/cache";
 import type { ActionResult } from "@/app/admin/actions";
 import { assertAdmin } from "@/lib/auth/guards";
-import { approveAnnouncement, approveProposal, declineDraft, resolveUncertainPost } from "@/lib/coach/approve";
+import { approveAnnouncement, approveProposal, declineDraft, resolveUncertainPost, scheduleAnnouncement, unscheduleAnnouncement } from "@/lib/coach/approve";
 import { checkGifUrl } from "@/lib/coach/gif";
 import { checkAudience, checkDraftText, checkSuggestedPoints, isUuid } from "@/lib/coach/drafts";
 import { MAX_DECLINE_REASON } from "@/lib/coach/limits";
+import { parseScheduleInput } from "@/lib/coach/schedule";
+import { appTimezone } from "@/lib/config";
 import { getCoachStore, getNotificationSlack } from "@/lib/data";
 import { PointsRuleError } from "@/lib/data/store";
 import { cleanMessage } from "@/lib/qr/text";
@@ -14,9 +16,12 @@ import { cleanMessage } from "@/lib/qr/text";
 /**
  * Admin > Recognition > Coach drafts (admins and super admins; assertAdmin() on every action, then
  * the service role): edit a waiting draft (an announcement's GIF link too: kept, removed or
- * replaced by another checked link), decline it, or approve it. Approving an announcement posts it
- * once to the kudos channel; approving a proposal only marks it approved (no points, no award: the
- * admin carries it out on the existing pages). After a post Slack didn't confirm, an admin says
+ * replaced by another checked link), decline it, or approve it. An announcement is approved by
+ * "Post now" (posted once to the kudos channel right away, approveCoachDraftAction; also on a
+ * scheduled one) or "Schedule for later" (a date and time in KUDOS_TIMEZONE; the coach-scheduled
+ * cron posts it then: scheduleCoachDraftAction, which also reschedules with mode "reschedule", and
+ * unscheduleCoachDraftAction). Approving a proposal only marks it approved (no points, no award:
+ * the admin carries it out on the existing pages). After a post Slack didn't confirm, an admin says
  * whether it's in the channel (resolveCoachPostAction).
  */
 
@@ -135,5 +140,48 @@ export async function resolveCoachPostAction(_prev: ActionResult, formData: Form
     if (error instanceof PointsRuleError) return { ok: false, message: `${error.message.replace(/\.$/, "")}.` };
     console.error("coach post not resolved", error instanceof Error ? error.name : typeof error);
     return { ok: false, message: "Couldn't save that. Reload the page to check the draft, then try again." };
+  }
+}
+
+/**
+ * "Schedule for later" on a waiting announcement, or "Reschedule" on a scheduled one (mode =
+ * "reschedule"): the date and time are read in KUDOS_TIMEZONE; a time in the past or more than a
+ * year ahead is refused. Nothing is posted now.
+ */
+export async function scheduleCoachDraftAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  const admin = await assertAdmin();
+  const id = idOf(formData);
+  if (!id) return { ok: false, message: "That draft doesn't exist." };
+  const timeZone = appTimezone();
+  const when = parseScheduleInput({ date: formData.get("date")?.toString() ?? "", time: formData.get("time")?.toString() ?? "" }, { now: new Date(), timeZone });
+  if (!when.ok) return { ok: false, message: when.error };
+  try {
+    const result = await scheduleAnnouncement(
+      { store: getCoachStore(), slack: getNotificationSlack() },
+      { id, actor: admin.email, at: when.at, timeZone, reschedule: formData.get("mode") === "reschedule" },
+    );
+    refresh(id);
+    return result;
+  } catch (error) {
+    refresh(id);
+    console.error("coach draft not scheduled", error instanceof Error ? error.name : typeof error);
+    return { ok: false, message: "Couldn't save the schedule. Reload the page to check the draft, then try again." };
+  }
+}
+
+/** "Cancel schedule": the announcement waits again as a plain draft (edit, post, schedule or decline it). */
+export async function unscheduleCoachDraftAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  await assertAdmin();
+  const id = idOf(formData);
+  if (!id) return { ok: false, message: "That draft doesn't exist." };
+  try {
+    const result = await unscheduleAnnouncement(getCoachStore(), { id, timeZone: appTimezone() });
+    refresh(id);
+    return result;
+  } catch (error) {
+    refresh(id);
+    if (error instanceof PointsRuleError) return { ok: false, message: `${error.message.replace(/\.$/, "")}.` };
+    console.error("coach draft not unscheduled", error instanceof Error ? error.name : typeof error);
+    return { ok: false, message: "Couldn't cancel the schedule. Reload the page to check the draft, then try again." };
   }
 }

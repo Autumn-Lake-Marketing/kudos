@@ -50,7 +50,7 @@ describe(".env.example", () => {
 describe("vercel.json crons", () => {
   const crons = (JSON.parse(read("vercel.json")) as { crons: { path: string; schedule: string }[] }).crons;
 
-  it("schedules the weekly recap, daily celebrations, the daily gift card catalog sync, surveys, challenges, the QR run, the weekly reminder's daily check and the hourly request reminders", () => {
+  it("schedules the weekly recap, daily celebrations, the daily gift card catalog sync, surveys, challenges, the QR run, the weekly reminder's daily check, the hourly request reminders and the scheduled Coach posts every 5 minutes", () => {
     expect(crons).toEqual([
       { path: "/api/cron/weekly-recap", schedule: "0 6 * * 0" },
       { path: "/api/cron/celebrations", schedule: "0 5 * * *" },
@@ -60,6 +60,7 @@ describe("vercel.json crons", () => {
       { path: "/api/cron/qr-recognition", schedule: "45 5 * * *" },
       { path: "/api/cron/kudos-reminder", schedule: "0 9 * * *" },
       { path: "/api/cron/request-reminders", schedule: "0 * * * *" },
+      { path: "/api/cron/coach-scheduled", schedule: "*/5 * * * *" },
     ]);
   });
 
@@ -294,22 +295,25 @@ describe("vercel.json crons", () => {
     // Round 1 files are the last migrations before the gift card catalog column.
     // (The gift card catalog column comes next, then the surveys build's migration, then the awards
     // and challenges build's, then the QR recognition build's, then the celebrations and export
-    // build's, then the security pass, then Slack sign-in, then the Rewards store's featured flag, then kudos types and GIFs.)
+    // build's, then the security pass, then Slack sign-in, then the Rewards store's featured flag, then kudos types and GIFs,
+    // then the admin layout, the Coach connector and the scheduled announcements builds'.)
     const all = readdirSync(path.join(root, "supabase", "migrations")).sort();
-    expect(all.slice(-files.length - 11, -11)).toEqual(files);
-    expect(all.at(-11)).toBe("20261126000100_kudos_gift_card_catalog.sql");
-    expect(all.at(-10)).toBe("20261130000100_kudos_surveys.sql");
-    expect(all.at(-9)).toBe("20261130000200_kudos_awards_challenges.sql");
-    expect(all.at(-8)).toBe("20261130000300_kudos_qr_recognition.sql");
-    expect(all.at(-7)).toBe("20261201000300_kudos_celebrations_export.sql");
-    expect(all.at(-6)).toBe("20261209000100_kudos_security_pass.sql");
-    expect(all.at(-5)).toBe("20261213000100_kudos_slack_signin.sql");
-    expect(all.at(-4)).toBe("20261215000100_kudos_rewards_featured.sql");
-    expect(all.at(-3)).toBe("20261216000100_kudos_types_messages_gifs.sql");
+    expect(all.slice(-files.length - 12, -12)).toEqual(files);
+    expect(all.at(-12)).toBe("20261126000100_kudos_gift_card_catalog.sql");
+    expect(all.at(-11)).toBe("20261130000100_kudos_surveys.sql");
+    expect(all.at(-10)).toBe("20261130000200_kudos_awards_challenges.sql");
+    expect(all.at(-9)).toBe("20261130000300_kudos_qr_recognition.sql");
+    expect(all.at(-8)).toBe("20261201000300_kudos_celebrations_export.sql");
+    expect(all.at(-7)).toBe("20261209000100_kudos_security_pass.sql");
+    expect(all.at(-6)).toBe("20261213000100_kudos_slack_signin.sql");
+    expect(all.at(-5)).toBe("20261215000100_kudos_rewards_featured.sql");
+    expect(all.at(-4)).toBe("20261216000100_kudos_types_messages_gifs.sql");
     // Then the admin layout build's (the Rewards manager role, request notifications).
-    expect(all.at(-2)).toBe("20261217000100_kudos_rewards_manager.sql");
+    expect(all.at(-3)).toBe("20261217000100_kudos_rewards_manager.sql");
     // Then the Kudos Coach connector build's.
-    expect(all.at(-1)).toBe("20261218000100_kudos_coach_connector.sql");
+    expect(all.at(-2)).toBe("20261218000100_kudos_coach_connector.sql");
+    // Then the scheduled announcements and holiday sets build's.
+    expect(all.at(-1)).toBe("20261220000100_kudos_scheduled_announcements.sql");
     expect(read("CLAUDE.md")).toContain("premiumPoints()");
     expect(read("CLAUDE.md")).toContain("rateRuleText()");
   });

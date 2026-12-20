@@ -77,14 +77,16 @@ import { savedGiftCardProduct } from "@/lib/points/prize-form";
 import { isSameImageSet, PHOTO_ORDER_CHANGED_TEXT } from "@/lib/points/prize-photos";
 import { denominationKey, stockToSave, syncChildren, variantKey } from "./prize-sync";
 import type { BotCall, BotToken, BuiltinDateKey, CoachDraft, CoachDraftStatus, SpecialDate } from "@/lib/domain/types";
-import { MAX_PENDING_DRAFTS_PER_BOT, MAX_REFUSALS_LOGGED_PER_MINUTE, POST_CLAIM_MINUTES } from "@/lib/coach/limits";
+import { MAX_PENDING_DRAFTS_PER_BOT, MAX_REFUSALS_LOGGED_PER_MINUTE, MAX_SCHEDULE_DAYS, POST_CLAIM_MINUTES } from "@/lib/coach/limits";
 import { GIF_URL_PATTERN, MAX_GIF_URL } from "@/lib/coach/gif";
-import { checkSpecialDate } from "@/lib/dates/special";
+import { checkSpecialDate, DEFAULT_HOLIDAY_SETS, isHolidaySet } from "@/lib/dates/special";
 import {
   type BotAuth,
   type BotCallInput,
   type CoachDraftInput,
   type CoachDraftPatch,
+  type CoachScheduleResult,
+  type ScheduledCoachClaim,
   type NewBotTokenInput,
   type SpecialDateSave,
   BULK_ADJUST_MAX,
@@ -195,6 +197,7 @@ const DEFAULT_SETTINGS: Settings = {
   kudosReminderIncludeUpcoming: true,
   lastKudosReminderWeekStart: null,
   lastKudosReminderDmWeekStart: null,
+  holidaySets: [...DEFAULT_HOLIDAY_SETS],
 };
 
 let idCounter = 0;
@@ -704,12 +707,16 @@ export class MemoryStore implements KudosStore {
   }
 
   async getSettings() {
-    return { ...this.settings };
+    return { ...this.settings, holidaySets: [...this.settings.holidaySets] };
   }
 
   async updateSettings(patch: Partial<Settings>) {
-    this.settings = { ...this.settings, ...patch };
-    return { ...this.settings };
+    // Mirrors kudos_settings_holiday_sets_check.
+    if (patch.holidaySets !== undefined && (patch.holidaySets.length > 3 || !patch.holidaySets.every(isHolidaySet))) {
+      throw new Error('new row for relation "settings" violates check constraint "kudos_settings_holiday_sets_check"');
+    }
+    this.settings = { ...this.settings, ...patch, ...(patch.holidaySets ? { holidaySets: [...patch.holidaySets] } : {}) };
+    return { ...this.settings, holidaySets: [...this.settings.holidaySets] };
   }
 
   /** Mirrors the conditional update: checked and set with no await in between. */
@@ -3248,7 +3255,8 @@ export class MemoryStore implements KudosStore {
       const existing = this.coachDrafts.find((d) => d.tokenId === tokenId && d.idempotencyKey === input.idempotencyKey);
       if (existing) return { created: false, id: existing.id, status: existing.status };
     }
-    if (this.coachDrafts.filter((d) => d.tokenId === tokenId && d.status === "pending").length >= MAX_PENDING_DRAFTS_PER_BOT) {
+    // Scheduled drafts were approved for later: they don't count as waiting.
+    if (this.coachDrafts.filter((d) => d.tokenId === tokenId && d.status === "pending" && d.scheduledFor === null).length >= MAX_PENDING_DRAFTS_PER_BOT) {
       throw new PointsRuleError(`This bot already has ${MAX_PENDING_DRAFTS_PER_BOT} drafts waiting for an admin`);
     }
     this.checkAudience(input.audiencePersonIds, input.audienceGroupIds);
@@ -3258,6 +3266,11 @@ export class MemoryStore implements KudosStore {
     }
     if (input.idempotencyKey !== null && !/^[A-Za-z0-9_.:-]{8,100}$/.test(input.idempotencyKey)) throw new Error('new row for relation "kudos_coach_drafts" violates check constraint');
     const now = this.now();
+    const sendAt = input.proposedSendAt ?? null;
+    if (sendAt && (sendAt.getTime() < now.getTime() - 5 * 60_000 || sendAt.getTime() > now.getTime() + 367 * 86_400_000)) {
+      throw new PointsRuleError("proposed_send_at must be from now to a year ahead");
+    }
+    if (sendAt && input.kind !== "announcement") throw new Error('new row for relation "kudos_coach_drafts" violates check constraint "kudos_coach_drafts_send_at_check"');
     const draft: CoachDraft & { idempotencyKey: string | null } = {
       id: randomUUID(),
       tokenId,
@@ -3270,6 +3283,7 @@ export class MemoryStore implements KudosStore {
       suggestedPoints: input.suggestedPoints,
       awardId: input.awardId,
       proposedDate: input.proposedDate,
+      proposedSendAt: sendAt ? new Date(sendAt) : null,
       rationale: input.rationale || null,
       status: "pending",
       edited: false,
@@ -3284,6 +3298,9 @@ export class MemoryStore implements KudosStore {
       postingAttempt: null,
       lastError: null,
       postUncertain: false,
+      scheduledFor: null,
+      scheduledBy: null,
+      scheduledAt: null,
       createdAt: now,
       updatedAt: now,
       idempotencyKey: input.idempotencyKey,
@@ -3315,7 +3332,14 @@ export class MemoryStore implements KudosStore {
   }
 
   async pendingCoachDraftCount() {
-    return this.coachDrafts.filter((d) => d.status === "pending").length;
+    return this.coachDrafts.filter((d) => d.status === "pending" && d.scheduledFor === null).length;
+  }
+
+  /** Mirrors the kudos_coach_drafts_schedule_end trigger: a claim, a hold or a decision ends the schedule. */
+  private endSchedule(d: CoachDraft) {
+    if (d.scheduledFor !== null && (d.status !== "pending" || d.postingClaimedAt !== null || d.postUncertain)) {
+      Object.assign(d, { scheduledFor: null, scheduledBy: null, scheduledAt: null });
+    }
   }
 
   private claimLive(d: CoachDraft) {
@@ -3325,6 +3349,7 @@ export class MemoryStore implements KudosStore {
   /** A posting claim left past its lease (the server stopped mid-post): the post may be out, so it's held. */
   private holdAbandonedClaim(d: CoachDraft) {
     Object.assign(d, { postUncertain: true, postingClaimedAt: null, postingClaimedBy: null, postingAttempt: null, lastError: "An earlier post was interrupted. It may be in the kudos channel.", updatedAt: this.now() });
+    this.endSchedule(d);
   }
 
   /** Mirrors kudos_coach_edit_draft(). */
@@ -3372,6 +3397,7 @@ export class MemoryStore implements KudosStore {
       postingAttempt: null,
       updatedAt: this.now(),
     });
+    this.endSchedule(d);
     return { acted: true, status: d.status, decidedBy: actor };
   }
 
@@ -3392,6 +3418,7 @@ export class MemoryStore implements KudosStore {
     d.postingClaimedBy = actor.trim().toLowerCase();
     d.postingAttempt = randomUUID();
     d.updatedAt = this.now();
+    this.endSchedule(d);
     return { claimed: true, reason: null, status: "pending" as const, decidedBy: null, attempt: d.postingAttempt };
   }
 
@@ -3421,6 +3448,7 @@ export class MemoryStore implements KudosStore {
       lastError: null,
       updatedAt: this.now(),
     });
+    this.endSchedule(d);
     return true;
   }
 
@@ -3436,6 +3464,7 @@ export class MemoryStore implements KudosStore {
       postUncertain: input.uncertain === true,
       updatedAt: this.now(),
     });
+    this.endSchedule(d);
     return true;
   }
 
@@ -3448,7 +3477,77 @@ export class MemoryStore implements KudosStore {
     const cleared = { postingClaimedAt: null, postingClaimedBy: null, postingAttempt: null, lastError: null, updatedAt: this.now() };
     if (input.resolution === "posted") Object.assign(d, { ...cleared, status: "approved", decidedBy: input.actor.trim().toLowerCase(), decidedAt: this.now(), postUncertain: true });
     else Object.assign(d, { ...cleared, postUncertain: false });
+    this.endSchedule(d);
     return true;
+  }
+
+  /** The state checks kudos_coach_schedule_post() and _reschedule_post() share; a refusal, or null. */
+  private scheduleRefusal(d: CoachDraft, mode: "schedule" | "reschedule"): CoachScheduleResult | null {
+    const no = (reason: CoachScheduleResult["reason"], by: string | null, scheduledFor: Date | null = null): CoachScheduleResult => ({ scheduled: false, reason, status: d.status, by, scheduledFor });
+    if (d.status !== "pending") return no("decided", d.decidedBy);
+    if (this.claimLive(d)) return no("busy", d.postingClaimedBy);
+    if (mode === "schedule" && d.postingClaimedAt) {
+      this.holdAbandonedClaim(d);
+      return no("uncertain", null);
+    }
+    if (d.postUncertain || d.postingClaimedAt) return no("uncertain", null);
+    if (mode === "schedule" && d.scheduledFor) return no("scheduled", d.scheduledBy, new Date(d.scheduledFor));
+    if (mode === "reschedule" && !d.scheduledFor) return no("not_scheduled", null);
+    return null;
+  }
+
+  private setSchedule(input: { id: string; actor: string; at: Date }, mode: "schedule" | "reschedule"): CoachScheduleResult {
+    if (!input.actor.trim()) throw new Error("Who is scheduling?");
+    const d = this.coachDrafts.find((x) => x.id === input.id);
+    if (!d) throw new PointsRuleError("That draft doesn't exist");
+    if (d.kind !== "announcement") throw new PointsRuleError("Only an announcement can be scheduled");
+    const refused = this.scheduleRefusal(d, mode);
+    if (refused) return refused;
+    const now = this.now();
+    if (input.at.getTime() <= now.getTime()) throw new PointsRuleError("Pick a time in the future");
+    if (input.at.getTime() > now.getTime() + MAX_SCHEDULE_DAYS * 86_400_000) throw new PointsRuleError("Pick a time within a year");
+    const actor = input.actor.trim().toLowerCase();
+    Object.assign(d, { scheduledFor: new Date(input.at), scheduledBy: actor, scheduledAt: now, updatedAt: now, ...(mode === "schedule" ? { lastError: null } : {}) });
+    return { scheduled: true, reason: null, status: "pending", by: actor, scheduledFor: new Date(input.at) };
+  }
+
+  /** Mirrors kudos_coach_schedule_post(). */
+  async scheduleCoachPost(input: { id: string; actor: string; at: Date }) {
+    return this.setSchedule(input, "schedule");
+  }
+
+  /** Mirrors kudos_coach_reschedule_post(). */
+  async rescheduleCoachPost(input: { id: string; actor: string; at: Date }) {
+    return this.setSchedule(input, "reschedule");
+  }
+
+  /** Mirrors kudos_coach_unschedule_post(). */
+  async unscheduleCoachPost(id: string) {
+    const d = this.coachDrafts.find((x) => x.id === id);
+    if (!d) throw new PointsRuleError("That draft doesn't exist");
+    if (d.status !== "pending") return { unscheduled: false, reason: "decided" as const, status: d.status, by: d.decidedBy };
+    if (this.claimLive(d)) return { unscheduled: false, reason: "busy" as const, status: d.status, by: d.postingClaimedBy };
+    if (!d.scheduledFor) return { unscheduled: false, reason: "not_scheduled" as const, status: d.status, by: null };
+    Object.assign(d, { scheduledFor: null, scheduledBy: null, scheduledAt: null, updatedAt: this.now() });
+    return { unscheduled: true, reason: null, status: "pending" as const, by: null };
+  }
+
+  /** Mirrors kudos_coach_claim_scheduled(): due scheduled announcements, soonest first, each claimed by a new attempt. */
+  async claimScheduledCoachPosts(limit: number) {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 20) throw new Error("Claim 1 to 20 scheduled posts at a time");
+    const now = this.now();
+    const due = this.coachDrafts
+      .filter((d) => d.scheduledFor !== null && d.scheduledFor.getTime() <= now.getTime() && d.status === "pending" && d.kind === "announcement" && d.postingClaimedAt === null && !d.postUncertain)
+      .sort((a, b) => a.scheduledFor!.getTime() - b.scheduledFor!.getTime() || a.id.localeCompare(b.id))
+      .slice(0, limit);
+    const out: ScheduledCoachClaim[] = [];
+    for (const d of due) {
+      const claim: ScheduledCoachClaim = { id: d.id, attempt: randomUUID(), scheduledFor: new Date(d.scheduledFor!), scheduledBy: d.scheduledBy! };
+      Object.assign(d, { postingClaimedAt: now, postingClaimedBy: d.scheduledBy, postingAttempt: claim.attempt, updatedAt: now });
+      this.endSchedule(d);
+      out.push(claim);
+    }
+    return out;
   }
 
   async listSpecialDates() {

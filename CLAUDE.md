@@ -557,3 +557,32 @@ lists, nothing from its "Out of scope".
   (`/admin/special-dates`): built-ins computed each year (`BUILTIN_DATES`; the Jewish holidays from
   the tested arithmetic in `src/lib/dates/hebrew.ts`), hidden through a `builtin_key` row; custom
   dates checked by `checkSpecialDate()` (mirrors the table). `/kudos-gifs` is a public path.
+- Scheduled Coach announcements and holiday sets (migration
+  `20261220000100_kudos_scheduled_announcements.sql`; `src/lib/coach/{schedule,scheduled}.ts`). An
+  announcement is approved by **Post now** (`approveAnnouncement()`) or **Schedule for later**
+  (`scheduleAnnouncement()` → `kudos_coach_schedule_post()`; the form's date + "Time in
+  <KUDOS_TIMEZONE>" through `parseScheduleInput()` / `zonedWallTimeToInstant()` (a skipped time
+  refused, a repeated one the first); after now, ≤ `MAX_SCHEDULE_DAYS` (366) ahead, the database
+  checks again; prefill `schedulePrefill()`: `proposed_send_at`, else `proposed_date` at 09:00).
+  A schedule is `scheduled_for` / `_by` / `_at` on a waiting announcement only (never beside a claim
+  or a hold, `kudos_coach_drafts_schedule_check`); taking a posting claim or deciding ends it (the
+  `kudos_coach_drafts_schedule_end` trigger, mirrored by `MemoryStore.endSchedule()`), so Post now
+  on a scheduled draft posts it instead and Decline clears it; an edit keeps it. Reschedule /
+  Cancel schedule: `kudos_coach_reschedule_post()` / `kudos_coach_unschedule_post()`
+  (`unscheduleAnnouncement()`); scheduled drafts get a Scheduled section and aren't in the badge
+  (`pendingCoachDraftCount()`). The `/api/cron/coach-scheduled` cron (every 5 minutes, `CRON_SECRET`,
+  `runScheduledAnnouncements()`) claims due drafts one at a time with `kudos_coach_claim_scheduled()`
+  (FOR UPDATE SKIP LOCKED, one attempt each, the claim is the scheduler's so `decided_by` = who
+  scheduled it), ≤ `SCHEDULED_POSTS_PER_RUN` (10) a run, nothing new after `SCHEDULED_RUN_BUDGET_MS`,
+  and posts through `postClaimedAnnouncement()`, the one path Post now uses (confirm before every
+  send, GIF then text alone, finish, held when unconfirmed). Nothing posted (refused, no channel, no
+  Slack, or found more than `SCHEDULED_POST_MAX_LATE_MINUTES` (180) late) = the draft waits again with
+  "Scheduled post failed: …"; unconfirmed = held, never posted by the cron. The bot's 50-waiting cap
+  (`kudos_coach_create_draft()`) leaves out scheduled drafts. The bot's optional `proposed_send_at` (announcements; `parseProposedSendAt()`) is only a
+  prefill: no tool schedules anything. Holiday sets: `settings.holiday_sets` (`HOLIDAY_SETS`
+  secular / jewish / other_religious, `DEFAULT_HOLIDAY_SETS` secular + jewish; each `BuiltinDate`
+  has a `set`), saved by `saveHolidaySetsAction()` (`assertAdmin()`, the admin's own session);
+  `upcomingSpecialDates()` needs `sets` (a built-in counts only while its set is on and it isn't
+  hidden; custom dates always), so `kudos_upcoming_dates` follows it (and returns `holiday_sets`);
+  the page marks built-ins of a set that's off "Off (set turned off)". The latest migration's
+  `builtin_key` check lists every `BuiltinDateKey` (`test/coach/special-dates.test.ts`).

@@ -27,10 +27,10 @@ describe("super give migration (static)", () => {
   it("is a new dated kudos_ migration, the last one before round 1, with the live name kudos_super_give", () => {
     expect(MIGRATION.file).toBe("20261123000100_kudos_super_give.sql");
     // Only the round 1 migrations (20261125…), the gift card catalog column (20261126…),
-    // surveys (20261130…), celebrations and export (20261201…), the security pass (20261209…), Slack sign-in (20261213…) the Rewards store (20261215…) kudos types (20261216…), the admin layout build (20261217…) and the Kudos Coach connector (20261218…) come after it, and none of them replaces create_kudos_with_points().
+    // surveys (20261130…), celebrations and export (20261201…), the security pass (20261209…), Slack sign-in (20261213…) the Rewards store (20261215…) kudos types (20261216…), the admin layout build (20261217…), the Kudos Coach connector (20261218…) and scheduled announcements (20261220…) come after it, and none of them replaces create_kudos_with_points().
     const later = MIGRATIONS.filter((m) => m.file > MIGRATION.file);
     for (const m of later) {
-      expect(m.file).toMatch(/^2026(11(25|26|30)|12(01|09|13|15|16|17|18))\d{6}_kudos_\w+\.sql$/);
+      expect(m.file).toMatch(/^2026(11(25|26|30)|12(01|09|13|15|16|17|18|20))\d{6}_kudos_\w+\.sql$/);
       expect(stripComments(m.sql), m.file).not.toMatch(/function\s+public\.create_kudos_with_points/i);
     }
   });

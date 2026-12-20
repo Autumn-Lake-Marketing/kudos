@@ -122,3 +122,29 @@ export function parseIsoDate(text: string): CalendarDate | null {
 export function formatCalendarDate(d: CalendarDate, options: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" }): string {
   return new Intl.DateTimeFormat("en-US", { ...options, timeZone: "UTC" }).format(new Date(Date.UTC(d.year, d.month - 1, d.day)));
 }
+
+/** A wall-clock time on a calendar day (24-hour). */
+export interface WallTime extends CalendarDate {
+  hour: number;
+  minute: number;
+}
+
+/**
+ * The instant a wall-clock time happens in `timeZone`. "skipped": that time doesn't exist that day
+ * (the clocks go forward over it). A time that happens twice (the clocks go back) is the first of
+ * the two, and `repeated` says so. Works for any offset change (DST or a zone's rule change) as long
+ * as there's at most one within a day either side.
+ */
+export function zonedWallTimeToInstant(t: WallTime, timeZone: string): { ok: true; at: Date; repeated: boolean } | { ok: false; reason: "skipped" } {
+  const wall = Date.UTC(t.year, t.month - 1, t.day, t.hour, t.minute);
+  const candidates = new Set<number>();
+  for (const probe of [wall - 86_400_000, wall, wall + 86_400_000]) candidates.add(wall - offsetMs(new Date(probe), timeZone));
+  const matches = [...candidates]
+    .filter((ms) => {
+      const p = zonedParts(new Date(ms), timeZone);
+      return p.year === t.year && p.month === t.month && p.day === t.day && p.hour === t.hour && p.minute === t.minute;
+    })
+    .sort((a, b) => a - b);
+  if (matches.length === 0) return { ok: false, reason: "skipped" };
+  return { ok: true, at: new Date(matches[0]!), repeated: matches.length > 1 };
+}

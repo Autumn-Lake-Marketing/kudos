@@ -309,7 +309,15 @@ export interface Settings {
   lastKudosReminderWeekStart: string | null;
   /** The week whose reminder went out with DMs on (saved right after its post): later runs send what it still owes. */
   lastKudosReminderDmWeekStart: string | null;
+  /**
+   * The built-in holiday sets that are on (Admin > Recognition > Special dates; every admin):
+   * default Secular / US and Jewish, Christian / other religious off. Custom dates always show.
+   */
+  holidaySets: HolidaySet[];
 }
+
+/** A group of built-in special dates an admin turns on or off together (settings.holiday_sets). */
+export type HolidaySet = "secular" | "jewish" | "other_religious";
 
 /** How often a giving allowance resets: calendar periods in KUDOS_TIMEZONE, or only by an admin. */
 export type AllowancePeriod = "weekly" | "biweekly" | "monthly" | "quarterly" | "manual";
@@ -1109,6 +1117,8 @@ export interface CoachDraft {
   awardId: string | null;
   /** YYYY-MM-DD, or null. */
   proposedDate: string | null;
+  /** Announcements only: the bot's suggested time (it only prefills the admin's scheduler), or null. */
+  proposedSendAt: Date | null;
   /** Why the bot suggests it. */
   rationale: string | null;
   status: CoachDraftStatus;
@@ -1132,6 +1142,16 @@ export interface CoachDraft {
    * says whether it's there. On an approved announcement: an admin said it was (no saved message).
    */
   postUncertain: boolean;
+  /**
+   * An admin approved this waiting announcement for a later time: the coach-scheduled cron posts
+   * it once at (or within about 5 minutes after) this time. Null when it isn't scheduled. Taking a
+   * posting claim or deciding the draft ends the schedule.
+   */
+  scheduledFor: Date | null;
+  /** Who set the current schedule (their email); recorded as who approved it when it's posted. */
+  scheduledBy: string | null;
+  /** When the current schedule was set. */
+  scheduledAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -1152,7 +1172,17 @@ export type BuiltinDateKey =
   | "rosh_hashanah"
   | "yom_kippur"
   | "hanukkah"
-  | "passover";
+  | "passover"
+  | "tu_bishvat"
+  | "purim"
+  | "yom_hashoah"
+  | "yom_hazikaron"
+  | "yom_haatzmaut"
+  | "lag_baomer"
+  | "shavuot"
+  | "tisha_bav"
+  | "sukkot"
+  | "shemini_atzeret";
 
 /**
  * A saved special date (kudos_special_dates): a custom date, or a built-in's row that says it's

@@ -228,11 +228,14 @@ describe("Coach drafts", () => {
     expect(list).not.toMatch(/\$/);
   });
 
-  it("a draft's page: Approve (and post), Edit (with the GIF link), Decline; the GIF preview; unknown ids are 404", async () => {
+  it("a draft's page: Approve (Post now or Schedule for later), Edit (with the GIF link), Decline; the GIF preview; unknown ids are 404", async () => {
     const id = await draft({ gifUrl: GIF });
     const p = await html(page(id));
-    expect(p).toContain("Approve and post");
-    expect(p).toContain("Posts it once in the kudos channel, with its GIF.");
+    // "Approve and post" became the choice of Post now or Schedule for later (Dec 20, 2026).
+    expect(p).toContain(">Post now</button>");
+    expect(p).toContain(">Schedule for later</button>");
+    expect(p).toContain("<span>Time in Asia/Hebron</span>");
+    expect(p).toContain("either way it&#x27;s posted once in the kudos channel, with its GIF.");
     expect(p).toContain("Save changes");
     expect(p).toContain(">Decline<");
     expect(p).toContain(`<img src="${GIF}" alt="Happy Hanukkah!" loading="lazy" referrerPolicy="no-referrer"/>`);
@@ -390,6 +393,8 @@ describe("Coach drafts", () => {
     expect(p).toContain("It&#x27;s in the channel: mark approved");
     expect(p).toContain("It isn&#x27;t there: post it now");
     expect(p).not.toContain("Approve and post");
+    expect(p).not.toContain(">Post now</button>");
+    expect(p).not.toContain("Schedule for later");
     // A held draft can't be edited (the form is gone, and the action refuses).
     expect(p).not.toContain("Save changes");
     expect(await draftActions.editCoachDraftAction(null, form({ id, title: "x", body: "Edited" }))).toMatchObject({ ok: false, message: expect.stringContaining("held") });

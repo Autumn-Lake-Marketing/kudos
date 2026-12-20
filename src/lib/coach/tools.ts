@@ -7,9 +7,11 @@
  */
 import type { BotScope, CoachDraftStatus } from "@/lib/domain/types";
 import { addDays, parseIsoDate, toIsoDate, zonedDate } from "@/lib/time/zoned";
+import { HOLIDAY_SET_LABELS, HOLIDAY_SETS, DEFAULT_HOLIDAY_SETS } from "@/lib/dates/special";
 import { checkArgs, ID_PATTERN, idArg, type ArgValues, type ToolSchema } from "./args";
 import { checkAudience, checkDraftText, checkSuggestedPoints, PROPOSAL_KINDS, WAITING_TEXT } from "./drafts";
 import { checkGifUrl, MAX_GIF_URL } from "./gif";
+import { parseProposedSendAt } from "./schedule";
 import {
   ACTIVITY_DAYS,
   MAX_AUDIENCE_GROUPS,
@@ -83,8 +85,23 @@ function draftAnswer(saved: { id: string; status: CoachDraftStatus; created: boo
   return { ok: true, data: { draft_id: saved.id, status: saved.status, created: saved.created, message } };
 }
 
+/**
+ * An announcement's proposed time (from now to a year ahead; a day given too must be that time's day
+ * in KUDOS_TIMEZONE). Only a prefill for the admin's scheduler: it never schedules anything.
+ */
+function checkProposedSendAt(ctx: ToolContext, value: string | undefined, day: string | null): { ok: true; value: Date | null } | { ok: false; error: string } {
+  if (!value) return { ok: true, value: null };
+  const at = parseProposedSendAt(value, { now: ctx.now, timeZone: ctx.timeZone });
+  if (!at.ok) return at;
+  if (day && toIsoDate(zonedDate(at.at, ctx.timeZone)) !== day) return { ok: false, error: `proposed_date and proposed_send_at are different days in ${ctx.timeZone}` };
+  return { ok: true, value: at.at };
+}
+
 /** Resolves and checks a draft's shared fields; then saves it (the only write any tool makes). */
-async function saveDraft(ctx: ToolContext & { tokenId: string }, input: Omit<CoachDraftInput, "proposedDate"> & { proposedDate?: string }): Promise<ToolOutcome> {
+async function saveDraft(
+  ctx: ToolContext & { tokenId: string },
+  input: Omit<CoachDraftInput, "proposedDate" | "proposedSendAt"> & { proposedDate?: string; proposedSendAt?: string },
+): Promise<ToolOutcome> {
   // A retry with a key already used answers with that draft before anything is checked again
   // (no GIF request, no audience lookups).
   if (input.idempotencyKey) {
@@ -93,6 +110,8 @@ async function saveDraft(ctx: ToolContext & { tokenId: string }, input: Omit<Coa
   }
   const date = checkProposedDate(ctx, input.proposedDate);
   if (!date.ok) return date;
+  const sendAt = checkProposedSendAt(ctx, input.proposedSendAt, date.value);
+  if (!sendAt.ok) return sendAt;
   const points = checkSuggestedPoints(input.suggestedPoints);
   if (points) return { ok: false, error: points };
   const [people, groups] = await Promise.all([
@@ -116,6 +135,7 @@ async function saveDraft(ctx: ToolContext & { tokenId: string }, input: Omit<Coa
       audiencePersonIds: who.personIds,
       audienceGroupIds: who.groupIds,
       proposedDate: date.value,
+      proposedSendAt: sendAt.value,
     });
     // A retry that raced the first call still answers with the draft as it is now.
     return draftAnswer(saved);
@@ -181,8 +201,7 @@ export const COACH_TOOLS: readonly CoachTool[] = [
   {
     name: "kudos_upcoming_dates",
     title: "Upcoming dates",
-    description:
-      "Special dates (built-in holidays and the company's own dates) in the next N days, plus upcoming birthdays (month and day only) and work anniversaries of teammates who have them posted.",
+    description: `Special dates in the next N days: the company's own dates, and built-in holidays only from the holiday sets an admin turned on (${HOLIDAY_SETS.map((set) => `${set}: ${HOLIDAY_SET_LABELS[set]}`).join("; ")}; by default ${DEFAULT_HOLIDAY_SETS.join(" and ")} are on) and not hidden one by one. holiday_sets in the answer lists the sets that are on. Plus upcoming birthdays (month and day only) and work anniversaries of teammates who have them posted.`,
     scope: "read",
     inputSchema: { type: "object", properties: { days: days(UPCOMING_DAYS, "ahead") }, additionalProperties: false },
     annotations: READ,
@@ -192,7 +211,7 @@ export const COACH_TOOLS: readonly CoachTool[] = [
     name: "kudos_draft_announcement",
     title: "Draft an announcement",
     description:
-      "Saves a draft announcement for the kudos channel (text, and an optional GIF link). Nothing is posted: the draft waits in Admin > Coach drafts until an admin edits, approves (then it's posted once) or declines it.",
+      "Saves a draft announcement for the kudos channel (text, and an optional GIF link). Nothing is posted and nothing is scheduled by this tool: the draft waits in Admin > Coach drafts until an admin edits it, declines it, or approves it, either posting it now or scheduling it for a later date and time (then it's posted once, at that time). proposed_send_at only suggests a time to the admin.",
     scope: "draft",
     inputSchema: {
       type: "object",
@@ -204,6 +223,12 @@ export const COACH_TOOLS: readonly CoachTool[] = [
           maxLength: MAX_GIF_URL,
         },
         body: { type: "string", description: `The announcement's text (plain text; up to ${MAX_DRAFT_BODY.toLocaleString("en-US")} characters).`, minLength: 1, maxLength: MAX_DRAFT_BODY },
+        proposed_send_at: {
+          type: "string",
+          description:
+            "Optional time you suggest posting it: ISO 8601 with an offset (2026-12-24T09:00:00+02:00) or YYYY-MM-DDTHH:MM in the company's time zone, from now to a year ahead. It only prefills the admin's scheduler; nothing is scheduled until an admin chooses to.",
+          maxLength: 40,
+        },
         ...audience,
         ...shared,
       },
@@ -223,6 +248,7 @@ export const COACH_TOOLS: readonly CoachTool[] = [
         suggestedPoints: null,
         awardId: null,
         proposedDate: str(a.proposed_date),
+        proposedSendAt: str(a.proposed_send_at),
         idempotencyKey: str(a.idempotency_key) ?? null,
       });
     },

@@ -1,6 +1,6 @@
 ---
 name: verify-kudos
-description: How to prove a Kudos change works before anyone looks at it - start the throwaway local test database, seed and reset it, run the unit tests and the Playwright browser tests (give kudos, redeem, admin overview, approve / mark redeemed, sign-in, owners) and the screenshot comparisons, decide owners (the admin_allowlist table, fail closed) and open access, run the personal-email check, sign in with test auth and click through like a user, read a failure and its trace, and update screenshot baselines on purpose. Use before saying a Kudos change is done, when CI's `e2e` job fails, or when Avi reports a bug (it becomes a test).
+description: How to prove a Kudos change works before anyone looks at it - start the throwaway local test database, seed and reset it, run the unit tests and the Playwright browser tests (give kudos, redeem, admin overview, approve / mark redeemed, sign-in, owners, scheduled Coach announcements and holiday sets) and the screenshot comparisons, decide owners (the admin_allowlist table, fail closed) and open access, run the personal-email check, sign in with test auth and click through like a user, read a failure and its trace, and update screenshot baselines on purpose. Use before saying a Kudos change is done, when CI's `e2e` job fails, or when Avi reports a bug (it becomes a test).
 ---
 
 # Verify Kudos
@@ -26,6 +26,7 @@ then read its report (below). Lint, typecheck, `npm test` and the build are fine
 | `e2e/specs/admin-redemptions.spec.ts` | | Approve / Mark redeemed not changing the status; points spent twice (a resent "Mark redeemed"); a rewards manager losing what the request pages allow |
 | `e2e/specs/sign-in.spec.ts` | | a page opening signed out; a forged session cookie getting in; test sign-in working without its secret or for someone who isn't a seeded test teammate |
 | `e2e/specs/owners.spec.ts` | | a fresh database seeding anything but the three `owner-…@example.com` placeholders; an email in `admin_allowlist` not getting owner access (super admin controls), or keeping it once taken out; an empty table letting a member in or taking access from a role |
+| `e2e/specs/coach-scheduled.spec.ts` | | Coach drafts: Post now not posting once; Schedule for later posting anything, losing its time or showing it in the wrong zone; a scheduled draft missing from the Scheduled section; Reschedule / Post now / Cancel schedule not doing what they say; `/api/cron/coach-scheduled` posting a due draft twice or answering without `CRON_SECRET`; a proposal offering a schedule; holiday set toggles not saving, not persisting or not changing Special dates; a member or rewards manager reaching them. Saves its pictures to `test-results/coach-proof/` |
 | `e2e/specs/screenshots.spec.ts` | | layout or style changes nobody meant on the rewards store (member) and the admin overview (admin, rewards manager) |
 | Personal-email check | `npm run check:personal-emails` (CI `checks`, before the tests) | the owner's personal addresses or the blocked domains back in any tracked file, text or binary (PNG text chunks, PDF streams, raw bytes); prints file and line only |
 
@@ -121,7 +122,9 @@ npx playwright test --ui                              # step through with the ti
 `playwright.config.ts` starts the fake Slack API (`e2e/fake-slack.ts`, 127.0.0.1:4010) and
 `next start` on port 3000 in test mode, with every outside service off (Tremendous, email, GIF
 services) and a fresh random `KUDOS_TEST_AUTH_SECRET` and Slack signing secret per run. Chromium
-only, 1440×900, `Asia/Hebron`, `en-US`, one worker (one shared database), retries 1 in CI.
+only, 1440×900, `Asia/Hebron`, `en-US`, one worker (one shared database), retries 1 in CI. The app
+also gets a per-run `CRON_SECRET` (`E2E_CRON_SECRET`), so a spec can call a cron route the way
+Vercel does (`Authorization: Bearer $E2E_CRON_SECRET`).
 
 ## Test sign-in (test mode)
 
@@ -176,6 +179,33 @@ open a waiting request → Approve; open the approved donation → Mark redeemed
 **rewards_manager**, only Requests and the Order queue. Giving kudos happens in Slack: send the
 signed form submit the way `e2e/slack.ts` does (or run `give-kudos.spec.ts`). `npm run e2e:reset`
 puts everything back.
+
+**Scheduled Coach announcements** (as **admin**). The seed has no Coach drafts; add a bot token and
+a draft on the local database (the reset takes them out), the way `coach-scheduled.spec.ts` does:
+
+```sql
+insert into public.kudos_bot_tokens (id, name, token_prefix, token_hash, scopes, created_by)
+  values ('e2e0e000-0000-4000-8000-000000000001', 'Kudos Coach', 'kudos_coach_E2eCch', repeat('c', 64), '{read,draft}', 'e2e-super-admin@example.com');
+insert into public.kudos_coach_drafts (token_id, kind, title, body, proposed_date)
+  values ('e2e0e000-0000-4000-8000-000000000001', 'announcement', 'E2E note', 'Thanks, everyone.', current_date + 3);
+```
+
+Then Admin → Recognition → **Coach drafts** → Review: the draft offers **Post now** and **Schedule
+for later** (prefilled with the proposed day at 09:00, "Time in Asia/Hebron"). Schedule it: the page
+says **Scheduled for <date, time> (Asia/Hebron)** with Reschedule / Post now / Cancel schedule, and
+the list shows it under **Scheduled**. A past date is refused ("That time has already passed…").
+To see the cron post it, make it due and call the route with the run's secret:
+`update public.kudos_coach_drafts set scheduled_for = now() - interval '1 minute' where scheduled_for is not null;`
+then `curl -H "Authorization: Bearer $E2E_CRON_SECRET" localhost:3000/api/cron/coach-scheduled`
+(the answer lists the posted ids; `GET 127.0.0.1:4010/__calls` shows one `chat.postMessage` to
+`CE2EKUDOS`; a second call posts nothing; no header = 401).
+
+**Holiday sets** (as **admin**): Admin → Recognition → **Special dates** says "On: Secular / US
+holidays and Jewish holidays. Off: Christian / other religious holidays."; Christmas Day shows **Off
+(set turned off)**. Tick **Christian / other religious holidays**, untick **Jewish holidays**, **Save
+holiday sets**, reload: the boxes stay, Christmas Day loses the pill and Hanukkah gets it
+(`select holiday_sets from public.settings;`). As **member** or **rewards_manager** the page sends
+you to Admins only.
 
 ## Read a failure
 

@@ -11,7 +11,7 @@ import { upcomingCelebrations } from "@/lib/celebrations/upcoming";
 import type { KudosStore } from "@/lib/data/store";
 import type { Kudos, Person } from "@/lib/domain/types";
 import { MONTH_NAMES } from "@/lib/celebrations/prefs";
-import { isoOf, upcomingSpecialDates } from "@/lib/dates/special";
+import { isoOf, normalizeHolidaySets, upcomingSpecialDates } from "@/lib/dates/special";
 import { allowanceWindow, countedGiving, effectiveGiving } from "@/lib/points/giving";
 import { allowanceSummary } from "@/lib/points/math";
 import { mrkdwnToPlainText } from "@/lib/slack/mrkdwn";
@@ -295,14 +295,17 @@ export async function pointBudget(ctx: ToolContext, args: { groupId: string | nu
 
 export async function upcomingDates(ctx: ToolContext, args: { days: number }) {
   const today = zonedDate(ctx.now, ctx.timeZone);
-  const [saved, dates, people, prefs] = await Promise.all([
+  const [saved, dates, people, prefs, settings] = await Promise.all([
     ctx.store.listSpecialDates(),
     ctx.store.listCelebrations(),
     ctx.store.listPeople(),
     ctx.store.listCelebrationPrefs(),
+    ctx.store.getSettings(),
   ]);
   const byId = new Map(people.map((p) => [p.id, p]));
-  const special = upcomingSpecialDates({ today, days: args.days, saved }).map((d) => ({
+  // Built-ins only from the holiday sets an admin turned on (and not hidden one by one); every custom date.
+  const sets = normalizeHolidaySets(settings.holidaySets);
+  const special = upcomingSpecialDates({ today, days: args.days, saved, sets }).map((d) => ({
     date: isoOf(d.date),
     in_days: d.inDays,
     name: d.name,
@@ -324,6 +327,7 @@ export async function upcomingDates(ctx: ToolContext, args: { days: number }) {
   const a = capped(anniversaries);
   return {
     window: { from: toIsoDate(today), to: toIsoDate(addDays(today, args.days - 1)), days: args.days, time_zone: ctx.timeZone },
+    holiday_sets: sets,
     special_dates: special,
     birthdays: b.items,
     work_anniversaries: a.items,

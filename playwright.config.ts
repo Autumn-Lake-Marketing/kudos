@@ -11,6 +11,8 @@ import { APP_PORT, BASE_URL, E2E_SLACK_BOT_TOKEN, E2E_TEAM_ID, FAKE_SLACK_URL, S
  */
 process.env.KUDOS_TEST_AUTH_SECRET ||= randomBytes(32).toString("hex");
 process.env.E2E_SLACK_SIGNING_SECRET ||= randomBytes(32).toString("hex");
+// The cron routes' Bearer secret (e2e/specs/coach-scheduled.spec.ts calls /api/cron/coach-scheduled with it).
+process.env.E2E_CRON_SECRET ||= randomBytes(32).toString("hex");
 
 const CI = Boolean(process.env.CI);
 
@@ -23,6 +25,7 @@ const appEnv: Record<string, string> = {
   KUDOS_TEST_SLACK_API_URL: `${FAKE_SLACK_URL}/api`,
   SLACK_BOT_TOKEN: E2E_SLACK_BOT_TOKEN,
   SLACK_SIGNING_SECRET: process.env.E2E_SLACK_SIGNING_SECRET,
+  CRON_SECRET: process.env.E2E_CRON_SECRET,
   KUDOS_SLACK_TEAM_ID: E2E_TEAM_ID,
   KUDOS_TIMEZONE: "Asia/Hebron",
   // Never on in a test run, whatever the shell has.
