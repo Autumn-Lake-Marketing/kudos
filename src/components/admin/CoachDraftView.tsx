@@ -1,6 +1,7 @@
 import type { Award, CoachDraft, KudosGroup, Person } from "@/lib/domain/types";
 import { KIND_LABELS, STATUS_LABELS } from "@/lib/coach/drafts";
 import { gifAltText, gifUrlProblem } from "@/lib/coach/gif";
+import { POST_CLAIM_MINUTES } from "@/lib/coach/limits";
 import { scheduledText } from "@/lib/coach/schedule";
 import { formatDateTime } from "@/lib/format";
 import { formatCalendarDate, parseIsoDate } from "@/lib/time/zoned";
@@ -12,6 +13,8 @@ export interface DraftLookups {
   /** Bot names by token id. */
   bots: Map<string, string>;
   timeZone: string;
+  /** When the page was made (a posting claim older than the lease is a held post). */
+  now: Date;
 }
 
 /** Who a draft is for: names of the people and groups (unknown ones as "someone who left" / "a deleted group"). */
@@ -40,6 +43,11 @@ export function CoachDraftView({ draft, lookups, headingLevel = 2 }: { draft: Co
   const award = draft.awardId ? lookups.awards.get(draft.awardId) : null;
   const day = draft.proposedDate ? parseIsoDate(draft.proposedDate) : null;
   const scheduled = draft.status === "pending" && draft.scheduledFor !== null;
+  // Held: Slack didn't confirm a post, or a posting claim was left past its lease (the server or the
+  // cron stopped mid-post). Either way it may be in the channel (the draft's page asks an admin).
+  const held =
+    draft.status === "pending" &&
+    (draft.postUncertain || (draft.postingClaimedAt !== null && draft.postingClaimedAt.getTime() <= lookups.now.getTime() - POST_CLAIM_MINUTES * 60_000));
   return (
     <article className="coach-draft">
       <p className="coach-draft-meta">
@@ -126,7 +134,7 @@ export function CoachDraftView({ draft, lookups, headingLevel = 2 }: { draft: Co
         ) : null}
       </dl>
       {draft.status === "pending" && draft.lastError ? <p className="notice warn">Last try: {draft.lastError}</p> : null}
-      {draft.status === "pending" && draft.postUncertain ? <p className="notice warn">Held: check the kudos channel before it can be posted.</p> : null}
+      {held ? <p className="notice warn">Held: check the kudos channel before it can be posted.</p> : null}
     </article>
   );
 }

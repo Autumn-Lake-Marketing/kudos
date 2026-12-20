@@ -12,14 +12,16 @@
  *   failure before Slack was called): the draft waits again as a plain draft with
  *   "Scheduled post failed: …" on it, for an admin to post now, schedule again or decline;
  * - Slack didn't confirm: held, like Post now; nothing is posted again until an admin checks the
- *   channel. A held or claimed draft is never picked by a run.
+ *   channel. A held or claimed draft is never picked by a run;
+ * - found more than SCHEDULED_POST_MAX_LATE_MINUTES late (the cron didn't run in time): not posted;
+ *   it waits again with "Scheduled post failed: …", so nothing goes out hours late by itself.
  * At most SCHEDULED_POSTS_PER_RUN a run, and nothing new is claimed after SCHEDULED_RUN_BUDGET_MS:
  * the rest go next run. Logs carry draft ids and outcomes only.
  */
 import type { KudosStore } from "@/lib/data/store";
 import type { SlackClient } from "@/lib/slack/client";
 import { postClaimedAnnouncement, type PostOutcome } from "./approve";
-import { SCHEDULED_POSTS_PER_RUN, SCHEDULED_RUN_BUDGET_MS } from "./limits";
+import { SCHEDULED_POST_MAX_LATE_MINUTES, SCHEDULED_POSTS_PER_RUN, SCHEDULED_RUN_BUDGET_MS } from "./limits";
 
 export interface ScheduledRunResult {
   /** Draft ids posted this run. */
@@ -34,11 +36,12 @@ export interface ScheduledRunResult {
 
 export async function runScheduledAnnouncements(
   deps: { store: KudosStore; slack: SlackClient | null },
-  options: { limit?: number; budgetMs?: number; clock?: () => number } = {},
+  options: { limit?: number; budgetMs?: number; clock?: () => number; now?: () => Date } = {},
 ): Promise<ScheduledRunResult> {
   const limit = Math.max(1, Math.min(20, options.limit ?? SCHEDULED_POSTS_PER_RUN));
   const budget = options.budgetMs ?? SCHEDULED_RUN_BUDGET_MS;
   const clock = options.clock ?? (() => Date.now());
+  const now = options.now ?? (() => new Date());
   const started = clock();
   const result: ScheduledRunResult = { posted: [], failed: [], held: [], more: false };
   const settings = await deps.store.getSettings();
@@ -58,6 +61,10 @@ export async function runScheduledAnnouncements(
       }
       add(claim.id, "not_posted");
     };
+    if (now().getTime() - claim.scheduledFor.getTime() > SCHEDULED_POST_MAX_LATE_MINUTES * 60_000) {
+      await giveBack(`Scheduled post failed: it was more than ${SCHEDULED_POST_MAX_LATE_MINUTES / 60} hours late (the scheduled run didn't happen in time), so nothing was posted.`);
+      continue;
+    }
     if (!settings.kudosChannelId) {
       await giveBack("Scheduled post failed: no kudos channel is picked in Settings. Nothing was posted.");
       continue;

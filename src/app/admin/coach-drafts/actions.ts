@@ -19,7 +19,7 @@ import { cleanMessage } from "@/lib/qr/text";
  * replaced by another checked link), decline it, or approve it. An announcement is approved by
  * "Post now" (posted once to the kudos channel right away, approveCoachDraftAction; also on a
  * scheduled one) or "Schedule for later" (a date and time in KUDOS_TIMEZONE; the coach-scheduled
- * cron posts it then: scheduleCoachDraftAction, rescheduleCoachDraftAction,
+ * cron posts it then: scheduleCoachDraftAction, which also reschedules with mode "reschedule", and
  * unscheduleCoachDraftAction). Approving a proposal only marks it approved (no points, no award:
  * the admin carries it out on the existing pages). After a post Slack didn't confirm, an admin says
  * whether it's in the channel (resolveCoachPostAction).

@@ -34,6 +34,7 @@ export default async function CoachDraftsPage() {
     awards: new Map(awards.map((a) => [a.id, a])),
     bots: new Map(tokens.map((t) => [t.id, t.name])),
     timeZone: appTimezone(),
+    now: new Date(),
   };
   const pending = allPending.filter((d) => d.scheduledFor === null);
   const scheduled = allPending.filter((d) => d.scheduledFor !== null).sort((a, b) => a.scheduledFor!.getTime() - b.scheduledFor!.getTime() || a.id.localeCompare(b.id));

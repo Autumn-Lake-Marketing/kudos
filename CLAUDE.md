@@ -576,8 +576,9 @@ lists, nothing from its "Out of scope".
   scheduled it), ≤ `SCHEDULED_POSTS_PER_RUN` (10) a run, nothing new after `SCHEDULED_RUN_BUDGET_MS`,
   and posts through `postClaimedAnnouncement()`, the one path Post now uses (confirm before every
   send, GIF then text alone, finish, held when unconfirmed). Nothing posted (refused, no channel, no
-  Slack) = the draft waits again with "Scheduled post failed: …"; unconfirmed = held, never posted by
-  the cron. The bot's optional `proposed_send_at` (announcements; `parseProposedSendAt()`) is only a
+  Slack, or found more than `SCHEDULED_POST_MAX_LATE_MINUTES` (180) late) = the draft waits again with
+  "Scheduled post failed: …"; unconfirmed = held, never posted by the cron. The bot's 50-waiting cap
+  (`kudos_coach_create_draft()`) leaves out scheduled drafts. The bot's optional `proposed_send_at` (announcements; `parseProposedSendAt()`) is only a
   prefill: no tool schedules anything. Holiday sets: `settings.holiday_sets` (`HOLIDAY_SETS`
   secular / jewish / other_religious, `DEFAULT_HOLIDAY_SETS` secular + jewish; each `BuiltinDate`
   has a `set`), saved by `saveHolidaySetsAction()` (`assertAdmin()`, the admin's own session);

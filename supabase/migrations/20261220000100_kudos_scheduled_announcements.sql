@@ -18,7 +18,8 @@
 --      5-minute lease as kudos_coach_claim_post(), FOR UPDATE SKIP LOCKED, so overlapping runs, or a
 --      run and an admin's Post now, never post twice). Posting itself goes through the connector's
 --      kudos_coach_confirm_post() / _finish_post() / _release_post() / _resolve_post(), unchanged.
---   4. kudos_coach_create_draft() again, with the same signature: it also stores proposed_send_at.
+--   4. kudos_coach_create_draft() again, with the same signature: it also stores proposed_send_at,
+--      and its 50-waiting cap leaves out scheduled drafts (they were approved for later).
 --   5. settings.holiday_sets: the built-in holiday sets that are on (default Secular / US and
 --      Jewish; Christian / other religious off). Admins change it with their own session (the
 --      settings_update_admins policy), like the other recognition settings.
@@ -295,7 +296,8 @@ grant execute on function public.kudos_coach_claim_scheduled(integer) to service
 
 -- ---------------------------------------------------------------------------
 -- 4. kudos_coach_create_draft(): the same, plus proposed_send_at (announcements only, from about
---    now to a year ahead; the server checks the exact window first)
+--    now to a year ahead; the server checks the exact window first), and the 50-waiting cap counts
+--    only drafts that wait for an admin (a scheduled one was approved for later)
 -- ---------------------------------------------------------------------------
 
 create or replace function public.kudos_coach_create_draft(p_token uuid, p jsonb)
@@ -327,7 +329,7 @@ begin
       return jsonb_build_object('created', false, 'id', existing.id, 'status', existing.status);
     end if;
   end if;
-  select count(*) into pending from public.kudos_coach_drafts where token_id = p_token and status = 'pending';
+  select count(*) into pending from public.kudos_coach_drafts where token_id = p_token and status = 'pending' and scheduled_for is null;
   if pending >= 50 then
     raise exception 'This bot already has 50 drafts waiting for an admin' using errcode = 'P0001';
   end if;

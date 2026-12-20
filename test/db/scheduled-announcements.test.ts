@@ -1,6 +1,6 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { MAX_SCHEDULE_DAYS, POST_CLAIM_MINUTES, SCHEDULED_POSTS_PER_RUN } from "@/lib/coach/limits";
+import { MAX_PENDING_DRAFTS_PER_BOT, MAX_SCHEDULE_DAYS, POST_CLAIM_MINUTES, SCHEDULED_POSTS_PER_RUN } from "@/lib/coach/limits";
 import { BUILTIN_KEYS, DEFAULT_HOLIDAY_SETS, HOLIDAY_SETS } from "@/lib/dates/special";
 import { readMigrations, stripComments } from "./migrations";
 import { actAs, actAsAnon, actAsSuperuser, createDatabase } from "./pglite";
@@ -89,6 +89,9 @@ describe("scheduled announcements migration (static)", () => {
     expect(sql.match(new RegExp(`interval '${POST_CLAIM_MINUTES} minutes'`, "g"))!.length).toBeGreaterThanOrEqual(3);
     expect(sql.match(new RegExp(`interval '${MAX_SCHEDULE_DAYS} days'`, "g"))).toHaveLength(2);
     expect(sql).toContain("p_limit < 1 or p_limit > 20");
+    // The bot's waiting cap counts drafts that wait for an admin, not scheduled ones.
+    expect(sql).toContain(`if pending >= ${MAX_PENDING_DRAFTS_PER_BOT} then`);
+    expect(sql).toContain("where token_id = p_token and status = 'pending' and scheduled_for is null;");
     expect(SCHEDULED_POSTS_PER_RUN).toBeLessThanOrEqual(20);
     expect(sql).toContain(`holiday_sets text[] not null default '{${DEFAULT_HOLIDAY_SETS.join(",")}}'`);
     expect(sql).toContain(`holiday_sets <@ array[${HOLIDAY_SETS.map((s) => `'${s}'`).join(", ")}]::text[]`);
@@ -347,7 +350,20 @@ describe("scheduled announcements (PGlite)", () => {
     });
   });
 
-  describe("proposed_send_at, holiday sets and the built-in keys", () => {
+  describe("proposed_send_at, the waiting cap, holiday sets and the built-in keys", () => {
+    it("a bot's 50-waiting cap leaves out scheduled drafts (they were approved for later)", async () => {
+      const OTHER = "97510000-0000-4000-8000-000000000002";
+      await asService(`insert into public.kudos_bot_tokens (id, name, token_prefix, token_hash, scopes, created_by) values ($1, 'Second', 'kudos_coach_SaSaSb', $2, '{draft}', 'sa.head@example.com')`, [OTHER, "9".repeat(64)]);
+      const make = async (n: number) =>
+        (await asService<{ r: { id: string } }>("select public.kudos_coach_create_draft($1, $2::jsonb) as r", [OTHER, JSON.stringify({ kind: "announcement", body: `Cap ${n}` })]))[0]!.r.id;
+      const ids: string[] = [];
+      for (let i = 0; i < MAX_PENDING_DRAFTS_PER_BOT; i++) ids.push(await make(i));
+      expect(await errorOf(() => make(99))).toMatch(/already has 50 drafts waiting/);
+      await schedule(ids[0]!, inHours(4));
+      expect(await make(100)).toMatch(/^[0-9a-f-]{36}$/);
+      expect(await errorOf(() => make(101))).toMatch(/already has 50 drafts waiting/);
+    });
+
     it("create_draft stores an announcement's proposed time; never on a proposal; never far past or over a year ahead", async () => {
       const at = inHours(26);
       const id = await create({ proposed_send_at: at });

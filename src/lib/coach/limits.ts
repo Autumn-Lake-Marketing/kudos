@@ -30,6 +30,11 @@ export const SCHEDULE_CRON_MINUTES = 5;
 export const SCHEDULED_POSTS_PER_RUN = 10;
 /** A run claims nothing new after this long, inside the route's 60 s (a post takes a few seconds). */
 export const SCHEDULED_RUN_BUDGET_MS = 40_000;
+/**
+ * A scheduled post found more than this late (the cron didn't run: an outage, a missing secret) is
+ * not posted: it waits again for an admin, so a holiday post never goes out a day late by itself.
+ */
+export const SCHEDULED_POST_MAX_LATE_MINUTES = 180;
 
 /** The largest request body /api/mcp reads. */
 export const MAX_MCP_BODY_BYTES = 64 * 1024;

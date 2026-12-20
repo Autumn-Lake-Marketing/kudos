@@ -2031,7 +2031,8 @@ points), **Decline** it (with an optional reason) or approve it:
 - **Two clicks never post twice**, and neither do two cron runs or a run and a Post now: each post
   is claimed first, by one attempt. If Slack refuses, nothing is posted and the draft keeps waiting
   with the error (a scheduled one goes back to Waiting with "Scheduled post failed: …", for an
-  admin to post now, schedule again or decline). If Slack doesn't confirm (a timeout), a post was
+  admin to post now, schedule again or decline; so does one the cron finds more than 3 hours late,
+  after an outage, so a post never goes out hours late by itself). If Slack doesn't confirm (a timeout), a post was
   interrupted (the server stopped mid-post), or its approval couldn't be saved, the draft is
   **held**: it can't be edited, it's never posted by the cron, and nothing is posted again until an
   admin checks the channel and clicks **It's in the channel** (approved) or **It isn't there: post

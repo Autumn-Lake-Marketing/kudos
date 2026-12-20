@@ -66,6 +66,7 @@ export default async function CoachDraftPage({ params }: { params: Promise<{ id:
     awards: new Map(awards.map((a) => [a.id, a])),
     bots: new Map(tokens.map((t) => [t.id, t.name])),
     timeZone: appTimezone(),
+    now: new Date(),
   };
   const isAnnouncement = draft.kind === "announcement";
   // Held: Slack didn't confirm a post, or a posting claim was left past its lease (the server

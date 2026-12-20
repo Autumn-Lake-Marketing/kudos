@@ -5,8 +5,9 @@
  * - an announcement is posted once to the kudos channel (text, and its GIF as an image block with
  *   alt text), claimed first so two clicks never post twice; the post's ts is saved with the
  *   approval. "Post now" posts it right away; "Schedule for later" approves it for a time, and the
- *   coach-scheduled cron posts it then through the same code (postClaimedAnnouncement()); Each claim is one attempt's: it's confirmed right before Slack is called, and only it
- *   may finish or release the claim, so a late attempt never posts. If Slack refuses, nothing was
+ *   coach-scheduled cron posts it then through the same code (postClaimedAnnouncement()). Each
+ *   claim is one attempt's: it's confirmed right before Slack is called, and only it may finish or
+ *   release the claim, so a late attempt never posts. If Slack refuses, nothing was
  *   posted and the draft keeps waiting with the error. If Slack didn't confirm (a timeout, a server
  *   error), or the post went out but its approval can't be confirmed, the draft is held
  *   (post_uncertain): a post is never taken down, and nothing is posted again until an admin checks
@@ -58,7 +59,9 @@ export async function approveAnnouncement(
     if (claim.reason === "uncertain") return { ok: false, message: UNCERTAIN_TEXT };
     return { ok: false, message: alreadyText(claim.status, claim.decidedBy) };
   }
-  const { ok, message } = await postClaimedAnnouncement({ store: deps.store, slack: deps.slack }, { id: draft.id, attempt: claim.attempt, channel: settings.kudosChannelId, origin: "now", draft });
+  const { ok, message, outcome } = await postClaimedAnnouncement({ store: deps.store, slack: deps.slack }, { id: draft.id, attempt: claim.attempt, channel: settings.kudosChannelId, origin: "now", draft });
+  // The claim ended its schedule: when nothing went out, say so (it waits again as a plain draft).
+  if (outcome === "not_posted" && draft.scheduledFor) return { ok, message: `${message} Its schedule was cancelled; schedule it again if needed.` };
   return { ok, message };
 }
 

@@ -41,6 +41,12 @@ Ticked after every step with its commit and tests.
   teammates), migration named at the top; `checks` + `e2e` green
 - [ ] 10. Review stack (Codex, Fable, Grok; Neon skipped for Kudos) ≥ 9, no blockers; stop at
   ready-to-merge
+  - Round 1 (54a5d7e): Fable 9, Codex 9, Grok 9, all approve; Gemini Neon skipped (forced, Kudos).
+    Passed. Fable's five nits fixed anyway (a focused round 2 checks them, since two change
+    behaviour): F1 the bot's 50-waiting cap leaves out scheduled drafts; F2 a failed Post now on a
+    scheduled draft says its schedule was cancelled; F3 a scheduled post found more than 3 hours late
+    isn't posted (decision 21); F4 the list shows a draft held by an interrupted run as Held; F5
+    two comments.
 
 ## Acceptance checklist
 | # | Flow | Expected |
@@ -137,3 +143,9 @@ Ticked after every step with its commit and tests.
 20. **e2e drafts are inserted inside each test** (the reset takes them out) instead of the global
     seed, so the other specs and the screenshot baselines don't change. The app gets a per-run
     random `CRON_SECRET` (`E2E_CRON_SECRET`, made in `playwright.config.ts` and masked in CI).
+21. **A scheduled post the cron finds more than 3 hours late isn't posted** (review round 1, F3): it
+    waits again with "Scheduled post failed: it was more than 3 hours late …". That only happens
+    when the cron didn't run (an outage, a missing secret); posting a holiday greeting a day late by
+    itself is what decision 6 avoids. 3 hours leaves room for a skipped run or two.
+22. **The bot's 50-waiting cap leaves out scheduled drafts** (review round 1, F1): they were
+    approved for later and don't wait for an admin.

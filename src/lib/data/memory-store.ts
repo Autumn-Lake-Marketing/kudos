@@ -3255,7 +3255,8 @@ export class MemoryStore implements KudosStore {
       const existing = this.coachDrafts.find((d) => d.tokenId === tokenId && d.idempotencyKey === input.idempotencyKey);
       if (existing) return { created: false, id: existing.id, status: existing.status };
     }
-    if (this.coachDrafts.filter((d) => d.tokenId === tokenId && d.status === "pending").length >= MAX_PENDING_DRAFTS_PER_BOT) {
+    // Scheduled drafts were approved for later: they don't count as waiting.
+    if (this.coachDrafts.filter((d) => d.tokenId === tokenId && d.status === "pending" && d.scheduledFor === null).length >= MAX_PENDING_DRAFTS_PER_BOT) {
       throw new PointsRuleError(`This bot already has ${MAX_PENDING_DRAFTS_PER_BOT} drafts waiting for an admin`);
     }
     this.checkAudience(input.audiencePersonIds, input.audienceGroupIds);

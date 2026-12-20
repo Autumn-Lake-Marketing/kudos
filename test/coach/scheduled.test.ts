@@ -495,3 +495,61 @@ describe("the cron route", () => {
     expect(ctx.slack!.posted).toHaveLength(1);
   });
 });
+
+describe("review round 1 (Fable F1–F4)", () => {
+  it("F2: a Post now on a scheduled draft that posts nothing says its schedule was cancelled", async () => {
+    const id = await draft();
+    await scheduleIt(id);
+    ctx.slack!.postMessage = async () => {
+      throw new SlackApiError("chat.postMessage", "not_in_channel");
+    };
+    expect((await draftActions.approveCoachDraftAction(null, form({ id })))!.message).toBe(
+      "Slack refused the post (not_in_channel). Nothing was posted. The draft is still waiting. Its schedule was cancelled; schedule it again if needed.",
+    );
+    expect(row(id)).toMatchObject({ status: "pending", scheduledFor: null });
+    // A plain waiting draft's refusal is worded as before.
+    const plain = await draft();
+    expect((await draftActions.approveCoachDraftAction(null, form({ id: plain })))!.message).toBe("Slack refused the post (not_in_channel). Nothing was posted. The draft is still waiting.");
+  });
+
+  it("F3: a scheduled post found more than 3 hours late (the cron didn't run) isn't posted: it waits again with the reason", async () => {
+    const [late, onTime] = [await draft({ title: "Late" }), await draft({ title: "On time" })];
+    for (const id of [late, onTime]) await scheduleIt(id);
+    makeDue(late, 181);
+    makeDue(onTime, 179);
+    expect(await run()).toEqual({ posted: [onTime], failed: [late], held: [], more: false });
+    expect(ctx.slack!.posted).toHaveLength(1);
+    expect(row(late)).toMatchObject({
+      status: "pending",
+      scheduledFor: null,
+      postingClaimedAt: null,
+      lastError: "Scheduled post failed: it was more than 3 hours late (the scheduled run didn't happen in time), so nothing was posted.",
+    });
+    expect(row(onTime).status).toBe("approved");
+  });
+
+  it("F4: the list shows a draft held by a run that stopped mid-post (a claim past its lease) as Held", async () => {
+    const id = await draft({ title: "Interrupted" });
+    await scheduleIt(id);
+    makeDue(id);
+    await ctx.store.claimScheduledCoachPosts(1);
+    let list = await html(CoachDraftsPage());
+    const waiting = (h: string) => h.slice(h.indexOf('id="waiting-title"'), h.indexOf('id="scheduled-title"'));
+    // While the claim is live it's being posted, not held.
+    expect(waiting(list)).not.toContain("Held: check the kudos channel");
+    row(id).postingClaimedAt = new Date(Date.now() - 6 * 60_000);
+    list = await html(CoachDraftsPage());
+    expect(waiting(list)).toContain("Interrupted");
+    expect(waiting(list)).toContain("Held: check the kudos channel before it can be posted.");
+  });
+
+  it("F1: scheduled drafts don't count toward a bot's 50 waiting drafts", async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < 50; i++) ids.push(await draft({ body: `Waiting ${i}` }));
+    await expect(draft({ body: "One too many" })).rejects.toThrow("This bot already has 50 drafts waiting for an admin");
+    await scheduleIt(ids[0]!);
+    expect(await draft({ body: "Room again" })).toEqual(expect.any(String));
+    await expect(draft({ body: "Full again" })).rejects.toThrow("This bot already has 50 drafts waiting for an admin");
+  });
+});
+
