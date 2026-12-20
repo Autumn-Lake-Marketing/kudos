@@ -3,14 +3,16 @@
 import { revalidatePath } from "next/cache";
 import type { ActionResult } from "@/app/admin/actions";
 import { assertAdmin } from "@/lib/auth/guards";
-import { getCoachStore } from "@/lib/data";
+import { getAdminDeps, getCoachStore } from "@/lib/data";
 import { PointsRuleError } from "@/lib/data/store";
-import { builtinDate, checkSpecialDate, isBuiltinKey, type SpecialDateInput } from "@/lib/dates/special";
+import { builtinDate, checkSpecialDate, HOLIDAY_SET_LABELS, isBuiltinKey, normalizeHolidaySets, type SpecialDateInput } from "@/lib/dates/special";
 
 /**
  * Admin > Recognition > Special dates (admins and super admins): add, change or delete a custom
  * date, and hide or show a built-in one. assertAdmin() first, then the service role (the table has
- * no write grant for sessions); the table checks the date again.
+ * no write grant for sessions); the table checks the date again. Which holiday sets are on is a
+ * setting (settings.holiday_sets), saved with the admin's own session like the other recognition
+ * settings (saveHolidaySetsAction).
  */
 
 const UUID = /^[0-9a-f-]{36}$/i;
@@ -76,4 +78,23 @@ export async function setBuiltinHiddenAction(_prev: ActionResult, formData: Form
   }
   revalidatePath("/admin/special-dates");
   return { ok: true, message: hidden ? `${builtinDate(key).name} is hidden.` : `${builtinDate(key).name} is shown again.` };
+}
+
+/**
+ * The holiday sets that are on (ticked boxes named holidaySets): built-ins of a set that's off
+ * aren't offered to the Kudos Coach bot or counted as upcoming; custom dates always are.
+ */
+export async function saveHolidaySetsAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  await assertAdmin();
+  const sets = normalizeHolidaySets(formData.getAll("holidaySets").map(String));
+  try {
+    const { store } = await getAdminDeps();
+    await store.updateSettings({ holidaySets: sets });
+  } catch (error) {
+    console.error("holiday sets not saved", error instanceof Error ? error.name : typeof error);
+    return { ok: false, message: "Couldn't save the holiday sets. Please try again." };
+  }
+  revalidatePath("/admin/special-dates");
+  const on = sets.map((set) => HOLIDAY_SET_LABELS[set]);
+  return { ok: true, message: on.length ? `Saved. On: ${on.join(", ")}.` : "Saved. Every built-in holiday is off; your own dates still show." };
 }

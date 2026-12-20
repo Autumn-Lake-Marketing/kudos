@@ -464,8 +464,11 @@ describe("read tools", () => {
     store.celebrationPrefs = [{ personId: b!.id, birthdayPost: false, anniversaryPost: true }];
     await store.saveSpecialDate(null, { name: "Year-end party", month: 12, day: 18, year: null, recurringYearly: true, note: "Office", actor: ADMIN });
     await store.setBuiltinDateHidden({ key: "christmas_eve", name: "Christmas Eve", hidden: true, actor: ADMIN });
+    // Every holiday set on (the default leaves Christmas out: see "holiday sets" below), so a hidden built-in is the only one left out.
+    await store.updateSettings({ holidaySets: ["secular", "jewish", "other_religious"] });
     const r = (await call(token, "kudos_upcoming_dates", { days: 30 })).result.structuredContent!;
     expect(r.window).toEqual({ from: "2026-12-16", to: "2027-01-14", days: 30, time_zone: "Asia/Hebron" });
+    expect(r.holiday_sets).toEqual(["secular", "jewish", "other_religious"]);
     expect(r.special_dates.map((d: { name: string }) => d.name)).toEqual(["Year-end party", "Christmas Day", "New Year's Eve", "New Year's Day"]);
     expect(r.special_dates[0]).toEqual({ date: "2026-12-18", in_days: 2, name: "Year-end party", built_in: false, repeats_yearly: true, note: "Office" });
     expect(r.birthdays).toEqual([{ person_id: a!.id, name: a!.realName ?? a!.displayName, month: 12, day: 20, label: "December 20", in_days: 4 }]);
@@ -549,5 +552,73 @@ describe("draft tools: drafts only", () => {
     for (const t of COACH_TOOLS) await call(token, t.name, t.name === "kudos_draft_proposal" ? { kind: "giveaway", title: "x", body: "y", suggested_points: 500 } : t.name === "kudos_draft_announcement" ? { body: "Hello" } : {});
     await call(token, "kudos_give_points", { amount: 1000 });
     expect(sideEffects()).toBe(before);
+  });
+});
+
+describe("scheduled announcements and holiday sets (Avi, Dec 20, 2026)", () => {
+  it("kudos_draft_announcement still only saves a draft; its description says an admin posts it now or schedules it; proposed_send_at is only a prefill", async () => {
+    const tool = COACH_TOOLS.find((t) => t.name === "kudos_draft_announcement")!;
+    expect(tool.description).toContain("Nothing is posted and nothing is scheduled by this tool");
+    expect(tool.description).toContain("either posting it now or scheduling it for a later date and time");
+    expect(tool.annotations).toEqual({ readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false });
+    expect(COACH_TOOLS.find((t) => t.name === "kudos_draft_proposal")!.inputSchema.properties).not.toHaveProperty("proposed_send_at");
+    const { token } = await makeToken();
+    const before = sideEffects();
+    const withOffset = await call(token, "kudos_draft_announcement", { body: "Lights all week", proposed_send_at: "2026-12-24T09:00:00+02:00", proposed_date: "2026-12-24" });
+    expect(withOffset.result.isError).toBe(false);
+    expect(withOffset.result.structuredContent).toMatchObject({ status: "pending", created: true, message: "Waiting for admin approval" });
+    expect(await store.getCoachDraft(withOffset.result.structuredContent!.draft_id)).toMatchObject({
+      status: "pending",
+      proposedSendAt: new Date("2026-12-24T07:00:00Z"),
+      proposedDate: "2026-12-24",
+      scheduledFor: null,
+      postingClaimedAt: null,
+    });
+    // "YYYY-MM-DDTHH:MM" is read in the company's time zone (Asia/Hebron, UTC+2 in winter).
+    const local = await call(token, "kudos_draft_announcement", { body: "Party time", proposed_send_at: "2026-12-31T16:30" });
+    expect((await store.getCoachDraft(local.result.structuredContent!.draft_id))!.proposedSendAt).toEqual(new Date("2026-12-31T14:30:00Z"));
+    // Nothing posted, scheduled or changed.
+    expect(sideEffects()).toBe(before);
+    expect(store.coachDrafts.every((d) => d.scheduledFor === null)).toBe(true);
+  });
+
+  it("proposed_send_at: from now to a year ahead, a real time, the same day as proposed_date, announcements only", async () => {
+    const { token } = await makeToken();
+    const err = async (name: string, args: unknown) => {
+      const r = await call(token, name, args);
+      expect(r.result.isError, JSON.stringify(args)).toBe(true);
+      return r.result.content[0]!.text;
+    };
+    // NOW is 12:00 on Dec 16 in Asia/Hebron.
+    expect(await err("kudos_draft_announcement", { body: "Hi", proposed_send_at: "2026-12-16T11:00" })).toBe("proposed_send_at must be from now to a year ahead");
+    expect(await err("kudos_draft_announcement", { body: "Hi", proposed_send_at: "2028-01-01T09:00:00Z" })).toBe("proposed_send_at must be from now to a year ahead");
+    expect(await err("kudos_draft_announcement", { body: "Hi", proposed_send_at: "2027-02-30T09:00" })).toBe("proposed_send_at isn't a real date and time");
+    expect(await err("kudos_draft_announcement", { body: "Hi", proposed_send_at: "next Tuesday" })).toMatch(/^proposed_send_at must be ISO 8601 with an offset/);
+    expect(await err("kudos_draft_announcement", { body: "Hi", proposed_send_at: "2026-12-24T09:00", proposed_date: "2026-12-25" })).toBe("proposed_date and proposed_send_at are different days in Asia/Hebron");
+    expect(await err("kudos_draft_proposal", { kind: "giveaway", title: "x", body: "y", proposed_send_at: "2026-12-24T09:00" })).toBe("Unknown argument: proposed_send_at");
+    expect(store.coachDrafts).toHaveLength(0);
+  });
+
+  it("kudos_upcoming_dates: by default only Secular / US and Jewish built-ins (no Christmas), holiday_sets says which are on; a set turned off drops its dates; custom dates always stay", async () => {
+    const description = COACH_TOOLS.find((t) => t.name === "kudos_upcoming_dates")!.description;
+    expect(description).toContain("built-in holidays only from the holiday sets an admin turned on");
+    expect(description).toContain("other_religious: Christian / other religious holidays");
+    expect(description).toContain("by default secular and jewish are on");
+    const { token } = await makeToken(["read"]);
+    await store.saveSpecialDate(null, { name: "Year-end party", month: 12, day: 18, year: null, recurringYearly: true, note: null, actor: ADMIN });
+    const names = async (days: number) => {
+      const r = (await call(token, "kudos_upcoming_dates", { days })).result.structuredContent!;
+      return { sets: r.holiday_sets as string[], names: (r.special_dates as { name: string }[]).map((d) => d.name) };
+    };
+    expect(await names(30)).toEqual({ sets: ["secular", "jewish"], names: ["Year-end party", "New Year's Eve", "New Year's Day"] });
+    // Jewish holidays further out: Tu BiShvat (Jan 23, 2027) and Purim (Mar 23, 2027).
+    expect((await names(100)).names).toEqual(expect.arrayContaining(["Tu BiShvat", "Purim"]));
+    expect((await names(100)).names).not.toContain("St. Patrick's Day");
+    await store.updateSettings({ holidaySets: ["jewish"] });
+    expect(await names(30)).toEqual({ sets: ["jewish"], names: ["Year-end party"] });
+    await store.updateSettings({ holidaySets: [] });
+    expect(await names(366)).toEqual({ sets: [], names: ["Year-end party"] });
+    await store.updateSettings({ holidaySets: ["other_religious"] });
+    expect((await names(30)).names).toEqual(["Year-end party", "Christmas Eve", "Christmas Day"]);
   });
 });

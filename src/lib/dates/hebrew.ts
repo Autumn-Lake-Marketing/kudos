@@ -1,8 +1,8 @@
 /**
  * A small Hebrew calendar conversion (pure, no dependencies): the arithmetic rules of the fixed
  * Hebrew calendar (the molad, the four postponement rules and the year's month lengths), as in
- * Dershowitz & Reingold, "Calendrical Calculations". Enough to find the Gregorian date of a few
- * holidays (Rosh Hashanah, Yom Kippur, Hanukkah, Passover). Days are "fixed" day numbers (R.D.:
+ * Dershowitz & Reingold, "Calendrical Calculations". Enough to find the Gregorian date of the
+ * built-in Jewish holidays (special.ts). Days are "fixed" day numbers (R.D.:
  * day 1 = Monday, January 1 of year 1 in the proleptic Gregorian calendar); a Jewish holiday
  * starts at sundown the evening before the date given here.
  *
@@ -98,4 +98,83 @@ export function hanukkah(year: number): CalendarDate {
  */
 export function passover(year: number): CalendarDate {
   return fromFixed(hebrewNewYear(hebrewYearStartingIn(year)) - 163);
+}
+
+/*
+ * The holidays below count back from the next Rosh Hashanah, because the months from Adar (Adar II
+ * in a leap year) to Elul always have the same lengths: Adar 29, Nisan 30, Iyar 29, Sivan 30,
+ * Tammuz 29, Av 30, Elul 29. Shevat (30 days) comes right before Adar, or before Adar I (30 days) in
+ * a leap year. Israel's national days (Yom HaShoah, Yom HaZikaron, Yom HaAtzmaut) follow the
+ * Knesset's rules for moving them off a Friday, Saturday or Sunday-eve (in force since 2004).
+ */
+
+/** R.D. of 1 Nisan in Gregorian `year` (March or April). */
+function nisanFirst(year: number): number {
+  return hebrewNewYear(hebrewYearStartingIn(year)) - 177;
+}
+
+/** 0 = Sunday … 6 = Saturday, of a fixed day number. */
+const weekdayOfFixed = (rd: number) => (((rd % 7) + 7) % 7);
+
+/** Tu BiShvat (15 Shevat) in Gregorian `year` (January or February). */
+export function tuBishvat(year: number): CalendarDate {
+  // Adar (or Adar II) starts 29 days before Nisan; Shevat 30 days before Adar, or 60 in a leap year.
+  const leap = isHebrewLeapYear(hebrewYearStartingIn(year) - 1);
+  return fromFixed(nisanFirst(year) - 29 - (leap ? 60 : 30) + 14);
+}
+
+/** Purim (14 Adar; 14 Adar II in a leap year) in Gregorian `year` (February or March). */
+export function purim(year: number): CalendarDate {
+  return fromFixed(nisanFirst(year) - 29 + 13);
+}
+
+/**
+ * Yom HaShoah: 27 Nisan, moved to Thursday when that's a Friday and to Monday when it's a Sunday
+ * (so it never touches Shabbat). April or May.
+ */
+export function yomHashoah(year: number): CalendarDate {
+  const day = nisanFirst(year) + 26;
+  const weekday = weekdayOfFixed(day);
+  return fromFixed(weekday === 5 ? day - 1 : weekday === 0 ? day + 1 : day);
+}
+
+/**
+ * Yom HaAtzmaut: 5 Iyar, moved to the Thursday before when that's a Friday or Saturday, and to
+ * Tuesday when it's a Monday (so Yom HaZikaron, the day before, isn't on a Sunday). April or May.
+ */
+export function yomHaatzmaut(year: number): CalendarDate {
+  const day = nisanFirst(year) + 30 + 4;
+  const weekday = weekdayOfFixed(day);
+  return fromFixed(weekday === 5 ? day - 1 : weekday === 6 ? day - 2 : weekday === 1 ? day + 1 : day);
+}
+
+/** Yom HaZikaron: always the day before Yom HaAtzmaut. */
+export function yomHazikaron(year: number): CalendarDate {
+  return fromFixed(toFixed(yomHaatzmaut(year)) - 1);
+}
+
+/** Lag BaOmer (18 Iyar) in Gregorian `year` (April to June). */
+export function lagBaomer(year: number): CalendarDate {
+  return fromFixed(nisanFirst(year) + 30 + 17);
+}
+
+/** Shavuot (6 Sivan, the first day) in Gregorian `year` (May or June). */
+export function shavuot(year: number): CalendarDate {
+  return fromFixed(nisanFirst(year) + 30 + 29 + 5);
+}
+
+/** Tisha B'Av: 9 Av, kept on Sunday 10 Av when 9 Av is a Saturday. July or August. */
+export function tishaBav(year: number): CalendarDate {
+  const day = nisanFirst(year) + 30 + 29 + 30 + 29 + 8;
+  return fromFixed(weekdayOfFixed(day) === 6 ? day + 1 : day);
+}
+
+/** Sukkot (15 Tishrei, the first day) in Gregorian `year` (September or October). */
+export function sukkot(year: number): CalendarDate {
+  return fromFixed(hebrewNewYear(hebrewYearStartingIn(year)) + 14);
+}
+
+/** Shemini Atzeret (22 Tishrei; Simchat Torah the same day in Israel, the next day elsewhere). */
+export function sheminiAtzeret(year: number): CalendarDate {
+  return fromFixed(hebrewNewYear(hebrewYearStartingIn(year)) + 21);
 }

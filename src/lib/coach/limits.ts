@@ -15,6 +15,22 @@ export const MAX_REFUSALS_LOGGED_PER_MINUTE = 20;
 /** An admin's claim on posting an announcement lasts this long (kudos_coach_claim_post()). */
 export const POST_CLAIM_MINUTES = 5;
 
+/**
+ * Scheduled announcements (20261220000100_kudos_scheduled_announcements.sql uses the same numbers):
+ * a schedule is after now and at most this many days ahead (kudos_coach_schedule_post()).
+ */
+export const MAX_SCHEDULE_DAYS = 366;
+/** The bot's proposed_send_at: from now to a year ahead (the database allows a little slack either side). */
+export const MAX_PROPOSED_SEND_DAYS = 366;
+/** The time the scheduler is prefilled with when the bot proposed only a day (KUDOS_TIMEZONE). */
+export const DEFAULT_SCHEDULE_TIME = "09:00";
+/** How often Vercel Cron runs /api/cron/coach-scheduled, in minutes (vercel.json). */
+export const SCHEDULE_CRON_MINUTES = 5;
+/** At most this many scheduled posts a run (kudos_coach_claim_scheduled() takes 1–20); the rest go next run. */
+export const SCHEDULED_POSTS_PER_RUN = 10;
+/** A run claims nothing new after this long, inside the route's 60 s (a post takes a few seconds). */
+export const SCHEDULED_RUN_BUDGET_MS = 40_000;
+
 /** The largest request body /api/mcp reads. */
 export const MAX_MCP_BODY_BYTES = 64 * 1024;
 

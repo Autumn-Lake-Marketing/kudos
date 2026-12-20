@@ -4711,6 +4711,29 @@ th {
   flex-wrap: wrap;
   gap: 0 1rem;
 }
+.special-date.off-date strong {
+  color: var(--muted);
+}
+.holiday-sets {
+  border: 0;
+  margin: 0 0 0.75rem;
+  padding: 0;
+}
+.holiday-sets .check {
+  display: block;
+  margin: 0.35rem 0;
+}
+/* Coach draft: Post now / Schedule for later (and a scheduled draft's Reschedule / Post now / Cancel). */
+.coach-schedule {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: 1rem 1.5rem;
+  align-items: start;
+}
+.coach-schedule h3 {
+  margin: 0.25rem 0 0.5rem;
+  font-size: 1rem;
+}
 @media (max-width: 640px) {
   .coach-connect,
   .coach-draft-facts {

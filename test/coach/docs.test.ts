@@ -29,9 +29,10 @@ describe("the Kudos Coach connector is documented", () => {
     expect(read("CLAUDE.md")).toContain("Kudos Coach connector");
   });
 
-  it("vercel.json doesn't build the branch; no new cron", () => {
-    const vercel = JSON.parse(read("vercel.json")) as { git: { deploymentEnabled: Record<string, boolean> }; crons: { path: string }[] };
+  it("vercel.json doesn't build the branch; the only Coach cron is the scheduled posts' (every 5 minutes), never one for the MCP server", () => {
+    const vercel = JSON.parse(read("vercel.json")) as { git: { deploymentEnabled: Record<string, boolean> }; crons: { path: string; schedule: string }[] };
     expect(vercel.git.deploymentEnabled["feat/kudos-coach-connector"]).toBe(false);
-    expect(vercel.crons.map((c) => c.path).some((p) => p.includes("coach") || p.includes("mcp"))).toBe(false);
+    // The connector added no cron; scheduled announcements (Dec 20, 2026) added exactly this one.
+    expect(vercel.crons.filter((c) => c.path.includes("coach") || c.path.includes("mcp"))).toEqual([{ path: "/api/cron/coach-scheduled", schedule: "*/5 * * * *" }]);
   });
 });

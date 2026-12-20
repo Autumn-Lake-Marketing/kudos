@@ -813,8 +813,30 @@ export interface CoachDraftInput {
   suggestedPoints: number | null;
   awardId: string | null;
   proposedDate: string | null;
+  /** Announcements only: the bot's suggested time (already checked: from now to a year ahead). */
+  proposedSendAt?: Date | null;
   rationale: string | null;
   idempotencyKey: string | null;
+}
+
+/** Why a schedule change didn't happen ("by": who decided, is posting it, or set the schedule). */
+export type CoachScheduleRefusal = "decided" | "busy" | "uncertain" | "scheduled" | "not_scheduled";
+
+/** What kudos_coach_schedule_post() / _reschedule_post() answer. */
+export interface CoachScheduleResult {
+  scheduled: boolean;
+  reason: CoachScheduleRefusal | null;
+  status: CoachDraftStatus;
+  by: string | null;
+  scheduledFor: Date | null;
+}
+
+/** One due scheduled announcement the cron claimed (kudos_coach_claim_scheduled()). */
+export interface ScheduledCoachClaim {
+  id: string;
+  attempt: string;
+  scheduledFor: Date;
+  scheduledBy: string;
 }
 
 /** What an admin may change on a waiting draft. */
@@ -1335,7 +1357,7 @@ export interface KudosStore {
   /** Pending first (newest first; every waiting one unless `limit`), then decided ones (newest decision first). */
   listCoachDrafts(query?: { statuses?: CoachDraftStatus[]; tokenId?: string; limit?: number }): Promise<CoachDraft[]>;
   getCoachDraft(id: string): Promise<CoachDraft | null>;
-  /** How many drafts wait for an admin (the sidebar badge). */
+  /** How many drafts wait for an admin (the sidebar badge): waiting ones, not the scheduled ones (those were approved). */
   pendingCoachDraftCount(): Promise<number>;
   /** An admin's edit of a waiting draft; false when it's no longer waiting (or is being posted). Throws PointsRuleError with the reason. */
   editCoachDraft(id: string, patch: CoachDraftPatch, actor: string): Promise<boolean>;
@@ -1351,6 +1373,14 @@ export interface KudosStore {
   releaseCoachPost(input: { id: string; attempt: string; error: string | null; uncertain: boolean }): Promise<boolean>;
   /** An admin checked the channel after an unconfirmed post: "posted" (approved) or "not_posted" (may be approved again). False: nothing to resolve. */
   resolveCoachPost(input: { id: string; actor: string; resolution: "posted" | "not_posted" }): Promise<boolean>;
+  /** Approve a waiting announcement for a later time (kudos_coach_schedule_post(); nothing is posted). Throws PointsRuleError for a time in the past or over a year ahead. */
+  scheduleCoachPost(input: { id: string; actor: string; at: Date }): Promise<CoachScheduleResult>;
+  /** A new time for a scheduled announcement (kudos_coach_reschedule_post()). */
+  rescheduleCoachPost(input: { id: string; actor: string; at: Date }): Promise<CoachScheduleResult>;
+  /** Cancel a schedule: a plain waiting draft again (kudos_coach_unschedule_post()). */
+  unscheduleCoachPost(id: string): Promise<{ unscheduled: boolean; reason: "decided" | "busy" | "not_scheduled" | null; status: CoachDraftStatus; by: string | null }>;
+  /** The cron: up to `limit` (1–20) due scheduled announcements, each claimed for posting by a new attempt (kudos_coach_claim_scheduled()). */
+  claimScheduledCoachPosts(limit: number): Promise<ScheduledCoachClaim[]>;
   /** Custom dates and hidden built-ins. */
   listSpecialDates(): Promise<SpecialDate[]>;
   /** Adds (id null) or changes a custom date. */

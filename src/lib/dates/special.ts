@@ -4,13 +4,32 @@
  * one comes round. Dates are calendar days in KUDOS_TIMEZONE (the caller passes "today" there).
  * A custom Feb 29 that repeats is on Feb 28 in other years, like birthdays (observedDay()).
  *
+ * Built-ins come in holiday sets (Secular / US, Jewish, Christian / other religious) that admins
+ * turn on or off (settings.holiday_sets; default Secular and Jewish on). A built-in counts only
+ * while its set is on and it isn't hidden one by one; custom dates always count.
+ *
  * checkSpecialDate() mirrors the table's checks (kudos_special_dates_date_check and the length
  * checks), so the form says what's wrong before the database refuses it.
  */
 import { observedDay } from "@/lib/celebrations/match";
-import type { BuiltinDateKey, SpecialDate } from "@/lib/domain/types";
+import type { BuiltinDateKey, HolidaySet, SpecialDate } from "@/lib/domain/types";
 import { addDays, isLeapYear, toIsoDate, weekdayOf, type CalendarDate } from "@/lib/time/zoned";
-import { hanukkah, passover, roshHashanah, yomKippur } from "./hebrew";
+import {
+  hanukkah,
+  lagBaomer,
+  passover,
+  purim,
+  roshHashanah,
+  sheminiAtzeret,
+  shavuot,
+  sukkot,
+  tishaBav,
+  tuBishvat,
+  yomHaatzmaut,
+  yomHashoah,
+  yomHazikaron,
+  yomKippur,
+} from "./hebrew";
 
 export const MAX_SPECIAL_DATE_NAME = 80;
 export const MAX_SPECIAL_DATE_NOTE = 300;
@@ -34,9 +53,31 @@ function nthWeekday(year: number, month: number, weekday: number, n: number): Ca
 
 const fixed = (month: number, day: number) => (year: number): CalendarDate => ({ year, month, day });
 
+/** Every holiday set, in the order the page lists them. */
+export const HOLIDAY_SETS: readonly HolidaySet[] = ["secular", "jewish", "other_religious"];
+/** On for a new company (and the column's default): Secular / US and Jewish; other religious holidays off. */
+export const DEFAULT_HOLIDAY_SETS: readonly HolidaySet[] = ["secular", "jewish"];
+export const HOLIDAY_SET_LABELS: Readonly<Record<HolidaySet, string>> = {
+  secular: "Secular / US holidays",
+  jewish: "Jewish holidays",
+  other_religious: "Christian / other religious holidays",
+};
+
+export function isHolidaySet(value: unknown): value is HolidaySet {
+  return typeof value === "string" && (HOLIDAY_SETS as readonly string[]).includes(value);
+}
+
+/** The sets in a stored or sent value, in HOLIDAY_SETS order (unknown and repeated values dropped). */
+export function normalizeHolidaySets(value: unknown): HolidaySet[] {
+  const given = Array.isArray(value) ? value : [];
+  return HOLIDAY_SETS.filter((set) => given.includes(set));
+}
+
 export interface BuiltinDate {
   key: BuiltinDateKey;
   name: string;
+  /** The set it belongs to: it counts only while that set is on. */
+  set: HolidaySet;
   /** Shown under the name (e.g. that a Jewish holiday starts at sundown the evening before). */
   note: string | null;
   /** Its date in a Gregorian year. */
@@ -44,24 +85,38 @@ export interface BuiltinDate {
 }
 
 const SUNDOWN = "Starts at sundown the evening before.";
+const ISRAEL = "Israel. Starts at sundown the evening before.";
 
-/** The built-in dates, in calendar order. The migration's builtin_key check lists the same keys. */
+/**
+ * The built-in dates, in calendar order. The latest migration's builtin_key check
+ * (20261220000100_kudos_scheduled_announcements.sql) lists the same keys.
+ */
 export const BUILTIN_DATES: readonly BuiltinDate[] = [
-  { key: "new_years_day", name: "New Year's Day", note: null, on: fixed(1, 1) },
-  { key: "valentines_day", name: "Valentine's Day", note: null, on: fixed(2, 14) },
-  { key: "st_patricks_day", name: "St. Patrick's Day", note: null, on: fixed(3, 17) },
-  { key: "passover", name: "Passover (first day)", note: SUNDOWN, on: passover },
-  { key: "memorial_day", name: "Memorial Day", note: "US: the last Monday in May.", on: (y) => nthWeekday(y, 5, 1, -1) },
-  { key: "independence_day", name: "Independence Day", note: "US.", on: fixed(7, 4) },
-  { key: "labor_day", name: "Labor Day", note: "US: the first Monday in September.", on: (y) => nthWeekday(y, 9, 1, 1) },
-  { key: "rosh_hashanah", name: "Rosh Hashanah", note: SUNDOWN, on: roshHashanah },
-  { key: "yom_kippur", name: "Yom Kippur", note: SUNDOWN, on: yomKippur },
-  { key: "halloween", name: "Halloween", note: null, on: fixed(10, 31) },
-  { key: "thanksgiving", name: "Thanksgiving", note: "US: the fourth Thursday in November.", on: (y) => nthWeekday(y, 11, 4, 4) },
-  { key: "hanukkah", name: "Hanukkah (first day)", note: SUNDOWN, on: hanukkah },
-  { key: "christmas_eve", name: "Christmas Eve", note: null, on: fixed(12, 24) },
-  { key: "christmas_day", name: "Christmas Day", note: null, on: fixed(12, 25) },
-  { key: "new_years_eve", name: "New Year's Eve", note: null, on: fixed(12, 31) },
+  { key: "new_years_day", name: "New Year's Day", set: "secular", note: null, on: fixed(1, 1) },
+  { key: "tu_bishvat", name: "Tu BiShvat", set: "jewish", note: SUNDOWN, on: tuBishvat },
+  { key: "valentines_day", name: "Valentine's Day", set: "secular", note: null, on: fixed(2, 14) },
+  { key: "purim", name: "Purim", set: "jewish", note: SUNDOWN, on: purim },
+  { key: "st_patricks_day", name: "St. Patrick's Day", set: "other_religious", note: null, on: fixed(3, 17) },
+  { key: "passover", name: "Passover (first day)", set: "jewish", note: SUNDOWN, on: passover },
+  { key: "yom_hashoah", name: "Yom HaShoah (Holocaust Remembrance Day)", set: "jewish", note: ISRAEL, on: yomHashoah },
+  { key: "yom_hazikaron", name: "Yom HaZikaron (Israel's Memorial Day)", set: "jewish", note: ISRAEL, on: yomHazikaron },
+  { key: "yom_haatzmaut", name: "Yom HaAtzmaut (Israel's Independence Day)", set: "jewish", note: ISRAEL, on: yomHaatzmaut },
+  { key: "lag_baomer", name: "Lag BaOmer", set: "jewish", note: SUNDOWN, on: lagBaomer },
+  { key: "memorial_day", name: "Memorial Day", set: "secular", note: "US: the last Monday in May.", on: (y) => nthWeekday(y, 5, 1, -1) },
+  { key: "shavuot", name: "Shavuot", set: "jewish", note: SUNDOWN, on: shavuot },
+  { key: "independence_day", name: "Independence Day", set: "secular", note: "US.", on: fixed(7, 4) },
+  { key: "tisha_bav", name: "Tisha B'Av", set: "jewish", note: `A fast day. ${SUNDOWN}`, on: tishaBav },
+  { key: "labor_day", name: "Labor Day", set: "secular", note: "US: the first Monday in September.", on: (y) => nthWeekday(y, 9, 1, 1) },
+  { key: "rosh_hashanah", name: "Rosh Hashanah", set: "jewish", note: SUNDOWN, on: roshHashanah },
+  { key: "yom_kippur", name: "Yom Kippur", set: "jewish", note: SUNDOWN, on: yomKippur },
+  { key: "sukkot", name: "Sukkot (first day)", set: "jewish", note: SUNDOWN, on: sukkot },
+  { key: "shemini_atzeret", name: "Shemini Atzeret / Simchat Torah", set: "jewish", note: `${SUNDOWN} Outside Israel, Simchat Torah is the next day.`, on: sheminiAtzeret },
+  { key: "halloween", name: "Halloween", set: "secular", note: null, on: fixed(10, 31) },
+  { key: "thanksgiving", name: "Thanksgiving", set: "secular", note: "US: the fourth Thursday in November.", on: (y) => nthWeekday(y, 11, 4, 4) },
+  { key: "hanukkah", name: "Hanukkah (first day)", set: "jewish", note: SUNDOWN, on: hanukkah },
+  { key: "christmas_eve", name: "Christmas Eve", set: "other_religious", note: null, on: fixed(12, 24) },
+  { key: "christmas_day", name: "Christmas Day", set: "other_religious", note: null, on: fixed(12, 25) },
+  { key: "new_years_eve", name: "New Year's Eve", set: "secular", note: null, on: fixed(12, 31) },
 ];
 
 export const BUILTIN_KEYS: readonly BuiltinDateKey[] = BUILTIN_DATES.map((d) => d.key);
@@ -115,6 +170,8 @@ export interface UpcomingSpecialDate {
   inDays: number;
   builtin: boolean;
   builtinKey: BuiltinDateKey | null;
+  /** A built-in's holiday set (null for a custom date). */
+  holidaySet: HolidaySet | null;
   customId: string | null;
   recurringYearly: boolean;
   note: string | null;
@@ -147,42 +204,48 @@ export function nextCustom(d: Pick<SpecialDate, "month" | "day" | "year" | "recu
   return null;
 }
 
-function listDates(input: { today: CalendarDate; saved: readonly SpecialDate[]; includeHidden?: boolean; last: CalendarDate | null }): UpcomingSpecialDate[] {
+/** Built-ins of these sets count (null: every built-in, for the admin page, which labels the ones whose set is off). */
+type SetFilter = readonly HolidaySet[] | null;
+
+function listDates(input: { today: CalendarDate; saved: readonly SpecialDate[]; sets: SetFilter; includeHidden?: boolean; last: CalendarDate | null }): UpcomingSpecialDate[] {
   const hidden = new Set(input.saved.filter((s) => s.builtinKey && s.hidden).map((s) => s.builtinKey!));
   const inWindow = (date: CalendarDate) => input.last === null || notBefore(input.last, date);
   const out: UpcomingSpecialDate[] = [];
   for (const b of BUILTIN_DATES) {
+    if (input.sets !== null && !input.sets.includes(b.set)) continue;
     if (hidden.has(b.key) && !input.includeHidden) continue;
     const date = nextBuiltin(b.key, input.today);
     if (!inWindow(date)) continue;
-    out.push({ ref: `builtin:${b.key}`, name: b.name, date, inDays: daysBetween(input.today, date), builtin: true, builtinKey: b.key, customId: null, recurringYearly: true, note: b.note });
+    out.push({ ref: `builtin:${b.key}`, name: b.name, date, inDays: daysBetween(input.today, date), builtin: true, builtinKey: b.key, holidaySet: b.set, customId: null, recurringYearly: true, note: b.note });
   }
   for (const s of input.saved) {
     if (s.builtinKey) continue;
     const date = nextCustom(s, input.today);
     if (!date || !inWindow(date)) continue;
-    out.push({ ref: `custom:${s.id}`, name: s.name, date, inDays: daysBetween(input.today, date), builtin: false, builtinKey: null, customId: s.id, recurringYearly: s.recurringYearly, note: s.note });
+    out.push({ ref: `custom:${s.id}`, name: s.name, date, inDays: daysBetween(input.today, date), builtin: false, builtinKey: null, holidaySet: null, customId: s.id, recurringYearly: s.recurringYearly, note: s.note });
   }
   return out.sort((a, b) => a.inDays - b.inDays || a.name.localeCompare(b.name));
 }
 
 /**
- * Every date (built-ins an admin didn't hide, and custom ones) from today for `days` days (today
- * included), soonest first, then by name. `includeHidden`: also hidden built-ins. The bot never
- * sees hidden ones.
+ * Every date that counts from today for `days` days (today included), soonest first, then by name:
+ * built-ins whose holiday set is on (`sets`, settings.holiday_sets) and that an admin didn't hide,
+ * and every custom date. `includeHidden`: also hidden built-ins (still only from sets that are on).
+ * The bot never sees hidden ones or ones whose set is off.
  */
-export function upcomingSpecialDates(input: { today: CalendarDate; days: number; saved: readonly SpecialDate[]; includeHidden?: boolean }): UpcomingSpecialDate[] {
+export function upcomingSpecialDates(input: { today: CalendarDate; days: number; saved: readonly SpecialDate[]; sets: readonly HolidaySet[]; includeHidden?: boolean }): UpcomingSpecialDate[] {
   const days = Math.max(0, Math.min(MAX_DAYS_AHEAD, Math.floor(input.days)));
   if (days === 0) return [];
-  return listDates({ today: input.today, saved: input.saved, includeHidden: input.includeHidden, last: addDays(input.today, days - 1) });
+  return listDates({ today: input.today, saved: input.saved, sets: normalizeHolidaySets(input.sets), includeHidden: input.includeHidden, last: addDays(input.today, days - 1) });
 }
 
 /**
- * Every built-in (hidden ones too, so they can be shown again) and every custom date still to
- * come, each at its next occurrence, soonest first: the admin page's list.
+ * Every built-in (hidden ones and ones whose set is off too, so the page can say why and turn them
+ * back on) and every custom date still to come, each at its next occurrence, soonest first: the
+ * admin page's list.
  */
 export function everySpecialDate(input: { today: CalendarDate; saved: readonly SpecialDate[] }): UpcomingSpecialDate[] {
-  return listDates({ today: input.today, saved: input.saved, includeHidden: true, last: null });
+  return listDates({ today: input.today, saved: input.saved, sets: null, includeHidden: true, last: null });
 }
 
 /** "2026-12-25" for a list or the bot. */

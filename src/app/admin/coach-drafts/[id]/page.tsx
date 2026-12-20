@@ -7,12 +7,14 @@ import { PeopleChecklist } from "@/components/admin/PeopleChecklist";
 import { canManageGiving } from "@/lib/auth/authorize";
 import { requireAdminPage } from "@/lib/auth/guards";
 import { carryOutLinks, isUuid, KIND_LABELS } from "@/lib/coach/drafts";
-import { MAX_DECLINE_REASON, MAX_DRAFT_BODY, MAX_DRAFT_TITLE, MAX_SUGGESTED_POINTS, POST_CLAIM_MINUTES } from "@/lib/coach/limits";
+import { MAX_DECLINE_REASON, MAX_DRAFT_BODY, MAX_DRAFT_TITLE, MAX_SUGGESTED_POINTS, POST_CLAIM_MINUTES, SCHEDULE_CRON_MINUTES } from "@/lib/coach/limits";
+import { localFields, scheduleDateBounds, schedulePrefill, scheduledText } from "@/lib/coach/schedule";
 import { appTimezone } from "@/lib/config";
 import { getUserStore } from "@/lib/data";
 import { pickablePeople } from "@/lib/groups/form";
 import { MAX_GIF_URL } from "@/lib/coach/gif";
-import { approveCoachDraftAction, declineCoachDraftAction, editCoachDraftAction, resolveCoachPostAction } from "../actions";
+import { formatDateTime } from "@/lib/format";
+import { approveCoachDraftAction, declineCoachDraftAction, editCoachDraftAction, resolveCoachPostAction, scheduleCoachDraftAction, unscheduleCoachDraftAction } from "../actions";
 
 export const dynamic = "force-dynamic";
 /** Its actions (posting an approved announcement) finish well inside the 5-minute posting lease. */
@@ -20,10 +22,29 @@ export const maxDuration = 60;
 
 export const metadata: Metadata = { title: "Coach draft" };
 
+/** The scheduler's date and time fields, labelled with the app time zone. */
+function WhenFields({ date, time, min, max, timeZone }: { date: string; time: string; min: string; max: string; timeZone: string }) {
+  return (
+    <div className="special-date-when">
+      <label className="field">
+        <span>Date</span>
+        <input name="date" type="date" required min={min} max={max} defaultValue={date} />
+      </label>
+      <label className="field">
+        <span>Time in {timeZone}</span>
+        <input name="time" type="time" required defaultValue={time} />
+      </label>
+    </div>
+  );
+}
+
 /**
- * One Coach draft (admins and super admins): Edit, Approve or Decline while it waits. Approving an
- * announcement posts it once in the kudos channel; approving a proposal only marks it approved and
- * links to the page that carries it out (nothing is given automatically).
+ * One Coach draft (admins and super admins): Edit, Approve or Decline while it waits. An
+ * announcement is approved by "Post now" (posted once in the kudos channel right away) or "Schedule
+ * for later" (a date and time in KUDOS_TIMEZONE; the coach-scheduled cron posts it once then). A
+ * scheduled one can be rescheduled, posted now instead, or have its schedule cancelled (it waits
+ * again). Approving a proposal only marks it approved and links to the page that carries it out
+ * (nothing is given automatically).
  */
 export default async function CoachDraftPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -53,6 +74,13 @@ export default async function CoachDraftPage({ params }: { params: Promise<{ id:
   const held = isAnnouncement && (draft.postUncertain || (draft.postingClaimedAt !== null && draft.postingClaimedAt <= leaseEnd));
   const links = carryOutLinks(draft.kind, { canManagePoints: canManageGiving(admin), awardId: draft.awardId });
   const ticked = new Set(draft.audienceGroupIds);
+  const timeZone = appTimezone();
+  const now = new Date();
+  const bounds = scheduleDateBounds({ now, timeZone });
+  const scheduledFor = isAnnouncement && draft.status === "pending" && !held ? draft.scheduledFor : null;
+  const prefill = scheduledFor ? localFields(scheduledFor, timeZone) : schedulePrefill(draft, { now, timeZone });
+  const fromBot = !scheduledFor && prefill.date !== "" && (draft.proposedSendAt !== null || draft.proposedDate !== null);
+  const noChannel = settings.kudosChannelId ? null : <p className="notice warn">Pick the kudos channel in Settings first: there&apos;s nowhere to post it yet.</p>;
 
   return (
     <main>
@@ -67,7 +95,7 @@ export default async function CoachDraftPage({ params }: { params: Promise<{ id:
       {draft.status === "pending" ? (
         <>
           <section className="card" aria-labelledby="approve-title">
-            <h2 id="approve-title">Approve</h2>
+            <h2 id="approve-title">{scheduledFor ? "Scheduled" : "Approve"}</h2>
             {held ? (
               <>
                 <p className="notice warn">
@@ -83,15 +111,66 @@ export default async function CoachDraftPage({ params }: { params: Promise<{ id:
                   <input type="hidden" name="resolution" value="not_posted" />
                 </ActionForm>
               </>
+            ) : isAnnouncement && scheduledFor ? (
+              <>
+                <p className="notice ok">
+                  Scheduled for <strong>{scheduledText(scheduledFor, timeZone)}</strong>
+                  {draft.scheduledBy ? ` by ${draft.scheduledBy}` : ""}
+                  {draft.scheduledAt ? ` on ${formatDateTime(draft.scheduledAt, timeZone)}` : ""}. It&apos;s posted once in the kudos channel
+                  {draft.gifUrl ? ", with its GIF," : ""} automatically, within about {SCHEDULE_CRON_MINUTES} minutes of that time.
+                </p>
+                {noChannel}
+                <div className="coach-schedule">
+                  <div>
+                    <h3>Reschedule</h3>
+                    <ActionForm action={scheduleCoachDraftAction} submitLabel="Reschedule">
+                      <input type="hidden" name="id" value={draft.id} />
+                      <input type="hidden" name="mode" value="reschedule" />
+                      <WhenFields date={prefill.date} time={prefill.time} min={bounds.min} max={bounds.max} timeZone={timeZone} />
+                    </ActionForm>
+                  </div>
+                  <div>
+                    <h3>Post now</h3>
+                    <p className="muted small">Posts it right away instead of at its time.</p>
+                    <ActionForm action={approveCoachDraftAction} submitLabel="Post now" confirmText="Post this announcement in the kudos channel now, instead of at its scheduled time?">
+                      <input type="hidden" name="id" value={draft.id} />
+                    </ActionForm>
+                  </div>
+                  <div>
+                    <h3>Cancel schedule</h3>
+                    <p className="muted small">Nothing is posted; it waits again as a draft you can edit, post, schedule or decline.</p>
+                    <ActionForm action={unscheduleCoachDraftAction} submitLabel="Cancel schedule" variant="secondary">
+                      <input type="hidden" name="id" value={draft.id} />
+                    </ActionForm>
+                  </div>
+                </div>
+              </>
             ) : isAnnouncement ? (
               <>
                 <p className="muted">
-                  Posts it once in the kudos channel{draft.gifUrl ? ", with its GIF" : ""}. Edit it first if anything should change.
+                  Post it now or schedule it for later: either way it&apos;s posted once in the kudos channel{draft.gifUrl ? ", with its GIF" : ""}. Edit it
+                  first if anything should change.
                 </p>
-                {settings.kudosChannelId ? null : <p className="notice warn">Pick the kudos channel in Settings first: there&apos;s nowhere to post it yet.</p>}
-                <ActionForm action={approveCoachDraftAction} submitLabel="Approve and post" confirmText="Post this announcement in the kudos channel now?">
-                  <input type="hidden" name="id" value={draft.id} />
-                </ActionForm>
+                {noChannel}
+                <div className="coach-schedule">
+                  <div>
+                    <h3>Post now</h3>
+                    <ActionForm action={approveCoachDraftAction} submitLabel="Post now" confirmText="Post this announcement in the kudos channel now?">
+                      <input type="hidden" name="id" value={draft.id} />
+                    </ActionForm>
+                  </div>
+                  <div>
+                    <h3>Schedule for later</h3>
+                    <ActionForm action={scheduleCoachDraftAction} submitLabel="Schedule for later">
+                      <input type="hidden" name="id" value={draft.id} />
+                      <WhenFields date={prefill.date} time={prefill.time} min={bounds.min} max={bounds.max} timeZone={timeZone} />
+                    </ActionForm>
+                    <p className="muted small">
+                      {fromBot ? "Prefilled with the time the bot proposed. " : ""}It&apos;s posted once, automatically, within about {SCHEDULE_CRON_MINUTES} minutes of
+                      that time. Up to a year ahead.
+                    </p>
+                  </div>
+                </div>
               </>
             ) : (
               <>

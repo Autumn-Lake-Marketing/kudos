@@ -86,12 +86,14 @@ import { isAllowancePeriod, isGivingMode, isKudosRole } from "@/lib/points/givin
 import { DEFAULT_PREMIUM_MARKUP, DEFAULT_PRICE_REVIEW_THRESHOLD_PCT } from "@/lib/points/premium";
 import { isSameImageSet, PHOTO_ORDER_CHANGED_TEXT } from "@/lib/points/prize-photos";
 import { denominationKey, stockToSave, syncChildren, variantKey } from "./prize-sync";
+import { DEFAULT_HOLIDAY_SETS, normalizeHolidaySets } from "@/lib/dates/special";
 import type { BotCall, BotCallOutcome, BotScope, BotToken, BuiltinDateKey, CoachDraft, CoachDraftStatus, SpecialDate } from "@/lib/domain/types";
 import {
   type BotAuth,
   type BotCallInput,
   type CoachDraftInput,
   type CoachDraftPatch,
+  type CoachScheduleResult,
   type NewBotTokenInput,
   type SpecialDateSave,
   PointsRuleError,
@@ -339,6 +341,7 @@ interface SettingsRow {
   kudos_reminder_include_upcoming?: boolean | null;
   last_kudos_reminder_week_start?: string | null;
   last_kudos_reminder_dm_week_start?: string | null;
+  holiday_sets?: string[] | null;
 }
 
 interface CelebrationPrefsRow {
@@ -1530,6 +1533,8 @@ function toSettings(r: SettingsRow): Settings {
     kudosReminderIncludeUpcoming: r.kudos_reminder_include_upcoming ?? true,
     lastKudosReminderWeekStart: r.last_kudos_reminder_week_start ?? null,
     lastKudosReminderDmWeekStart: r.last_kudos_reminder_dm_week_start ?? null,
+    // Before 20261220000100 there's no column: the default sets.
+    holidaySets: r.holiday_sets ? normalizeHolidaySets(r.holiday_sets) : [...DEFAULT_HOLIDAY_SETS],
   };
 }
 
@@ -1577,6 +1582,7 @@ function settingsColumns(s: Partial<Settings>): Partial<SettingsRow> {
   if (s.kudosReminderIncludeUpcoming !== undefined) out.kudos_reminder_include_upcoming = s.kudosReminderIncludeUpcoming;
   if (s.lastKudosReminderWeekStart !== undefined) out.last_kudos_reminder_week_start = s.lastKudosReminderWeekStart;
   if (s.lastKudosReminderDmWeekStart !== undefined) out.last_kudos_reminder_dm_week_start = s.lastKudosReminderDmWeekStart;
+  if (s.holidaySets !== undefined) out.holiday_sets = normalizeHolidaySets(s.holidaySets);
   return out;
 }
 
@@ -1690,13 +1696,20 @@ interface CoachDraftRow {
   posting_attempt: string | null;
   last_error: string | null;
   post_uncertain: boolean;
+  proposed_send_at: string | null;
+  scheduled_for: string | null;
+  scheduled_by: string | null;
+  scheduled_at: string | null;
   created_at: string;
   updated_at: string;
 }
 
-/** kudos_coach_drafts without the bot's idempotency key. */
+/**
+ * kudos_coach_drafts without the bot's idempotency key. The schedule columns come from
+ * 20261220000100_kudos_scheduled_announcements.sql (applied before this code is deployed).
+ */
 const COACH_DRAFT_COLUMNS =
-  "id, token_id, kind, title, body, gif_url, audience_person_ids, audience_group_ids, suggested_points, award_id, proposed_date, rationale, status, edited, edited_by, decided_by, decided_at, decline_reason, result_channel, result_ts, posting_claimed_at, posting_claimed_by, posting_attempt, last_error, post_uncertain, created_at, updated_at";
+  "id, token_id, kind, title, body, gif_url, audience_person_ids, audience_group_ids, suggested_points, award_id, proposed_date, proposed_send_at, rationale, status, edited, edited_by, decided_by, decided_at, decline_reason, result_channel, result_ts, posting_claimed_at, posting_claimed_by, posting_attempt, last_error, post_uncertain, scheduled_for, scheduled_by, scheduled_at, created_at, updated_at";
 
 function toCoachDraft(r: CoachDraftRow): CoachDraft {
   return {
@@ -1711,6 +1724,7 @@ function toCoachDraft(r: CoachDraftRow): CoachDraft {
     suggestedPoints: r.suggested_points,
     awardId: r.award_id,
     proposedDate: r.proposed_date,
+    proposedSendAt: dateOrNull(r.proposed_send_at),
     rationale: r.rationale,
     status: r.status,
     edited: r.edited,
@@ -1725,9 +1739,25 @@ function toCoachDraft(r: CoachDraftRow): CoachDraft {
     postingAttempt: r.posting_attempt,
     lastError: r.last_error,
     postUncertain: r.post_uncertain === true,
+    scheduledFor: dateOrNull(r.scheduled_for),
+    scheduledBy: r.scheduled_by,
+    scheduledAt: dateOrNull(r.scheduled_at),
     createdAt: new Date(r.created_at),
     updatedAt: new Date(r.updated_at),
   };
+}
+
+/** What kudos_coach_schedule_post() / _reschedule_post() answer. */
+interface ScheduleRow {
+  scheduled: boolean;
+  reason: CoachScheduleResult["reason"];
+  status: CoachDraftStatus;
+  by: string | null;
+  scheduled_for: string | null;
+}
+
+function toScheduleResult(r: ScheduleRow): CoachScheduleResult {
+  return { scheduled: r.scheduled === true, reason: r.reason ?? null, status: r.status, by: r.by ?? null, scheduledFor: dateOrNull(r.scheduled_for) };
 }
 
 function draftJson(input: CoachDraftPatch & Partial<CoachDraftInput>) {
@@ -1739,7 +1769,15 @@ function draftJson(input: CoachDraftPatch & Partial<CoachDraftInput>) {
     audience_person_ids: input.audiencePersonIds,
     audience_group_ids: input.audienceGroupIds,
     suggested_points: input.suggestedPoints === null ? "" : String(input.suggestedPoints),
-    ...(input.kind ? { award_id: input.awardId ?? "", proposed_date: input.proposedDate ?? "", rationale: input.rationale ?? "", idempotency_key: input.idempotencyKey ?? "" } : {}),
+    ...(input.kind
+      ? {
+          award_id: input.awardId ?? "",
+          proposed_date: input.proposedDate ?? "",
+          proposed_send_at: input.proposedSendAt ? input.proposedSendAt.toISOString() : "",
+          rationale: input.rationale ?? "",
+          idempotency_key: input.idempotencyKey ?? "",
+        }
+      : {}),
   };
 }
 
@@ -3916,7 +3954,8 @@ export class SupabaseStore implements KudosStore {
   }
 
   async pendingCoachDraftCount() {
-    const res = await this.db.from("kudos_coach_drafts").select("id", { count: "exact", head: true }).eq("status", "pending");
+    // Scheduled ones were approved (they post at their time): not counted.
+    const res = await this.db.from("kudos_coach_drafts").select("id", { count: "exact", head: true }).eq("status", "pending").is("scheduled_for", null);
     if (res.error) throw new Error(`count coach drafts: ${res.error.message}`);
     return res.count ?? 0;
   }
@@ -3957,6 +3996,30 @@ export class SupabaseStore implements KudosStore {
 
   async resolveCoachPost(input: { id: string; actor: string; resolution: "posted" | "not_posted" }) {
     return rpcResult<boolean>(await this.db.rpc("kudos_coach_resolve_post", { p_id: input.id, p_actor: input.actor, p_resolution: input.resolution }), "resolve coach post") === true;
+  }
+
+  async scheduleCoachPost(input: { id: string; actor: string; at: Date }) {
+    return toScheduleResult(rpcResult<ScheduleRow>(await this.db.rpc("kudos_coach_schedule_post", { p_id: input.id, p_actor: input.actor, p_at: input.at.toISOString() }), "schedule coach post"));
+  }
+
+  async rescheduleCoachPost(input: { id: string; actor: string; at: Date }) {
+    return toScheduleResult(rpcResult<ScheduleRow>(await this.db.rpc("kudos_coach_reschedule_post", { p_id: input.id, p_actor: input.actor, p_at: input.at.toISOString() }), "reschedule coach post"));
+  }
+
+  async unscheduleCoachPost(id: string) {
+    const r = rpcResult<{ unscheduled: boolean; reason: "decided" | "busy" | "not_scheduled" | null; status: CoachDraftStatus; by: string | null }>(
+      await this.db.rpc("kudos_coach_unschedule_post", { p_id: id }),
+      "unschedule coach post",
+    );
+    return { unscheduled: r.unscheduled === true, reason: r.reason ?? null, status: r.status, by: r.by ?? null };
+  }
+
+  async claimScheduledCoachPosts(limit: number) {
+    const rows = rpcResult<{ id: string; attempt: string; scheduled_for: string; scheduled_by: string }[]>(
+      await this.db.rpc("kudos_coach_claim_scheduled", { p_limit: limit }),
+      "claim scheduled coach posts",
+    );
+    return (Array.isArray(rows) ? rows : []).map((r) => ({ id: r.id, attempt: r.attempt, scheduledFor: new Date(r.scheduled_for), scheduledBy: r.scheduled_by }));
   }
 
   async listSpecialDates() {
