@@ -4724,6 +4724,9 @@ th {
   margin: 0.35rem 0;
 }
 /* Coach draft: Post now / Schedule for later (and a scheduled draft's Reschedule / Post now / Cancel). */
+.notice.ok {
+  background: var(--info-wash);
+}
 .coach-schedule {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
