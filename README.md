@@ -349,6 +349,7 @@ first.
 | Challenges | Daily 05:30 | 07:30 / 08:30 | Ends challenges whose last day has passed and takes the **Submit a claim** button off their post; posts an announcement that didn't go out; DMs the admins about claims nobody was told about (award budgets need nothing: they follow the calendar) |
 | Weekly reminder | Daily 09:00 | 11:00 / 12:00 | Posts the nudge to recognize a teammate only on the configured weekday in `KUDOS_TIMEZONE` (Thursday by default), at most once a week; then the optional DMs to people who gave no kudos that week |
 | QR codes | Daily 05:45 | 07:45 / 08:45 | Deletes the QR forms' rate limit counters older than 2 days; DMs the admins about QR notes nobody was told about; posts approved visitor notes whose kudos channel post failed (for a week, the card only) |
+| Scheduled Coach posts | Every 5 minutes | every 5 minutes | Posts the Coach announcements admins scheduled (Coach drafts → **Schedule for later**), once each, within about 5 minutes of their time; at most 10 a run, the rest the next run (`/api/cron/coach-scheduled`) |
 
 Each job posts at most once per week or day, even if Vercel retries. Birthdays on Feb 29 are
 celebrated on Feb 28 in other years. Admins can turn either job off in Settings (the weekly reminder
@@ -1999,8 +2000,8 @@ Tools (points only: never dollars, costs, gift card codes or emails):
 | `kudos_quiet_people` | Read | Active teammates (not guests or bots) with no kudos given or received in N days (default 14), with their last kudos day. |
 | `kudos_quiet_teams` | Read | Groups with no kudos in N days (default 14), with their last kudos day. |
 | `kudos_point_budget` | Read | Each teammate's giving allowance this period (allowance, used, left; super admins "unlimited"), company totals, and each active spot award's budget used and left. Nothing while points are off. |
-| `kudos_upcoming_dates` | Read | Special dates (built-in and custom, not hidden) in the next N days (default 30), birthdays (month and day only) and work anniversaries, leaving out anyone who turned their post off. |
-| `kudos_draft_announcement` | Drafts | Saves a draft announcement (title, text, audience, and an optional `gif_url`: an https GIF or WebP link on media.giphy.com, i.giphy.com, media.tenor.com or static.klipy.com, up to 2,048 characters, checked with a HEAD request). |
+| `kudos_upcoming_dates` | Read | Special dates in the next N days (default 30): every custom date, and built-ins only from the holiday sets that are on and not hidden (`holiday_sets` in the answer lists the sets that are on); birthdays (month and day only) and work anniversaries, leaving out anyone who turned their post off. |
+| `kudos_draft_announcement` | Drafts | Saves a draft announcement (title, text, audience, and an optional `gif_url`: an https GIF or WebP link on media.giphy.com, i.giphy.com, media.tenor.com or static.klipy.com, up to 2,048 characters, checked with a HEAD request). An optional `proposed_send_at` (ISO 8601 with an offset, or `YYYY-MM-DDTHH:MM` in `KUDOS_TIMEZONE`, from now to a year ahead) only prefills the admin's scheduler: nothing is posted or scheduled until an admin posts it now or schedules it. |
 | `kudos_draft_proposal` | Drafts | Saves a giveaway, incentive or spot award proposal (suggested points, audience, a spot award, a day, the reason). |
 
 The draft tools answer with the draft's id and "Waiting for admin approval". An optional
@@ -2011,18 +2012,30 @@ the only GIF is the link the bot puts on an announcement.
 ### Coach drafts (the approval queue)
 
 **Admin → Recognition → Coach drafts** (`/admin/coach-drafts`, admins and super admins; the badge
-counts drafts waiting) lists every waiting draft first (with its GIF, if it has one), then the
-latest decided ones. On a draft's page an admin can **Edit** it (title, text, the GIF link:
-remove it or paste another, audience, suggested points), **Decline** it (with an optional reason)
-or **Approve** it:
+counts drafts waiting, not scheduled ones) lists every waiting draft first (with its GIF, if it has
+one), then the **Scheduled** announcements (soonest first, with their date and time in
+`KUDOS_TIMEZONE` and who scheduled them), then the latest decided ones. On a draft's page an admin
+can **Edit** it (title, text, the GIF link: remove it or paste another, audience, suggested
+points), **Decline** it (with an optional reason) or approve it:
 
-- **An announcement** is posted once in the kudos channel, with its GIF as a picture (if Slack
-  can't show the picture, the text goes alone). Two clicks never post twice. If Slack refuses,
-  nothing is posted and the draft keeps waiting with the error. If Slack doesn't confirm (a
-  timeout), a post was interrupted (the server stopped mid-post), or its approval couldn't be
-  saved, the draft is **held**: it can't be edited and nothing is posted again until an admin checks
-  the channel and clicks **It's in the channel** (approved) or **It isn't there: post it now**.
-  Kudos never deletes a post it made.
+- **An announcement:** **Post now** posts it once in the kudos channel right away, with its GIF as
+  a picture (if Slack can't show the picture, the text goes alone). **Schedule for later** takes a
+  date and a time ("Time in Asia/Hebron": the time is read in `KUDOS_TIMEZONE`, across daylight
+  saving changes; a time the clocks skip is refused) and posts nothing now; it's prefilled with the
+  bot's proposed time, or its proposed day at 09:00. A time in the past or more than a year ahead
+  is refused. The page then says **Scheduled for <date, time> (Asia/Hebron)** and offers
+  **Reschedule**, **Post now** (right away, instead of waiting) and **Cancel schedule** (it waits
+  again as a plain draft); Edit keeps the schedule and Decline ends it. The `coach-scheduled` cron
+  (every 5 minutes) posts a scheduled announcement once, within about 5 minutes of its time, through
+  the same code as Post now; it's recorded as approved by whoever scheduled it.
+- **Two clicks never post twice**, and neither do two cron runs or a run and a Post now: each post
+  is claimed first, by one attempt. If Slack refuses, nothing is posted and the draft keeps waiting
+  with the error (a scheduled one goes back to Waiting with "Scheduled post failed: …", for an
+  admin to post now, schedule again or decline). If Slack doesn't confirm (a timeout), a post was
+  interrupted (the server stopped mid-post), or its approval couldn't be saved, the draft is
+  **held**: it can't be edited, it's never posted by the cron, and nothing is posted again until an
+  admin checks the channel and clicks **It's in the channel** (approved) or **It isn't there: post
+  it now**. Kudos never deletes a post it made.
 - **A giveaway, incentive or spot award** is only marked approved: no points, award or post. Carry
   it out yourself with the links on the page (Give a spot award, New challenge, or Admin → Points
   for super admins).
@@ -2030,13 +2043,23 @@ or **Approve** it:
 ### Special dates
 
 **Admin → Recognition → Special dates** (`/admin/special-dates`) is the calendar the bot plans
-around. Built-in dates are worked out for each year and marked "Built-in": New Year's Day,
-Valentine's Day, St. Patrick's Day, Memorial Day, Independence Day, Labor Day, Halloween,
-Thanksgiving, Christmas Eve, Christmas Day and New Year's Eve, plus Rosh Hashanah, Yom Kippur,
-Hanukkah (first day) and Passover (first day) (Jewish holidays start at sundown the evening
-before). Hide the ones your team doesn't mark; add your own (once, or every year; a yearly Feb 29
-is marked on Feb 28 in other years). The list is sorted by when each comes round next, in
-`KUDOS_TIMEZONE`.
+around. Built-in dates are worked out for each year, marked "Built-in", and come in three
+**holiday sets** that any admin turns on or off at the top of the page:
+
+- **Secular / US holidays** (on by default): New Year's Day, Valentine's Day, Memorial Day,
+  Independence Day, Labor Day, Halloween, Thanksgiving and New Year's Eve.
+- **Jewish holidays** (on by default): Tu BiShvat, Purim, Passover (first day), Yom HaShoah, Yom
+  HaZikaron, Yom HaAtzmaut, Lag BaOmer, Shavuot, Tisha B'Av, Rosh Hashanah, Yom Kippur, Sukkot
+  (first day), Shemini Atzeret / Simchat Torah and Hanukkah (first day). Each starts at sundown the
+  evening before; Israel's national days follow Israel's rules for moving them off a weekend.
+- **Christian / other religious holidays** (off by default): Christmas Eve, Christmas Day and St.
+  Patrick's Day.
+
+A built-in counts (on the bot's `kudos_upcoming_dates` and as "upcoming") only while its set is on
+and it isn't hidden one by one; the page lists the ones whose set is off as **Off (set turned
+off)** and says which sets are on. Hide single built-ins your team doesn't mark; add your own
+(once, or every year; a yearly Feb 29 is marked on Feb 28 in other years): your own dates always
+count. The list is sorted by when each comes round next, in `KUDOS_TIMEZONE`.
 
 ## Turning on the Kudos Coach connector for staging (Avi)
 
@@ -2053,6 +2076,29 @@ environment variables, no new cron. `vercel.json` turns off automatic Vercel bui
    `<staging site>/api/mcp` with it, call `tools/list` and `kudos_recent_activity`, then
    `kudos_draft_announcement`. The draft shows in **Coach drafts** with a badge; approve it and it
    posts once in the kudos channel. Revoke the token: the next call gets 401.
+
+## Turning on scheduled Coach announcements and holiday sets for staging (Avi)
+
+Admins can schedule a Coach announcement for a date and time (posted once by a new cron), and
+choose which built-in holiday sets are on (Secular / US and Jewish by default; Christian / other
+religious off, which hides Christmas and St. Patrick's Day from the bot until an admin turns that
+set on). One migration, `20261220000100_kudos_scheduled_announcements.sql`. No new environment
+variables (the cron uses the existing `CRON_SECRET`). One new cron, `/api/cron/coach-scheduled`,
+every 5 minutes: like the hourly request reminders, it needs a Vercel plan that allows crons more
+often than daily. `vercel.json` turns off automatic Vercel builds for
+`feat/kudos-scheduled-announcements`. Plan and decisions: `SCHEDULED-TODOS.md`.
+
+1. **The database first.** In the staging Supabase **SQL Editor**, run
+   `20261220000100_kudos_scheduled_announcements.sql` (after the Coach connector file). It adds
+   columns, checks, a trigger and functions to the Coach drafts, a `holiday_sets` setting (Secular
+   and Jewish on) and the new built-in keys; no existing draft or date changes; safe to run twice.
+   The new code reads the new columns by name, so deploying it first would break Coach drafts.
+2. **Then the code:** merge this branch into the Phase 1 branch so staging redeploys.
+3. **Smoke test:** on a waiting announcement in **Coach drafts**, **Schedule for later** a few
+   minutes ahead: it shows under **Scheduled** with its time, and within about 5 minutes of that
+   time it's posted once in the kudos channel and shows as approved. Try **Reschedule** and
+   **Cancel schedule** on another one. On **Special dates**, Christmas Day shows **Off (set turned
+   off)** until you tick **Christian / other religious holidays** and save.
 
 ## Update the Slack app (Avi)
 
@@ -2191,10 +2237,10 @@ npm run check:personal-emails   # no owner's personal address in any tracked fil
 | Piece | Where |
 | --- | --- |
 | Slack endpoints (signature-checked) | `src/app/api/slack/{commands,interactions,events}` |
-| Scheduled jobs (cron-secret-checked) | `src/app/api/cron/{weekly-recap,celebrations,tremendous-catalog,surveys,challenges,qr-recognition,kudos-reminder}` |
+| Scheduled jobs (cron-secret-checked) | `src/app/api/cron/{weekly-recap,celebrations,tremendous-catalog,surveys,challenges,qr-recognition,kudos-reminder,request-reminders,coach-scheduled}` |
 | Surveys | `src/lib/surveys` (rules, schedule, delivery, results), `src/lib/slack/surveys.ts` (the modal), `src/app/admin/surveys`, `src/app/feedback/surveys` |
 | Spot awards and challenges | `src/lib/awards` (budgets, giving), `src/lib/challenges` (rules, claims, evidence files, the daily run), `src/lib/groups`, `src/lib/slack/{awards,challenges}.ts` (the modals and buttons), `src/app/admin/recognition/{awards,challenges,claims}`, `src/app/admin/people/groups`, `src/app/awards/give`, `src/app/challenges` |
-| Kudos Coach connector | `src/app/api/mcp` (the MCP server), `src/lib/coach` (tokens, limits, the protocol, the tools, drafts and approvals), `src/lib/dates` (special dates, the Hebrew calendar), `src/app/admin/{settings/coach,coach-drafts,special-dates}` |
+| Kudos Coach connector | `src/app/api/mcp` (the MCP server), `src/lib/coach` (tokens, limits, the protocol, the tools, drafts and approvals; `schedule.ts` and `scheduled.ts` for scheduled announcements), `src/lib/dates` (special dates and holiday sets, the Hebrew calendar), `src/app/admin/{settings/coach,coach-drafts,special-dates}`, `src/app/api/cron/coach-scheduled` |
 | QR code recognition | `src/lib/qr` (text safety, form token, limits, scope, brand, the QR image, moderation, the daily run), `src/lib/slack/{qr,qr-messages}.ts` (moderator buttons, cards), `src/app/q/[token]` (the public page and form), `src/app/api/qr/[token]/people` (the picker), `src/app/admin/recognition/{qr-codes,qr-inbox}`, `src/app/admin/settings/branding` |
 | Celebrations and the weekly reminder | `src/lib/celebrations` (matching, opt-outs, upcoming, points, the daily run, a teammate's own settings), `src/lib/reminders` (the weekday and week, the post, the run), `src/lib/slack/home.ts` (the home tab's switches), `src/app/me/celebrations`, `src/app/admin/recognition/celebrations` |
 | Analytics segments and the report | `src/lib/analytics/segments.ts`, `src/lib/analytics/report` (parameters, datasets, CSV / zip / Excel), `src/app/admin/export/report`, `src/components/admin/{Segments,Report}.tsx` |
