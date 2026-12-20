@@ -84,6 +84,8 @@ async function submit(page: Page, scope: ReturnType<Page["locator"]>, button: st
 /** The draft page after a post: approved, and the post is in the kudos channel. */
 const postedFacts = (page: Page) => expect(page.locator(".coach-draft-facts")).toContainText("posted in the kudos channel");
 
+/** A holiday set's checkbox on Special dates. */
+const setBox = (scope: ReturnType<Page["locator"]>, set: "secular" | "jewish" | "other_religious") => scope.locator(`input[name="holidaySets"][value="${set}"]`);
 const section = (page: Page, heading: string) => page.locator("section.card").filter({ has: page.getByRole("heading", { level: 2, name: heading, exact: true }) });
 const block = (page: Page, heading: string) => page.locator(".coach-schedule > div").filter({ has: page.getByRole("heading", { level: 3, name: heading, exact: true }) });
 
@@ -244,22 +246,22 @@ test("holiday sets: Jewish + Secular on by default; toggles save, persist after 
   await page.goto("/admin/special-dates");
   const sets = section(page, "Holiday sets");
   await expect(sets).toContainText("On: Secular / US holidays and Jewish holidays. Off: Christian / other religious holidays.");
-  await expect(sets.getByLabel(/^Secular \/ US holidays/)).toBeChecked();
-  await expect(sets.getByLabel(/^Jewish holidays/)).toBeChecked();
-  await expect(sets.getByLabel(/^Christian \/ other religious holidays/)).not.toBeChecked();
+  await expect(setBox(sets, "secular")).toBeChecked();
+  await expect(setBox(sets, "jewish")).toBeChecked();
+  await expect(setBox(sets, "other_religious")).not.toBeChecked();
   const line = (name: string) => page.locator("li.special-date").filter({ has: page.locator("strong", { hasText: new RegExp(`^${name}$`) }) });
   await expect(line("Christmas Day")).toContainText("Off (set turned off)");
   await expect(line("Hanukkah \\(first day\\)")).not.toContainText("Off (set turned off)");
   await shot(page, "10-special-dates-default-sets");
 
-  await sets.getByLabel(/^Christian \/ other religious holidays/).check();
-  await sets.getByLabel(/^Jewish holidays/).uncheck();
+  await setBox(sets, "other_religious").check();
+  await setBox(sets, "jewish").uncheck();
   await press(page, sets, "Save holiday sets");
   await expect(section(page, "Holiday sets")).toContainText("On: Secular / US holidays and Christian / other religious holidays.");
   await page.reload();
   await expect(section(page, "Holiday sets")).toContainText("On: Secular / US holidays and Christian / other religious holidays. Off: Jewish holidays.");
-  await expect(section(page, "Holiday sets").getByLabel(/^Christian \/ other religious holidays/)).toBeChecked();
-  await expect(section(page, "Holiday sets").getByLabel(/^Jewish holidays/)).not.toBeChecked();
+  await expect(setBox(section(page, "Holiday sets"), "other_religious")).toBeChecked();
+  await expect(setBox(section(page, "Holiday sets"), "jewish")).not.toBeChecked();
   await expect(line("Christmas Day")).not.toContainText("Off (set turned off)");
   await expect(line("Hanukkah \\(first day\\)")).toContainText("Off (set turned off)");
   expect((await query<{ holiday_sets: string[] }>("select holiday_sets from public.settings"))[0]!.holiday_sets).toEqual(["secular", "other_religious"]);
