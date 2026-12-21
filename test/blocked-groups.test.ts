@@ -46,7 +46,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 const { default: AdminPrizesPage } = await import("@/app/admin/prizes/page");
-const { savePrizeAction, setGiftCardGroupBlockAction, setPrizeFlagsAction } = await import("@/app/admin/points-actions");
+const { savePrizeAction, setGiftCardGroupBlockAction, setPrizeFlagsAction, setPrizeProductAction } = await import("@/app/admin/points-actions");
 
 const OWNER: SessionUser = { id: "u-owner", email: PLACEHOLDER_OWNER_EMAILS[0]!, emailVerified: true, signInMethod: "slack" };
 const as = (email: string): SessionUser => ({ id: `u-${email}`, email, emailVerified: true, signInMethod: "slack" });
@@ -229,6 +229,10 @@ describe("Admin > Prizes", () => {
     expect(refused).toMatchObject({ ok: false, message: expect.stringContaining("Food and drink gift cards are blocked") });
     await expect(savePrizeAction(null, form(fields))).rejects.toThrow(/REDIRECT:\/admin\/prizes\//);
     await expect(savePrizeAction(null, form({ ...fields, catalogProduct: "FAKEBOOKS01", isPublished: "on" }))).rejects.toThrow(/REDIRECT:\/admin\/prizes\//);
+    // Nor can a card that's in the shop be moved to one.
+    const live = ctx.store.prizes.find((p) => p.tremendousProductId === "FAKEBOOKS01")!;
+    expect(await setPrizeProductAction(null, form({ prizeId: live.id, productId: "FAKECOFFEE1" }))).toMatchObject({ ok: false, message: expect.stringContaining("are blocked") });
+    expect(ctx.store.prizes.find((p) => p.id === live.id)!.tremendousProductId).toBe("FAKEBOOKS01");
   });
 
   it("the rows: every group with a card and every blocked one, A to Z", () => {

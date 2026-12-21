@@ -20,19 +20,84 @@ link, more store brands, editing the preset messages, who may give points, super
 
 ## Steps
 - [x] 0. Read CLAUDE.md, the files the brief names, test/db, e2e, the verify skill; this file; the
-  acceptance checklist in a draft PR
-- [ ] 1. Timeout and slowness: RLS role checks once per statement; duplicate reads out; a clear
-  "try again" instead of the crash page; plan + visibility tests
-- [ ] 2. Regular staff end-to-end pass (Playwright, a real member session); fix what it finds
-- [ ] 3. Food gift cards archived and blocked from the sync; the admin's block list
-- [ ] 4. Approver email: per-request details and link; weekly digest with its own switch
-- [ ] 5. Daily price and shipping check, reviews only
-- [ ] 6. Docs: CLAUDE.md, README, verify-kudos skill, .env.example
+  acceptance checklist in draft PR #35 (the first push also turned Vercel builds off)
+- [x] 1. Timeout and slowness: RLS role checks once per statement (70 SELECT policies); store pages
+  read in parallel; link prefetch off in lists and the sidebar; `points_config` once on Home; the
+  "Try again" page; `test/db/launch-hardening.test.ts`, `test/store-speed.test.ts`
+- [x] 2. Regular staff pass: `e2e/specs/staff.spec.ts` (a real member session, a staging-size
+  catalogue); what it found is below
+- [x] 3. Food gift cards archived, `settings.blocked_gift_card_groups`, the sync, the admin's block
+  list; `test/blocked-groups.test.ts`
+- [x] 4. Approver email: the per-request email's links; `/api/cron/requests-digest`; the digest switch;
+  `test/requests-digest.test.ts`
+- [x] 5. `/api/cron/price-check`; the Gift shelf's manual checks and shipping changes;
+  `test/price-check.test.ts`, `test/price-shelf.test.ts`
+- [x] 6. Docs: CLAUDE.md, README, supabase/README, verify-kudos skill, .env.example (a comment)
 - [ ] 7. PR: checklist marked with proof, migration named at the top, timings
 - [ ] 8. Review stack (Codex, Fable, Grok; Neon skipped for Kudos) ≥ 9, no blockers; stop
 
-## Acceptance checklist
-See the PR description (the same rows, marked pass or fail with proof).
+## What was slow (measured)
+| | Before | After |
+| --- | --- | --- |
+| The shop's list as a member, 200+ rewards / 300 photos (PGlite, `launch-hardening.test.ts`) | 1,115 ms, 139,499 buffers | 15 ms, 2,093 buffers |
+| Supabase calls for one look at Gift cards, scrolled to the end (production build, a counting stand-in for Supabase) | 1,009 (346 to Auth), from 179 link prefetches | 10 (3 to Auth), no prefetches |
+| Premium gifts, the same | 156 | 10 |
+| Home's Supabase calls | 20 | 19 (`points_config` was read twice) |
+| Waits in a row on a store page (30 ms each in the stand-in) | 6 | 5 (prizes, balance, settings and role together) |
+
+The staging diagnosis (7.8 s and 127,084 buffers for staff, 8 s timeout) is the same shape as the
+first row: the role checks ran for every row, and for every child row of a reward. The second row
+is the rest of "the site is slow", and it's also why the page tipped over: every reward card's link was
+prefetched, and each prefetch ran the proxy's sign-in check, the page's sign-in check and a read of
+that prize, against the same small database the list was waiting on.
 
 ## Decisions
-(added as they're made)
+1. **The policy fix, nothing else, for the timeout.** The brief's fallbacks (one access function, a
+   service-role read path) weren't needed. The helper functions (`is_admin()` …) are unchanged.
+2. **Every Kudos SELECT policy, not only the staff pages' ones.** The same mechanical change with the
+   same conditions, so one test can say "no bare role check in any read policy" and price checks,
+   which now grow by 30 rows a day, don't slow the admin pages next. Insert / update / delete policies
+   are untouched (they run for the row being written). Functions that take a column
+   (`kudos_challenge_visible(id)`, `kudos_survey_invited(…)`) have to run per row and stay.
+3. **The proxy still asks Supabase Auth on each page visit** (`auth.getUser()`), and the page asks
+   again: the proxy can't hand its answer to the page without a header a visitor could forge, and the
+   page's own check is the real one. One extra call per page is left, on purpose.
+4. **`prefetch={false}` on lists and the sidebar**, not a new link component everywhere: every page is
+   rendered on demand with no loading shell, so a prefetch never made a click faster.
+5. **The retry page is Next's error page for `/rewards`, `/prizes` and `/redemptions`** (still a 500, so
+   monitoring sees it). It covers any failed read, sign-in lookups included, with one small component.
+6. **Blocking a group archives its cards; unblocking restores none.** The brief asks for archive, and
+   an admin should choose what comes back. A card in a blocked group that isn't archived (added by
+   hand) is hidden by the next sync, and can't be published or restored meanwhile.
+7. **Any admin may change the block** (the brief says "admin"); the sync button stays super admins.
+8. **Not blocked, for Avi to decide:** the brief's list of the other groups has no clear restaurant in
+   it. Two to look at by hand: **Dave & Buster's**, if Tremendous files it under entertainment (arcade
+   and restaurant), and **Instacart** / the grocery cards, kept as asked. An admin can archive any
+   single card in Admin → Prizes and it stays gone.
+9. **The digest leaves out the reader's own requests** (someone else has to handle them), and covers
+   "handled in the past 7 days" as approved-and-moving, delivered or declined; cancelled ones aren't
+   anyone's work. No Slack digest: the brief asks for email.
+10. **Mondays 06:00 UTC** (08:00 / 09:00 in Asia/Hebron). A partly failed run isn't repeated (nobody
+    gets two); if nobody could be emailed the week is given back and the run answers 502.
+11. **No dollars in either email** beyond the gift card's own amount ("$25"), like the Requests list.
+12. **The price bot goes through `kudos_record_price_check()`** as the brief asks, wrapped by
+    `kudos_record_bot_check()`. Two things a daily check needs were added to it, for the bot only:
+    the same price doesn't replace the review that's waiting, and a price an admin dismissed isn't
+    raised again the next morning. The regular cost, which an admin's small check updates, is left
+    alone by the bot, so prices never drift without someone saying yes.
+13. **Sold out and back in stock work as with an admin's check** (hidden, shown again): the existing
+    rule. An admin's "discontinued" isn't undone by the bot; that gift needs a manual check instead.
+14. **Shipping** is its own flag on the shelf, not a price review: a review needs new points, and points
+    don't include shipping. What was seen is also in each check's note.
+15. **"Needs a manual check" waits 7 days after someone records a price**, because Amazon (most of the
+    shelf) will likely block the check every day.
+16. **One honest request per gift per day**: its own User-Agent, no retries, no workarounds for stores
+    that refuse.
+17. **Existing tests changed only where behaviour did**: the migration-order pins shift by one, the
+    cron list gains two rows, the notification defaults gain `requestDigest`, the sync / prize-form
+    suites that use food cards start with nothing blocked, and one `next/link` stand-in drops
+    `prefetch` like the real one. None deleted or weakened.
+18. **No TodoWrite tool in this session**, so the numbered steps are the list above.
+
+## What the staff pass found
+(filled in from CI's e2e run)

@@ -140,7 +140,7 @@ export async function savePrizeAction(_prev: ActionResult, formData: FormData): 
   if (type === "gift_card" && parsed.input.isPublished) {
     const { store } = await getAdminDeps();
     const blocked = await blockedCardProblem(store, { ...parsed.input, giftCardGroup: existing?.giftCardGroup ?? null });
-    if (blocked) return { ok: false, message: `${blocked} Untick Publish to keep it as a draft.` };
+    if (blocked) return { ok: false, message: `${blocked} Untick “Show in shop” to keep it as a draft.` };
   }
   // A new prize's id is picked here, so its photos can be uploaded first under it.
   const prizeId = id ?? randomUUID();
@@ -195,11 +195,12 @@ export async function savePrizeAction(_prev: ActionResult, formData: FormData): 
  */
 async function blockedCardProblem(
   store: KudosStore,
-  card: Pick<Prize, "amountMode" | "giftCardGroup"> & { tremendousProductId?: string | null; denominations: readonly { tremendousProductId?: string | null }[] },
+  card: Pick<Prize, "amountMode" | "giftCardGroup"> & { tremendousProductId?: string | null; denominations: readonly { isActive: boolean; tremendousProductId?: string | null }[] },
 ): Promise<string | null> {
   const { blockedGiftCardGroups } = await store.getSettings();
   if (blockedGiftCardGroups.length === 0) return null;
-  const ids = card.amountMode === "any" ? [card.tremendousProductId] : [...card.denominations.map((d) => d.tremendousProductId), card.tremendousProductId];
+  // What it sells: its one product, or each active amount's.
+  const ids = card.amountMode === "any" ? [card.tremendousProductId] : [...card.denominations.filter((d) => d.isActive).map((d) => d.tremendousProductId), card.tremendousProductId];
   const catalog = ids.some(Boolean) ? await loadCatalog(providerEnv()) : null;
   const products = catalog?.state === "ok" ? ids.flatMap((id) => catalogProduct(catalog, id) ?? []) : [];
   const groups = products.length > 0 ? products.map((p) => storedGroup(p.group)) : card.giftCardGroup ? [card.giftCardGroup] : [];
@@ -642,6 +643,9 @@ export async function setPrizeProductAction(_prev: ActionResult, formData: FormD
     const { store } = await getAdminDeps();
     const prize = await store.getPrize(prizeId);
     if (!prize || prize.type !== "gift_card") return { ok: false, message: "That gift card doesn't exist anymore." };
+    // A card in the shop can't be moved to a product of a blocked group.
+    const blocked = prize.isPublished ? await blockedCardProblem(store, { amountMode: "any", giftCardGroup: null, tremendousProductId: productId, denominations: [] }) : null;
+    if (blocked) return { ok: false, message: blocked };
     if (prize.amountMode === "any") {
       // Any amount: the product every amount is bought as; an unset range takes its own min and max.
       const catalog = await loadCatalog(providerEnv());

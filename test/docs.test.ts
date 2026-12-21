@@ -449,3 +449,27 @@ describe("our own naming", () => {
     }
   });
 });
+
+describe("the V1 launch hardening is documented", () => {
+  const readme = read("README.md");
+  const file = "20261221000100_kudos_v1_launch_hardening.sql";
+
+  it("for staging: the migration before the code, no new env vars, the two crons, email and the roles", () => {
+    const start = readme.indexOf("## Turning on the V1 launch hardening for staging (Avi)");
+    const section = readme.slice(start, readme.indexOf("\n## ", start + 5));
+    expect(section).toContain(`\`${file}\``);
+    expect(section.indexOf("The database first")).toBeLessThan(section.indexOf("Then the code"));
+    expect(section).toMatch(/No new environment\s+variables/);
+    for (const words of ["/api/cron/price-check", "/api/cron/requests-digest", "KUDOS_EMAIL_MODE=send", "RESEND_API_KEY", "KUDOS_EMAIL_FROM", "Rewards manager"]) expect(section, words).toContain(words);
+    expect(read("supabase/README.md")).toContain(file);
+    expect((JSON.parse(read("vercel.json")) as { git: { deploymentEnabled: Record<string, boolean> } }).git.deploymentEnabled["feat/kudos-v1-hardening"]).toBe(false);
+  });
+
+  it("no new environment variable: every KUDOS_ / RESEND_ name the new code reads is already in .env.example", () => {
+    const example = read(".env.example");
+    for (const src of ["src/lib/redemptions/digest.ts", "src/lib/premium/price-check.ts", "src/lib/premium/fetch-page.ts", "src/app/api/cron/price-check/route.ts", "src/app/api/cron/requests-digest/route.ts"]) {
+      expect(read(src), src).not.toContain("process.env");
+    }
+    for (const name of ["KUDOS_EMAIL_MODE=", "RESEND_API_KEY=", "KUDOS_EMAIL_FROM=", "CRON_SECRET="]) expect(example).toMatch(new RegExp(`^${name}$`, "m"));
+  });
+});
