@@ -55,7 +55,8 @@ test.beforeEach(async () => {
   await seedMemberExtras();
 });
 
-const PAGES: { route: string; heading: string | RegExp; proof?: string; lands?: RegExp }[] = [
+/** `what`: said in the test's name where the route and heading alone aren't unique. */
+const PAGES: { route: string; heading: string | RegExp; what?: string; proof?: string; lands?: RegExp }[] = [
   { route: "/", heading: /^Hi E2E Member/, proof: "home" },
   { route: "/rewards", heading: "Rewards", proof: "rewards" },
   { route: "/rewards/all", heading: "All rewards" },
@@ -70,9 +71,9 @@ const PAGES: { route: string; heading: string | RegExp; proof?: string; lands?: 
   { route: `/rewards/${LAUNCH.grocer.id}`, heading: LAUNCH.grocer.name },
   { route: `/rewards/${LAUNCH.tumbler.id}`, heading: LAUNCH.tumbler.name, proof: "premium-gift" },
   { route: `/rewards/${SEED_PRIZES.teeShirt.id}`, heading: SEED_PRIZES.teeShirt.name },
-  { route: `/prizes/${LAUNCH.grocer.id}/checkout?option=${LAUNCH.grocer.tenId}`, heading: "Checkout" },
-  { route: `/prizes/${LAUNCH.visa.id}/checkout`, heading: "Checkout" },
-  { route: `/prizes/${LAUNCH.tumbler.id}/checkout`, heading: "Checkout", proof: "premium-gift-checkout" },
+  { route: `/prizes/${LAUNCH.grocer.id}/checkout?option=${LAUNCH.grocer.tenId}`, heading: "Checkout", what: "checkout, gift card" },
+  { route: `/prizes/${LAUNCH.visa.id}/checkout`, heading: "Checkout", what: "checkout, any-amount gift card" },
+  { route: `/prizes/${LAUNCH.tumbler.id}/checkout`, heading: "Checkout", what: "checkout, premium gift", proof: "premium-gift-checkout" },
   { route: "/prizes", heading: "Rewards" },
   { route: `/prizes/${E2E_PRIZES.plant.id}`, heading: E2E_PRIZES.plant.name, lands: /\/rewards\/[0-9a-f-]{36}$/ },
   { route: "/redemptions", heading: "My redemptions" },
@@ -88,8 +89,8 @@ const PAGES: { route: string; heading: string | RegExp; proof?: string; lands?: 
   { route: "/me/celebrations", heading: "Celebrations" },
 ];
 
-for (const { route, heading, proof, lands } of PAGES) {
-  test(`staff page ${route.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, "[id]")} (${typeof heading === "string" ? heading : "home"})`, async ({ page }) => {
+for (const { route, heading, what, proof, lands } of PAGES) {
+  test(`staff page ${route.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, "[id]")} (${what ?? (typeof heading === "string" ? heading : "home")})`, async ({ page }) => {
     await signIn(page, "member");
     const problems = watchProblems(page);
     const response = await page.goto(route, { waitUntil: "load" });
