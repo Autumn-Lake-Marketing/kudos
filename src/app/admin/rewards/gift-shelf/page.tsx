@@ -9,17 +9,17 @@ import { getUserStore } from "@/lib/data";
 import type { Prize, PrizeSourcing } from "@/lib/domain/types";
 import { formatDate } from "@/lib/format";
 import { rateRuleText } from "@/lib/points/amounts";
-import { centsText, isSaleActive, markupText, premiumPoints, STOCK_LABELS } from "@/lib/points/premium";
+import { centsText, isSaleActive, MANUAL_CHECK_DAYS, markupText, needsManualCheck, premiumPoints, shippingText, STOCK_LABELS } from "@/lib/points/premium";
 import { photoCountText } from "@/lib/points/prize-photos";
-import { decidePriceReviewAction, saveMarkupAction } from "../actions";
+import { ackShippingChangeAction, decidePriceReviewAction, saveMarkupAction } from "../actions";
 
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = { title: "Gift shelf" };
 
-const FILTERS = ["all", "live", "drafts", "hidden", "review"] as const;
+const FILTERS = ["all", "live", "drafts", "hidden", "review", "manual"] as const;
 type ShelfFilter = (typeof FILTERS)[number];
-const FILTER_LABELS: Record<ShelfFilter, string> = { all: "All", live: "In the shop", drafts: "Drafts", hidden: "Hidden (stock)", review: "Price review" };
+const FILTER_LABELS: Record<ShelfFilter, string> = { all: "All", live: "In the shop", drafts: "Drafts", hidden: "Hidden (stock)", review: "Price review", manual: "Needs a manual check" };
 
 function status(prize: Prize): { label: string; className: string } {
   if (prize.isArchived) return { label: "Archived", className: "pill" };
@@ -53,10 +53,12 @@ export default async function GiftShelfPage({ searchParams }: { searchParams: Pr
     (f === "live" && g.isPublished && !g.stockHidden) ||
     (f === "drafts" && !g.isPublished) ||
     (f === "hidden" && g.stockHidden === true) ||
-    (f === "review" && reviewFor.has(g.id));
+    (f === "review" && reviewFor.has(g.id)) ||
+    (f === "manual" && g.isPublished && needsManualCheck(bySourcing.get(g.id), now));
   const shown = gifts.filter((g) => matches(g, show));
   const superAdmin = canManageGiving(admin);
   const giftName = new Map(gifts.map((g) => [g.id, g.name]));
+  const shippingChanged = sourcing.filter((s) => (s.shippingWasCents ?? null) !== null && giftName.has(s.prizeId));
 
   return (
     <main>
@@ -75,8 +77,9 @@ export default async function GiftShelfPage({ searchParams }: { searchParams: Pr
       </div>
       <p className="muted">
         Real products we buy and ship. Points = regular cost {markupText(settings.premiumMarkup)}, at {rateRuleText(settings.dollarsPerPoint) ?? "no point value"}, rounded up to
-        the next 5. Buying details on this page are for admins only. A price change that would move the points waits for a review below:
-        points never change on their own.
+        the next 5. Buying details on this page are for admins only. Every day Kudos looks at each gift&apos;s store page; a price change that
+        would move the points waits for a review below, and points never change on their own. Some stores block the check: those gifts say
+        &ldquo;Needs a manual check&rdquo; until you record a price for them, which counts for {MANUAL_CHECK_DAYS} days.
       </p>
 
       {superAdmin ? (
@@ -122,6 +125,31 @@ export default async function GiftShelfPage({ searchParams }: { searchParams: Pr
                     <input type="hidden" name="decision" value="dismiss" />
                   </ActionForm>
                 </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      {shippingChanged.length > 0 ? (
+        <section className="card">
+          <h2>Shipping changed ({shippingChanged.length})</h2>
+          <ul className="review-list">
+            {shippingChanged.map((s) => (
+              <li key={s.prizeId} className="review-row">
+                <div>
+                  <Link href={`/admin/rewards/gift-shelf/${s.prizeId}`} prefetch={false}>
+                    <strong>{giftName.get(s.prizeId)}</strong>
+                  </Link>
+                  <p className="small">
+                    Shipping {shippingText(s.shippingWasCents)} → <strong>{shippingText(s.shippingCents)}</strong>
+                  </p>
+                  {s.shippingChangedAt ? <p className="muted small">Found {formatDate(s.shippingChangedAt, timeZone)}. Points don&apos;t include shipping.</p> : null}
+                </div>
+                <ActionForm action={ackShippingChangeAction} submitLabel="Got it" variant="secondary" className="row-action">
+                  <input type="hidden" name="prizeId" value={s.prizeId} />
+                  <input type="hidden" name="seenCents" value={s.shippingCents ?? ""} />
+                </ActionForm>
               </li>
             ))}
           </ul>
@@ -198,7 +226,17 @@ export default async function GiftShelfPage({ searchParams }: { searchParams: Pr
                       )}
                     </td>
                     <td className="small">{s ? STOCK_LABELS[s.stockStatus] : <span className="muted">No details</span>}</td>
-                    <td className="small muted">{s?.lastCheckedAt ? formatDate(s.lastCheckedAt, timeZone) : "Never"}</td>
+                    <td className="small muted">
+                      {s?.lastCheckedAt ? formatDate(s.lastCheckedAt, timeZone) : "Never"}
+                      <span className="block">{s?.botCheckedAt ? `Daily check: ${formatDate(s.botCheckedAt, timeZone)}` : s?.buyUrl ? "Daily check: not yet" : "No buy link"}</span>
+                      {needsManualCheck(s, now) ? (
+                        <span className="pill warn block" title={s?.botNote ?? undefined}>
+                          Needs a manual check
+                        </span>
+                      ) : s?.botResult === "manual" ? (
+                        <span className="block">Couldn&apos;t read the store&apos;s page</span>
+                      ) : null}
+                    </td>
                     <td>
                       <span className={st.className}>{st.label}</span>
                     </td>

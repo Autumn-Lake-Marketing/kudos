@@ -89,6 +89,23 @@ export function centsText(cents: number | null | undefined): string {
   return `${sign}$${(Math.abs(cents) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
+/** A check that read the price (an admin's, usually) is good for this long at a store that blocks the daily one. */
+export const MANUAL_CHECK_DAYS = 7;
+
+/**
+ * Whether an admin has to look at a gift's store page: the daily check couldn't read it, and nobody
+ * has recorded a price in the last MANUAL_CHECK_DAYS days (some stores block it every day).
+ */
+export function needsManualCheck(sourcing: Pick<PrizeSourcing, "botResult" | "lastCheckedAt"> | null | undefined, now: Date): boolean {
+  if (sourcing?.botResult !== "manual") return false;
+  return !sourcing.lastCheckedAt || sourcing.lastCheckedAt.getTime() <= now.getTime() - MANUAL_CHECK_DAYS * 86_400_000;
+}
+
+/** "free" / "$5.99", for shipping. */
+export function shippingText(cents: number | null | undefined): string {
+  return cents === 0 ? "free" : centsText(cents);
+}
+
 /** "35", "$35.00", "1,299.99" → cents (0 allowed when `allowZero`), or null. */
 export function parseCents(text: string, options: { allowZero?: boolean } = {}): number | null {
   const m = /^\$?\s*(\d{1,3}(?:,\d{3})+|\d{1,7})(?:\.(\d{1,2}))?$/.exec(text.trim());

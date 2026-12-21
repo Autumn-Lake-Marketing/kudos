@@ -8,9 +8,9 @@ import { appTimezone } from "@/lib/config";
 import { getUserStore } from "@/lib/data";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { adminTitleFrom } from "@/lib/meta/page-titles";
-import { centsText, isSaleActive, markupText, premiumPoints, STOCK_LABELS, STOCK_STATUSES, toLocalInput } from "@/lib/points/premium";
+import { centsText, isSaleActive, markupText, needsManualCheck, premiumPoints, shippingText, STOCK_LABELS, STOCK_STATUSES, toLocalInput } from "@/lib/points/premium";
 import { photoCountText } from "@/lib/points/prize-photos";
-import { decidePriceReviewAction, recordPriceCheckAction, saveGiftPointsAction, saveSaleAction, saveSourcingAction } from "../../actions";
+import { ackShippingChangeAction, decidePriceReviewAction, recordPriceCheckAction, saveGiftPointsAction, saveSaleAction, saveSourcingAction } from "../../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -86,6 +86,35 @@ export default async function GiftShelfItemPage({ params }: { params: Promise<{ 
               <input type="hidden" name="decision" value="dismiss" />
             </ActionForm>
           </div>
+        </section>
+      ) : null}
+
+      {sourcing?.botCheckedAt && needsManualCheck(sourcing, new Date()) ? (
+        <section className="card notice">
+          <h2>Needs a manual check</h2>
+          <p>
+            The daily check couldn&apos;t read the store&apos;s page on {formatDate(sourcing.botCheckedAt, timeZone)}
+            {sourcing.botNote ? `: ${sourcing.botNote}` : "."} {sourcing.buyUrl ? (
+              <a href={sourcing.buyUrl} target="_blank" rel="noreferrer noopener">
+                Open the store page ↗
+              </a>
+            ) : null}{" "}
+            Then record what you see under Record a price check.
+          </p>
+        </section>
+      ) : null}
+
+      {sourcing && (sourcing.shippingWasCents ?? null) !== null ? (
+        <section className="card notice">
+          <h2>Shipping changed</h2>
+          <p>
+            Shipping went from {shippingText(sourcing.shippingWasCents)} to <strong>{shippingText(sourcing.shippingCents)}</strong>. Points don&apos;t include shipping, so nothing
+            changed for teammates; adjust the points below if it matters.
+          </p>
+          <ActionForm action={ackShippingChangeAction} submitLabel="Got it" variant="secondary" className="row-action">
+            <input type="hidden" name="prizeId" value={prize.id} />
+            <input type="hidden" name="seenCents" value={sourcing.shippingCents ?? ""} />
+          </ActionForm>
         </section>
       ) : null}
 
@@ -177,7 +206,8 @@ export default async function GiftShelfItemPage({ params }: { params: Promise<{ 
         {sourcing ? (
           <p className="muted small">
             Now {centsText(sourcing.currentCostCents)} · {STOCK_LABELS[sourcing.stockStatus]}
-            {sourcing.onSale ? " · on sale at the store" : ""} · checked {sourcing.lastCheckedAt ? formatDate(sourcing.lastCheckedAt, timeZone) : "never"}
+            {sourcing.onSale ? " · on sale at the store" : ""}
+            {(sourcing.shippingCents ?? null) !== null ? ` · shipping ${shippingText(sourcing.shippingCents)}` : ""} · checked {sourcing.lastCheckedAt ? formatDate(sourcing.lastCheckedAt, timeZone) : "never"}
             {sourcing.priceSource ? (
               <>
                 {" "}
@@ -254,6 +284,7 @@ export default async function GiftShelfItemPage({ params }: { params: Promise<{ 
                   </th>
                   <th scope="col">Stock</th>
                   <th scope="col">By</th>
+                  <th scope="col">Note</th>
                 </tr>
               </thead>
               <tbody>
@@ -266,7 +297,8 @@ export default async function GiftShelfItemPage({ params }: { params: Promise<{ 
                     </td>
                     <td className="num small">{centsText(c.regularCents)}</td>
                     <td className="small">{STOCK_LABELS[c.stockStatus]}</td>
-                    <td className="small muted">{c.checkedBy === "bot" ? "Price bot" : (c.actor ?? "Admin")}</td>
+                    <td className="small muted">{c.checkedBy === "bot" ? "Daily check" : (c.actor ?? "Admin")}</td>
+                    <td className="small muted">{c.note}</td>
                   </tr>
                 ))}
               </tbody>

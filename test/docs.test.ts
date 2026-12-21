@@ -50,16 +50,20 @@ describe(".env.example", () => {
 describe("vercel.json crons", () => {
   const crons = (JSON.parse(read("vercel.json")) as { crons: { path: string; schedule: string }[] }).crons;
 
-  it("schedules the weekly recap, daily celebrations, the daily gift card catalog sync, surveys, challenges, the QR run, the weekly reminder's daily check, the hourly request reminders and the scheduled Coach posts every 5 minutes", () => {
+  it("schedules the weekly recap, daily celebrations, the daily gift card catalog sync, surveys, challenges, the QR run, the weekly reminder's daily check, the hourly request reminders, the scheduled Coach posts every 5 minutes, the daily price check and the weekly requests digest", () => {
     expect(crons).toEqual([
       { path: "/api/cron/weekly-recap", schedule: "0 6 * * 0" },
       { path: "/api/cron/celebrations", schedule: "0 5 * * *" },
       { path: "/api/cron/tremendous-catalog", schedule: "0 4 * * *" },
+      // V1 launch hardening: the daily price and shipping check of the premium gifts' store pages.
+      { path: "/api/cron/price-check", schedule: "0 3 * * *" },
       { path: "/api/cron/surveys", schedule: "0 6 * * *" },
       { path: "/api/cron/challenges", schedule: "30 5 * * *" },
       { path: "/api/cron/qr-recognition", schedule: "45 5 * * *" },
       { path: "/api/cron/kudos-reminder", schedule: "0 9 * * *" },
       { path: "/api/cron/request-reminders", schedule: "0 * * * *" },
+      // V1 launch hardening: the weekly requests digest (Mondays).
+      { path: "/api/cron/requests-digest", schedule: "0 6 * * 1" },
       { path: "/api/cron/coach-scheduled", schedule: "*/5 * * * *" },
     ]);
   });

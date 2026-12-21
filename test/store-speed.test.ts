@@ -1,0 +1,143 @@
+/**
+ * The store's pages read as little as they can (Avi, Dec 21, 2026: /rewards/premium-gifts crashed on a
+ * statement timeout and the site felt slow): the reward list once per page, everything that doesn't
+ * depend on something else at the same time, no link prefetches (each ran the whole sign-in check and
+ * a prize read: 179 of them for one look at Gift cards), and a page that says Try again when a read
+ * fails instead of the crash page.
+ */
+// @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { SessionUser } from "@/lib/auth/authorize";
+import { MemoryStore } from "@/lib/data/memory-store";
+import { buildFakeData } from "@/lib/seed/fake-data";
+import { renderHtml } from "./render";
+import { storePageHtml } from "./store-pages";
+
+const ctx = vi.hoisted(() => ({ user: null as SessionUser | null, store: null as unknown as MemoryStore, links: [] as { href: string; prefetch?: boolean }[], refresh: 0 }));
+vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
+vi.mock("@/lib/data", () => ({ getUserStore: async () => ctx.store, getOwnerReader: () => ctx.store, getPointsWriter: async () => ctx.store }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/rewards/gift-cards",
+  useRouter: () => ({ refresh: () => void (ctx.refresh += 1) }),
+  redirect: (url: string) => {
+    throw new Error(`REDIRECT:${url}`);
+  },
+  notFound: () => {
+    throw new Error("NOT_FOUND");
+  },
+}));
+vi.mock("next/link", async () => {
+  const react = await import("react");
+  return {
+    default: ({ href, prefetch, children, scroll: _scroll, replace: _replace, ...rest }: { href: string; prefetch?: boolean; scroll?: boolean; replace?: boolean; children: React.ReactNode }) => {
+      ctx.links.push({ href, prefetch });
+      return react.createElement("a", { href, ...rest }, children);
+    },
+  };
+});
+
+const { default: RewardsPage } = await import("@/app/rewards/page");
+const { default: FeaturedPage } = await import("@/app/rewards/featured/page");
+const { default: PrizePage } = await import("@/app/rewards/[id]/page");
+const { default: HomePage } = await import("@/app/page");
+const { default: StoreErrorPage } = await import("@/app/rewards/error");
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+/** How many times each read ran, and how many were waiting for an answer at once. */
+function watch(store: MemoryStore, names: readonly (keyof MemoryStore & string)[]) {
+  const calls: Record<string, number> = {};
+  const seen = { open: 0, most: 0 };
+  for (const name of names) {
+    const real = (store[name] as (...a: unknown[]) => Promise<unknown>).bind(store);
+    calls[name] = 0;
+    (store as unknown as Record<string, unknown>)[name] = async (...args: unknown[]) => {
+      calls[name]! += 1;
+      seen.open += 1;
+      seen.most = Math.max(seen.most, seen.open);
+      await new Promise((r) => setTimeout(r, 5));
+      seen.open -= 1;
+      return real(...args);
+    };
+  }
+  return { calls, seen };
+}
+
+beforeEach(() => {
+  ctx.store = MemoryStore.fromFakeData(buildFakeData(), new Date());
+  ctx.user = { id: "u-maya", email: "maya.cohen@example.com", emailVerified: true, signInMethod: "slack" };
+  ctx.links = [];
+  ctx.refresh = 0;
+});
+
+describe("what a store page reads", () => {
+  const PAGES: Record<string, () => Promise<string>> = {
+    "/rewards": () => renderHtml(RewardsPage({ searchParams: Promise.resolve({}) })),
+    "/rewards/all": () => storePageHtml(),
+    "/rewards/gift-cards": () => storePageHtml({ category: "gift_cards" }),
+    "/rewards/premium-gifts": () => storePageHtml({ category: "premium_gifts" }),
+    "/rewards/featured": () => renderHtml(FeaturedPage()),
+  };
+  for (const [route, render] of Object.entries(PAGES)) {
+    it(`${route}: the reward list, the balance and the settings once each, at the same time`, async () => {
+      const { calls, seen } = watch(ctx.store, ["listPrizes", "listLedger", "getPointsConfig"]);
+      expect(await render()).toContain("Your balance");
+      expect(calls).toEqual({ listPrizes: 1, listLedger: 1, getPointsConfig: 1 });
+      expect(seen.most).toBeGreaterThanOrEqual(2);
+    });
+  }
+
+  it("a reward's page reads just that reward", async () => {
+    const prize = (await ctx.store.listPrizes())[0]!;
+    const { calls } = watch(ctx.store, ["listPrizes", "getPrize", "listLedger"]);
+    await renderHtml(PrizePage({ params: Promise.resolve({ id: prize.id }), searchParams: Promise.resolve({}) }));
+    expect(calls).toEqual({ listPrizes: 0, getPrize: 1, listLedger: 1 });
+  });
+
+  it("the home page reads the points settings once", async () => {
+    const { calls } = watch(ctx.store, ["getPointsConfig"]);
+    expect(await renderHtml(HomePage())).toContain("Hi Maya");
+    expect(calls).toEqual({ getPointsConfig: 1 });
+  });
+});
+
+describe("no prefetch storms", () => {
+  it("reward cards, category links and the sidebar don't prefetch", async () => {
+    await storePageHtml({ category: "gift_cards" });
+    await storePageHtml();
+    await renderHtml(RewardsPage({ searchParams: Promise.resolve({}) }));
+    const cards = ctx.links.filter((l) => /^\/rewards\/(?!all|featured|history|gift-cards|premium-gifts|apparel|experiences|give-back)/.test(l.href));
+    expect(cards.length).toBeGreaterThan(5);
+    expect(cards.filter((l) => l.prefetch !== false)).toEqual([]);
+    expect(ctx.links.filter((l) => l.href === "/feedback").every((l) => l.prefetch === false)).toBe(true);
+    // Whatever is left (the breadcrumb, the two buttons) is a handful, not one per reward.
+    expect(new Set(ctx.links.filter((l) => l.prefetch !== false).map((l) => l.href)).size).toBeLessThanOrEqual(5);
+  });
+});
+
+describe("a read that fails", () => {
+  it("throws to the store's own error page (never the crash page), which every store path has", async () => {
+    ctx.store.listPrizes = async () => {
+      throw new Error("list prizes: canceling statement due to statement timeout");
+    };
+    await expect(storePageHtml({ category: "premium_gifts" })).rejects.toThrow(/statement timeout/);
+    for (const dir of ["rewards", "prizes", "redemptions"]) expect(readFileSync(path.resolve(import.meta.dirname, "..", "src", "app", dir, "error.tsx"), "utf8"), dir).toContain("RewardsError");
+  });
+
+  it("says so in plain words, without the error, and Try again asks for the page again", async () => {
+    const host = document.body.appendChild(document.createElement("div"));
+    const reset = vi.fn();
+    const root = createRoot(host);
+    await act(async () => root.render(createElement(StoreErrorPage, { error: new Error("list prizes: canceling statement due to statement timeout"), reset })));
+    expect(host.textContent).toContain("We couldn't load rewards");
+    expect(host.textContent).toContain("Your points and requests are safe");
+    expect(host.textContent).not.toMatch(/statement|timeout|list prizes/);
+    await act(async () => [...host.querySelectorAll("button")].find((b) => b.textContent === "Try again")!.click());
+    expect(ctx.refresh).toBe(1);
+    expect(reset).toHaveBeenCalledTimes(1);
+    await act(async () => root.unmount());
+  });
+});

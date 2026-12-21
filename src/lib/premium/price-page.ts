@@ -1,0 +1,234 @@
+/**
+ * Reads a store's product page for the daily price check (pure, no network, no AI): the price, list
+ * price, stock and shipping from its structured data. schema.org JSON-LD first (Product offers), then
+ * the Open Graph / product meta tags. It never guesses: a page with several prices and no way to tell
+ * which is ours, a price in another currency, or no price at all is "needs a manual check", with why.
+ */
+import type { StockStatus } from "@/lib/domain/types";
+
+export interface PageFacts {
+  priceCents: number | null;
+  /** The regular (list) price when the page shows one above the price. */
+  listCents: number | null;
+  stock: Extract<StockStatus, "in_stock" | "out_of_stock" | "discontinued" | "unknown">;
+  /** Shipping to the US, when the page says (0 = free). */
+  shippingCents: number | null;
+}
+
+export type PageReading = { ok: true; facts: PageFacts } | { ok: false; reason: string };
+
+type Json = Record<string, unknown>;
+const MAX_CENTS = 100_000_000;
+
+const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : v === undefined || v === null ? [] : [v]);
+const isObject = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
+/** "https://schema.org/InStock", "schema:InStock" → "instock". */
+const term = (v: unknown) => (typeof v === "string" ? v.replace(/^.*[/#:]/, "").trim().toLowerCase() : "");
+const hasType = (node: Json, ...types: string[]) => list(node["@type"]).some((t) => types.includes(term(t)));
+
+/** 35, "35.00", "$1,299.99" → cents (0 allowed when `zero`), or null for anything else. */
+export function priceToCents(value: unknown, zero = false): number | null {
+  const text = typeof value === "number" ? String(value) : typeof value === "string" ? value.trim().replace(/^(?:USD|US\$|\$)\s*/i, "").replace(/\s*USD$/i, "") : "";
+  const m = /^(\d{1,3}(?:,\d{3})+|\d{1,7})(?:\.(\d+))?$/.exec(text);
+  if (!m) return null;
+  const cents = Math.round(Number(`${m[1]!.replace(/,/g, "")}.${m[2] ?? "0"}`) * 100);
+  return cents <= MAX_CENTS && (cents > 0 || zero) ? cents : null;
+}
+
+// ---------------------------------------------------------------------------
+// JSON-LD
+// ---------------------------------------------------------------------------
+
+/** Every JSON-LD block that parses, as one list of top-level nodes (@graph opened up). */
+function jsonLdNodes(html: string): Json[] {
+  const nodes: Json[] = [];
+  for (const m of html.matchAll(/<script\b[^>]*\btype\s*=\s*["']?application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) {
+    try {
+      const parsed: unknown = JSON.parse(m[1]!.replace(/^\s*(?:<!--|\/\/\s*<!\[CDATA\[|<!\[CDATA\[)|(?:-->|\/\/\s*\]\]>|\]\]>)\s*$/g, "").trim());
+      for (const node of list(parsed)) if (isObject(node)) nodes.push(node, ...list(node["@graph"]).filter(isObject), ...list(node.mainEntity).filter(isObject));
+    } catch {
+      // Not valid JSON: nothing to read in this block.
+    }
+  }
+  return nodes;
+}
+
+interface Offer {
+  price: number | null;
+  list: number | null;
+  currency: string | null;
+  availability: PageFacts["stock"];
+  shipping: number | null;
+  url: string | null;
+}
+
+const IN_STOCK = new Set(["instock", "onlineonly", "limitedavailability", "madetoorder"]);
+const OUT_OF_STOCK = new Set(["outofstock", "soldout"]);
+
+function stockOf(availability: unknown): PageFacts["stock"] {
+  const word = term(availability).replace(/[\s_-]/g, "");
+  if (IN_STOCK.has(word)) return "in_stock";
+  if (OUT_OF_STOCK.has(word) || word === "oos") return "out_of_stock";
+  if (word === "discontinued") return "discontinued";
+  // Pre-order, back order, in store only, nothing said: not something to hide or show a gift for.
+  return "unknown";
+}
+
+const isUs = (country: unknown): boolean => list(country).some((c) => /^(US|USA|United States)$/i.test(typeof c === "string" ? c.trim() : isObject(c) && typeof c.name === "string" ? c.name.trim() : ""));
+
+/** The cheapest shipping to anywhere in the US that the offer lists, in cents; null when it lists none. */
+function shippingOf(details: unknown, resolve: (v: unknown) => unknown): number | null {
+  const rates: number[] = [];
+  for (const raw of list(details)) {
+    const d = resolve(raw);
+    if (!isObject(d) || d.doesNotShip === true) continue;
+    const places = list(d.shippingDestination).map(resolve).filter(isObject);
+    // A rate for one state, or for other countries only, isn't what shipping costs us.
+    if (places.length > 0 && !places.some((p) => isUs(p.addressCountry) && list(p.addressRegion).length === 0 && list(p.postalCode).length === 0)) continue;
+    for (const rate of list(d.shippingRate).map(resolve)) {
+      if (!isObject(rate)) continue;
+      const currency = typeof rate.currency === "string" ? rate.currency.toUpperCase() : "USD";
+      const cents = priceToCents(rate.value ?? rate.price, true);
+      if (currency === "USD" && cents !== null) rates.push(cents);
+    }
+  }
+  return rates.length > 0 ? Math.min(...rates) : null;
+}
+
+const LIST_PRICE = new Set(["listprice", "strikethroughprice", "msrp", "srp"]);
+
+function readOffer(o: Json, resolve: (v: unknown) => unknown): Offer {
+  const specs = list(o.priceSpecification).map(resolve).filter(isObject);
+  const typeOf = (s: Json) => term(s.priceType);
+  const spec = specs.find((s) => !LIST_PRICE.has(typeOf(s)) && priceToCents(s.price) !== null);
+  const listed = specs.find((s) => LIST_PRICE.has(typeOf(s)));
+  const currency = o.priceCurrency ?? spec?.priceCurrency;
+  return {
+    price: priceToCents(o.price) ?? priceToCents(spec?.price),
+    list: priceToCents(listed?.price),
+    currency: typeof currency === "string" && currency.trim() ? currency.trim().toUpperCase() : null,
+    availability: stockOf(o.availability),
+    shipping: shippingOf(o.shippingDetails, resolve),
+    url: typeof o.url === "string" ? o.url : null,
+  };
+}
+
+/** A URL's host and path, and its query sorted, for comparing (null: not a URL). */
+function urlKeys(url: string | null, base: string): { page: string; full: string } | null {
+  if (!url) return null;
+  try {
+    const u = new URL(url, base);
+    const page = `${u.hostname.replace(/^www\./, "")}${u.pathname.replace(/\/+$/, "")}`.toLowerCase();
+    u.searchParams.sort();
+    return { page, full: `${page}?${u.searchParams.toString()}` };
+  } catch {
+    return null;
+  }
+}
+
+/** The offers that are this page's: the ones for its exact address, else for its path, else all of them. */
+function ours<T extends { url: string | null }>(items: T[], pageUrl: string): T[] {
+  const here = urlKeys(pageUrl, pageUrl)!;
+  const exact = items.filter((i) => urlKeys(i.url, pageUrl)?.full === here.full);
+  if (exact.length > 0) return exact;
+  const samePath = items.filter((i) => urlKeys(i.url, pageUrl)?.page === here.page);
+  return samePath.length > 0 ? samePath : items;
+}
+
+const money = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+
+function fromJsonLd(html: string, pageUrl: string): PageReading | null {
+  const nodes = jsonLdNodes(html);
+  const byId = new Map(nodes.flatMap((n) => (typeof n["@id"] === "string" ? [[n["@id"], n] as const] : [])));
+  /** `{"@id": "#x"}` on its own points at another node on the page. */
+  const resolve = (v: unknown) => (isObject(v) && typeof v["@id"] === "string" && Object.keys(v).length === 1 ? (byId.get(v["@id"]) ?? v) : v);
+
+  // A product and its variants (sizes, colors), each with its own offers.
+  const products: { url: string | null; offers: Offer[] }[] = [];
+  for (const node of new Set(nodes.filter((n) => hasType(n, "product", "productgroup", "individualproduct", "productmodel")))) {
+    const parts = [node, ...list(node.hasVariant).map(resolve).filter(isObject)];
+    const offers = parts.flatMap((part) => {
+      const partUrl = typeof part.url === "string" ? part.url : null;
+      return list(part.offers)
+        .map(resolve)
+        .filter(isObject)
+        .flatMap((o): Offer[] => {
+          const inner = list(o.offers).map(resolve).filter(isObject);
+          if (inner.length > 0) return inner.map((i) => readOffer({ availability: o.availability, priceCurrency: o.priceCurrency, shippingDetails: o.shippingDetails, ...i }, resolve));
+          const offer = readOffer(o, resolve);
+          if (!hasType(o, "aggregateoffer") || offer.price !== null) return [offer];
+          // A price range on its own: both ends, so different ones read as several prices. "From $35"
+          // with no top isn't a price, unless there's just the one offer.
+          const low = priceToCents(o.lowPrice);
+          const high = priceToCents(o.highPrice) ?? (Number(o.offerCount) === 1 ? low : null);
+          return low !== null && high !== null ? [low, high].map((price) => ({ ...offer, price })) : [offer];
+        })
+        .map((offer) => ({ ...offer, url: offer.url ?? partUrl }));
+    });
+    if (offers.length > 0) products.push({ url: typeof node.url === "string" ? node.url : typeof node["@id"] === "string" ? node["@id"] : null, offers });
+  }
+  if (products.length === 0) return null;
+
+  const mine = products.length === 1 ? products : ours(products, pageUrl);
+  const offers = ours(mine.flatMap((p) => p.offers), pageUrl);
+  const foreign = offers.find((o) => o.currency !== null && o.currency !== "USD");
+  if (foreign) return { ok: false, reason: `The page's price is in ${foreign.currency}, not US dollars.` };
+  const stocks = offers.map((o) => o.availability);
+  const stock = stocks.includes("in_stock") ? "in_stock" : stocks.length > 0 && stocks.every((s) => s === stocks[0]) ? stocks[0]! : "unknown";
+  const prices = [...new Set(offers.flatMap((o) => (o.price === null ? [] : [o.price])))].sort((a, b) => a - b);
+  if (prices.length > 1) return { ok: false, reason: `The page lists several prices (${money(prices[0]!)} to ${money(prices.at(-1)!)}).` };
+  const priceCents = prices[0] ?? null;
+  // Sold out often comes without a price; anything else without one isn't a reading.
+  if (priceCents === null && stock !== "out_of_stock" && stock !== "discontinued") return null;
+  const lists = [...new Set(offers.flatMap((o) => (o.list !== null && priceCents !== null && o.list > priceCents ? [o.list] : [])))];
+  const shipping = [...new Set(offers.flatMap((o) => (o.shipping === null ? [] : [o.shipping])))];
+  return { ok: true, facts: { priceCents, listCents: lists.length === 1 ? lists[0]! : null, stock, shippingCents: shipping.length === 1 ? shipping[0]! : null } };
+}
+
+// ---------------------------------------------------------------------------
+// Open Graph / product meta tags
+// ---------------------------------------------------------------------------
+
+const ENTITIES: Record<string, string> = { "&amp;": "&", "&quot;": '"', "&#39;": "'", "&#x27;": "'", "&#36;": "$", "&nbsp;": " " };
+const decode = (text: string) => text.replace(/&(?:amp|quot|nbsp|#39|#x27|#36);/gi, (e) => ENTITIES[e.toLowerCase()] ?? e);
+
+function metaTags(html: string): Map<string, string> {
+  const tags = new Map<string, string>();
+  for (const m of html.matchAll(/<meta\b[^>]*>/gi)) {
+    const attr = (name: string) => new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, "i").exec(m[0])?.slice(1).find((v) => v !== undefined);
+    const key = (attr("property") ?? attr("name"))?.trim().toLowerCase();
+    const content = attr("content");
+    if (key && content !== undefined && !tags.has(key)) tags.set(key, decode(content).trim());
+  }
+  return tags;
+}
+
+function fromMeta(html: string): PageReading | null {
+  const tags = metaTags(html);
+  const first = (...keys: string[]) => keys.map((k) => tags.get(k)).find((v) => v);
+  const currency = first("product:sale_price:currency", "product:price:currency", "og:price:currency")?.toUpperCase();
+  const price = priceToCents(first("product:sale_price:amount")) ?? priceToCents(first("product:price:amount", "og:price:amount"));
+  const stock = stockOf(first("product:availability", "og:availability"));
+  if (price === null && stock !== "out_of_stock" && stock !== "discontinued") return null;
+  if (price !== null && currency && currency !== "USD") return { ok: false, reason: `The page's price is in ${currency}, not US dollars.` };
+  const original = priceToCents(first("product:original_price:amount")) ?? (first("product:sale_price:amount") ? priceToCents(first("product:price:amount", "og:price:amount")) : null);
+  return { ok: true, facts: { priceCents: price, listCents: original !== null && price !== null && original > price ? original : null, stock, shippingCents: null } };
+}
+
+// ---------------------------------------------------------------------------
+
+const ROBOT_CHECK =
+  /captcha|robot check|are you a (?:human|robot)|verify (?:that )?you(?:'|&#39;|’)?(?: a)?re (?:a )?human|unusual traffic|access (?:to this page has been )?denied|pardon our interruption|enter the characters you see below|automated access|cf-challenge|px-captcha|just a moment\.\.\./i;
+
+/** What a product page says, or why an admin has to look at it. */
+export function readProductPage(html: string, pageUrl: string): PageReading {
+  const jsonLd = fromJsonLd(html, pageUrl);
+  if (jsonLd?.ok) return jsonLd;
+  const meta = fromMeta(html);
+  if (meta?.ok) return meta;
+  const problem = jsonLd ?? meta;
+  if (problem) return problem;
+  // Only now: a normal page can mention a captcha script and still show its price.
+  if (ROBOT_CHECK.test(html)) return { ok: false, reason: "The store showed a robot check instead of the page." };
+  return { ok: false, reason: "The page has no price the check can read." };
+}
