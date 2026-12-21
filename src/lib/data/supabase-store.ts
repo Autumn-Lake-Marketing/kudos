@@ -97,6 +97,7 @@ import {
   type CoachScheduleResult,
   type NewBotTokenInput,
   type SpecialDateSave,
+  GiftCardGroupBlockedError,
   PointsRuleError,
   type BulkAdjustmentInput,
   type KudosQuery,
@@ -2484,8 +2485,14 @@ export class SupabaseStore implements KudosStore {
       },
       images: (options.images ?? []).map((i) => ({ storage_path: i.storagePath, url: i.url, alt: i.alt })),
     };
-    const res = await this.db.rpc("save_prize", { p_prize_id: prizeId, p_is_new: !existing, p_plan: plan });
-    if (res.error) throw new Error(`save prize: ${res.error.message}`);
+    if (options.catalogGroup !== undefined) {
+      const added = await this.db.rpc("kudos_add_catalog_gift_card", { p_prize_id: prizeId, p_plan: plan, p_group: options.catalogGroup });
+      if (added.error) throw new Error(`save prize: ${added.error.message}`);
+      if (added.data !== true) throw new GiftCardGroupBlockedError(options.catalogGroup);
+    } else {
+      const res = await this.db.rpc("save_prize", { p_prize_id: prizeId, p_is_new: !existing, p_plan: plan });
+      if (res.error) throw new Error(`save prize: ${res.error.message}`);
+    }
     return (await this.getPrize(prizeId))!;
   }
 

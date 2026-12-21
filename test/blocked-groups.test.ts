@@ -174,6 +174,25 @@ describe("the sync", () => {
   });
 });
 
+describe("a group blocked while a sync runs (review r1)", () => {
+  it("its cards that weren't added yet are left out, and counted as blocked", async () => {
+    const fake = new FakeTremendous();
+    // The plan is made from the settings as they were; the admin blocks Visa before the cards are saved.
+    const real = ctx.store.savePrize.bind(ctx.store);
+    let first = true;
+    vi.spyOn(ctx.store, "savePrize").mockImplementation(async (...args) => {
+      if (first) await ctx.store.setGiftCardGroupBlock("visa_card", true);
+      first = false;
+      return real(...args);
+    });
+    const result = await syncTremendousCatalog({ ...TREMENDOUS_ON }, ctx.store, { fetchImpl: fake.fetch, concurrency: 1 });
+    expect(result).toMatchObject({ ok: true, counts: { failed: 0, blocked: 2, skipped: 2 }, errors: [] });
+    expect(ctx.store.prizes.some((p) => p.id === catalogPrizeId("FAKEVISA001"))).toBe(false);
+    // Every card that was added has its group from the start.
+    expect(ctx.store.prizes.find((p) => p.id === catalogPrizeId("FAKEBOOKS01"))!.giftCardGroup).toBeTruthy();
+  });
+});
+
 describe("Admin > Prizes", () => {
   const cards = () => ctx.store.prizes.filter((p) => p.giftCardGroup === "food_and_drink" || p.giftCardGroup === "grocery_and_supermarkets");
   beforeEach(() => {

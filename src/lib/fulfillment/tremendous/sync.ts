@@ -11,7 +11,7 @@
  * card's id comes from its product, so the same card can't be added twice.
  */
 import "server-only";
-import type { KudosStore } from "@/lib/data/store";
+import { GiftCardGroupBlockedError, type KudosStore } from "@/lib/data/store";
 import type { Env } from "../provider";
 import { loadCatalog } from "./catalog";
 import { isGiftCardProduct } from "./catalog-items";
@@ -167,22 +167,18 @@ export async function syncTremendousCatalog(env: Env, store: KudosStore, options
   });
   counts.left += await pool(plan.add, limit, outOfTime, async (add) => {
     try {
-      await store.savePrize(null, add.input, { newId: add.prizeId, images: add.images });
+      await store.savePrize(null, add.input, { newId: add.prizeId, images: add.images, catalogGroup: add.giftCardGroup });
       counts.added += 1;
     } catch (error) {
+      // An admin blocked its group while this ran: left out, like the ones the plan skipped.
+      if (error instanceof GiftCardGroupBlockedError) {
+        counts.skipped += 1;
+        counts.blocked = (counts.blocked ?? 0) + 1;
+        return;
+      }
       // Another sync added it a moment ago (its id comes from the product): nothing to do.
       if (await store.getPrize(add.prizeId).catch(() => null)) counts.unchanged += 1;
       else failed(`add ${add.productId}`, error);
-      return;
-    }
-    try {
-      await store.updateCatalogGiftCard(add.prizeId, {
-        giftCardGroup: add.giftCardGroup,
-        expect: { productId: add.productId, amountMode: add.input.amountMode ?? "fixed" },
-      });
-    } catch (error) {
-      // The card is in the shop; only its subcategory is missing until the next run.
-      failed(`subcategory for ${add.productId}`, error);
     }
   });
   const waiting = plan.skipped.filter((s) => s.reason === "needs_rate").length;

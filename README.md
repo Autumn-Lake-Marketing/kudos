@@ -1220,8 +1220,11 @@ points and no end, or an end that hasn't passed. Members never see how we buy it
   isn't asked twice, and one you dismissed doesn't come back unless it changes again. **Shipping**
   that goes from free to paid (or back), or moves more than the same percentage, shows under
   **Shipping changed** until someone presses **Got it**; when a page shows no shipping, none is
-  made up. Many stores (Amazon among them) block automatic visits: those gifts say **Needs a manual
-  check** (there's a tab for them) until you record a price, which counts for 7 days.
+  made up. A gift you marked **discontinued** stays that way until you record another check. Many stores
+  don't show a price to automatic visits, Amazon among them: in a trial over the 30 starter gifts on
+  Dec 22, 2026, only the JBL and Dyson store links could be read (4 of 30). The others say **Needs a
+  manual check** (there's a tab for them) until you record a price, which counts for 7 days. A link to
+  the maker's own store has a better chance than an Amazon one.
 - **Checkout**: a premium gift asks for a shipping address (filled in from your last request).
   The server prices it at the sale points or the regular points, whatever the page said; then the
   usual approval mode.

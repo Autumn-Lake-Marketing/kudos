@@ -302,8 +302,9 @@
     check once per statement instead of once per row (the shop's list took 7.8 s for a regular
     teammate, past the 8 s timeout under any load). Nobody sees more or less. **Write new policies
     this way**: `test/db/launch-hardening.test.ts` fails on a bare one. (2)
-    `settings.blocked_gift_card_groups` (default `{food_and_drink}`), its gift cards archived, and
-    `kudos_set_gift_card_group_block()`. (3) `kudos_notification_prefs.request_digest` (default on)
+    `settings.blocked_gift_card_groups` (default `{food_and_drink}`), its gift cards archived,
+    `kudos_set_gift_card_group_block()`, and `kudos_add_catalog_gift_card()` (the sync's new cards,
+    refused while their group is blocked). (3) `kudos_notification_prefs.request_digest` (default on)
     and `settings.last_requests_digest_week_start`. (4) `prize_sourcing.bot_checked_at` / `bot_result` /
     `bot_note` / `shipping_cents` / `shipping_was_cents` / `shipping_changed_at`, with
     `kudos_record_bot_check()` and `kudos_ack_shipping_change()`; `kudos_record_price_check()` is

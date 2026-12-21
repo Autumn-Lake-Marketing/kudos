@@ -108,7 +108,8 @@ lists, nothing from its "Out of scope".
   skips new products of a blocked group (`blocked_group`) and hides any unarchived card in one, never
   showing it again while it's blocked; `setGiftCardGroupBlockAction` (every admin) →
   `kudos_set_gift_card_group_block()` archives the group's cards in the same step, unblocking restores
-  none; `blockedCardProblem()` refuses publishing or restoring one. Sync tests that use food cards
+  none; the sync's new cards go in with their group through `savePrize(…, { catalogGroup })` →
+  `kudos_add_catalog_gift_card()`, which refuses one whose group is blocked by then; `blockedCardProblem()` refuses publishing or restoring one. Sync tests that use food cards
   start with nothing blocked.
 - Gift card products come from the Tremendous catalog: `loadCatalog()`
   (`src/lib/fulfillment/tremendous/catalog.ts`, server-only, cached an hour, "Refresh catalog"
@@ -376,12 +377,14 @@ lists, nothing from its "Out of scope".
 - Daily price and shipping check (`runPriceCheck()`, `src/lib/premium/price-check.ts`; daily
   `/api/cron/price-check`): published, unarchived premium gifts with a buy link, longest unseen first,
   5 at a time, none started after `PRICE_CHECK_BUDGET_MS`. `fetchProductPage()` (`fetch-page.ts`:
-  https public hosts only, every redirect and DNS answer checked, 8 s, 3 MB, says who it is, never
-  retries a refusal) → `readProductPage()` (`price-page.ts`, pure: JSON-LD offers, then product meta
-  tags; several prices, another currency or no price = a reason, never a guess; no AI) →
+  https public hosts only, each redirect too; DNS is checked in the connection's own lookup,
+  `publicLookup()`; 8 s, 3 MB, says who it is, never retries a refusal) → `readProductPage()`
+  (`price-page.ts`, pure, linear scans only: JSON-LD offers, and product meta tags only when there are
+  none; several prices, a price not said to be in USD or no price = a reason, never a guess; no AI) →
   `recordBotPriceCheck()` → `kudos_record_bot_check()`, which goes through
   `kudos_record_price_check()` as `bot`: reviews wait for an admin, the same waiting or dismissed price
-  isn't raised again, and points and the regular cost never change. `manual` = the page couldn't be
+  isn't raised again, points and the regular cost never change, and a gift an admin marked discontinued
+  stays discontinued. `manual` = the page couldn't be
   read: history plus `bot_result` / `bot_note`, what was known stays; `needsManualCheck()` (a recorded
   price counts for `MANUAL_CHECK_DAYS`). Shipping changes sit in `shipping_was_cents` until
   `ackShippingChangeAction`. Tests use `test/fixtures/price-pages`, never the network.

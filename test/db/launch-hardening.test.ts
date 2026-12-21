@@ -91,17 +91,15 @@ describe("V1 launch hardening migration (static)", () => {
       if (m[2]!.startsWith("storage.")) expect(m[1]).toMatch(/^kudos_/);
     }
     for (const m of sql.matchAll(/add\s+constraint\s+(\w+)/gi)) expect(sql).toMatch(new RegExp(`drop constraint if exists ${m[1]};`));
-    // New access: only the digest switch on your own row, next to the two there already.
-    expect([...sql.matchAll(/\bgrant\b[^;]*;/gi)].map((m) => m[0].replace(/\s+/g, " ")).filter((g) => !/to service_role;$/.test(g))).toEqual([
-      "grant update (request_digest) on table public.kudos_notification_prefs to authenticated;",
-    ]);
+    // No new access for anyone but the server.
+    expect([...sql.matchAll(/\bgrant\b[^;]*;/gi)].map((m) => m[0].replace(/\s+/g, " ")).filter((g) => !/to service_role;$/.test(g))).toEqual([]);
     expect(sql).not.toMatch(/\bto\s+(anon|public)\b/i);
   });
 
   it("every function is SECURITY DEFINER with an empty search path, and only the service role may run it", () => {
     const names = [...sql.matchAll(/create\s+or\s+replace\s+function\s+public\.(\w+)\(/gi)].map((m) => m[1]);
-    expect(names).toEqual(["kudos_set_gift_card_group_block", "kudos_record_price_check", "kudos_record_bot_check", "kudos_ack_shipping_change"]);
-    expect([...sql.matchAll(/security definer\s+set search_path = ''/gi)]).toHaveLength(4);
+    expect(names).toEqual(["kudos_set_gift_card_group_block", "kudos_add_catalog_gift_card", "kudos_record_price_check", "kudos_record_bot_check", "kudos_ack_shipping_change"]);
+    expect([...sql.matchAll(/security definer\s+set search_path = ''/gi)]).toHaveLength(5);
     for (const n of names) expect(sql, n).toMatch(new RegExp(`revoke execute on function public\\.${n}\\([^)]*\\) from public, anon, authenticated;\\s*grant execute on function public\\.${n}\\([^)]*\\) to service_role;`));
   });
 });
@@ -332,6 +330,22 @@ describe("blocked gift card groups", () => {
     expect(await archived()).toHaveLength(4);
   });
 
+  it("the sync's new card is saved with its group, or not at all when the group is blocked now", async () => {
+    const plan = (name: string) => JSON.stringify({ prize: { type: "gift_card", category: "gift_cards", name, brand: name, is_published: true, amount_mode: "any", amount_min_cents: 500, amount_max_cents: 5000, tremendous_product_id: "NEWCARD0001" }, images: [{ url: "https://img.example.com/n.png", alt: "" }] });
+    const add = (n: number, name: string, group: string) => svc<boolean>(db, "select public.kudos_add_catalog_gift_card($1, $2::jsonb, $3) as r", [prizeId(n), plan(name), group]);
+    const row = async (n: number) => (await db.query("select name, gift_card_group, is_published, is_archived from public.prizes where id = $1", [prizeId(n)])).rows;
+    expect(await add(50, "New diner", "food_and_drink")).toBe(false);
+    expect(await row(50)).toEqual([]);
+    expect(await add(51, "New store", "general_retail")).toBe(true);
+    expect(await row(51)).toEqual([{ name: "New store", gift_card_group: "general_retail", is_published: true, is_archived: false }]);
+    expect((await db.query("select url from public.prize_images where prize_id = $1", [prizeId(51)])).rows).toHaveLength(1);
+    await expect(svc(db, "select public.kudos_add_catalog_gift_card($1, $2::jsonb, 'home') as r", [prizeId(52), JSON.stringify({ prize: { type: "custom", category: "experiences", name: "No", point_cost: 5 } })])).rejects.toThrow(/gift card and its group/);
+    await actAs(db, MEMBER);
+    await expect(db.query("select public.kudos_add_catalog_gift_card($1, $2::jsonb, 'home')", [prizeId(53), plan("Mine")])).rejects.toThrow(/permission denied/);
+    await actAsSuperuser(db);
+    await db.query("delete from public.prizes where id = $1", [prizeId(51)]);
+  });
+
   it("refuses a bad group, and anyone but the server", async () => {
     await expect(svc(db, "select public.kudos_set_gift_card_group_block('Food & drink', true) as r")).rejects.toThrow(/Pick a gift card group/);
     await actAs(db, (await db.query<{ email: string }>("select email from public.admin_allowlist limit 1")).rows[0]!.email);
@@ -342,13 +356,16 @@ describe("blocked gift card groups", () => {
 });
 
 describe("the digest's switch", () => {
-  it("on by default; a teammate changes their own row only", async () => {
+  it("on by default, saved by the server; a teammate reads their own row only and can't write it past the server", async () => {
     const db = await createDatabase({ seed: true });
     const id = async (email: string) => (await db.query<{ id: string }>("select id from public.people where email = $1", [email])).rows[0]!.id;
     const [mine, theirs] = [await id(MEMBER), await id("omar.haddad@example.com")];
     await db.query("insert into public.kudos_notification_prefs (person_id) values ($1), ($2)", [mine, theirs]);
     await actAs(db, MEMBER);
-    await db.query("update public.kudos_notification_prefs set request_digest = false");
+    expect((await db.query<{ person_id: string; request_digest: boolean }>("select person_id, request_digest from public.kudos_notification_prefs")).rows).toEqual([{ person_id: mine, request_digest: true }]);
+    await expect(db.query("update public.kudos_notification_prefs set request_digest = false")).rejects.toThrow(/permission denied/);
+    await db.exec("reset role; set role service_role");
+    await db.query("update public.kudos_notification_prefs set request_digest = false where person_id = $1", [mine]);
     await actAsSuperuser(db);
     const rows = (await db.query<{ person_id: string; request_digest: boolean }>("select person_id, request_digest from public.kudos_notification_prefs")).rows;
     expect(Object.fromEntries(rows.map((r) => [r.person_id, r.request_digest]))).toEqual({ [mine]: false, [theirs]: true });
@@ -446,6 +463,17 @@ describe("the daily price and shipping check", () => {
     await bot({ stock: "unknown" });
     expect(await gift()).toMatchObject({ stock_hidden: true, stock_status: "out_of_stock", bot_result: "ok" });
     expect((await bot()).hidden).toBe(false);
+  });
+
+  it("a gift an admin marked discontinued stays hidden and discontinued through sold out, in stock and back (review r1)", async () => {
+    await svc(db, "select public.kudos_record_price_check($1, null, null, 'discontinued', false, null, 'admin', 'boss@example.com', null) as r", [GIFT]);
+    for (const stock of ["out_of_stock", "in_stock", "unknown", "in_stock"]) {
+      expect((await bot({ stock })).hidden, stock).toBe(true);
+      expect(await gift(), stock).toMatchObject({ stock_status: "discontinued", stock_hidden: true, bot_result: "ok" });
+    }
+    // An admin's own check brings it back.
+    await svc(db, "select public.kudos_record_price_check($1, 4200, null, 'in_stock', false, null, 'admin', 'boss@example.com', null) as r", [GIFT]);
+    expect(await gift()).toMatchObject({ stock_status: "in_stock", stock_hidden: false });
   });
 
   it("a page it can't read: recorded with the reason, marked for an admin, and what was known stays", async () => {

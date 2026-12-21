@@ -11,8 +11,9 @@
 --      (select …) they run once per statement. Who sees what doesn't change: the conditions are the
 --      same ones (test/db/launch-hardening.test.ts compares each with the policy it replaces).
 --   2. Blocked gift card groups: settings.blocked_gift_card_groups (default food_and_drink: the
---      restaurants aren't kosher), its cards archived now, and kudos_set_gift_card_group_block() for
---      the admin's switch. The Tremendous sync adds and shows nothing from a blocked group.
+--      restaurants aren't kosher), its cards archived now, kudos_set_gift_card_group_block() for the
+--      admin's switch, and kudos_add_catalog_gift_card() (the Tremendous sync's new cards: refused
+--      when their group is blocked). The sync adds and shows nothing from a blocked group.
 --   3. The weekly requests digest: kudos_notification_prefs.request_digest (each person's switch,
 --      on by default) and settings.last_requests_digest_week_start (one digest a week).
 --   4. The daily price and shipping check: what the bot last saw per gift (prize_sourcing.bot_* and
@@ -437,6 +438,10 @@ begin
     update public.settings s set blocked_gift_card_groups = array_remove(groups, p_group) where s.id;
   end if;
   if p_blocked then
+    -- Locked in id order, as kudos_reorder_prizes() does, so the two can't deadlock.
+    perform 1 from public.prizes z
+    where z.type = 'gift_card' and not z.is_archived and z.gift_card_group = p_group
+    order by z.id for no key update;
     update public.prizes z set is_archived = true
     where z.type = 'gift_card' and not z.is_archived and z.gift_card_group = p_group;
     get diagnostics n = row_count;
@@ -448,6 +453,39 @@ $$;
 revoke execute on function public.kudos_set_gift_card_group_block(text, boolean) from public, anon, authenticated;
 grant execute on function public.kudos_set_gift_card_group_block(text, boolean) to service_role;
 
+-- A new card from the Tremendous sync, with its group, in one transaction (save_prize() with
+-- p_is_new). False, and nothing saved, when the group is blocked now: the settings row is locked for
+-- share first, so an admin blocking the group at the same moment either stops the card here or
+-- archives it in kudos_set_gift_card_group_block() right after.
+create or replace function public.kudos_add_catalog_gift_card(p_prize_id uuid, p_plan jsonb, p_group text)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  trusted boolean := (current_setting('role', true) = 'service_role' or coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role', '') = 'service_role');
+  blocked text[];
+begin
+  if not trusted then
+    raise exception 'Only the Kudos server can add catalog gift cards' using errcode = '42501';
+  end if;
+  if p_group is null or p_plan -> 'prize' ->> 'type' is distinct from 'gift_card' then
+    raise exception 'A gift card and its group are required';
+  end if;
+  select s.blocked_gift_card_groups into blocked from public.settings s where s.id for share;
+  if p_group = any (blocked) then
+    return false;
+  end if;
+  perform public.save_prize(p_prize_id, true, p_plan);
+  update public.prizes z set gift_card_group = p_group where z.id = p_prize_id;
+  return true;
+end;
+$$;
+
+revoke execute on function public.kudos_add_catalog_gift_card(uuid, jsonb, text) from public, anon, authenticated;
+grant execute on function public.kudos_add_catalog_gift_card(uuid, jsonb, text) to service_role;
+
 -- ---------------------------------------------------------------------------
 -- 3. The weekly requests digest
 -- ---------------------------------------------------------------------------
@@ -456,9 +494,6 @@ alter table public.kudos_notification_prefs add column if not exists request_dig
 
 comment on column public.kudos_notification_prefs.request_digest is
   'The weekly email of waiting and recently handled reward requests (/api/cron/requests-digest). On by default.';
-
--- Your own row only, like the other two switches (kudos_notification_prefs_update_own).
-grant update (request_digest) on table public.kudos_notification_prefs to authenticated;
 
 alter table public.settings add column if not exists last_requests_digest_week_start date;
 
@@ -621,7 +656,8 @@ grant execute on function public.kudos_record_price_check(uuid, integer, integer
 --   p_result 'ok': the price and stock go through kudos_record_price_check() (checked by the bot),
 --     so a change that moves the points or passes the threshold waits for an admin. The regular cost
 --     itself stays the admin's: a smaller move is history only (small moves add up until they need
---     a review). A page that says nothing about stock leaves the saved stock as it was.
+--     a review). A page that says nothing about stock leaves the saved stock as it was, and a gift an
+--     admin marked discontinued stays that way (hidden) whatever the page says.
 --   p_result 'manual': the page couldn't be read (blocked, no price on it, …). It's recorded in the
 --     history with the reason and marked for an admin; the saved price, stock and last check stay
 --     as they were, because nothing was learned.
@@ -654,6 +690,7 @@ declare
   v_was integer;
   v_changed_at timestamptz;
   v_changed boolean := false;
+  v_stock text := p_stock_status;
 begin
   if not trusted then
     raise exception 'Only the Kudos server can record the price bot''s checks' using errcode = '42501';
@@ -683,7 +720,10 @@ begin
     return done || jsonb_build_object('shipping_changed', false);
   end if;
 
-  done := public.kudos_record_price_check(p_prize_id, p_observed_cents, p_regular_cents, p_stock_status, p_on_sale, p_source, 'bot', 'price-check', left(p_note, 500));
+  if src.stock_status = 'discontinued' then
+    v_stock := 'unknown';
+  end if;
+  done := public.kudos_record_price_check(p_prize_id, p_observed_cents, p_regular_cents, v_stock, p_on_sale, p_source, 'bot', 'price-check', left(p_note, 500));
 
   v_ship := src.shipping_cents;
   v_was := src.shipping_was_cents;
@@ -708,7 +748,7 @@ begin
 
   update public.prize_sourcing s set
     regular_cost_cents = src.regular_cost_cents,
-    stock_status = case when p_stock_status = 'unknown' then src.stock_status else s.stock_status end,
+    stock_status = case when v_stock = 'unknown' then src.stock_status else s.stock_status end,
     bot_checked_at = now(),
     bot_result = 'ok',
     bot_note = null,

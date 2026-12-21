@@ -298,6 +298,19 @@ export interface SavePrizeOptions {
   newId?: string;
   /** Photos to add after the existing ones, in the same transaction. */
   images?: PrizeImageInput[];
+  /**
+   * A new card from the Tremendous sync: its group, saved with it (kudos_add_catalog_gift_card(),
+   * service role). Throws GiftCardGroupBlockedError, saving nothing, when that group is blocked now.
+   */
+  catalogGroup?: string;
+}
+
+/** The sync's new card isn't added: an admin blocked its group since the run was planned. */
+export class GiftCardGroupBlockedError extends Error {
+  constructor(group: string) {
+    super(`The ${group} gift card group is blocked`);
+    this.name = "GiftCardGroupBlockedError";
+  }
 }
 
 /**

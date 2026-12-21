@@ -65,7 +65,7 @@ export function botCheckOf(sourcing: Pick<PrizeSourcing, "prizeId" | "stockStatu
   const reading = readProductPage(page.html, page.url);
   if (!reading.ok) return manual(reading.reason);
   const { priceCents, listCents, stock, shippingCents } = reading.facts;
-  // "In stock" would put it back in the shop; an admin's "discontinued" is theirs to undo.
+  // An admin's "discontinued" is theirs to undo (the database keeps it whatever the page says).
   if (sourcing.stockStatus === "discontinued" && stock === "in_stock") return manual("The store lists it in stock again, but an admin marked it discontinued. Record a price check to bring it back.");
   return {
     prizeId: sourcing.prizeId,
@@ -99,9 +99,14 @@ export async function runPriceCheck(
   const worker = async () => {
     while (next < due.length && clock() - started < (options.budgetMs ?? PRICE_CHECK_BUDGET_MS)) {
       const gift = due[next++]!;
+      let check: BotPriceCheckInput;
       try {
-        const page = await deps.fetchPage(gift.buyUrl);
-        let check = botCheckOf(gift, page);
+        check = botCheckOf(gift, await deps.fetchPage(gift.buyUrl));
+      } catch {
+        // A page that breaks the reader is recorded like any other it can't read, so it isn't first in line every day.
+        check = manualCheck(gift, "The check couldn't read the page.");
+      }
+      try {
         const done = await deps.store.recordBotPriceCheck(check).catch((error: unknown) => {
           // A price the rules refuse (e.g. more points than a gift can cost): an admin looks at it.
           if (check.result !== "ok" || !(error instanceof PointsRuleError)) throw error;
@@ -113,7 +118,7 @@ export async function runPriceCheck(
         if (done.review) result.reviews += 1;
         if (done.shippingChanged) result.shippingChanged += 1;
       } catch (error) {
-        // This gift only; the rest go on and it's first in line tomorrow.
+        // This gift only (it couldn't be saved); the rest go on and it's first in line tomorrow.
         result.errors.push(`${gift.prizeId}: ${error instanceof Error ? error.message.slice(0, 200) : typeof error}`);
       }
     }

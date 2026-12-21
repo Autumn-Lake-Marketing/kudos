@@ -95,6 +95,7 @@ import {
   MAX_DENOMINATION_CENTS,
   DUPLICATE_REQUEST_WINDOW_MS,
   POINTS_REQUEST_KEY,
+  GiftCardGroupBlockedError,
   PointsRuleError,
   PRIZE_ORDER_CHANGED_TEXT,
   type BulkAdjustmentInput,
@@ -972,6 +973,8 @@ export class MemoryStore implements KudosStore {
   async savePrize(id: string | null, input: PrizeInput, options: SavePrizeOptions = {}) {
     const existing = id ? this.prizes.find((p) => p.id === id) : undefined;
     if (id && !existing) throw new Error("Prize not found");
+    // Mirrors kudos_add_catalog_gift_card(): the block is checked in the same step as the save.
+    if (options.catalogGroup !== undefined && this.settings.blockedGiftCardGroups.includes(options.catalogGroup)) throw new GiftCardGroupBlockedError(options.catalogGroup);
     // The primary key: a new prize can't take an id that's in use (as the insert in save_prize()).
     if (!id && options.newId && this.prizes.some((p) => p.id === options.newId)) {
       throw new Error('duplicate key value violates unique constraint "prizes_pkey"');
@@ -1034,6 +1037,7 @@ export class MemoryStore implements KudosStore {
       questions: input.questions ?? existing?.questions ?? [],
       // save_prize() never sets it: an edit keeps it, a new prize (or a copy) starts unfeatured.
       isFeatured: existing?.isFeatured ?? false,
+      ...(options.catalogGroup !== undefined ? { giftCardGroup: options.catalogGroup } : {}),
     };
     // The table check (prizes_amount_mode_check).
     if (prize.amountMode === "any") {
@@ -1711,10 +1715,12 @@ export class MemoryStore implements KudosStore {
       });
       return { ...done, shippingChanged: false };
     }
-    const done = await this.recordPriceCheck({ ...record, observedCents: input.observedCents, regularCents: input.regularCents, stockStatus: input.stockStatus, onSale: input.onSale });
+    // Discontinued is an admin's to undo, whatever the page says.
+    const stockStatus = before?.stockStatus === "discontinued" ? "unknown" : input.stockStatus;
+    const done = await this.recordPriceCheck({ ...record, observedCents: input.observedCents, regularCents: input.regularCents, stockStatus, onSale: input.onSale });
     // The regular cost is the admin's: a move too small for a review is history only.
     src!.regularCostCents = before!.regularCostCents;
-    if (input.stockStatus === "unknown") src!.stockStatus = before!.stockStatus;
+    if (stockStatus === "unknown") src!.stockStatus = before!.stockStatus;
     Object.assign(src!, { botCheckedAt: this.now(), botResult: "ok", botNote: null });
     let shippingChanged = false;
     const seen = input.shippingCents;

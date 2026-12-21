@@ -171,7 +171,7 @@ function unsellableRange(prize: Prize, product: CatalogProduct): boolean {
  * product is still listed is never hidden), `prizes` every prize, archived ones included,
  * `blockedGroups` the groups the shop never offers (settings.blockedGiftCardGroups).
  */
-export function planCatalogSync(catalog: readonly CatalogProduct[], prizes: readonly Prize[], dollarsPerPoint: number, blockedGroups: readonly string[] = []): CatalogSyncPlan {
+export function planCatalogSync(catalog: readonly CatalogProduct[], prizes: readonly Prize[], dollarsPerPoint: number, blockedGroups: readonly string[]): CatalogSyncPlan {
   const plan: CatalogSyncPlan = { add: [], update: [], hide: [], unhide: [], unchanged: 0, matched: 0, newlyMissing: 0, stillMissing: 0, skipped: [] };
   const listed = new Map(catalog.map((p) => [p.id, p]));
   const prizeIds = new Set(prizes.map((p) => p.id));

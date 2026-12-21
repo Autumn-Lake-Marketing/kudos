@@ -98,6 +98,31 @@ that prize, against the same small database the list was waiting on.
     suites that use food cards start with nothing blocked, and one `next/link` stand-in drops
     `prefetch` like the real one. None deleted or weakened.
 18. **No TodoWrite tool in this session**, so the numbered steps are the list above.
+19. **Most gifts will need a manual check.** A trial of the real fetch and reader over the 30 starter
+    links from the build box (Dec 22; one visit each, nothing recorded): 4 read (JBL ×2, Dyson ×2);
+    Amazon (20) and Nintendo show no price a program can read; Bose and lululemon answer 403; Ember and
+    Therabody show a robot check; Apple lists every iPad size. Vercel may fare a little differently. To
+    cover more, link gifts to the maker's own store, or use an official price feed (Amazon's needs an
+    account: out of scope here). Two of the four would open a review on the first run (JBL is on sale at
+    $99.95 and $69.95 with no list price on the page, Dyson's V10 at $349.99): Dismiss keeps the points.
+
+## Review stack
+- Round 1 (`3a80bc0`): Fable 8, Codex 7.5, Grok 6, all "changes"; Neon skipped (forced, Kudos). All three
+  found the rewritten policies, the lock order and the digest sound. Fixed, each with a test:
+  1. (all three) What a page's JSON-LD refuses (several prices, another currency) stays refused: the meta
+     tags are read only when there's no JSON-LD offer, and a price has to say it's in US dollars.
+  2. (Codex, Grok) An admin's "discontinued" could be undone in two days (sold out, then in stock): kept
+     in the database under the lock, in MemoryStore, and a page can't set it.
+  3. (all three) The address check and the connection each looked the name up: the check is now the
+     connection's own lookup (`publicLookup()`). 6to4 and Teredo addresses are refused.
+  4. (Fable) The tag scans were quadratic: a broken page could hang the run, and be first in line the
+     next day. Linear now, and a page that breaks the reader is recorded as "needs a manual check".
+  5. (Codex, Fable) A group blocked while a sync runs: new cards go in with their group and the block
+     check in one step (`kudos_add_catalog_gift_card()`); a race test on real Postgres.
+  6. (Fable) Blocking locks cards in the order a reorder does (no deadlock); an unused grant dropped.
+  7. (Grok) `planCatalogSync()` must be told the blocked groups (no default).
+  Trying the new HTTPS client on real pages also showed that announcing "Connection: close" made some
+  stores drop the page half way: fixed, and tested over a real local connection.
 
 ## What the staff pass found
 Every member page (30 page tests), both request flows, the refusals and the Slack paths, as

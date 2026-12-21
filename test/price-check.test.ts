@@ -4,10 +4,12 @@
  * DNS are always fakes here.
  */
 import { readFileSync } from "node:fs";
+import { createServer, request as plainRequest, type RequestListener } from "node:http";
+import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryStore } from "@/lib/data/memory-store";
-import { fetchProductPage, isPrivateAddress, PRICE_CHECK_USER_AGENT, type PageResult } from "@/lib/premium/fetch-page";
+import { fetchProductPage, getWith, isPrivateAddress, PRICE_CHECK_USER_AGENT, publicLookup, type PageResult } from "@/lib/premium/fetch-page";
 import { priceToCents, readProductPage } from "@/lib/premium/price-page";
 import { botCheckOf, runPriceCheck, shippingNote } from "@/lib/premium/price-check";
 import { needsManualCheck } from "@/lib/points/premium";
@@ -57,8 +59,32 @@ describe("reading a product page", () => {
     expect(readProductPage(sizes("OutOfStock", "InStock"), URL_)).toMatchObject({ facts: { stock: "in_stock" } });
     expect(readProductPage(sizes("OutOfStock", "SoldOut"), URL_)).toMatchObject({ facts: { stock: "out_of_stock" } });
     expect(readProductPage(sizes("OutOfStock", "PreOrder"), URL_)).toMatchObject({ facts: { stock: "unknown" } });
-    expect(readProductPage(sizes("Discontinued"), URL_)).toMatchObject({ facts: { stock: "discontinued" } });
+    // Only an admin marks a gift discontinued: the page's word for it is "sold out".
+    expect(readProductPage(sizes("Discontinued"), URL_)).toMatchObject({ facts: { stock: "out_of_stock" } });
   });
+
+  it("what the JSON-LD refuses stays refused, whatever single price the meta tags show (review r1)", () => {
+    const og = (price: string) => `<meta property="og:price:amount" content="${price}"><meta property="og:price:currency" content="USD">`;
+    const variants = offer([{ price: 29, priceCurrency: "USD", url: "/p/a?variant=1" }, { price: 38, priceCurrency: "USD", url: "/p/a?variant=2" }]);
+    expect(readProductPage(og("29.00") + variants, "https://shop.example.com/p/a")).toEqual({ ok: false, reason: "The page lists several prices ($29.00 to $38.00)." });
+    expect(readProductPage(og("49.99") + offer({ price: 49.99, priceCurrency: "CAD" }), URL_)).toEqual({ ok: false, reason: "The page's price is in CAD, not US dollars." });
+    expect(readProductPage(og("10.00") + offer({ "@type": "AggregateOffer", lowPrice: 10, highPrice: 20, priceCurrency: "USD" }), URL_).ok).toBe(false);
+  });
+
+  it("a price that doesn't say it's in US dollars isn't taken as one", () => {
+    const reason = "The page doesn't say its price is in US dollars.";
+    expect(readProductPage(offer({ price: 35, availability: "InStock" }), URL_)).toEqual({ ok: false, reason });
+    expect(readProductPage('<meta property="og:price:amount" content="35.00">', URL_)).toEqual({ ok: false, reason });
+  });
+
+  it("a huge or broken page is read in linear time, so it can't use up the run (review r1)", () => {
+    const started = performance.now();
+    for (const piece of ["<meta ", "<script ", '<script type="application/ld+json">', '<meta content="', "<", "-->   ", "type = "]) {
+      expect(readProductPage(piece.repeat(Math.ceil(3_000_000 / piece.length)), URL_).ok, piece).toBe(false);
+    }
+    // Quadratic scans took 18 s on a tenth of this.
+    expect(performance.now() - started).toBeLessThan(10_000);
+  }, 60_000);
 
   it("other products on the page (recommendations) never give the price", () => {
     const html = offer({ price: 35, priceCurrency: "USD" }, { url: URL_ }) + offer({ price: 9, priceCurrency: "USD" }, { url: "https://shop.example.com/products/straw" });
@@ -87,9 +113,7 @@ describe("fetching a page", () => {
     const fetchImpl = vi.fn<typeof fetch>(async () => html("<title>hi</title>"));
     expect(await fetchProductPage(URL_, { fetchImpl, resolve: publicDns })).toEqual({ ok: true, html: "<title>hi</title>", url: URL_ });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
-    const init = fetchImpl.mock.calls[0]![1]!;
-    expect(new Headers(init.headers).get("user-agent")).toBe(PRICE_CHECK_USER_AGENT);
-    expect(init).toMatchObject({ redirect: "manual", cache: "no-store" });
+    expect(new Headers(fetchImpl.mock.calls[0]![1]!.headers).get("user-agent")).toBe(PRICE_CHECK_USER_AGENT);
   });
 
   it("blocked or gone: why, and no second try", async () => {
@@ -121,16 +145,62 @@ describe("fetching a page", () => {
     for (const link of ["http://shop.example.com/", "https://127.0.0.1/", "https://[::1]/", "https://2130706433/", "https://localhost/", "https://db.internal/", "https://user:pw@shop.example.com/", "https://shop.example.com:8443/"]) {
       expect(await fetchProductPage(link, { fetchImpl, resolve: publicDns }), link).toEqual(bad);
     }
-    expect(await fetchProductPage(URL_, { fetchImpl, resolve: async () => ["93.184.216.34", "10.0.0.5"] })).toEqual(bad);
     expect(fetchImpl).not.toHaveBeenCalled();
+    // A name that points inside: refused by the connection's own lookup, the only one there is, so there's
+    // no second answer to switch to (review r1). The real client here; nothing is connected to.
+    for (const addresses of [["10.0.0.5"], ["93.184.216.34", "10.0.0.5"], ["2002:a9fe:a9fe::1"], []]) {
+      const resolve = vi.fn(async () => addresses);
+      expect(await fetchProductPage(URL_, { resolve }), addresses.join()).toEqual(bad);
+      expect(resolve).toHaveBeenCalledTimes(1);
+    }
     const redirect = vi.fn<typeof fetch>(async () => new Response(null, { status: 302, headers: { location: "https://169.254.169.254/latest/meta-data" } }));
     expect(await fetchProductPage(URL_, { fetchImpl: redirect, resolve: publicDns })).toEqual(bad);
     expect(redirect).toHaveBeenCalledTimes(1);
   });
 
   it("private address ranges", () => {
-    for (const ip of ["10.1.2.3", "127.0.0.1", "172.16.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "224.0.0.1", "::1", "fd00::1", "fe80::1", "::ffff:10.0.0.1", "2001:db8::1", "not-an-ip"]) expect(isPrivateAddress(ip), ip).toBe(true);
-    for (const ip of ["93.184.216.34", "172.32.0.1", "100.128.0.1", "2606:4700::1111", "::ffff:93.184.216.34"]) expect(isPrivateAddress(ip), ip).toBe(false);
+    for (const ip of ["10.1.2.3", "127.0.0.1", "172.16.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "224.0.0.1", "::1", "fd00::1", "fe80::1", "::ffff:10.0.0.1", "2001:db8::1", "2002:a9fe:a9fe::", "2001::1", "2001:0:4136:e378::1", "not-an-ip"]) expect(isPrivateAddress(ip), ip).toBe(true);
+    for (const ip of ["93.184.216.34", "172.32.0.1", "100.128.0.1", "2606:4700::1111", "2001:4860:4860::8888", "::ffff:93.184.216.34"]) expect(isPrivateAddress(ip), ip).toBe(false);
+  });
+
+  it("the real client, over a real connection: the page, a redirect it doesn't follow, a stalled answer and a hang-up", async () => {
+    const seen: string[] = [];
+    const answers: Record<string, RequestListener> = {
+      "/page": (_req, res) => void res.writeHead(200, { "content-type": "text/html" }).end(page("jsonld-product")),
+      "/moved": (_req, res) => void res.writeHead(302, { location: "/page" }).end(),
+      "/none": (_req, res) => void res.writeHead(204).end(),
+      "/stalls": (_req, res) => void res.writeHead(200, { "content-type": "text/html" }).write("<title>"),
+      "/hangs-up": (req) => void req.socket.destroy(),
+    };
+    const server = createServer((req, res) => {
+      seen.push(`${req.method} ${req.url} ${req.headers["user-agent"]} ${req.headers["accept-encoding"]} ${req.headers.connection}`);
+      answers[req.url!]!(req, res);
+    });
+    await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+    const port = (server.address() as AddressInfo).port;
+    // Where fetchProductPage() would go, sent to the local server instead (plain http, its port).
+    const local = getWith((_host, options, callback) => (options.all ? callback(null, [{ address: "127.0.0.1", family: 4 }]) : callback(null, "127.0.0.1", 4)), plainRequest as Parameters<typeof getWith>[1]);
+    const fetchImpl: typeof local = (url, init) => local(new URL(`http://shop.example.com:${port}${url.pathname}`), init);
+    const visit = (where: string, timeoutMs = 5_000) => fetchProductPage(`https://shop.example.com${where}`, { fetchImpl, timeoutMs });
+    try {
+      expect(await visit("/page")).toEqual({ ok: true, html: page("jsonld-product"), url: "https://shop.example.com/page" });
+      expect(seen).toEqual([`GET /page ${PRICE_CHECK_USER_AGENT} identity keep-alive`]);
+      expect(await visit("/moved")).toMatchObject({ ok: true, url: "https://shop.example.com/page" });
+      expect(await visit("/none")).toMatchObject({ ok: true, html: "" });
+      expect(await visit("/stalls", 200)).toEqual({ ok: false, reason: "The store took too long to answer." });
+      expect(await visit("/hangs-up")).toEqual({ ok: false, reason: "The store couldn't be reached." });
+    } finally {
+      server.closeAllConnections();
+      await new Promise((closed) => server.close(closed));
+    }
+  });
+
+  it("the connection's lookup hands over exactly the addresses it checked", async () => {
+    const look = (addresses: string[], all: boolean) =>
+      new Promise((done) => publicLookup(async () => addresses)("shop.example.com", { all }, (error, address, family) => done(error ? error.message : [address, family])));
+    expect(await look(["93.184.216.34", "2606:4700::1111"], true)).toEqual([[{ address: "93.184.216.34", family: 4 }, { address: "2606:4700::1111", family: 6 }], undefined]);
+    expect(await look(["93.184.216.34"], false)).toEqual(["93.184.216.34", 4]);
+    expect(await look(["93.184.216.34", "127.0.0.1"], true)).toBe("The buy link isn't a public web address.");
   });
 
   it("stops at the size cap, a slow store and a broken connection", async () => {
@@ -243,7 +313,9 @@ describe("the daily run", () => {
     pages.set("https://shop.example.com/robot", { ok: true, html: page("robot-check"), url: "https://shop.example.com/robot" });
     pages.set("https://shop.example.com/crash", new Error("boom"));
     pages.set("https://shop.example.com/fine", ld(42));
-    expect(await run()).toEqual({ status: "checked", read: 1, manual: 2, reviews: 0, shippingChanged: 0, left: 0, errors: [`${crash}: boom`] });
+    expect(await run()).toEqual({ status: "checked", read: 1, manual: 3, reviews: 0, shippingChanged: 0, left: 0, errors: [] });
+    // Recorded too, so it isn't first in line again every day.
+    expect(await src(crash)).toMatchObject({ botResult: "manual", botNote: "The check couldn't read the page.", botCheckedAt: NOW });
     // What the admin saw stays; the history and the shelf say why the bot couldn't.
     expect(await src(blocked)).toMatchObject({ stockStatus: "in_stock", priceSource: "looked", lastCheckedAt: NOW, botResult: "manual", botNote: "The store blocked the check (HTTP 403).", botCheckedAt: NOW });
     expect(await src(robot)).toMatchObject({ botResult: "manual", botNote: "The store showed a robot check instead of the page.", lastCheckedAt: null });
@@ -277,6 +349,30 @@ describe("the daily run", () => {
     expect(await run()).toMatchObject({ read: 0, manual: 1 });
     expect(store.prizes.find((p) => p.id === id)!.stockHidden).toBe(true);
     expect(await src(id)).toMatchObject({ stockStatus: "discontinued", botNote: expect.stringContaining("discontinued") });
+  });
+
+  it("…nor in two steps, by a page that says sold out first (review r1)", async () => {
+    const id = await gift("gone2");
+    await store.recordPriceCheck({ prizeId: id, observedCents: null, regularCents: null, stockStatus: "discontinued", onSale: false, source: null, checkedBy: "admin", actor: "admin@example.com", note: null });
+    for (const [day, availability] of ["OutOfStock", "InStock", "PreOrder", "InStock"].entries()) {
+      store.now = () => new Date(NOW.getTime() + day * 86_400_000);
+      pages.set("https://shop.example.com/gone2", ld(42, { availability }));
+      await run();
+      expect(store.prizes.find((p) => p.id === id)!.stockHidden, availability).toBe(true);
+      expect((await src(id)).stockStatus, availability).toBe("discontinued");
+    }
+  });
+
+  it("a gift that can't be saved is reported, and the others are still checked", async () => {
+    const [bad, fine] = [await gift("bad"), await gift("fine2")];
+    pages.set("https://shop.example.com/bad", ld(42)).set("https://shop.example.com/fine2", ld(42));
+    const real = store.recordBotPriceCheck.bind(store);
+    vi.spyOn(store, "recordBotPriceCheck").mockImplementation(async (input) => {
+      if (input.prizeId === bad) throw new Error("connection lost");
+      return real(input);
+    });
+    expect(await run()).toMatchObject({ read: 1, manual: 0, errors: [`${bad}: connection lost`] });
+    expect(await src(fine)).toMatchObject({ botResult: "ok" });
   });
 
   it("a price the rules refuse goes to an admin too", async () => {

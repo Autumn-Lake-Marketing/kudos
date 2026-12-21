@@ -1,8 +1,10 @@
 /**
  * Reads a store's product page for the daily price check (pure, no network, no AI): the price, list
  * price, stock and shipping from its structured data. schema.org JSON-LD first (Product offers), then
- * the Open Graph / product meta tags. It never guesses: a page with several prices and no way to tell
- * which is ours, a price in another currency, or no price at all is "needs a manual check", with why.
+ * the Open Graph / product meta tags, only when there's no JSON-LD offer to read. It never guesses:
+ * a page with several prices and no way to tell which is ours, a price that isn't said to be in US
+ * dollars, or no price at all is "needs a manual check", with why. The page is untrusted (any store
+ * a link redirects to), so every scan is linear in its length.
  */
 import type { StockStatus } from "@/lib/domain/types";
 
@@ -10,7 +12,8 @@ export interface PageFacts {
   priceCents: number | null;
   /** The regular (list) price when the page shows one above the price. */
   listCents: number | null;
-  stock: Extract<StockStatus, "in_stock" | "out_of_stock" | "discontinued" | "unknown">;
+  /** Never "discontinued": that's an admin's word, and only an admin undoes it. */
+  stock: Exclude<StockStatus, "discontinued">;
   /** Shipping to the US, when the page says (0 = free). */
   shippingCents: number | null;
 }
@@ -42,9 +45,18 @@ export function priceToCents(value: unknown, zero = false): number | null {
 /** Every JSON-LD block that parses, as one list of top-level nodes (@graph opened up). */
 function jsonLdNodes(html: string): Json[] {
   const nodes: Json[] = [];
-  for (const m of html.matchAll(/<script\b[^>]*\btype\s*=\s*["']?application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) {
+  const open = /<script\b[^<>]*>/gi;
+  const close = /<\/script/gi;
+  for (let tag = open.exec(html); tag; tag = open.exec(html)) {
+    close.lastIndex = open.lastIndex;
+    const end = close.exec(html);
+    // Never closed: nothing after it can be read as a script either.
+    if (!end) break;
+    const body = html.slice(open.lastIndex, end.index);
+    open.lastIndex = close.lastIndex;
+    if (!/\btype\s*=\s*["']?application\/ld\+json/i.test(tag[0])) continue;
     try {
-      const parsed: unknown = JSON.parse(m[1]!.replace(/^\s*(?:<!--|\/\/\s*<!\[CDATA\[|<!\[CDATA\[)|(?:-->|\/\/\s*\]\]>|\]\]>)\s*$/g, "").trim());
+      const parsed: unknown = JSON.parse(body.replace(/^\s*(?:<!--|\/\/\s*<!\[CDATA\[|<!\[CDATA\[)|(?:-->|\/\/\s*\]\]>|\]\]>)\s*$/g, "").trim());
       for (const node of list(parsed)) if (isObject(node)) nodes.push(node, ...list(node["@graph"]).filter(isObject), ...list(node.mainEntity).filter(isObject));
     } catch {
       // Not valid JSON: nothing to read in this block.
@@ -63,13 +75,12 @@ interface Offer {
 }
 
 const IN_STOCK = new Set(["instock", "onlineonly", "limitedavailability", "madetoorder"]);
-const OUT_OF_STOCK = new Set(["outofstock", "soldout"]);
+const OUT_OF_STOCK = new Set(["outofstock", "soldout", "oos", "discontinued"]);
 
 function stockOf(availability: unknown): PageFacts["stock"] {
   const word = term(availability).replace(/[\s_-]/g, "");
   if (IN_STOCK.has(word)) return "in_stock";
-  if (OUT_OF_STOCK.has(word) || word === "oos") return "out_of_stock";
-  if (word === "discontinued") return "discontinued";
+  if (OUT_OF_STOCK.has(word)) return "out_of_stock";
   // Pre-order, back order, in store only, nothing said: not something to hide or show a gift for.
   return "unknown";
 }
@@ -136,6 +147,9 @@ function ours<T extends { url: string | null }>(items: T[], pageUrl: string): T[
 }
 
 const money = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+/** Why a price in this currency isn't one we can use (null = US dollars). */
+const currencyProblem = (currency: string | null | undefined) =>
+  currency === "USD" ? null : currency ? `The page's price is in ${currency}, not US dollars.` : "The page doesn't say its price is in US dollars.";
 
 function fromJsonLd(html: string, pageUrl: string): PageReading | null {
   const nodes = jsonLdNodes(html);
@@ -171,15 +185,15 @@ function fromJsonLd(html: string, pageUrl: string): PageReading | null {
 
   const mine = products.length === 1 ? products : ours(products, pageUrl);
   const offers = ours(mine.flatMap((p) => p.offers), pageUrl);
-  const foreign = offers.find((o) => o.currency !== null && o.currency !== "USD");
-  if (foreign) return { ok: false, reason: `The page's price is in ${foreign.currency}, not US dollars.` };
+  const foreign = offers.find((o) => o.price !== null && currencyProblem(o.currency) !== null);
+  if (foreign) return { ok: false, reason: currencyProblem(foreign.currency)! };
   const stocks = offers.map((o) => o.availability);
   const stock = stocks.includes("in_stock") ? "in_stock" : stocks.length > 0 && stocks.every((s) => s === stocks[0]) ? stocks[0]! : "unknown";
   const prices = [...new Set(offers.flatMap((o) => (o.price === null ? [] : [o.price])))].sort((a, b) => a - b);
   if (prices.length > 1) return { ok: false, reason: `The page lists several prices (${money(prices[0]!)} to ${money(prices.at(-1)!)}).` };
   const priceCents = prices[0] ?? null;
   // Sold out often comes without a price; anything else without one isn't a reading.
-  if (priceCents === null && stock !== "out_of_stock" && stock !== "discontinued") return null;
+  if (priceCents === null && stock !== "out_of_stock") return null;
   const lists = [...new Set(offers.flatMap((o) => (o.list !== null && priceCents !== null && o.list > priceCents ? [o.list] : [])))];
   const shipping = [...new Set(offers.flatMap((o) => (o.shipping === null ? [] : [o.shipping])))];
   return { ok: true, facts: { priceCents, listCents: lists.length === 1 ? lists[0]! : null, stock, shippingCents: shipping.length === 1 ? shipping[0]! : null } };
@@ -194,7 +208,7 @@ const decode = (text: string) => text.replace(/&(?:amp|quot|nbsp|#39|#x27|#36);/
 
 function metaTags(html: string): Map<string, string> {
   const tags = new Map<string, string>();
-  for (const m of html.matchAll(/<meta\b[^>]*>/gi)) {
+  for (const m of html.matchAll(/<meta\b[^<>]*>/gi)) {
     const attr = (name: string) => new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, "i").exec(m[0])?.slice(1).find((v) => v !== undefined);
     const key = (attr("property") ?? attr("name"))?.trim().toLowerCase();
     const content = attr("content");
@@ -209,8 +223,9 @@ function fromMeta(html: string): PageReading | null {
   const currency = first("product:sale_price:currency", "product:price:currency", "og:price:currency")?.toUpperCase();
   const price = priceToCents(first("product:sale_price:amount")) ?? priceToCents(first("product:price:amount", "og:price:amount"));
   const stock = stockOf(first("product:availability", "og:availability"));
-  if (price === null && stock !== "out_of_stock" && stock !== "discontinued") return null;
-  if (price !== null && currency && currency !== "USD") return { ok: false, reason: `The page's price is in ${currency}, not US dollars.` };
+  if (price === null && stock !== "out_of_stock") return null;
+  const problem = price === null ? null : currencyProblem(currency);
+  if (problem) return { ok: false, reason: problem };
   const original = priceToCents(first("product:original_price:amount")) ?? (first("product:sale_price:amount") ? priceToCents(first("product:price:amount", "og:price:amount")) : null);
   return { ok: true, facts: { priceCents: price, listCents: original !== null && price !== null && original > price ? original : null, stock, shippingCents: null } };
 }
@@ -222,12 +237,10 @@ const ROBOT_CHECK =
 
 /** What a product page says, or why an admin has to look at it. */
 export function readProductPage(html: string, pageUrl: string): PageReading {
-  const jsonLd = fromJsonLd(html, pageUrl);
-  if (jsonLd?.ok) return jsonLd;
-  const meta = fromMeta(html);
-  if (meta?.ok) return meta;
-  const problem = jsonLd ?? meta;
-  if (problem) return problem;
+  // What the JSON-LD says is final, a refusal too: the meta tags of a page with several prices (or a
+  // foreign one) would only hide that behind one of them.
+  const reading = fromJsonLd(html, pageUrl) ?? fromMeta(html);
+  if (reading) return reading;
   // Only now: a normal page can mention a captcha script and still show its price.
   if (ROBOT_CHECK.test(html)) return { ok: false, reason: "The store showed a robot check instead of the page." };
   return { ok: false, reason: "The page has no price the check can read." };

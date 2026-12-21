@@ -201,7 +201,7 @@ describe("rule d: idempotent", () => {
   it("the plan of a synced store is empty", async () => {
     await sync();
     const products = fake.products.map(toCatalogProduct).filter((p): p is CatalogProduct => p !== null);
-    const plan = planCatalogSync(products, store.prizes, store.settings.dollarsPerPoint);
+    const plan = planCatalogSync(products, store.prizes, store.settings.dollarsPerPoint, store.settings.blockedGiftCardGroups);
     expect(plan).toMatchObject({ add: [], update: [], hide: [], unhide: [], unchanged: 6 });
   });
 });
