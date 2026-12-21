@@ -22,6 +22,9 @@ export type PageReading = { ok: true; facts: PageFacts } | { ok: false; reason: 
 
 type Json = Record<string, unknown>;
 const MAX_CENTS = 100_000_000;
+/** Longer than any real price or address: not read (the patterns below aren't linear on megabytes). */
+const MAX_PRICE_LENGTH = 40;
+const MAX_URL_LENGTH = 2_048;
 
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : v === undefined || v === null ? [] : [v]);
 const isObject = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -31,6 +34,7 @@ const hasType = (node: Json, ...types: string[]) => list(node["@type"]).some((t)
 
 /** 35, "35.00", "$1,299.99" → cents (0 allowed when `zero`), or null for anything else. */
 export function priceToCents(value: unknown, zero = false): number | null {
+  if (typeof value === "string" && value.length > MAX_PRICE_LENGTH) return null;
   const text = typeof value === "number" ? String(value) : typeof value === "string" ? value.trim().replace(/^(?:USD|US\$|\$)\s*/i, "").replace(/\s*USD$/i, "") : "";
   const m = /^(\d{1,3}(?:,\d{3})+|\d{1,7})(?:\.(\d+))?$/.exec(text);
   if (!m) return null;
@@ -126,7 +130,7 @@ function readOffer(o: Json, resolve: (v: unknown) => unknown): Offer {
 
 /** A URL's host and path, and its query sorted, for comparing (null: not a URL). */
 function urlKeys(url: string | null, base: string): { page: string; full: string } | null {
-  if (!url) return null;
+  if (!url || url.length > MAX_URL_LENGTH) return null;
   try {
     const u = new URL(url, base);
     const page = `${u.hostname.replace(/^www\./, "")}${u.pathname.replace(/\/+$/, "")}`.toLowerCase();
@@ -185,15 +189,17 @@ function fromJsonLd(html: string, pageUrl: string): PageReading | null {
 
   const mine = products.length === 1 ? products : ours(products, pageUrl);
   const offers = ours(mine.flatMap((p) => p.offers), pageUrl);
-  const foreign = offers.find((o) => o.price !== null && currencyProblem(o.currency) !== null);
+  // Another currency counts even when its price can't be read ("19,99").
+  const foreign = offers.find((o) => (o.price !== null || o.currency !== null) && currencyProblem(o.currency) !== null);
   if (foreign) return { ok: false, reason: currencyProblem(foreign.currency)! };
   const stocks = offers.map((o) => o.availability);
   const stock = stocks.includes("in_stock") ? "in_stock" : stocks.length > 0 && stocks.every((s) => s === stocks[0]) ? stocks[0]! : "unknown";
   const prices = [...new Set(offers.flatMap((o) => (o.price === null ? [] : [o.price])))].sort((a, b) => a - b);
   if (prices.length > 1) return { ok: false, reason: `The page lists several prices (${money(prices[0]!)} to ${money(prices.at(-1)!)}).` };
   const priceCents = prices[0] ?? null;
-  // Sold out often comes without a price; anything else without one isn't a reading.
-  if (priceCents === null && stock !== "out_of_stock") return null;
+  // Sold out often comes without a price. Anything else without one ("from $35") is for an admin, not
+  // for the meta tags to fill in.
+  if (priceCents === null && stock !== "out_of_stock") return { ok: false, reason: "The page doesn't give one price for it." };
   const lists = [...new Set(offers.flatMap((o) => (o.list !== null && priceCents !== null && o.list > priceCents ? [o.list] : [])))];
   const shipping = [...new Set(offers.flatMap((o) => (o.shipping === null ? [] : [o.shipping])))];
   return { ok: true, facts: { priceCents, listCents: lists.length === 1 ? lists[0]! : null, stock, shippingCents: shipping.length === 1 ? shipping[0]! : null } };

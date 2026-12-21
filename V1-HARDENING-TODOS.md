@@ -123,6 +123,14 @@ that prize, against the same small database the list was waiting on.
   7. (Grok) `planCatalogSync()` must be told the blocked groups (no default).
   Trying the new HTTPS client on real pages also showed that announcing "Connection: close" made some
   stores drop the page half way: fixed, and tested over a real local connection.
+- Round 2 (`fd12abd`): Codex 8.5, Fable 8, Grok 8, all "changes", every round 1 fix confirmed but two gaps
+  in them. Fixed, each with a test:
+  1. (all three) An offer without one clear price ("from $10", an unreadable amount, stock only) still let
+     the meta tags fill it in: once a page has a JSON-LD offer, they're never read.
+  2. (Fable) A status like 999 crashed the run from inside the new client; two more patterns were slow on
+     megabytes of spaces or slashes (a price over 40 characters or an address over 2,048 isn't read).
+  Declined: (Fable F11) a guard for `savePrize(id, …, { catalogGroup })` on an existing prize: the one
+  caller, the sync, only ever adds.
 
 ## What the staff pass found
 Every member page (30 page tests), both request flows, the refusals and the Slack paths, as

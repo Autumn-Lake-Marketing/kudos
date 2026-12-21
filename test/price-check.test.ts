@@ -69,6 +69,13 @@ describe("reading a product page", () => {
     expect(readProductPage(og("29.00") + variants, "https://shop.example.com/p/a")).toEqual({ ok: false, reason: "The page lists several prices ($29.00 to $38.00)." });
     expect(readProductPage(og("49.99") + offer({ price: 49.99, priceCurrency: "CAD" }), URL_)).toEqual({ ok: false, reason: "The page's price is in CAD, not US dollars." });
     expect(readProductPage(og("10.00") + offer({ "@type": "AggregateOffer", lowPrice: 10, highPrice: 20, priceCurrency: "USD" }), URL_).ok).toBe(false);
+    // Nor do they fill in what an offer leaves out (review r2): a "from" price, a price that can't be read, stock with no price.
+    const noPrice = { ok: false, reason: "The page doesn't give one price for it." };
+    expect(readProductPage(og("10.00") + offer({ "@type": "AggregateOffer", lowPrice: 10, offerCount: 5, priceCurrency: "USD" }), URL_)).toEqual(noPrice);
+    expect(readProductPage(`${og("10.00")}<meta property="og:availability" content="oos">${offer({ availability: "InStock", priceCurrency: "USD" })}`, URL_)).toEqual(noPrice);
+    expect(readProductPage(og("19.99") + offer({ price: "19,99", priceCurrency: "EUR" }), URL_)).toEqual({ ok: false, reason: "The page's price is in EUR, not US dollars." });
+    // Without any offer they're read.
+    expect(readProductPage(og("10.00") + '<script type="application/ld+json">{"@type":"Product","name":"No offers"}</script>', URL_)).toMatchObject({ ok: true, facts: { priceCents: 1000 } });
   });
 
   it("a price that doesn't say it's in US dollars isn't taken as one", () => {
@@ -82,6 +89,12 @@ describe("reading a product page", () => {
     for (const piece of ["<meta ", "<script ", '<script type="application/ld+json">', '<meta content="', "<", "-->   ", "type = "]) {
       expect(readProductPage(piece.repeat(Math.ceil(3_000_000 / piece.length)), URL_).ok, piece).toBe(false);
     }
+    // Long runs inside what the page says, too (review r2).
+    const long = (piece: string) => piece.repeat(1_000_000);
+    readProductPage(offer({ price: `35${long(" ")}x`, priceCurrency: "USD" }), URL_);
+    readProductPage(offer([{ price: 35, priceCurrency: "USD", url: `https://shop.example.com${long("/")}x` }, { price: 36, priceCurrency: "USD", url: `/${long("a/")}` }]), URL_);
+    readProductPage(`<meta property="og:price:amount" content="35${long(" ")}x"><meta property="og:price:currency" content="${long(" ")}USD">`, URL_);
+    readProductPage(offer({ price: 35, priceCurrency: long(" "), availability: long("/:#") + long(" -_") }), URL_);
     // Quadratic scans took 18 s on a tenth of this.
     expect(performance.now() - started).toBeLessThan(10_000);
   }, 60_000);
@@ -171,6 +184,7 @@ describe("fetching a page", () => {
       "/none": (_req, res) => void res.writeHead(204).end(),
       "/stalls": (_req, res) => void res.writeHead(200, { "content-type": "text/html" }).write("<title>"),
       "/hangs-up": (req) => void req.socket.destroy(),
+      "/999": (_req, res) => void res.writeHead(999).end("no bots"),
     };
     const server = createServer((req, res) => {
       seen.push(`${req.method} ${req.url} ${req.headers["user-agent"]} ${req.headers["accept-encoding"]} ${req.headers.connection}`);
@@ -189,6 +203,7 @@ describe("fetching a page", () => {
       expect(await visit("/none")).toMatchObject({ ok: true, html: "" });
       expect(await visit("/stalls", 200)).toEqual({ ok: false, reason: "The store took too long to answer." });
       expect(await visit("/hangs-up")).toEqual({ ok: false, reason: "The store couldn't be reached." });
+      expect(await visit("/999")).toEqual({ ok: false, reason: "The store couldn't be reached." });
     } finally {
       server.closeAllConnections();
       await new Promise((closed) => server.close(closed));

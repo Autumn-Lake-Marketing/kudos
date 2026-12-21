@@ -74,12 +74,18 @@ export function getWith(lookup: LookupFunction, send: typeof request = request):
       // A connection of its own (agent: false), but not announced as one: told "Connection: close", some
       // stores drop it in the middle of the page.
       const req = send(url, { signal, headers: { ...headers, "Accept-Encoding": "identity", Connection: "keep-alive" }, lookup, agent: false }, (res) => {
-        const kept = new Headers();
-        for (const name of ["location", "content-type"] as const) if (res.headers[name]) kept.set(name, res.headers[name]);
-        const status = res.statusCode ?? 502;
-        const empty = status === 204 || status === 205 || status === 304;
-        if (empty) res.resume();
-        done(new Response(empty ? null : (Readable.toWeb(res) as ReadableStream<Uint8Array>), { status, headers: kept }));
+        try {
+          const kept = new Headers();
+          for (const name of ["location", "content-type"] as const) if (res.headers[name]) kept.set(name, res.headers[name]);
+          const status = res.statusCode ?? 502;
+          const empty = status === 204 || status === 205 || status === 304;
+          if (empty) res.resume();
+          done(new Response(empty ? null : (Readable.toWeb(res) as ReadableStream<Uint8Array>), { status, headers: kept }));
+        } catch (error) {
+          // A status a Response can't have (some stores answer bots with 999): thrown here it would crash the run.
+          res.destroy();
+          fail(error);
+        }
       });
       req.on("error", fail);
       req.end();
