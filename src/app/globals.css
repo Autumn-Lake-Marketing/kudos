@@ -1999,7 +1999,8 @@ th {
 
 .admin-prize-row {
   display: grid;
-  grid-template-columns: auto 1fr auto auto;
+  /* The name keeps its room when an action answers with a long message (it wraps instead). */
+  grid-template-columns: auto minmax(12rem, 1fr) auto auto;
   align-items: center;
   gap: 0.75rem 1rem;
   padding: 0.75rem 0;
@@ -2016,7 +2017,7 @@ th {
 
 /* Admin > Prizes drag and drop: a handle column in front of each row. */
 .admin-prize-row.sortable {
-  grid-template-columns: auto auto 1fr auto auto;
+  grid-template-columns: auto auto minmax(12rem, 1fr) auto auto;
   background: var(--surface-raised);
   position: relative;
 }

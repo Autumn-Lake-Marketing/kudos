@@ -49,6 +49,8 @@ export function BlockedGroupsCard({ rows }: { rows: readonly GroupRow[] }) {
           submitLabel="Block group"
           variant="secondary"
           className="inline-form"
+          // Back to "Pick a group": the one just blocked leaves the list, and the browser would pick the next.
+          resetOnSuccess
           confirmByField={{ name: "group", texts: Object.fromEntries(open.map((g) => [g.id, `Block ${g.label}? Its ${cards(g.active)} leave the shop now (they're archived, and past requests keep working).`])) }}
         >
           <input type="hidden" name="blocked" value="1" />

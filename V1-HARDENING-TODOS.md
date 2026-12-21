@@ -25,7 +25,7 @@ link, more store brands, editing the preset messages, who may give points, super
   read in parallel; link prefetch off in lists and the sidebar; `points_config` once on Home; the
   "Try again" page; `test/db/launch-hardening.test.ts`, `test/store-speed.test.ts`
 - [x] 2. Regular staff pass: `e2e/specs/staff.spec.ts` (a real member session, a staging-size
-  catalogue); what it found is below
+  catalogue), and `e2e/specs/launch-admin.spec.ts` for the admin side; what they found is below
 - [x] 3. Food gift cards archived, `settings.blocked_gift_card_groups`, the sync, the admin's block
   list; `test/blocked-groups.test.ts`
 - [x] 4. Approver email: the per-request email's links; `/api/cron/requests-digest`; the digest switch;
@@ -100,4 +100,19 @@ that prize, against the same small database the list was waiting on.
 18. **No TodoWrite tool in this session**, so the numbered steps are the list above.
 
 ## What the staff pass found
-(filled in from CI's e2e run)
+Every member page (30 page tests), both request flows, the refusals and the Slack paths, as
+`e2e-member@example.com` on about 200 rewards. No member page answered an error, threw or logged a
+console error once the policies were fixed. What it, and looking at its pictures and videos, turned up
+(all fixed, each with a test):
+1. **Link prefetches** (the cause of most of the site's database traffic): reward cards, categories and
+   the sidebar, then the logo and the breadcrumb, which the browser test caught after the first fix.
+   `staff.spec.ts` "opening and scrolling the gift cards…" (now zero) and `test/store-speed.test.ts`.
+2. **The crash page on a failed read** → "We couldn't load rewards" with Try again. `staff.spec.ts`
+   breaks the read on purpose and recovers.
+3. **Admin → Prizes**: a refused Restore squeezed the card's name to a sliver, and after blocking a group
+   the picker sat on the next group, one click from blocking it. `launch-admin.spec.ts`.
+4. **A blocked card's product could still be put on a card that's in the shop** (`setPrizeProductAction`),
+   found reading the diff. `test/blocked-groups.test.ts`.
+5. The digest switch's text wrapped; shortened, with the explanation in the card's intro.
+
+The staff reward list through the real PostgREST in CI: **49 ms** for 206 rewards (two runs).

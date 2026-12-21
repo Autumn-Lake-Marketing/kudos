@@ -42,12 +42,16 @@ test("blocked gift card groups: an admin sees Food and drink blocked with its ca
   const row = section(page, /^Archived \(/).locator(".admin-prize-row", { hasText: LAUNCH.panera.name });
   await row.getByRole("button", { name: "Restore" }).click();
   await expect(row).toContainText("Food and drink gift cards are blocked");
+  // The message wraps; the card's name keeps its room.
+  expect((await row.locator(".admin-prize-name").boundingBox())!.width).toBeGreaterThan(180);
   expect((await query<{ is_archived: boolean }>("select is_archived from public.prizes where id = $1", [LAUNCH.panera.id]))[0]!.is_archived).toBe(true);
 
   page.on("dialog", (dialog) => void dialog.accept());
   await card.getByLabel("Block another group").selectOption("visa_card");
   await card.getByRole("button", { name: "Block group" }).click();
   await expect(card.locator(".blocked-groups")).toContainText("Prepaid cards");
+  // Ready for another pick, not already on the next group.
+  await expect(card.getByLabel("Block another group")).toHaveValue("");
   await expect.poll(async () => (await query<{ is_archived: boolean }>("select is_archived from public.prizes where id = $1", [LAUNCH.visa.id]))[0]!.is_archived).toBe(true);
   await card.locator(".blocked-groups li", { hasText: "Prepaid cards" }).getByRole("button", { name: "Unblock" }).click();
   await expect(card.locator(".blocked-groups")).not.toContainText("Prepaid cards");

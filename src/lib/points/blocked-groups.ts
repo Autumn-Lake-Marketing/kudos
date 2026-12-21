@@ -20,7 +20,7 @@ export function isBlockedGroup(group: string | null | undefined, blocked: readon
 
 /** Why a card of a blocked group can't go in the shop. */
 export function blockedGroupText(group: string): string {
-  return `${groupLabel(group)} gift cards are blocked, so this one can't go in the shop. An admin can unblock the group on Admin → Prizes.`;
+  return `${groupLabel(group)} gift cards are blocked. Unblock the group on Admin → Prizes first.`;
 }
 
 export interface GroupRow {

@@ -213,7 +213,7 @@ describe("Admin > Prizes", () => {
   it("a blocked card can't be restored or published until its group is unblocked; other cards can", async () => {
     const id = catalogPrizeId(PANERA.id);
     for (const change of ["unarchive", "publish"]) {
-      expect(await setPrizeFlagsAction(null, form({ id, change })), change).toEqual({ ok: false, message: "Food and drink gift cards are blocked, so this one can't go in the shop. An admin can unblock the group on Admin → Prizes." });
+      expect(await setPrizeFlagsAction(null, form({ id, change })), change).toEqual({ ok: false, message: "Food and drink gift cards are blocked. Unblock the group on Admin → Prizes first." });
     }
     expect(ctx.store.prizes.find((p) => p.id === id)!.isArchived).toBe(true);
     expect((await setPrizeFlagsAction(null, form({ id: catalogPrizeId(KROGER.id), change: "publish" })))?.ok).toBe(true);
