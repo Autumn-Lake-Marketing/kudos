@@ -1948,6 +1948,47 @@ th {
   margin: 0 0 0.5rem;
 }
 
+.rewards-error {
+  margin-top: 3rem;
+  text-align: center;
+}
+
+.rewards-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+  margin: 1.25rem 0 0;
+}
+
+.blocked-groups {
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.blocked-groups li {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+}
+
+.blocked-groups li + li {
+  border-top: 1px solid var(--border);
+}
+
+.blocked-groups li > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.blocked-groups p {
+  margin: 0;
+}
+
 .admin-prize-list,
 .fulfil-list,
 .photo-list {

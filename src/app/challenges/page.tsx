@@ -27,10 +27,15 @@ export default async function ChallengesPage() {
   const claims = mine.flatMap((m) => m.claims).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   const titles = new Map(mine.map((m) => [m.challenge.id, m.challenge.title]));
   const fileUrls = new Map<string, string>();
-  for (const x of claims.filter((c) => c.evidencePath).slice(0, 20)) {
-    const url = await store.evidenceUrl(x.evidencePath!).catch(() => null);
-    if (url) fileUrls.set(x.id, url);
-  }
+  await Promise.all(
+    claims
+      .filter((c) => c.evidencePath)
+      .slice(0, 20)
+      .map(async (x) => {
+        const url = await store.evidenceUrl(x.evidencePath!).catch(() => null);
+        if (url) fileUrls.set(x.id, url);
+      }),
+  );
 
   return (
     <>

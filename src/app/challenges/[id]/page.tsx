@@ -31,10 +31,14 @@ export default async function ChallengePage({ params }: { params: Promise<{ id: 
   const { challenge: c, claims, refusal } = found;
   const points = challengePointsLine(c.points, config.pointsEnabled);
   const fileUrls = new Map<string, string>();
-  for (const x of claims.filter((k) => k.evidencePath)) {
-    const url = await store.evidenceUrl(x.evidencePath!).catch(() => null);
-    if (url) fileUrls.set(x.id, url);
-  }
+  await Promise.all(
+    claims
+      .filter((k) => k.evidencePath)
+      .map(async (x) => {
+        const url = await store.evidenceUrl(x.evidencePath!).catch(() => null);
+        if (url) fileUrls.set(x.id, url);
+      }),
+  );
 
   return (
     <>

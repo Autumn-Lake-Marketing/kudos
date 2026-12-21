@@ -43,20 +43,22 @@ describe("celebrations and export migration (static)", () => {
 
   it("is the one new migration, after the QR recognition one and every other (only the security pass, Slack sign-in, Rewards store and kudos types builds' follow it)", () => {
     expect(MIGRATION).toBeDefined();
-    expect(MIGRATIONS.at(-8)!.file).toBe(FILE);
-    expect(MIGRATIONS.at(-9)!.file).toBe("20261130000300_kudos_qr_recognition.sql");
-    expect(MIGRATIONS.at(-7)!.file).toBe("20261209000100_kudos_security_pass.sql");
-    expect(MIGRATIONS.at(-6)!.file).toBe("20261213000100_kudos_slack_signin.sql");
+    expect(MIGRATIONS.at(-9)!.file).toBe(FILE);
+    expect(MIGRATIONS.at(-10)!.file).toBe("20261130000300_kudos_qr_recognition.sql");
+    expect(MIGRATIONS.at(-8)!.file).toBe("20261209000100_kudos_security_pass.sql");
+    expect(MIGRATIONS.at(-7)!.file).toBe("20261213000100_kudos_slack_signin.sql");
     // Then the Rewards store build's featured flag (one column on public.prizes).
-    expect(MIGRATIONS.at(-5)!.file).toBe("20261215000100_kudos_rewards_featured.sql");
+    expect(MIGRATIONS.at(-6)!.file).toBe("20261215000100_kudos_rewards_featured.sql");
     // Then the kudos types and GIFs build's.
-    expect(MIGRATIONS.at(-4)!.file).toBe("20261216000100_kudos_types_messages_gifs.sql");
+    expect(MIGRATIONS.at(-5)!.file).toBe("20261216000100_kudos_types_messages_gifs.sql");
     // Then the admin layout build's (the Rewards manager role, request notifications).
-    expect(MIGRATIONS.at(-3)!.file).toBe("20261217000100_kudos_rewards_manager.sql");
+    expect(MIGRATIONS.at(-4)!.file).toBe("20261217000100_kudos_rewards_manager.sql");
     // Then the Kudos Coach connector build's.
-    expect(MIGRATIONS.at(-2)!.file).toBe("20261218000100_kudos_coach_connector.sql");
+    expect(MIGRATIONS.at(-3)!.file).toBe("20261218000100_kudos_coach_connector.sql");
     // Then the scheduled announcements and holiday sets build's.
-    expect(MIGRATIONS.at(-1)!.file).toBe("20261220000100_kudos_scheduled_announcements.sql");
+    expect(MIGRATIONS.at(-2)!.file).toBe("20261220000100_kudos_scheduled_announcements.sql");
+    // Then the V1 launch hardening one (policies rewritten with the same conditions, new columns).
+    expect(MIGRATIONS.at(-1)!.file).toBe("20261221000100_kudos_v1_launch_hardening.sql");
   });
 
   it("creates only kudos_* tables, functions, indexes, policies, triggers and constraints", () => {

@@ -43,7 +43,8 @@ export function RewardCard({ prize: p, ctx, heading }: { prize: Prize; ctx: Rewa
   ].filter((t) => t !== null);
   return (
     <li className="store-item">
-      <Link href={`/rewards/${p.id}`} className={inStock ? "store-card" : "store-card sold-out"}>
+      {/* No prefetch: each one would run the whole sign-in check and a prize read, once per card on the page. */}
+      <Link href={`/rewards/${p.id}`} prefetch={false} className={inStock ? "store-card" : "store-card sold-out"}>
         <div className="store-card-media">
           <PrizeImage src={ctx.urls.get(p.images[0]?.id ?? "")} alt={p.images[0]?.alt ?? ""} type={p.type} className="store-card-image" />
           {tags.length > 0 ? (

@@ -87,6 +87,7 @@ import { DEFAULT_PREMIUM_MARKUP, DEFAULT_PRICE_REVIEW_THRESHOLD_PCT } from "@/li
 import { isSameImageSet, PHOTO_ORDER_CHANGED_TEXT } from "@/lib/points/prize-photos";
 import { denominationKey, stockToSave, syncChildren, variantKey } from "./prize-sync";
 import { DEFAULT_HOLIDAY_SETS, normalizeHolidaySets } from "@/lib/dates/special";
+import { DEFAULT_BLOCKED_GIFT_CARD_GROUPS } from "@/lib/points/blocked-groups";
 import type { BotCall, BotCallOutcome, BotScope, BotToken, BuiltinDateKey, CoachDraft, CoachDraftStatus, SpecialDate } from "@/lib/domain/types";
 import {
   type BotAuth,
@@ -125,6 +126,8 @@ import {
   type SavedKudos,
   type SlackPersonInput,
   type GiftOrderInput,
+  type BotPriceCheckInput,
+  type BotPriceCheckResult,
   type PriceCheckInput,
   type PriceCheckResult,
   type PrizeSourcingInput,
@@ -342,6 +345,8 @@ interface SettingsRow {
   last_kudos_reminder_week_start?: string | null;
   last_kudos_reminder_dm_week_start?: string | null;
   holiday_sets?: string[] | null;
+  blocked_gift_card_groups?: string[] | null;
+  last_requests_digest_week_start?: string | null;
 }
 
 interface CelebrationPrefsRow {
@@ -717,6 +722,13 @@ interface SourcingRow {
   points_override_reason: string | null;
   updated_by: string | null;
   updated_at: string | null;
+  // Since 20261221000100 (missing before it).
+  bot_checked_at?: string | null;
+  bot_result?: "ok" | "manual" | null;
+  bot_note?: string | null;
+  shipping_cents?: number | null;
+  shipping_was_cents?: number | null;
+  shipping_changed_at?: string | null;
 }
 
 interface PriceCheckRow {
@@ -834,6 +846,12 @@ function toSourcing(r: SourcingRow): PrizeSourcing {
     pointsOverrideReason: r.points_override_reason,
     updatedBy: r.updated_by,
     updatedAt: r.updated_at ? new Date(r.updated_at) : null,
+    botCheckedAt: r.bot_checked_at ? new Date(r.bot_checked_at) : null,
+    botResult: r.bot_result ?? null,
+    botNote: r.bot_note ?? null,
+    shippingCents: r.shipping_cents ?? null,
+    shippingWasCents: r.shipping_was_cents ?? null,
+    shippingChangedAt: r.shipping_changed_at ? new Date(r.shipping_changed_at) : null,
   };
 }
 
@@ -917,7 +935,7 @@ const NO_POINTS_CONFIG: PointsConfig = {
   givingMode: "everyone",
   dollarsPerPoint: 0,
 };
-const RUN_MARKER_COLUMNS = { lastRecapWeekStart: "last_recap_week_start", lastCelebrationsDate: "last_celebrations_date", lastSurveysDate: "last_surveys_date", lastChallengesDate: "last_challenges_date", lastQrDate: "last_qr_date", lastKudosReminderWeekStart: "last_kudos_reminder_week_start" } as const;
+const RUN_MARKER_COLUMNS = { lastRecapWeekStart: "last_recap_week_start", lastCelebrationsDate: "last_celebrations_date", lastSurveysDate: "last_surveys_date", lastChallengesDate: "last_challenges_date", lastQrDate: "last_qr_date", lastKudosReminderWeekStart: "last_kudos_reminder_week_start", lastRequestsDigestWeekStart: "last_requests_digest_week_start" } as const;
 const PRIZE_SELECT = "*, prize_denominations(*), prize_variants(*), prize_images(*)";
 /** Signed prize image URLs last an hour (pages are rendered per request). */
 const SIGNED_URL_SECONDS = 3600;
@@ -1535,6 +1553,9 @@ function toSettings(r: SettingsRow): Settings {
     lastKudosReminderDmWeekStart: r.last_kudos_reminder_dm_week_start ?? null,
     // Before 20261220000100 there's no column: the default sets.
     holidaySets: r.holiday_sets ? normalizeHolidaySets(r.holiday_sets) : [...DEFAULT_HOLIDAY_SETS],
+    // Before 20261221000100 there's no column: the default (blocked), never "everything is fine".
+    blockedGiftCardGroups: [...(r.blocked_gift_card_groups ?? DEFAULT_BLOCKED_GIFT_CARD_GROUPS)],
+    lastRequestsDigestWeekStart: r.last_requests_digest_week_start ?? null,
   };
 }
 
@@ -1583,6 +1604,8 @@ function settingsColumns(s: Partial<Settings>): Partial<SettingsRow> {
   if (s.lastKudosReminderWeekStart !== undefined) out.last_kudos_reminder_week_start = s.lastKudosReminderWeekStart;
   if (s.lastKudosReminderDmWeekStart !== undefined) out.last_kudos_reminder_dm_week_start = s.lastKudosReminderDmWeekStart;
   if (s.holidaySets !== undefined) out.holiday_sets = normalizeHolidaySets(s.holidaySets);
+  if (s.blockedGiftCardGroups !== undefined) out.blocked_gift_card_groups = [...s.blockedGiftCardGroups];
+  if (s.lastRequestsDigestWeekStart !== undefined) out.last_requests_digest_week_start = s.lastRequestsDigestWeekStart;
   return out;
 }
 
@@ -1616,11 +1639,13 @@ interface NotificationPrefsRow {
   person_id: string;
   request_slack: boolean;
   request_email: boolean;
+  /** Missing before 20261221000100 (= on). */
+  request_digest?: boolean;
   updated_at: string | null;
 }
 
 function toNotificationPrefs(r: NotificationPrefsRow): NotificationPrefs {
-  return { personId: r.person_id, requestSlack: r.request_slack !== false, requestEmail: r.request_email !== false, updatedAt: r.updated_at ? new Date(r.updated_at) : null };
+  return { personId: r.person_id, requestSlack: r.request_slack !== false, requestEmail: r.request_email !== false, requestDigest: r.request_digest !== false, updatedAt: r.updated_at ? new Date(r.updated_at) : null };
 }
 
 
@@ -2092,15 +2117,24 @@ export class SupabaseStore implements KudosStore {
   async getNotificationPrefs(personId: string) {
     const res = await this.db.from("kudos_notification_prefs").select("*").eq("person_id", personId).maybeSingle();
     if (res.error) throw new Error(`get notification prefs: ${res.error.message}`);
-    // No row: nothing saved, both on.
-    return res.data ? toNotificationPrefs(res.data as NotificationPrefsRow) : { personId, requestSlack: true, requestEmail: true, updatedAt: null };
+    // No row: nothing saved, all on.
+    return res.data ? toNotificationPrefs(res.data as NotificationPrefsRow) : { personId, requestSlack: true, requestEmail: true, requestDigest: true, updatedAt: null };
   }
 
-  async saveNotificationPrefs(input: { personId: string; requestSlack: boolean; requestEmail: boolean }) {
+  async saveNotificationPrefs(input: { personId: string; requestSlack: boolean; requestEmail: boolean; requestDigest?: boolean }) {
     const row = check(
       await this.db
         .from("kudos_notification_prefs")
-        .upsert({ person_id: input.personId, request_slack: input.requestSlack, request_email: input.requestEmail, updated_at: new Date().toISOString() }, { onConflict: "person_id" })
+        .upsert(
+          {
+            person_id: input.personId,
+            request_slack: input.requestSlack,
+            request_email: input.requestEmail,
+            ...(input.requestDigest === undefined ? {} : { request_digest: input.requestDigest }),
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "person_id" },
+        )
         .select("*")
         .single(),
       "save notification prefs",
@@ -2487,6 +2521,11 @@ export class SupabaseStore implements KudosStore {
     return res.data === true;
   }
 
+  async setGiftCardGroupBlock(group: string, blocked: boolean) {
+    const done = rpcResult<{ changed: boolean; archived: number }>(await this.db.rpc("kudos_set_gift_card_group_block", { p_group: group, p_blocked: blocked }), "block gift card group");
+    return { changed: done.changed === true, archived: done.archived };
+  }
+
   async addPrizeImage(prizeId: string, image: PrizeImageInput) {
     const count = await this.db.from("prize_images").select("id", { count: "exact", head: true }).eq("prize_id", prizeId);
     const row = check(
@@ -2830,6 +2869,30 @@ export class SupabaseStore implements KudosStore {
       "record price check",
     );
     return { check: toPriceCheck(done.check), review: done.review ? toPriceReview(done.review) : null, hidden: done.hidden === true };
+  }
+
+  async recordBotPriceCheck(input: BotPriceCheckInput): Promise<BotPriceCheckResult> {
+    const done = rpcResult<{ check: PriceCheckRow; review: PriceReviewRow | null; hidden: boolean; shipping_changed: boolean }>(
+      await this.db.rpc("kudos_record_bot_check", {
+        p_prize_id: input.prizeId,
+        p_result: input.result,
+        p_observed_cents: input.observedCents,
+        p_regular_cents: input.regularCents,
+        p_stock_status: input.stockStatus,
+        p_on_sale: input.onSale,
+        p_shipping_cents: input.shippingCents,
+        p_source: input.source,
+        p_note: input.note,
+      }),
+      "record bot price check",
+    );
+    return { check: toPriceCheck(done.check), review: done.review ? toPriceReview(done.review) : null, hidden: done.hidden === true, shippingChanged: done.shipping_changed === true };
+  }
+
+  async ackShippingChange(input: { prizeId: string; seenCents: number; actor: string }) {
+    return (
+      rpcResult<boolean>(await this.db.rpc("kudos_ack_shipping_change", { p_prize_id: input.prizeId, p_seen_cents: input.seenCents, p_actor: input.actor }), "clear shipping change") === true
+    );
   }
 
   async listPriceChecks(query: { prizeId?: string; limit?: number } = {}) {

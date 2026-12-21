@@ -11,7 +11,10 @@ import { adminNav, memberNav, requestsNav } from "@/lib/nav/sidebar";
 
 const nav = vi.hoisted(() => ({ pathname: "/admin/people" }));
 vi.mock("next/navigation", () => ({ usePathname: () => nav.pathname }));
-vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: string; children: unknown }) => createElement("a", { href, ...rest }, children as never) }));
+// Like the real Link, `prefetch` never reaches the <a>.
+vi.mock("next/link", () => ({
+  default: ({ href, children, prefetch: _prefetch, ...rest }: { href: string; children: unknown; prefetch?: boolean }) => createElement("a", { href, ...rest }, children as never),
+}));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const { Sidebar } = await import("@/components/Sidebar");

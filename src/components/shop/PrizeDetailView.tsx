@@ -9,10 +9,9 @@ import { appTimezone } from "@/lib/config";
 import { formatDate } from "@/lib/format";
 import { amountHint, amountRange, maxClaim, maxClaimHint, rateRuleText, shortOfMinText } from "@/lib/points/amounts";
 import { activeVariants, CATEGORY_LABELS, isVisibleInShop, minCost, prizeOptions, requiresShipping, TYPE_LABELS } from "@/lib/points/catalogue";
-import { balanceOf } from "@/lib/points/math";
 import { isSaleActive } from "@/lib/points/premium";
 import { MAX_IMAGES_PER_PRIZE } from "@/lib/points/prize-photos";
-import { getShopContext } from "@/lib/shop/context";
+import { getShopPage } from "@/lib/shop/context";
 import { categoryPath } from "@/lib/shop/storefront";
 
 const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
@@ -44,15 +43,14 @@ export async function PrizeDetailView({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { id } = await params;
-  const { user, store, me, isAdmin, config } = await getShopContext(`/rewards/${id}`);
+  const { user, store, me, isAdmin, config, data: prize, available: points } = await getShopPage(`/rewards/${id}`, (s) => s.getPrize(id));
   if (!config.pointsEnabled) notFound();
-  const prize = await store.getPrize(id);
   if (!prize || !isVisibleInShop(prize)) notFound();
 
   const query = await searchParams;
   const images = prize.images.slice(0, MAX_IMAGES_PER_PRIZE);
-  const [urls, own] = await Promise.all([store.prizeImageUrls(images), me ? store.listLedger({ personId: me.id }) : Promise.resolve([])]);
-  const available = me ? balanceOf(own, me.id).available : 0;
+  const urls = await store.prizeImageUrls(images);
+  const available = points ?? 0;
   const last = Math.max(images.length - 1, 0);
   const imageIndex = Math.min(Math.max(Number.parseInt(first(query.image) ?? "0", 10) || 0, 0), last);
   const main = images[imageIndex];
@@ -93,6 +91,7 @@ export async function PrizeDetailView({
                     className="gallery-arrow prev"
                     aria-label="Previous photo"
                     data-gallery="prev"
+                    prefetch={false}
                     scroll={false}
                     replace
                   >
@@ -103,6 +102,7 @@ export async function PrizeDetailView({
                     className="gallery-arrow next"
                     aria-label="Next photo"
                     data-gallery="next"
+                    prefetch={false}
                     scroll={false}
                     replace
                   >
@@ -124,6 +124,7 @@ export async function PrizeDetailView({
                         className={i === imageIndex ? "thumb selected" : "thumb"}
                         aria-label={`Photo ${i + 1}${img.alt ? `: ${img.alt}` : ""}`}
                         aria-current={i === imageIndex ? "true" : undefined}
+                        prefetch={false}
                         scroll={false}
                         replace
                       >

@@ -80,6 +80,7 @@ import type { BotCall, BotToken, BuiltinDateKey, CoachDraft, CoachDraftStatus, S
 import { MAX_PENDING_DRAFTS_PER_BOT, MAX_REFUSALS_LOGGED_PER_MINUTE, MAX_SCHEDULE_DAYS, POST_CLAIM_MINUTES } from "@/lib/coach/limits";
 import { GIF_URL_PATTERN, MAX_GIF_URL } from "@/lib/coach/gif";
 import { checkSpecialDate, DEFAULT_HOLIDAY_SETS, isHolidaySet } from "@/lib/dates/special";
+import { DEFAULT_BLOCKED_GIFT_CARD_GROUPS, isGiftCardGroupId } from "@/lib/points/blocked-groups";
 import {
   type BotAuth,
   type BotCallInput,
@@ -123,6 +124,8 @@ import {
   type SavedKudos,
   type SlackPersonInput,
   type GiftOrderInput,
+  type BotPriceCheckInput,
+  type BotPriceCheckResult,
   type PriceCheckInput,
   type PriceCheckResult,
   type PrizeSourcingInput,
@@ -198,6 +201,8 @@ const DEFAULT_SETTINGS: Settings = {
   lastKudosReminderWeekStart: null,
   lastKudosReminderDmWeekStart: null,
   holidaySets: [...DEFAULT_HOLIDAY_SETS],
+  blockedGiftCardGroups: [...DEFAULT_BLOCKED_GIFT_CARD_GROUPS],
+  lastRequestsDigestWeekStart: null,
 };
 
 let idCounter = 0;
@@ -643,13 +648,14 @@ export class MemoryStore implements KudosStore {
 
   async getNotificationPrefs(personId: string) {
     const saved = this.notificationPrefs.get(personId);
-    return saved ? { ...saved } : { personId, requestSlack: true, requestEmail: true, updatedAt: null };
+    return saved ? { ...saved } : { personId, requestSlack: true, requestEmail: true, requestDigest: true, updatedAt: null };
   }
 
-  async saveNotificationPrefs(input: { personId: string; requestSlack: boolean; requestEmail: boolean }) {
+  async saveNotificationPrefs(input: { personId: string; requestSlack: boolean; requestEmail: boolean; requestDigest?: boolean }) {
     // The foreign key on kudos_notification_prefs.person_id.
     if (!this.people.some((p) => p.id === input.personId)) throw new Error("save notification prefs: person not found");
-    const row: NotificationPrefs = { personId: input.personId, requestSlack: input.requestSlack, requestEmail: input.requestEmail, updatedAt: this.now() };
+    const requestDigest = input.requestDigest ?? this.notificationPrefs.get(input.personId)?.requestDigest ?? true;
+    const row: NotificationPrefs = { personId: input.personId, requestSlack: input.requestSlack, requestEmail: input.requestEmail, requestDigest, updatedAt: this.now() };
     this.notificationPrefs.set(input.personId, row);
     return { ...row };
   }
@@ -707,7 +713,7 @@ export class MemoryStore implements KudosStore {
   }
 
   async getSettings() {
-    return { ...this.settings, holidaySets: [...this.settings.holidaySets] };
+    return { ...this.settings, holidaySets: [...this.settings.holidaySets], blockedGiftCardGroups: [...this.settings.blockedGiftCardGroups] };
   }
 
   async updateSettings(patch: Partial<Settings>) {
@@ -715,8 +721,17 @@ export class MemoryStore implements KudosStore {
     if (patch.holidaySets !== undefined && (patch.holidaySets.length > 3 || !patch.holidaySets.every(isHolidaySet))) {
       throw new Error('new row for relation "settings" violates check constraint "kudos_settings_holiday_sets_check"');
     }
-    this.settings = { ...this.settings, ...patch, ...(patch.holidaySets ? { holidaySets: [...patch.holidaySets] } : {}) };
-    return { ...this.settings, holidaySets: [...this.settings.holidaySets] };
+    // Mirrors kudos_settings_blocked_gift_card_groups_check.
+    if (patch.blockedGiftCardGroups !== undefined && (patch.blockedGiftCardGroups.length > 50 || !patch.blockedGiftCardGroups.every(isGiftCardGroupId))) {
+      throw new Error('new row for relation "settings" violates check constraint "kudos_settings_blocked_gift_card_groups_check"');
+    }
+    this.settings = {
+      ...this.settings,
+      ...patch,
+      ...(patch.holidaySets ? { holidaySets: [...patch.holidaySets] } : {}),
+      ...(patch.blockedGiftCardGroups ? { blockedGiftCardGroups: [...patch.blockedGiftCardGroups] } : {}),
+    };
+    return this.getSettings();
   }
 
   /** Mirrors the conditional update: checked and set with no await in between. */
@@ -1085,6 +1100,24 @@ export class MemoryStore implements KudosStore {
       else if (!replaceId && prize.images.length === 0) prize.images.push({ id: newId(), prizeId, storagePath: null, url, alt, sortOrder: 0 });
     }
     return true;
+  }
+
+  /** Mirrors kudos_set_gift_card_group_block(): blocking archives the group's cards in the same step. */
+  async setGiftCardGroupBlock(group: string, blocked: boolean) {
+    if (!isGiftCardGroupId(group)) throw new PointsRuleError("Pick a gift card group");
+    const groups = this.settings.blockedGiftCardGroups;
+    const was = groups.includes(group);
+    if (blocked && !was) this.settings = { ...this.settings, blockedGiftCardGroups: [...groups, group] };
+    if (!blocked && was) this.settings = { ...this.settings, blockedGiftCardGroups: groups.filter((g) => g !== group) };
+    let archived = 0;
+    if (blocked) {
+      for (const p of this.prizes) {
+        if (p.type !== "gift_card" || p.isArchived || p.giftCardGroup !== group) continue;
+        p.isArchived = true;
+        archived += 1;
+      }
+    }
+    return { changed: was !== blocked, archived };
   }
 
   async addPrizeImage(prizeId: string, image: PrizeImageInput) {
@@ -1508,6 +1541,8 @@ export class MemoryStore implements KudosStore {
     if (input.buyUrl !== null && !/^https:\/\/\S+$/.test(input.buyUrl)) throw new Error('new row for relation "prize_sourcing" violates check constraint (buy_url)');
     const existing = this.sourcing.get(input.prizeId);
     const row: PrizeSourcing = {
+      // What the daily check saw stays (a form saves only the buying details).
+      ...existing,
       prizeId: input.prizeId,
       seedKey: existing?.seedKey ?? null,
       buyUrl: input.buyUrl,
@@ -1627,7 +1662,15 @@ export class MemoryStore implements KudosStore {
       const points = premiumPoints(regular, this.settings.premiumMarkup, this.settings.dollarsPerPoint);
       const old = src.regularCostCents;
       const jump = old === null || Math.abs(regular - old) * 100 > old * this.settings.priceReviewThresholdPct;
+      const bot = input.checkedBy === "bot";
+      const mine = this.priceReviews.filter((r) => r.prizeId === prize.id);
+      // The daily bot only: the same change still waiting stays as it is, and a price an admin
+      // dismissed doesn't come back the next day.
+      const waiting = bot && mine.some((r) => r.status === "pending" && r.newCostCents === regular && r.newPoints === points && r.oldPoints === prize.pointCost && r.oldCostCents === old);
+      const decided = mine.filter((r) => r.decidedAt !== null).sort((a, b) => b.decidedAt!.getTime() - a.decidedAt!.getTime())[0];
+      const saidNo = bot && decided?.status === "dismissed" && decided.newCostCents === regular && decided.newPoints === points;
       if (points !== null && (points !== prize.pointCost || jump)) {
+        if (waiting || saidNo) return { check: clone(check), review: null, hidden: prize.stockHidden === true };
         for (const r of this.priceReviews) if (r.prizeId === prize.id && r.status === "pending") r.status = "superseded";
         review = {
           id: newId(),
@@ -1648,6 +1691,49 @@ export class MemoryStore implements KudosStore {
       }
     }
     return { check: clone(check), review: review ? clone(review) : null, hidden: prize.stockHidden === true };
+  }
+
+  /** Mirrors kudos_record_bot_check() (no await that yields in between, like the gift's row lock). */
+  async recordBotPriceCheck(input: BotPriceCheckInput): Promise<BotPriceCheckResult> {
+    const src = this.sourcing.get(input.prizeId);
+    const before = src ? { ...src } : null;
+    const record = { prizeId: input.prizeId, source: input.source, checkedBy: "bot" as const, actor: "price-check", note: input.note };
+    if (input.result === "manual") {
+      const done = await this.recordPriceCheck({ ...record, observedCents: null, regularCents: null, stockStatus: "unknown", onSale: false });
+      Object.assign(src!, {
+        stockStatus: before!.stockStatus,
+        onSale: before!.onSale,
+        priceSource: before!.priceSource,
+        lastCheckedAt: before!.lastCheckedAt,
+        botCheckedAt: this.now(),
+        botResult: "manual",
+        botNote: input.note?.slice(0, 300).trim() || null,
+      });
+      return { ...done, shippingChanged: false };
+    }
+    const done = await this.recordPriceCheck({ ...record, observedCents: input.observedCents, regularCents: input.regularCents, stockStatus: input.stockStatus, onSale: input.onSale });
+    // The regular cost is the admin's: a move too small for a review is history only.
+    src!.regularCostCents = before!.regularCostCents;
+    if (input.stockStatus === "unknown") src!.stockStatus = before!.stockStatus;
+    Object.assign(src!, { botCheckedAt: this.now(), botResult: "ok", botNote: null });
+    let shippingChanged = false;
+    const seen = input.shippingCents;
+    const saved = before!.shippingCents ?? null;
+    if (seen !== null && saved === null) src!.shippingCents = seen;
+    else if (seen !== null && saved !== null && ((seen === 0) !== (saved === 0) || Math.abs(seen - saved) * 100 > saved * this.settings.priceReviewThresholdPct)) {
+      const was = before!.shippingWasCents ?? saved;
+      shippingChanged = was !== seen;
+      Object.assign(src!, { shippingCents: seen, shippingWasCents: shippingChanged ? was : null, shippingChangedAt: shippingChanged ? this.now() : null });
+    }
+    return { ...done, shippingChanged };
+  }
+
+  /** Mirrors kudos_ack_shipping_change(). */
+  async ackShippingChange(input: { prizeId: string; seenCents: number; actor: string }) {
+    const src = this.sourcing.get(input.prizeId);
+    if (!src || (src.shippingWasCents ?? null) === null || src.shippingCents !== input.seenCents) return false;
+    Object.assign(src, { shippingWasCents: null, shippingChangedAt: null, updatedBy: input.actor.trim().slice(0, 320) || src.updatedBy });
+    return true;
   }
 
   async listPriceChecks(query: { prizeId?: string; limit?: number } = {}) {

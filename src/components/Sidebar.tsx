@@ -51,7 +51,8 @@ function List({ items, lit, counts }: { items: NavItem[]; lit: string | null; co
     <ul className="sidebar-list">
       {items.map((i) => (
         <li key={i.href}>
-          <Link href={i.href} className={i.href === lit ? "active" : undefined} aria-current={i.href === lit ? "page" : undefined}>
+          {/* No prefetch: every page is rendered on demand, so it only cost each page view a sign-in check per link. */}
+          <Link href={i.href} prefetch={false} className={i.href === lit ? "active" : undefined} aria-current={i.href === lit ? "page" : undefined}>
             {i.label}
             {i.badge ? <Badge kind={i.badge} counts={counts} /> : null}
           </Link>

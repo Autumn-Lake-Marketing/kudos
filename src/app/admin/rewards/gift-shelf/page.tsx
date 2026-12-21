@@ -103,7 +103,7 @@ export default async function GiftShelfPage({ searchParams }: { searchParams: Pr
             {reviews.map((r) => (
               <li key={r.id} className="review-row">
                 <div>
-                  <Link href={`/admin/rewards/gift-shelf/${r.prizeId}`}>
+                  <Link href={`/admin/rewards/gift-shelf/${r.prizeId}`} prefetch={false}>
                     <strong>{giftName.get(r.prizeId) ?? "A gift"}</strong>
                   </Link>
                   <p className="small">
@@ -165,7 +165,7 @@ export default async function GiftShelfPage({ searchParams }: { searchParams: Pr
                 return (
                   <tr key={g.id}>
                     <td>
-                      <Link href={`/admin/rewards/gift-shelf/${g.id}`} className="shelf-gift">
+                      <Link href={`/admin/rewards/gift-shelf/${g.id}`} prefetch={false} className="shelf-gift">
                         <PrizeImage src={urls.get(g.images[0]?.id ?? "")} alt="" type={g.type} className="thumb-image" />
                         <span>
                           <strong>{g.name}</strong>

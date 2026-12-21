@@ -219,7 +219,7 @@ export default async function OrderQueuePage({ searchParams }: { searchParams: P
                     </p>
                     <OrderDetails row={row} />
                     {row.kind === "request" ? (
-                      <Link href={`/admin/redemptions/${row.id}`}>Request details →</Link>
+                      <Link href={`/admin/redemptions/${row.id}`} prefetch={false}>Request details →</Link>
                     ) : admin ? (
                       <Link href="/admin/rewards/direct-gifts">All direct gifts →</Link>
                     ) : null}

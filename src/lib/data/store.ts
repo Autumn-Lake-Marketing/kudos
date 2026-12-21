@@ -137,7 +137,7 @@ export interface KudosCounts {
 }
 
 /** The settings columns that say a cron already posted (week start / day, as YYYY-MM-DD). */
-export type RunMarker = "lastRecapWeekStart" | "lastCelebrationsDate" | "lastSurveysDate" | "lastChallengesDate" | "lastQrDate" | "lastKudosReminderWeekStart";
+export type RunMarker = "lastRecapWeekStart" | "lastCelebrationsDate" | "lastSurveysDate" | "lastChallengesDate" | "lastQrDate" | "lastKudosReminderWeekStart" | "lastRequestsDigestWeekStart";
 
 // ---------------------------------------------------------------------------
 // Phase 2: points, prizes and redemptions
@@ -461,6 +461,28 @@ export interface PriceCheckResult {
   review: PriceReview | null;
   /** Hidden from the shop after the check (out of stock or discontinued). */
   hidden: boolean;
+}
+
+/** What the daily check saw on a gift's buy page (kudos_record_bot_check()). */
+export interface BotPriceCheckInput {
+  prizeId: string;
+  /** manual: the page couldn't be read; `note` says why, and nothing else is saved from it. */
+  result: "ok" | "manual";
+  observedCents: number | null;
+  regularCents: number | null;
+  /** unknown: the page didn't say (the saved stock stays as it is). */
+  stockStatus: StockStatus;
+  onSale: boolean;
+  /** Shipping the page showed, in cents (0 = free); null when it showed none. */
+  shippingCents: number | null;
+  /** The page's address. */
+  source: string | null;
+  note: string | null;
+}
+
+export interface BotPriceCheckResult extends PriceCheckResult {
+  /** Shipping moved enough to flag it for an admin. */
+  shippingChanged: boolean;
 }
 
 /** The order for an approved premium gift or apparel request (kudos_record_gift_order()). */
@@ -993,6 +1015,11 @@ export interface KudosStore {
    * alone). Never changes whether it's published, its points, amounts or order.
    */
   updateCatalogGiftCard(prizeId: string, patch: CatalogGiftCardPatch): Promise<boolean>;
+  /**
+   * Blocks or unblocks a gift card group (kudos_set_gift_card_group_block(), service role, after
+   * assertAdmin()). Blocking also archives its cards; unblocking restores none.
+   */
+  setGiftCardGroupBlock(group: string, blocked: boolean): Promise<{ changed: boolean; archived: number }>;
   addPrizeImage(prizeId: string, image: PrizeImageInput): Promise<PrizeImage>;
   removePrizeImage(imageId: string): Promise<void>;
   /** Uploads to the kudos-prize-images Storage bucket (admins only). */
@@ -1070,15 +1097,15 @@ export interface KudosStore {
   saveAdminMessage(message: RedemptionAdminMessage): Promise<void>;
   /** The Slack messages admins got about a request. */
   listAdminMessages(redemptionId: string): Promise<RedemptionAdminMessage[]>;
-  /** Everyone's saved request notification settings (no row = both on). */
+  /** Everyone's saved request notification settings (no row = all on). */
   listNotificationPrefs(): Promise<NotificationPrefs[]>;
-  /** One person's request notification settings (the defaults, both on, when nothing is saved). */
+  /** One person's request notification settings (the defaults, all on, when nothing is saved). */
   getNotificationPrefs(personId: string): Promise<NotificationPrefs>;
   /**
    * Saves one person's request notification settings (service role, for the signed-in person the
-   * server matched; never a person id from the browser).
+   * server matched; never a person id from the browser). A digest switch left out stays as it is.
    */
-  saveNotificationPrefs(input: { personId: string; requestSlack: boolean; requestEmail: boolean }): Promise<NotificationPrefs>;
+  saveNotificationPrefs(input: { personId: string; requestSlack: boolean; requestEmail: boolean; requestDigest?: boolean }): Promise<NotificationPrefs>;
   /**
    * Claims a request's reminder for this stage with a 10-minute lease (kudos_claim_request_reminder()):
    * true when this call holds it (no row yet, or an unsent one whose lease ran out).
@@ -1113,6 +1140,14 @@ export interface KudosStore {
   setPrizeSale(prizeId: string, sale: { salePointCost: number | null; saleEndsAt: Date | null }): Promise<void>;
   /** Records a price check: history, current cost and stock, the shop hide, and a review if the points would change. */
   recordPriceCheck(input: PriceCheckInput): Promise<PriceCheckResult>;
+  /**
+   * Records the daily bot's look at a gift's page (service role, the price-check cron only): through
+   * recordPriceCheck()'s rules, so it can hide a sold-out gift and open a review, never change
+   * points or the regular cost; plus shipping, and "needs a manual check" when it couldn't read it.
+   */
+  recordBotPriceCheck(input: BotPriceCheckInput): Promise<BotPriceCheckResult>;
+  /** An admin has seen the shipping change to `seenCents`; false when there was nothing to clear or it moved again since. */
+  ackShippingChange(input: { prizeId: string; seenCents: number; actor: string }): Promise<boolean>;
   /** Newest first. */
   listPriceChecks(query?: { prizeId?: string; limit?: number }): Promise<PriceCheck[]>;
   /** Newest first. */

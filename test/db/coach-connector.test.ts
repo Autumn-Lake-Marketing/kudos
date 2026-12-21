@@ -53,10 +53,12 @@ describe("Kudos Coach migration (static)", () => {
 
   it("is the one new migration, after every other (the admin layout build's is right before it)", () => {
     expect(MIGRATION).toBeDefined();
-    expect(MIGRATIONS.at(-2)!.file).toBe(FILE);
+    expect(MIGRATIONS.at(-3)!.file).toBe(FILE);
     // Then the scheduled announcements and holiday sets build's.
-    expect(MIGRATIONS.at(-1)!.file).toBe("20261220000100_kudos_scheduled_announcements.sql");
-    expect(MIGRATIONS.at(-3)!.file).toBe("20261217000100_kudos_rewards_manager.sql");
+    expect(MIGRATIONS.at(-2)!.file).toBe("20261220000100_kudos_scheduled_announcements.sql");
+    // Then the V1 launch hardening one (policies rewritten with the same conditions, new columns).
+    expect(MIGRATIONS.at(-1)!.file).toBe("20261221000100_kudos_v1_launch_hardening.sql");
+    expect(MIGRATIONS.at(-4)!.file).toBe("20261217000100_kudos_rewards_manager.sql");
   });
 
   it("creates only new kudos_* tables (if missing), changes no rows outside its functions, drops only its own policies and triggers", () => {

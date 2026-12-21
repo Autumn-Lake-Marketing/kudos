@@ -120,6 +120,9 @@ describe("editing a gift card and pressing Save changes", () => {
   beforeEach(() => {
     store = MemoryStore.fromFakeData(buildFakeData(), new Date(), { kudosChannelId: "C0KUDOS" });
     ctx.store = store;
+    // The fake coffee card is in food_and_drink, blocked by default; blocked groups have their own
+    // suite (test/blocked-groups.test.ts).
+    store.settings.blockedGiftCardGroups = [];
     ctx.user = ADMIN;
     fake = new FakeTremendous();
     fake.products.push({ ...fake.products[0]!, id: FLOWERS, name: "Example Flowers US", subcategory: "flowers", skus: [{ min: 10, max: 100, currency_code: "USD" }] });

@@ -58,6 +58,9 @@ async function sync() {
 
 beforeEach(async () => {
   ctx.store = MemoryStore.fromFakeData(buildFakeData(), new Date(), { kudosChannelId: "C0KUDOS" });
+  // These cards are in food_and_drink, blocked by default; this suite covers the other rules
+  // (blocked groups: test/blocked-groups.test.ts).
+  ctx.store.settings.blockedGiftCardGroups = [];
   ctx.slack = new FakeSlackClient();
   ctx.user = { id: "u-maya", email: MAYA, emailVerified: true };
   fake = new FakeTremendous();
