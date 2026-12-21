@@ -160,8 +160,7 @@ test("opening and scrolling the gift cards asks the server for no other page (ea
     }
   });
   await page.waitForLoadState("networkidle");
-  // The breadcrumb and the balance's button at most.
-  expect(prefetches.length, prefetches.slice(0, 5).join("\n")).toBeLessThanOrEqual(3);
+  expect(prefetches).toEqual([]);
 });
 
 test("no food and drink gift card (Panera Bread) in the shop, by search, by link or in Slack; grocery and Visa are there", async ({ page, request }) => {

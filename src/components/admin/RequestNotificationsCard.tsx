@@ -13,7 +13,7 @@ export function RequestNotificationsCard({ prefs, emailStatus, hasSlack }: { pre
       <h2 id="notifications-title">Request notifications</h2>
       <p className="muted small">
         When someone requests a reward (and again if it still needs action a day later), everyone who handles requests hears about it, except
-        whoever asked. Choose how it reaches you.
+        whoever asked. The weekly digest, on Mondays, lists what&apos;s waiting and what was handled in the past week. Choose what reaches you.
       </p>
       <ActionForm action={saveRequestNotificationsAction} submitLabel="Save" variant="secondary" className="settings-form">
         <label className="check">
@@ -24,7 +24,7 @@ export function RequestNotificationsCard({ prefs, emailStatus, hasSlack }: { pre
           <input type="checkbox" name="requestEmail" defaultChecked={prefs.requestEmail} /> Email
         </label>
         <label className="check">
-          <input type="checkbox" name="requestDigest" defaultChecked={prefs.requestDigest} /> Weekly email digest (Mondays: what&apos;s waiting, and what was handled that week)
+          <input type="checkbox" name="requestDigest" defaultChecked={prefs.requestDigest} /> Weekly email digest
         </label>
         {/* Says this form has the digest box, so a page opened before it existed can't turn it off. */}
         <input type="hidden" name="hasDigest" value="1" />

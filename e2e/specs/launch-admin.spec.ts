@@ -59,14 +59,17 @@ test("a rewards manager chooses their emails on Overview: the digest switch save
   await signIn(page, "rewards_manager");
   await page.goto("/admin/overview");
   const card = section(page, "Request notifications");
-  await expect(card.getByLabel(/^Weekly email digest/)).toBeChecked();
+  // By name: the label's text starts with a space.
+  const digest = card.locator('input[name="requestDigest"]');
+  await expect(card).toContainText("Weekly email digest");
+  await expect(digest).toBeChecked();
   await expect(card).toContainText("Email isn't turned on for Kudos yet");
-  await card.getByLabel(/^Weekly email digest/).uncheck();
+  await digest.uncheck();
   await card.getByRole("button", { name: "Save" }).click();
   await expect(card.getByRole("status")).toContainText("The weekly digest is off.");
   await shot(card, "rewards-manager-request-notifications");
   await page.reload();
-  await expect(section(page, "Request notifications").getByLabel(/^Weekly email digest/)).not.toBeChecked();
+  await expect(digest).not.toBeChecked();
   expect(await query("select request_slack, request_email, request_digest from public.kudos_notification_prefs where person_id = $1", [PERSON_IDS.rewards_manager])).toEqual([{ request_slack: true, request_email: true, request_digest: false }]);
   // The pages its emails link to open for them.
   for (const route of ["/admin/redemptions", "/admin/redemptions/e2e0c000-0000-4000-8000-000000000001"]) expect((await page.goto(route))!.url(), route).toContain(route);

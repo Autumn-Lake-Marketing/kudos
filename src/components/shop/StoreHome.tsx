@@ -71,7 +71,7 @@ export async function StoreHome({ searchParams, basePath }: { searchParams: Prom
           </div>
           <div className="store-hero-side">
             {available !== null ? <StoreBalance points={available} /> : null}
-            <Link href="/rewards/history" className="button secondary small">
+            <Link href="/rewards/history" prefetch={false} className="button secondary small">
               My redemptions
             </Link>
           </div>
@@ -91,7 +91,7 @@ export async function StoreHome({ searchParams, basePath }: { searchParams: Prom
         <section className="store-categories" aria-labelledby="store-categories-title">
           <div className="store-row-head">
             <h2 id="store-categories-title">Shop by category</h2>
-            <Link href={ALL_REWARDS_PATH} className="store-see-all" aria-label="See all rewards">
+            <Link href={ALL_REWARDS_PATH} prefetch={false} className="store-see-all" aria-label="See all rewards">
               See all <span aria-hidden="true">→</span>
             </Link>
           </div>

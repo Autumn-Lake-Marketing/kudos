@@ -76,8 +76,13 @@ export async function PrizeDetailView({
       <Header email={user.email} isAdmin={isAdmin} points={config} />
       <main className="page">
         <nav className="breadcrumb" aria-label="Breadcrumb">
-          <Link href="/rewards">Rewards</Link> <span aria-hidden="true">/</span>{" "}
-          <Link href={categoryPath(prize.category)}>{CATEGORY_LABELS[prize.category]}</Link>
+          <Link href="/rewards" prefetch={false}>
+            Rewards
+          </Link>{" "}
+          <span aria-hidden="true">/</span>{" "}
+          <Link href={categoryPath(prize.category)} prefetch={false}>
+            {CATEGORY_LABELS[prize.category]}
+          </Link>
         </nav>
 
         <div className="prize-detail">

@@ -53,7 +53,7 @@ export async function Header({
           <label htmlFor="sidebar-toggle" className="sidebar-open button ghost small" aria-controls="app-sidebar">
             <span aria-hidden="true">☰</span> Menu
           </label>
-          <Link href="/" className="brand">
+          <Link href="/" prefetch={false} className="brand">
             <span aria-hidden="true">🎉</span> Kudos
           </Link>
           <div className="site-user">

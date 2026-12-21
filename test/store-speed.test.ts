@@ -113,8 +113,8 @@ describe("no prefetch storms", () => {
     expect(cards.length).toBeGreaterThan(5);
     expect(cards.filter((l) => l.prefetch !== false)).toEqual([]);
     expect(ctx.links.filter((l) => l.href === "/feedback").every((l) => l.prefetch === false)).toBe(true);
-    // Whatever is left (the breadcrumb, the two buttons) is a handful, not one per reward.
-    expect(new Set(ctx.links.filter((l) => l.prefetch !== false).map((l) => l.href)).size).toBeLessThanOrEqual(5);
+    // Nothing on these pages does: the logo, the breadcrumb and the buttons included.
+    expect(ctx.links.filter((l) => l.prefetch !== false).map((l) => l.href)).toEqual([]);
   });
 });
 
