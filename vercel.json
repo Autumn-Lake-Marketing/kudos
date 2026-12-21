@@ -44,7 +44,8 @@
       "feat/kudos-coach-connector": false,
       "feat/kudos-testing": false,
       "feat/kudos-admin-emails": false,
-      "feat/kudos-scheduled-announcements": false
+      "feat/kudos-scheduled-announcements": false,
+      "feat/kudos-v1-hardening": false
     }
   }
 }
