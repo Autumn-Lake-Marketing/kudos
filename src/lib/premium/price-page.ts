@@ -182,12 +182,11 @@ function urlKeys(url: string, base: string): UrlKeys | null {
 /** Picks what is this page's: the ones for its exact address, else for its path, else all of them. */
 function oursAt(pageUrl: string): <T extends { url: string | null }>(all: T[]) => T[] {
   const here = urlKeys(pageUrl, pageUrl);
-  /** Each address is worked out once, without its #part (many of those can share one long address). */
+  /** Each address is worked out once; "#part" alone is this page's, whichever part it is. */
   const known = new Map<string, UrlKeys | null>();
   const keysOf = (url: string | null): UrlKeys | null => {
     if (!url || url.length > MAX_URL_LENGTH) return null;
-    const hash = url.indexOf("#");
-    const address = hash < 0 ? url : url.slice(0, hash);
+    const address = url.startsWith("#") ? "" : url;
     let keys = known.get(address);
     if (keys === undefined) known.set(address, (keys = urlKeys(address, pageUrl)));
     return keys;
@@ -228,7 +227,7 @@ function fromJsonLd(html: string, pageUrl: string): PageReading | null {
           // A price range on its own: both ends, so different ones read as several prices. "From $35"
           // with no top isn't a price, unless there's just the one offer.
           const low = priceToCents(o.lowPrice);
-          const high = priceToCents(o.highPrice) ?? (Number(o.offerCount) === 1 ? low : null);
+          const high = priceToCents(o.highPrice) ?? (o.offerCount === 1 || o.offerCount === "1" ? low : null);
           return low !== null && high !== null ? [low, high].map((price) => ({ ...offer, price })) : [offer];
         })
         .map((offer) => ({ ...offer, url: offer.url ?? partUrl }));

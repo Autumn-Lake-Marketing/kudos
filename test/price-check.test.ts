@@ -123,9 +123,16 @@ describe("reading a product page", () => {
     expect(shared({ priceCurrency: long }).ok).toBe(false);
     expect(shared({ shippingDetails: { "@id": "#d" } }, { shippingDestination: { addressCountry: long }, shippingRate: { value: 1 } })).toMatchObject({ facts: { shippingCents: null } });
     expect(shared({ "@type": times(200_000, () => "Offer") })).toMatchObject({ ok: true });
+    // The one number that isn't a price (review r4).
+    expect(shared({ "@type": "AggregateOffer", price: undefined, lowPrice: 35, offerCount: "1".repeat(1_000_000) })).toEqual({ ok: false, reason: "The page doesn't give one price for it." });
     expect(shared({ shippingDetails: { "@id": "#d", ...Object.fromEntries(times(100_000, (i) => [`k${i}`, 1])) } })).toMatchObject({ ok: true });
     expect(performance.now() - started).toBeLessThan(10_000);
   }, 60_000);
+
+  it("a very long @graph is read to its end", () => {
+    const html = `<script type="application/ld+json">{"@graph":[${"{},".repeat(400_000)}{"@type":"Product","offers":{"price":35,"priceCurrency":"USD"}}]}</script>`;
+    expect(readProductPage(html, URL_)).toMatchObject({ ok: true, facts: { priceCents: 3500 } });
+  });
 
   it("a big but real page is still read: 100 sizes, each with shipping to 50 countries and references for both", () => {
     const countries = ["CA", "GB", "US", ...Array.from({ length: 47 }, (_, i) => `X${i}`)];

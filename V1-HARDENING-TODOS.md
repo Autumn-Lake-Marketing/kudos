@@ -33,7 +33,8 @@ link, more store brands, editing the preset messages, who may give points, super
 - [x] 5. `/api/cron/price-check`; the Gift shelf's manual checks and shipping changes;
   `test/price-check.test.ts`, `test/price-shelf.test.ts`
 - [x] 6. Docs: CLAUDE.md, README, supabase/README, verify-kudos skill, .env.example (a comment)
-- [ ] 7. PR: checklist marked with proof, migration named at the top, timings
+- [x] 7. PR: checklist marked with proof (`docs/screenshots/v1-hardening`), migration named at the top,
+  timings
 - [ ] 8. Review stack (Codex, Fable, Grok; Neon skipped for Kudos) ≥ 9, no blockers; stop
 
 ## What was slow (measured)
@@ -144,6 +145,12 @@ that prize, against the same small database the list was waiting on.
   the list it's in; a very long "@graph" was dropped without a word.
   Declined: (Grok F6) reading "sold out" from a page in another currency with no price: a foreign
   storefront's stock isn't ours, so it stays with an admin.
+- Round 4 (`86b1c37`): Fable 9, Grok 9, Codex 8.5; the round 3 fixes confirmed but one gap. Fixed, with
+  tests:
+  1. (Codex, Fable) The offer count was still read without a length limit, once per reference: it's now
+     compared with 1 and nothing else. The hostile-page sweep covers every field the reader looks at,
+     each long value shared by 60,000 references: 1,141 pages, the slowest 1.1 s, nothing threw.
+  2. (Fable) An address with a "#part" was cut again for every offer; a test for the very long "@graph".
 
 ## What the staff pass found
 Every member page (30 page tests), both request flows, the refusals and the Slack paths, as
