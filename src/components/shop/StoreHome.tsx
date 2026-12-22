@@ -25,7 +25,7 @@ import {
 const NEW_GIFT_CARDS_HREF = `${categoryPath("gift_cards")}?sort=newest`;
 
 /**
- * The Rewards home (/rewards, and /prizes for older links): the balance and what it's worth, a
+ * The Rewards home (/rewards, and /prizes for older links): the points balance, a
  * search over everything, a tile per category (members don't see an empty one; admins see it
  * marked Empty), then a row of New gift cards and a row of Featured and new, each with See all.
  * Old shop links with a category or filters (/rewards?category=gift_cards&q=…) are sent to the

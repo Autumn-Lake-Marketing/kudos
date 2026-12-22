@@ -176,6 +176,12 @@ describe("Avi's store walkthrough", () => {
     await act(async () => second.dispatchEvent(new Event("load")));
     expect((await render("one", "/private/b?v=3")).getAttribute("src")).toBe("/private/b?v=3");
     expect((await render("two", "/private/a?v=4")).getAttribute("src")).toBe("/private/a?v=4");
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 31 * 60 * 1000);
+    try {
+      expect((await render("one", "/private/a?v=5")).getAttribute("src")).toBe("/private/a?v=5");
+    } finally {
+      clock.mockRestore();
+    }
     await act(async () => root.unmount());
   });
 

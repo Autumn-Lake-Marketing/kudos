@@ -4,8 +4,14 @@ Base `feat/kudos-phase1` at `a243940`. Stop before merge. No deployments or live
 
 1. [x] Review the recording from the opening dialog through the last audio sample.
 2. [x] Publish this checklist in a draft PR before implementation.
-3. [ ] Implement the in-scope items with regression coverage, update docs and run checks.
+3. [x] Implement the in-scope items with regression coverage, update docs and run checks.
 4. [ ] Attach test-user browser proof, confirm checks and e2e on the head and record independent reviews.
+
+## Verification log
+
+- Draft [PR #36](https://github.com/Autumn-Lake-Marketing/kudos/pull/36) opened with the full checklist at `957c754` before implementation. No new environment variables or migrations.
+- The first implementation run passed the new member browser tests. The only difference was the intentional Rewards redesign. Reviewed the Linux Chromium actual, expected and diff, then updated only the Rewards baseline.
+- The local build, typecheck and lint passed. Vitest reported 3,302 passing and 65 skipped. No local Docker daemon was available. CI runs the browser suite on a throwaway Supabase with the local fake Slack API. The PR records head-specific checks, attachments and independent reviews.
 
 ## Acceptance checklist
 

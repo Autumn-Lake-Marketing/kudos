@@ -81,7 +81,10 @@ lists, nothing from its "Out of scope".
   switch turns giving off). Slack surfaces pass the settings row to `pointsSnapshot()` /
   `givingFor()`, so `/kudos-balance`, the form's picker and help agree.
 - Admin > Redemptions: the list's tab and one next step come from `src/lib/redemptions/queue.ts`;
-  every action lives on `/admin/redemptions/[id]` (`src/components/admin/RedemptionActions.tsx`).
+  the prize link covers the row except its own buttons. The full actions and history live on
+  `/admin/redemptions/[id]`. For premium gifts, **Order gift** and **Add tracking** on either
+  page link to `/admin/rewards/orders?request=<id>`. Keep both the reads and display scoped to
+  that request. Invalid ids give an empty view. The full queue is still available via **All orders**.
 - Custom prizes and donations are redeemed in one step: "Mark redeemed" calls
   `redeem_redemption()` (approved → ordered → delivered in one transaction, spend once; a repeat
   returns `redeemed: false`). People see "Redeemed": status words go through `statusLabel()` /
@@ -131,6 +134,10 @@ lists, nothing from its "Out of scope".
   `reorderPrizes()` / `kudos_reorder_prizes()` (exactly the unarchived prizes, all or nothing).
   New prizes and copies go to the end, edits keep their place (the form sends no order).
   `listPrizes()` order drives the shop, `/kudos-prizes` and the Slack redeem dropdown.
+- Navigation progress uses `useLinkStatus` without prefetching. Category reads restrict the prize
+  query to that category. Prioritize the Premium gifts tile, first grid row and main product photo.
+  Gallery changes stay in the browser. Reuse a signed photo in memory only after a successful load
+  and fresh authorization for the same image and path. Never persist the signed URL.
 - Home page lists start short and grow with "Show more" (`?feed=` / `?received=` / `?given=`,
   `src/lib/home/feed.ts`).
 - Nav links use `NavLink` (`aria-current="page"`, `isActivePath()` in `src/lib/nav/active.ts`).
@@ -336,7 +343,8 @@ lists, nothing from its "Out of scope".
 - Approval modes: `settings.redemption_approval_mode` (`manual` / `auto_notify` / `auto_silent`;
   `approvalPlan()`), changed only by super admins and owners (`saveRedemptionSettingsAction`,
   `settings_giving_guard`). `gift_card_approval` is no longer read. Gift cards auto-approve only
-  while Tremendous is on.
+  while Tremendous is on. The Requests banner describes the current setting. Only an actual
+  approval with `decided_by = 'auto-approve'` gets an Auto-approved label. Views never approve.
 - Any-amount gift cards: `prizes.amount_mode = 'any'` with a range and a prize-level
   `tremendous_product_id`; points = ceil(amount ÷ `dollars_per_point`) (`pointsForAmount()` in
   `src/lib/points/amounts.ts`, integer maths; the database prices it again). The most they can

@@ -3,7 +3,7 @@ import { formatDate } from "@/lib/format";
 import { progressSteps, STATUS_TIMESTAMP, statusLabel } from "@/lib/points/redemptions";
 
 /** The status, in words ("Redeemed" for a custom prize or donation that's done). */
-export function StatusBadge({ redemption }: { redemption: Pick<Redemption, "status" | "denominationId" | "variantId" | "valueCents"> }) {
+export function StatusBadge({ redemption }: { redemption: Pick<Redemption, "status" | "denominationId" | "variantId" | "valueCents"> & Partial<Pick<Redemption, "decidedBy">> }) {
   return <span className={`status-badge status-${redemption.status}`}>{statusLabel(redemption, redemption.status)}</span>;
 }
 

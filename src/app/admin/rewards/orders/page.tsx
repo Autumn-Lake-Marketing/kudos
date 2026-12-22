@@ -5,6 +5,7 @@ import { isAdminAccess } from "@/lib/auth/authorize";
 import { requireFulfilmentPage } from "@/lib/auth/guards";
 import { appTimezone } from "@/lib/config";
 import { getUserStore } from "@/lib/data";
+import type { KudosStore } from "@/lib/data/store";
 import type { PrizeType, ShippingAddress } from "@/lib/domain/types";
 import { formatDate } from "@/lib/format";
 import { centsText } from "@/lib/points/premium";
@@ -67,6 +68,7 @@ function OrderForms({ row, admin }: { row: OrderQueueRow; admin: boolean }) {
     return (
       <ActionForm action={recordOrderAction} submitLabel="Mark ordered" className="order-form">
         {ids}
+        <p className="small muted">Only admins and rewards managers see the order number and cost. Add tracking after ordering.</p>
         <label className="field">
           <span>Order number</span>
           <input name="orderNumber" required maxLength={120} />
@@ -82,6 +84,10 @@ function OrderForms({ row, admin }: { row: OrderQueueRow; admin: boolean }) {
     return (
       <ActionForm action={shipOrderAction} submitLabel="Mark shipped" className="order-form">
         {ids}
+        <p className="small muted">
+          Add a shareable tracking link or tracking number. For Amazon, use the shipment details from Track package.
+          The recipient gets these details in Slack. Keep private order links out.
+        </p>
         <label className="field">
           <span>Tracking link</span>
           <input name="trackingUrl" type="url" maxLength={1000} placeholder="https://" />
@@ -92,7 +98,7 @@ function OrderForms({ row, admin }: { row: OrderQueueRow; admin: boolean }) {
         </label>
         <label className="field">
           <span>Carrier</span>
-          <input name="trackingCarrier" maxLength={60} placeholder="UPS, USPS, FedEx…" />
+          <input name="trackingCarrier" maxLength={60} list="shipping-carriers" placeholder="Amazon, UPS, USPS, FedEx…" />
         </label>
       </ActionForm>
     );
@@ -130,17 +136,7 @@ function OrderDetails({ row }: { row: OrderQueueRow }) {
   return <p className="small">{parts.flatMap((p, i) => (i === 0 ? [p] : [" · ", p]))}</p>;
 }
 
-/**
- * Admin > Rewards > Order queue: approved premium gift (and apparel) requests to buy by hand, then
- * ship. Who, what, where, the buy link and today's cost; the person ordering enters the order number
- * and what we paid (admin-only), then the tracking, which the member gets in a Slack DM.
- */
-export default async function OrderQueuePage({ searchParams }: { searchParams: Promise<{ stage?: string }> }) {
-  // Admins and rewards managers (who see the buying details too: they place the orders).
-  const user = await requireFulfilmentPage("/admin/rewards/orders");
-  const admin = isAdminAccess(user.access);
-  const filter = parseOrderStage((await searchParams).stage);
-  const store = await getUserStore();
+async function fullQueue(store: KudosStore) {
   const [redemptions, directGifts, prizes, people, sourcing, orders] = await Promise.all([
     store.listRedemptions({ statuses: ["approved", "ordered", "shipped", "delivered"] }),
     store.listDirectGifts(),
@@ -151,34 +147,79 @@ export default async function OrderQueuePage({ searchParams }: { searchParams: P
   ]);
   const prizeTypes = new Map<string, PrizeType>(prizes.map((p) => [p.id, p.type]));
   const all = orderQueueRows({ redemptions, directGifts, prizeTypes, sourcing: new Map(sourcing.map((s) => [s.prizeId, s])), orders });
+  return { all, people };
+}
+
+/** Scope the read as well as the display. A missing or malformed request never opens other orders. */
+async function oneRequest(store: KudosStore, id: string | string[]) {
+  const empty = { all: [], people: [] };
+  if (typeof id !== "string" || !id) return empty;
+  const r = await store.getRedemption(id);
+  if (!r) return empty;
+  const [person, prize, source, orders] = await Promise.all([
+    store.getPerson(r.personId),
+    store.getPrize(r.prizeId),
+    store.getPrizeSourcing(r.prizeId),
+    store.listGiftOrders({ redemptionIds: [r.id] }),
+  ]);
+  if (!prize) return empty;
+  const all = orderQueueRows({
+    redemptions: [r], directGifts: [], orders,
+    prizeTypes: new Map([[prize.id, prize.type]]),
+    sourcing: new Map(source ? [[prize.id, source]] : []),
+  });
+  return { all, people: person ? [person] : [] };
+}
+
+/**
+ * Admin > Rewards > Order queue: approved premium gift (and apparel) requests to buy by hand, then
+ * ship. Who, what, where, the buy link and today's cost; the person ordering enters the order number
+ * and what we paid (admins and rewards managers only), then the tracking, which the member gets in a Slack DM.
+ */
+export default async function OrderQueuePage({ searchParams }: { searchParams: Promise<{ stage?: string; request?: string | string[] }> }) {
+  // Admins and rewards managers (who see the buying details too: they place the orders).
+  const user = await requireFulfilmentPage("/admin/rewards/orders");
+  const admin = isAdminAccess(user.access);
+  const { stage, request } = await searchParams;
+  const focused = request !== undefined;
+  const filter = focused ? "all" : parseOrderStage(stage);
+  const store = await getUserStore();
+  const { all, people } = request === undefined ? await fullQueue(store) : await oneRequest(store, request);
   const shown = filter === "all" ? all : all.filter((r) => r.stage === filter);
   if (filter === "delivered" || filter === "all") shown.reverse();
   const peopleById = new Map(people.map((p) => [p.id, p]));
   const timeZone = appTimezone();
 
   return (
-    <main>
+    <main className="orders-page">
       <div className="toolbar">
         <h1>Order queue</h1>
         <div className="toolbar-end">
-          <Link className="button secondary" href="/admin/redemptions">
+          {focused ? <Link className="button secondary" prefetch={false} href="/admin/rewards/orders?stage=all">All orders</Link> : null}
+          <Link className="button secondary" prefetch={false} href="/admin/redemptions">
             All requests
           </Link>
         </div>
       </div>
-      <p className="muted">
-        Approved gifts and direct gifts to buy and ship by hand. Order it from the buy link, then enter the order number and what you paid (only admins and
-        rewards managers see those). Add the tracking when it ships: they get a Slack DM with it.
-      </p>
-      <nav className="category-tabs" aria-label="Filter orders">
-        {[...ORDER_STAGES, "all" as const].map((s) => (
-          <Link key={s} href={`/admin/rewards/orders?stage=${s}`} className={s === filter ? "chip selected" : "chip"} aria-current={s === filter ? "page" : undefined}>
-            {s === "all" ? "All" : ORDER_STAGE_LABELS[s]} <span>{s === "all" ? all.length : all.filter((r) => r.stage === s).length}</span>
-          </Link>
-        ))}
-      </nav>
+      {focused ? (
+        <p className="muted">Showing only the order for this request.</p>
+      ) : (
+        <>
+          <p className="muted">Buy each gift from the store, record the order and add tracking when it ships.</p>
+          <nav className="category-tabs" aria-label="Filter orders">
+            {[...ORDER_STAGES, "all" as const].map((s) => (
+              <Link key={s} prefetch={false} href={`/admin/rewards/orders?stage=${s}`} className={s === filter ? "chip selected" : "chip"} aria-current={s === filter ? "page" : undefined}>
+                {s === "all" ? "All" : ORDER_STAGE_LABELS[s]} <span>{s === "all" ? all.length : all.filter((r) => r.stage === s).length}</span>
+              </Link>
+            ))}
+          </nav>
+        </>
+      )}
+      <datalist id="shipping-carriers">
+        {["Amazon", "UPS", "USPS", "FedEx"].map((carrier) => <option key={carrier} value={carrier} />)}
+      </datalist>
       {shown.length === 0 ? (
-        <p className="card muted empty">Nothing here{filter === "to_order" ? ". Nothing waiting to be ordered. 🎉" : "."}</p>
+        <p className="card muted empty">{focused ? "No order found for this request." : filter === "to_order" ? "Nothing here. Nothing waiting to be ordered. 🎉" : "Nothing here."}</p>
       ) : (
         <ul className="order-list">
           {shown.map((row) => {
@@ -224,7 +265,7 @@ export default async function OrderQueuePage({ searchParams }: { searchParams: P
                       <Link href="/admin/rewards/direct-gifts">All direct gifts →</Link>
                     ) : null}
                   </div>
-                  <OrderForms row={row} admin={admin} />
+                  <OrderForms key={row.stage} row={row} admin={admin} />
                 </div>
               </li>
             );

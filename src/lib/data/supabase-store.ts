@@ -2666,6 +2666,7 @@ export class SupabaseStore implements KudosStore {
   }
 
   async getRedemption(id: string) {
+    if (!UUID.test(id)) return null;
     const res = await this.db.from("redemptions").select("*").eq("id", id).maybeSingle();
     if (res.error) throw new Error(`get redemption: ${res.error.message}`);
     return res.data ? toRedemption(res.data as RedemptionRow) : null;

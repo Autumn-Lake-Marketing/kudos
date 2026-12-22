@@ -126,7 +126,7 @@ export async function StoreCategoryView({ category, searchParams }: { category: 
               Apply
             </button>
             {filtered ? (
-              <Link href={storeHref(filters, { minPoints: null, maxPoints: null, inStockOnly: false, query: null })} className="button ghost small">
+              <Link prefetch={false} href={storeHref(filters, { minPoints: null, maxPoints: null, inStockOnly: false, query: null })} className="button ghost small">
                 Clear filters
                 <LinkProgress />
               </Link>
@@ -142,7 +142,7 @@ export async function StoreCategoryView({ category, searchParams }: { category: 
               "Nothing matches these filters. Try a wider points range or clear the filters."
             ) : (
               <>
-                Nothing here yet. <Link href={ALL_REWARDS_PATH}>See all rewards<LinkProgress /></Link>
+                Nothing here yet. <Link prefetch={false} href={ALL_REWARDS_PATH}>See all rewards<LinkProgress /></Link>
               </>
             )}
           </p>
@@ -200,7 +200,7 @@ export async function StoreFeaturedView() {
         {!me ? <NoTeammateNotice /> : null}
         {shown.length === 0 ? (
           <p className="card muted empty">
-            Nothing featured or new right now. <Link href={ALL_REWARDS_PATH}>See all rewards<LinkProgress /></Link>
+            Nothing featured or new right now. <Link prefetch={false} href={ALL_REWARDS_PATH}>See all rewards<LinkProgress /></Link>
           </p>
         ) : (
           <ul className="store-grid">

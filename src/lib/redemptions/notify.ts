@@ -25,7 +25,7 @@ import { requestEmail } from "@/lib/email/request-email";
 import { answersText } from "@/lib/points/amounts";
 import { countedRole, hasAdminRole } from "@/lib/points/giving";
 import { formatUsd, pointsPhrase } from "@/lib/points/math";
-import { isOneStepRedemption, MANUAL_NOTE, redeemsInOneStep } from "@/lib/points/redemptions";
+import { AUTO_APPROVER, isOneStepRedemption, MANUAL_NOTE, redeemsInOneStep } from "@/lib/points/redemptions";
 import { clip } from "@/lib/slack/blockkit";
 import type { Block, SlackClient } from "@/lib/slack/client";
 import { APPROVE_ACTION_ID, CANCEL_ACTION_ID, DECLINE_ACTION_ID, HOME_LINK_ACTION_ID, MARK_REDEEMED_ACTION_ID, REDEEM_OPEN_ACTION_ID } from "@/lib/slack/ids";
@@ -41,8 +41,7 @@ export interface NotifyResult {
   errors: string[];
 }
 
-/** Recorded as the actor when a request is approved on its own (approval modes). */
-export const AUTO_APPROVER = "auto-approve";
+export { AUTO_APPROVER };
 /** The actor saved when the requester cancels (kudos_cancel_redemption*). */
 export const REQUESTER_ACTOR = "requester";
 

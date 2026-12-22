@@ -37,6 +37,9 @@ export const STATUS_LABELS: Readonly<Record<RedemptionStatus, string>> = {
   cancelled: "Cancelled",
 };
 
+/** The recorded decision is independent of the approval mode in effect today. */
+export const AUTO_APPROVER = "auto-approve";
+
 /** Labels for the admin's buttons. */
 export const ACTION_LABELS: Readonly<Record<RedemptionStatus, string>> = {
   requested: "Request",
@@ -78,7 +81,8 @@ export function isOneStepRedemption(r: OneStepShape): boolean {
 }
 
 /** What people see for a status: "Redeemed" for a one-step prize that's done, else the usual label. */
-export function statusLabel(r: OneStepShape, status: RedemptionStatus): string {
+export function statusLabel(r: OneStepShape & Partial<Pick<Redemption, "decidedBy">>, status: RedemptionStatus): string {
+  if (status === "approved" && r.decidedBy === AUTO_APPROVER) return "Auto-approved";
   return status === "delivered" && isOneStepRedemption(r) ? REDEEMED_LABEL : STATUS_LABELS[status];
 }
 

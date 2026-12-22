@@ -208,3 +208,32 @@ describe("one redemption's page", () => {
     await expect(detail(byStatus("requested").id)).rejects.toThrow();
   });
 });
+
+describe("Requests and approval provenance", () => {
+  it("separates today's mode from actual approvals without changing a request on read", async () => {
+    const approved = byStatus("approved");
+    const waiting = byStatus("requested");
+    approved.decidedBy = "auto-approve";
+    ctx.store.settings.redemptionApprovalMode = "manual";
+    const before = structuredClone(ctx.store.redemptions);
+    const page = await list();
+    expect(page).toContain("Manual approval");
+    const row = rows(page).find((r) => r.includes(approved.id))!;
+    expect(row).toContain(">Auto-approved</span>");
+    expect(row.match(/class="row-link"/g)).toHaveLength(1);
+    expect(row).not.toContain("Details →");
+    expect(await detail(approved.id)).toContain("Auto-approved when requested");
+    await detail(waiting.id);
+    expect(ctx.store.redemptions).toEqual(before);
+
+    approved.decidedBy = "e2e-admin@example.com";
+    for (const mode of ["auto_notify", "auto_silent"] as const) {
+      ctx.store.settings.redemptionApprovalMode = mode;
+      const auto = await list();
+      expect(auto).toContain("Auto-approval is on");
+      expect(rows(auto).find((r) => r.includes(approved.id))).toContain(">Approved</span>");
+      expect(await detail(waiting.id)).toContain(">Requested</span>");
+      expect(waiting.status).toBe("requested");
+    }
+  });
+});

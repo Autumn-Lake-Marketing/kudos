@@ -56,23 +56,22 @@ export default async function AdminRedemptionPage({ params }: { params: Promise<
   // Settings and the ledger are admin-only under row level security: a rewards manager's page reads
   // the point value and this request's own points entries with the service role, after the check.
   const writer = isAdminAccess(user.access) ? store : await getPointsWriter();
-  const [people, prize, settings, ledger] = await Promise.all([
-    store.listPeople(),
+  const [person, prize, settings, ledger] = await Promise.all([
+    store.getPerson(r.personId),
     store.getPrize(r.prizeId),
     writer.getSettings(),
     writer.listLedger({ personId: r.personId }).then((entries) => entries.filter((e) => e.redemptionId === r.id)),
   ]);
-  const person = people.find((p) => p.id === r.personId);
   const timeZone = appTimezone();
   const vendor = vendorFor(r, prize ?? undefined);
   const stage = queueStage(r);
   const items = history(r, ledger);
 
   return (
-    <main>
+    <main className="request-detail">
       <nav className="breadcrumb" aria-label="Breadcrumb">
-        <Link href="/admin/redemptions">Redemptions</Link> <span aria-hidden="true">/</span>{" "}
-        <Link href={`/admin/redemptions?status=${stage}`}>{QUEUE_FILTER_LABELS[stage]}</Link> <span aria-hidden="true">/</span> {r.prizeName}
+        <Link prefetch={false} href="/admin/redemptions">Redemptions</Link> <span aria-hidden="true">/</span>{" "}
+        <Link prefetch={false} href={`/admin/redemptions?status=${stage}`}>{QUEUE_FILTER_LABELS[stage]}</Link> <span aria-hidden="true">/</span> {r.prizeName}
       </nav>
       <div className="toolbar">
         <h1>
@@ -116,7 +115,7 @@ export default async function AdminRedemptionPage({ params }: { params: Promise<
             {prize && isAdminAccess(user.access) ? (
               <>
                 {" "}
-                <Link href={`/admin/prizes/${prize.id}`}>Edit the prize</Link>
+                <Link prefetch={false} href={`/admin/prizes/${prize.id}`}>Edit the prize</Link>
               </>
             ) : null}
           </p>

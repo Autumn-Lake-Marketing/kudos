@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
-import { PERSON_IDS } from "../constants";
+import { E2E_REDEMPTIONS, PERSON_IDS } from "../constants";
 import { query } from "../db";
-import { expect, signIn, test } from "../fixtures";
+import { expect, ledgerFor, redemptionsFor, signIn, test } from "../fixtures";
 import { LAUNCH, seedStagingSize } from "../launch-data";
 
 async function proof(page: Page, name: string) {
@@ -78,4 +78,108 @@ test("a member browses the premium preview, grid, gallery and breadcrumb without
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await proof(page, "member-mobile");
+});
+
+test("an admin opens a whole row, orders just that gift and shares Amazon tracking without the cost", async ({ page }) => {
+  await seedStagingSize();
+  await query("update public.settings set redemption_approval_mode = 'auto_notify' where id");
+  await query(`insert into public.prize_sourcing (prize_id, supplier, buy_url, regular_cost_cents)
+    values ($1, 'Amazon', 'https://store.example.com/tumbler', 1850)`, [LAUNCH.tumbler.id]);
+  await signIn(page, "member");
+  await page.goto(`/prizes/${LAUNCH.tumbler.id}/checkout`);
+  const address = { "Full name": "E2E Member", "Address line 1": "1 Example Street", City: "Sampletown", "Postal code": "00001", Country: "Example Country", "Phone (for the courier)": "+1 555 0100" };
+  for (const [label, value] of Object.entries(address)) await page.getByLabel(label, { exact: true }).fill(value);
+  await page.getByRole("button", { name: "Request it for 150 points" }).click();
+  await expect(page).toHaveURL(/\/redemptions\/[0-9a-f-]{36}\?placed=1$/);
+  const requests = () => redemptionsFor("member", LAUNCH.tumbler.id);
+  await expect.poll(async () => (await requests())[0]?.status).toBe("approved");
+  const { id } = (await requests())[0]!;
+  const orderPath = `/admin/rewards/orders?request=${id}`;
+  const other = E2E_REDEMPTIONS.shirtApproved.id;
+  const waiting = E2E_REDEMPTIONS.lunchRequested.id;
+  await page.context().clearCookies();
+  await signIn(page, "admin");
+  await page.goto("/admin/redemptions");
+  await expect(page.locator(".approval-mode")).toContainText("Auto-approval is on");
+  const row = page.locator("tbody tr").filter({ hasText: LAUNCH.tumbler.name });
+  await expect(row.locator(".status-badge")).toHaveText("Auto-approved");
+  await expect(row.getByRole("link", { name: /Details/ })).toHaveCount(0);
+  await expect(row.getByRole("link", { name: /Order gift/ })).toHaveAttribute("href", orderPath);
+  await row.scrollIntoViewIfNeeded();
+  await proof(page, "admin-requests");
+  // Click on points, away from the prize name and the order button.
+  const box = (await row.locator(".num").boundingBox())!;
+  await page.mouse.click(box.x + 5, box.y + box.height / 2);
+  await expect(page).toHaveURL(`/admin/redemptions/${id}`);
+  await expect(page.locator(".tracker .current")).toContainText("Auto-approved");
+  await expect(page.getByRole("region", { name: "History" })).toContainText("Points held");
+  const order = page.getByRole("link", { name: /Order gift/ });
+  await expect(order).toHaveClass(/button primary/);
+  await proof(page, "admin-detail");
+  await order.click();
+  await expect(page).toHaveURL(orderPath);
+  await expect(page.locator(".order-card")).toHaveCount(1);
+  await expect(page.locator(".order-card")).toContainText(LAUNCH.tumbler.name);
+  await expect(page.locator(".order-form")).toContainText("Only admins and rewards managers");
+  await expect(page.getByRole("link", { name: /Buy at Amazon/ })).toHaveAttribute("href", "https://store.example.com/tumbler");
+  await expect(page.getByLabel("Order number", { exact: true })).toHaveJSProperty("required", true);
+  await proof(page, "admin-order");
+  await page.getByRole("link", { name: "All orders", exact: true }).click();
+  await expect(page.locator(`a[href="/admin/redemptions/${other}"]`)).toBeVisible();
+  await page.goto("/admin/redemptions");
+  const waitingLink = page.locator(`a.row-link[href="/admin/redemptions/${waiting}"]`);
+  await waitingLink.press("Enter");
+  await expect(page.locator(".toolbar .status-badge")).toHaveText("Requested");
+  expect(await ledgerFor(waiting)).toEqual({ hold: 1 });
+  await page.goto("/admin/redemptions");
+  await row.getByRole("link", { name: /Order gift/ }).click();
+  await expect(page).toHaveURL(orderPath);
+  await page.getByLabel("Order number", { exact: true }).fill("E2E-ORDER-234");
+  await page.getByLabel(/Actual paid/).fill("18.71");
+  await page.getByRole("button", { name: "Mark ordered" }).click();
+  await expect(page.getByLabel("Tracking number")).toBeVisible();
+  await expect(page).toHaveURL(orderPath);
+  await expect(page.locator(".order-form")).toContainText("For Amazon");
+  await expect(page.getByLabel("Tracking number")).toHaveValue("");
+  await expect(page.getByLabel("Tracking link")).toHaveValue("");
+  await page.getByLabel("Tracking link").fill("https://tracking.example.com/shipment");
+  await page.getByLabel("Tracking number").fill("TBA0001");
+  await page.locator('input[name="trackingCarrier"]').fill("Amazon");
+  await proof(page, "admin-tracking");
+  await page.getByRole("button", { name: "Mark shipped" }).click();
+  await expect(page.locator(".order-card")).toContainText("Amazon TBA0001");
+  expect(await ledgerFor(id)).toEqual({ hold: 1, spend: 1 });
+  expect(await ledgerFor(other)).toEqual({ hold: 1 });
+  await page.context().clearCookies();
+  await signIn(page, "member");
+  await page.goto(`/redemptions/${id}`);
+  await expect(page.locator("main")).toContainText("Amazon TBA0001");
+  await expect(page.getByRole("link", { name: /Track your package/ })).toHaveAttribute("href", "https://tracking.example.com/shipment");
+  await expect(page.locator("main")).not.toContainText("E2E-ORDER-234");
+  await expect(page.locator("main")).not.toContainText("18.71");
+  await proof(page, "member-tracking");
+  await page.goto(orderPath);
+  await expect(page).toHaveURL(/\/not-allowed\?reason=admin$/);
+});
+
+test("a rewards manager can act inline without opening the row, including on mobile", async ({ page }) => {
+  // A card waiting for a link. No code or vendor calls are needed to check the control.
+  await query(`update public.redemptions set status = 'shipped', provider = 'tremendous',
+    provider_status = 'placed', approved_at = now(), ordered_at = now(), shipped_at = now()
+    where id = $1`, [E2E_REDEMPTIONS.coffeeRequested.id]);
+  await signIn(page, "rewards_manager");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/admin/redemptions");
+  await expect(page.getByRole("button", { name: "Send the link", exact: true })).toBeVisible();
+  const id = E2E_REDEMPTIONS.lunchRequested.id;
+  const row = page.locator("tbody tr").filter({ has: page.locator(`a[href="/admin/redemptions/${id}"]`) });
+  await expect(row.locator(".status-badge")).toHaveText("Requested");
+  await row.scrollIntoViewIfNeeded();
+  await proof(page, "manager-requests");
+  await row.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(row.locator(".status-badge")).toHaveText("Approved");
+  await expect(page).toHaveURL("/admin/redemptions");
+  await page.goto("/admin/rewards/orders?request=invalid");
+  await expect(page.getByText("No order found for this request.")).toBeVisible();
+  await expect(page.locator("address")).toHaveCount(0);
 });

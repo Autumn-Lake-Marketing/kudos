@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { LinkProgress } from "@/components/LinkProgress";
 import { ActionForm } from "@/components/ActionForm";
-import { vendorFor } from "@/components/admin/RedemptionActions";
+import { OrderButton, vendorFor } from "@/components/admin/RedemptionActions";
 import { StatusBadge } from "@/components/shop/Status";
 import { requireFulfilmentPage } from "@/lib/auth/guards";
 import { appTimezone } from "@/lib/config";
@@ -73,6 +74,7 @@ function NextStep({ r, action }: { r: Redemption; action: PrimaryAction }) {
 function Row({ r, person, prize, timeZone }: { r: Redemption; person: Person | undefined; prize: Prize | undefined; timeZone: string }) {
   const ctx = { vendor: vendorFor(r, prize)?.name ?? null, prize, denominationId: r.denominationId };
   const action = primaryAction(r, ctx);
+  const order = prize?.type === "premium_gift" && (r.status === "approved" || r.status === "ordered");
   const attention = needsAttention(r, ctx);
   const href = `/admin/redemptions/${r.id}`;
   return (
@@ -83,6 +85,7 @@ function Row({ r, person, prize, timeZone }: { r: Redemption; person: Person | u
       <td>
         <Link href={href} prefetch={false} className="row-link">
           {r.prizeName}
+          <LinkProgress />
         </Link>
         {r.optionLabel ? <span className="muted"> · {r.optionLabel}</span> : null}
         {answersText(r.answers) ? <span className="muted small"> · {answersText(r.answers)}</span> : null}
@@ -93,10 +96,8 @@ function Row({ r, person, prize, timeZone }: { r: Redemption; person: Person | u
       </td>
       <td className="muted small">{formatDate(r.requestedAt, timeZone)}</td>
       <td className="row-next">
-        {action ? <NextStep r={r} action={action} /> : attention ? <span className="small attention">{attention}</span> : null}
-        <Link href={href} prefetch={false} className="small">
-          Details →
-        </Link>
+        {order ? <OrderButton request={r} /> : action ? <NextStep r={r} action={action} /> : attention ? <span className="small attention">{attention}</span> : null}
+        <span className="row-arrow" aria-hidden="true">›</span>
       </td>
     </tr>
   );
@@ -124,36 +125,44 @@ export default async function FulfillmentPage({ searchParams }: { searchParams: 
   const count = (f: QueueFilter) => all.filter((r) => inFilter(r, f)).length;
   const timeZone = appTimezone();
   const tremendousOn = providerFor({ type: "gift_card" }).id === "tremendous";
-  const auto = autoApproval(settings, { type: "gift_card" });
+  const auto = autoApproval(settings, { type: "premium_gift" });
+  const cards = autoApproval(settings, { type: "gift_card" });
   const singleStatus = !(QUEUE_FILTERS as readonly string[]).includes(filter);
 
   return (
-    <main>
+    <main className="requests-page">
+      <p className="eyebrow">Reward requests</p>
       <div className="toolbar">
         <h1>Redemptions</h1>
         <div className="toolbar-end">
-          <Link className="button secondary" href="/admin/approvals">
+          <Link className="button secondary" prefetch={false} href="/admin/approvals">
             Approvals
+            <LinkProgress />
           </Link>
           <a className="button secondary" href="/admin/export/redemptions">
             Export CSV
           </a>
         </div>
       </div>
-      <p className="muted">
-        Each row shows the next step. Open a request for its details, its history and every other action (decline, order references,
-        codes, tracking links).
-        {tremendousOn
-          ? auto.on
-            ? " Requests are approved automatically (Settings → Prize requests): gift cards are ordered from Tremendous and sent on their own, and still show here as a record."
-            : " Gift cards: “Order with Tremendous” buys the card and DMs them the link."
-          : ""}
-      </p>
-      {!auto.on && auto.reason ? <p className="notice small">{auto.reason}</p> : null}
+      <div className="approval-mode">
+        <strong>{auto.on ? "Auto-approval is on" : "Manual approval"}</strong>
+        <span>
+          {auto.on ? (
+            <>
+              {cards.on ? "Requests are approved automatically when placed. Tremendous sends the gift cards." : cards.reason}
+              {" "}Physical gifts still need to be ordered.
+            </>
+          ) : (
+            <>Choose Approve to accept a request.{tremendousOn ? " Order with Tremendous buys the card and sends the link." : ""}</>
+          )}
+        </span>
+      </div>
+      <p className="muted small">Open any row for history and other actions, including decline. Viewing a request never approves it.</p>
       <nav className="category-tabs" aria-label="Filter redemptions">
         {QUEUE_FILTERS.map((f) => (
-          <Link key={f} href={`/admin/redemptions?status=${f}`} className={f === filter ? "chip selected" : "chip"} aria-current={f === filter ? "page" : undefined}>
+          <Link key={f} prefetch={false} href={`/admin/redemptions?status=${f}`} className={f === filter ? "chip selected" : "chip"} aria-current={f === filter ? "page" : undefined}>
             {QUEUE_FILTER_LABELS[f]} <span>{count(f)}</span>
+            <LinkProgress />
           </Link>
         ))}
       </nav>
