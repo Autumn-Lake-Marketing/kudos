@@ -50,16 +50,20 @@ describe(".env.example", () => {
 describe("vercel.json crons", () => {
   const crons = (JSON.parse(read("vercel.json")) as { crons: { path: string; schedule: string }[] }).crons;
 
-  it("schedules the weekly recap, daily celebrations, the daily gift card catalog sync, surveys, challenges, the QR run, the weekly reminder's daily check, the hourly request reminders and the scheduled Coach posts every 5 minutes", () => {
+  it("schedules the weekly recap, daily celebrations, the daily gift card catalog sync, surveys, challenges, the QR run, the weekly reminder's daily check, the hourly request reminders, the scheduled Coach posts every 5 minutes, the daily price check and the weekly requests digest", () => {
     expect(crons).toEqual([
       { path: "/api/cron/weekly-recap", schedule: "0 6 * * 0" },
       { path: "/api/cron/celebrations", schedule: "0 5 * * *" },
       { path: "/api/cron/tremendous-catalog", schedule: "0 4 * * *" },
+      // V1 launch hardening: the daily price and shipping check of the premium gifts' store pages.
+      { path: "/api/cron/price-check", schedule: "0 3 * * *" },
       { path: "/api/cron/surveys", schedule: "0 6 * * *" },
       { path: "/api/cron/challenges", schedule: "30 5 * * *" },
       { path: "/api/cron/qr-recognition", schedule: "45 5 * * *" },
       { path: "/api/cron/kudos-reminder", schedule: "0 9 * * *" },
       { path: "/api/cron/request-reminders", schedule: "0 * * * *" },
+      // V1 launch hardening: the weekly requests digest (Mondays).
+      { path: "/api/cron/requests-digest", schedule: "0 6 * * 1" },
       { path: "/api/cron/coach-scheduled", schedule: "*/5 * * * *" },
     ]);
   });
@@ -298,22 +302,24 @@ describe("vercel.json crons", () => {
     // build's, then the security pass, then Slack sign-in, then the Rewards store's featured flag, then kudos types and GIFs,
     // then the admin layout, the Coach connector and the scheduled announcements builds'.)
     const all = readdirSync(path.join(root, "supabase", "migrations")).sort();
-    expect(all.slice(-files.length - 12, -12)).toEqual(files);
-    expect(all.at(-12)).toBe("20261126000100_kudos_gift_card_catalog.sql");
-    expect(all.at(-11)).toBe("20261130000100_kudos_surveys.sql");
-    expect(all.at(-10)).toBe("20261130000200_kudos_awards_challenges.sql");
-    expect(all.at(-9)).toBe("20261130000300_kudos_qr_recognition.sql");
-    expect(all.at(-8)).toBe("20261201000300_kudos_celebrations_export.sql");
-    expect(all.at(-7)).toBe("20261209000100_kudos_security_pass.sql");
-    expect(all.at(-6)).toBe("20261213000100_kudos_slack_signin.sql");
-    expect(all.at(-5)).toBe("20261215000100_kudos_rewards_featured.sql");
-    expect(all.at(-4)).toBe("20261216000100_kudos_types_messages_gifs.sql");
+    expect(all.slice(-files.length - 13, -13)).toEqual(files);
+    expect(all.at(-13)).toBe("20261126000100_kudos_gift_card_catalog.sql");
+    expect(all.at(-12)).toBe("20261130000100_kudos_surveys.sql");
+    expect(all.at(-11)).toBe("20261130000200_kudos_awards_challenges.sql");
+    expect(all.at(-10)).toBe("20261130000300_kudos_qr_recognition.sql");
+    expect(all.at(-9)).toBe("20261201000300_kudos_celebrations_export.sql");
+    expect(all.at(-8)).toBe("20261209000100_kudos_security_pass.sql");
+    expect(all.at(-7)).toBe("20261213000100_kudos_slack_signin.sql");
+    expect(all.at(-6)).toBe("20261215000100_kudos_rewards_featured.sql");
+    expect(all.at(-5)).toBe("20261216000100_kudos_types_messages_gifs.sql");
     // Then the admin layout build's (the Rewards manager role, request notifications).
-    expect(all.at(-3)).toBe("20261217000100_kudos_rewards_manager.sql");
+    expect(all.at(-4)).toBe("20261217000100_kudos_rewards_manager.sql");
     // Then the Kudos Coach connector build's.
-    expect(all.at(-2)).toBe("20261218000100_kudos_coach_connector.sql");
+    expect(all.at(-3)).toBe("20261218000100_kudos_coach_connector.sql");
     // Then the scheduled announcements and holiday sets build's.
-    expect(all.at(-1)).toBe("20261220000100_kudos_scheduled_announcements.sql");
+    expect(all.at(-2)).toBe("20261220000100_kudos_scheduled_announcements.sql");
+    // V1 launch hardening.
+    expect(all.at(-1)).toBe("20261221000100_kudos_v1_launch_hardening.sql");
     expect(read("CLAUDE.md")).toContain("premiumPoints()");
     expect(read("CLAUDE.md")).toContain("rateRuleText()");
   });
@@ -441,5 +447,29 @@ describe("our own naming", () => {
       expect(text, file).not.toMatch(/\bmatter(app)?\b/i);
       expect(text, file).not.toMatch(/feedback\s+friday/i);
     }
+  });
+});
+
+describe("the V1 launch hardening is documented", () => {
+  const readme = read("README.md");
+  const file = "20261221000100_kudos_v1_launch_hardening.sql";
+
+  it("for staging: the migration before the code, no new env vars, the two crons, email and the roles", () => {
+    const start = readme.indexOf("## Turning on the V1 launch hardening for staging (Avi)");
+    const section = readme.slice(start, readme.indexOf("\n## ", start + 5));
+    expect(section).toContain(`\`${file}\``);
+    expect(section.indexOf("The database first")).toBeLessThan(section.indexOf("Then the code"));
+    expect(section).toMatch(/No new environment\s+variables/);
+    for (const words of ["/api/cron/price-check", "/api/cron/requests-digest", "KUDOS_EMAIL_MODE=send", "RESEND_API_KEY", "KUDOS_EMAIL_FROM", "Rewards manager"]) expect(section, words).toContain(words);
+    expect(read("supabase/README.md")).toContain(file);
+    expect((JSON.parse(read("vercel.json")) as { git: { deploymentEnabled: Record<string, boolean> } }).git.deploymentEnabled["feat/kudos-v1-hardening"]).toBe(false);
+  });
+
+  it("no new environment variable: every KUDOS_ / RESEND_ name the new code reads is already in .env.example", () => {
+    const example = read(".env.example");
+    for (const src of ["src/lib/redemptions/digest.ts", "src/lib/premium/price-check.ts", "src/lib/premium/fetch-page.ts", "src/app/api/cron/price-check/route.ts", "src/app/api/cron/requests-digest/route.ts"]) {
+      expect(read(src), src).not.toContain("process.env");
+    }
+    for (const name of ["KUDOS_EMAIL_MODE=", "RESEND_API_KEY=", "KUDOS_EMAIL_FROM=", "CRON_SECRET="]) expect(example).toMatch(new RegExp(`^${name}$`, "m"));
   });
 });

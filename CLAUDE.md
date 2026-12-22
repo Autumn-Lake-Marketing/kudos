@@ -90,8 +90,8 @@ lists, nothing from its "Out of scope".
 - Full catalog sync: `syncTremendousCatalog()` (`src/lib/fulfillment/tremendous/sync.ts`; rules in
   the pure `planCatalogSync()`, `sync-plan.ts`) from Admin > Rewards > Overview "Sync all gift
   cards" (`syncGiftCardsAction`, `assertSuperAdmin()`) and the daily `/api/cron/tremendous-catalog`
-  (`CRON_SECRET`). US-dollar gift cards for the US (`merchant_card` / `visa_card`) become published
-  gift cards at face value (fixed = ceil(value ÷ `dollars_per_point`)), id `catalogPrizeId()`, added
+  (`CRON_SECRET`). US-dollar gift cards for the US (`merchant_card` / `visa_card`), except the blocked
+  groups (below), become published gift cards at face value (fixed = ceil(value ÷ `dollars_per_point`)), id `catalogPrizeId()`, added
   through `save_prize()`; cards we have get catalogue details through
   `updateCatalogGiftCard()` → `kudos_sync_gift_card()` (row lock; never `is_published`, points,
   amounts or order; name / blurb / picture only on cards the sync added; a picture only added while
@@ -103,6 +103,14 @@ lists, nothing from its "Out of scope".
   visible cards newly gone at once = no writes. The Slack redeem list keeps non-gift-cards in its 100. The
   subcategory is `prizes.gift_card_group` (Rewards `?group=`); the Gift cards tab is A to Z, the All
   view stays in admin order.
+- Blocked gift card groups (`settings.blocked_gift_card_groups`, default `food_and_drink`: the
+  restaurants aren't kosher; `src/lib/points/blocked-groups.ts`): `planCatalogSync(…, blockedGroups)`
+  skips new products of a blocked group (`blocked_group`) and hides any unarchived card in one, never
+  showing it again while it's blocked; `setGiftCardGroupBlockAction` (every admin) →
+  `kudos_set_gift_card_group_block()` archives the group's cards in the same step, unblocking restores
+  none; the sync's new cards go in with their group through `savePrize(…, { catalogGroup })` →
+  `kudos_add_catalog_gift_card()`, which refuses one whose group is blocked by then; `blockedCardProblem()` refuses publishing or restoring one. Sync tests that use food cards
+  start with nothing blocked.
 - Gift card products come from the Tremendous catalog: `loadCatalog()`
   (`src/lib/fulfillment/tremendous/catalog.ts`, server-only, cached an hour, "Refresh catalog"
   reloads; off or unconfigured = no HTTP) and the pure helpers in `catalog-items.ts` (USD,
@@ -167,6 +175,14 @@ lists, nothing from its "Out of scope".
   foreign keys); the multi-connection suite `test/db-pg` (needs `KUDOS_TEST_DATABASE_URL`, CI
   has a `postgres:16` service) covers it. New signatures go into new functions (e.g. `…_once()`),
   because tests re-apply older migrations.
+- RLS speed: a policy calls role checks as `(select public.is_admin())`, never bare (once per
+  statement, not per row: the shop timed out for regular staff). `test/db/launch-hardening.test.ts`
+  fails on a bare one in a SELECT policy. Functions that take a column stay as they are.
+- Store pages load through `getShopPage(next, read)` (`src/lib/shop/context.ts`: what the page shows,
+  the balance, the settings and the role at the same time). Links in lists and the sidebar are
+  `prefetch={false}`: every page renders on demand, so each prefetch ran the sign-in check and a read
+  (179 for one look at Gift cards). A failed store read shows `RewardsError` with Try again
+  (`src/app/{rewards,prizes,redemptions}/error.tsx`).
 - List reads page past PostgREST's 1000-row cap (`allRows()` in `supabase-store.ts`); look one
   person up with `getPerson()`. Pages read bounded windows (home: limits + `kudosCounts()`;
   Admin > Points: `pointsBalances()` + windows); the ledger CSV streams.
@@ -247,7 +263,7 @@ lists, nothing from its "Out of scope".
   `requestHandlerBySlackId()` (`isRequestHandler()`); challenge claims, QR notes and the low
   balance alert stay on `listRedemptionAdmins()` / `isRedemptionAdmin()`.
 - Request notifications (`notifyRequestHandlers()`): handlers minus the requester minus who turned
-  that channel off (`kudos_notification_prefs`, no row = on; `requestRecipients()`), Slack DM with an
+  that channel off (`kudos_notification_prefs`, no row = all on; `requestRecipients()`), Slack DM with an
   "Open the request" link button (`kudos_home_link_request`) and email through Resend
   (`src/lib/email`: `mailerFromEnv()`, off unless `KUDOS_EMAIL_MODE=send` + `RESEND_API_KEY` +
   `KUDOS_EMAIL_FROM`; "log" logs ids only (never names, subjects or addresses); tests mock fetch; never codes, costs or buy
@@ -259,6 +275,12 @@ lists, nothing from its "Out of scope".
   Fri / Sat in `KUDOS_TIMEZONE`; a reminder DM carries only "Open the request" (it isn't remembered or
   redrawn); a run starts nothing after `RUN_BUDGET_MS` and gives a reminder up (and its claim back)
   after `REMINDER_TIMEOUT_MS`, inside the route's 60 s.
+- Weekly requests digest (`runRequestsDigest()`, `src/lib/redemptions/digest.ts`; Mondays,
+  `/api/cron/requests-digest`): one email per handler with `requestDigest` on (their own switch on
+  Overview), `digestFor()` = what needs action + handled in the last 7 days, never the reader's own
+  requests; nothing to report = no email. No mailer = `off`, nothing claimed. The week is claimed
+  first (`lastRequestsDigestWeekStart`, `claimRunMarker()`) and given back only when nobody could be
+  emailed; switches that can't be read stop it before the claim. Email pieces: `src/lib/email/layout.ts`.
 - Roles: `people_giving_settings.role` (`member` / `rewards_manager` / `admin` / `super_admin`; it replaced the
   PR #10 `is_super_admin` flag in `20261117000300_kudos_roles_and_giving_mode.sql`), set in
   Admin > People by `setRoleAction` (`assertSuperAdmin()`). A role counts only for an active,
@@ -352,6 +374,20 @@ lists, nothing from its "Out of scope".
   (`src/lib/premium/spend-report.ts`); the old platform's price is `compare_coins` (never name the
   other product in user-facing files). The 30-gift seed migration is generated by
   `npm run seed:premium` from `src/lib/seed/starter-shelf.json`.
+- Daily price and shipping check (`runPriceCheck()`, `src/lib/premium/price-check.ts`; daily
+  `/api/cron/price-check`): published, unarchived premium gifts with a buy link, longest unseen first,
+  5 at a time, none started after `PRICE_CHECK_BUDGET_MS`. `fetchProductPage()` (`fetch-page.ts`:
+  https public hosts only, each redirect too; DNS is checked in the connection's own lookup,
+  `publicLookup()`; 8 s, 3 MB, says who it is, never retries a refusal) → `readProductPage()`
+  (`price-page.ts`, pure, linear scans only, lists walked only through `itemsOf()` (`MAX_STEPS`): JSON-LD offers, and product meta tags only when there are
+  none; several prices, a price not said to be in USD or no price = a reason, never a guess; no AI) →
+  `recordBotPriceCheck()` → `kudos_record_bot_check()`, which goes through
+  `kudos_record_price_check()` as `bot`: reviews wait for an admin, the same waiting or dismissed price
+  isn't raised again, points and the regular cost never change, and a gift an admin marked discontinued
+  stays discontinued. `manual` = the page couldn't be
+  read: history plus `bot_result` / `bot_note`, what was known stays; `needsManualCheck()` (a recorded
+  price counts for `MANUAL_CHECK_DAYS`). Shipping changes sit in `shipping_was_cents` until
+  `ackShippingChangeAction`. Tests use `test/fixtures/price-pages`, never the network.
 - Rate wording: always `rateRuleText()` ("10 points = $1"), never "each point is $0.10".
 - Kudos type cards: `prepareKudos()` re-checks the type with `isKudosAdminPerson()` and
   `kudos_set_type()` checks again after the save. The card picture is

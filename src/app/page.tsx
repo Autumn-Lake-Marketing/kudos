@@ -46,7 +46,7 @@ export default async function HomePage({ searchParams }: { searchParams?: Promis
     me ? store.listKudos({ givenBy: me.id, limit: shown.given + 1 }) : Promise.resolve([]),
     me ? store.kudosCounts(me.id) : Promise.resolve({ received: 0, given: 0, givers: 0 }),
     // Points off: no balance or allowance anywhere (Phase 1 home page).
-    me && config.pointsEnabled ? pointsSnapshot(store, me.id, new Date(), appTimezone()) : Promise.resolve(null),
+    me && config.pointsEnabled ? pointsSnapshot(store, me.id, new Date(), appTimezone(), config, config) : Promise.resolve(null),
     // "Give an award" only for someone who can give one now (a failed read only costs the button).
     me ? giverAwards(store, me, new Date(), appTimezone()).then((g) => g.awards.length > 0, () => false) : Promise.resolve(false),
   ]);

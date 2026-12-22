@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ActionForm } from "@/components/ActionForm";
+import { BlockedGroupsCard } from "@/components/admin/BlockedGroupsCard";
 import { SortablePrizeList } from "@/components/admin/SortablePrizeList";
 import { PrizeImage } from "@/components/shop/PrizeImage";
 import { canManageGiving } from "@/lib/auth/authorize";
 import { requireAdminPage } from "@/lib/auth/guards";
 import { getUserStore } from "@/lib/data";
 import type { Prize } from "@/lib/domain/types";
+import { giftCardGroupRows, isBlockedGroup } from "@/lib/points/blocked-groups";
 import { CATEGORY_LABELS, minCost, prizeOptions, TYPE_LABELS } from "@/lib/points/catalogue";
 import { duplicatePrizeAction, reorderPrizesAction, setPrizeFlagsAction, syncGiftCardsAction } from "../points-actions";
 
@@ -28,11 +30,12 @@ function stockSummary(p: Prize): string {
   return p.stock === null ? "Unlimited" : `${p.stock} left`;
 }
 
-function state(p: Prize) {
+function state(p: Prize, blocked: readonly string[]) {
   if (p.isArchived) return <span className="status-badge status-declined">Archived</span>;
   if (!p.isPublished) return <span className="status-badge status-requested">Draft</span>;
   // The catalog sync hides a gift card Tremendous can't sell now (its product is gone, or an
   // any-amount card it only sells in set amounts) and shows it when it can again.
+  if (p.stockHidden && p.type === "gift_card" && isBlockedGroup(p.giftCardGroup, blocked)) return <span className="status-badge status-requested">Hidden: its group is blocked</span>;
   if (p.stockHidden && p.type === "gift_card") return <span className="status-badge status-requested">Hidden: Tremendous can&apos;t sell it now</span>;
   if (p.stockHidden) return <span className="status-badge status-requested">Hidden: stock</span>;
   return <span className="status-badge status-delivered">In the shop</span>;
@@ -41,7 +44,7 @@ function state(p: Prize) {
 export default async function AdminPrizesPage() {
   const user = await requireAdminPage("/admin/prizes");
   const store = await getUserStore();
-  const [prizes, config] = await Promise.all([store.listPrizes({ includeHidden: true }), store.getPointsConfig()]);
+  const [prizes, config, settings] = await Promise.all([store.listPrizes({ includeHidden: true }), store.getPointsConfig(), store.getSettings()]);
   const urls = await store.prizeImageUrls(prizes.flatMap((p) => p.images.slice(0, 1)));
   const active = prizes.filter((p) => !p.isArchived);
   const archived = prizes.filter((p) => p.isArchived);
@@ -52,7 +55,7 @@ export default async function AdminPrizesPage() {
     <>
       <PrizeImage src={urls.get(p.images[0]?.id ?? "")} alt="" type={p.type} className="thumb-image" />
       <div className="admin-prize-name">
-        <Link href={`/admin/prizes/${p.id}`}>
+        <Link href={`/admin/prizes/${p.id}`} prefetch={false}>
           <strong>{p.name}</strong>
         </Link>
         {p.isExample ? <span className="pill warn">Example</span> : null}
@@ -62,9 +65,9 @@ export default async function AdminPrizesPage() {
           {(minCost(p, config.dollarsPerPoint) ?? 0).toLocaleString("en-US")} pts · {stockSummary(p)}
         </p>
       </div>
-      {state(p)}
+      {state(p, settings.blockedGiftCardGroups)}
       <div className="row-actions">
-        <Link href={`/admin/prizes/${p.id}`} className="button ghost small">
+        <Link href={`/admin/prizes/${p.id}`} prefetch={false} className="button ghost small">
           Edit
         </Link>
         <ActionForm action={duplicatePrizeAction} submitLabel="Duplicate" variant="secondary" className="inline-action">
@@ -117,13 +120,14 @@ export default async function AdminPrizesPage() {
         <section className="card">
           <h2>Gift card catalog</h2>
           <p className="muted">
-            Adds every US gift card Tremendous offers to the shop at face value ({giftCards.length.toLocaleString("en-US")} gift card
+            Adds every US gift card Tremendous offers to the shop at face value, except the blocked groups below ({giftCards.length.toLocaleString("en-US")} gift card
             {giftCards.length === 1 ? "" : "s"} now). Cards you unpublish or archive stay that way, and a card Tremendous stops offering is
             hidden until it&apos;s back. It also runs every day.
           </p>
           <ActionForm action={syncGiftCardsAction} submitLabel="Sync all gift cards" variant="secondary" />
         </section>
       ) : null}
+      <BlockedGroupsCard rows={giftCardGroupRows(prizes, settings.blockedGiftCardGroups)} />
       <section className="card">
         <h2>Catalogue ({active.length})</h2>
         {active.length === 0 ? (

@@ -52,9 +52,8 @@ export default async function OverviewPage() {
   const store = await getUserStore();
   const [data, me] = await Promise.all([loadOverview(store, { full: admin }), store.getPersonByEmail(user.email).catch(() => null)]);
   // Their own settings (row level security: your own row); a failed read shows the defaults.
-  const prefs: Pick<NotificationPrefs, "requestSlack" | "requestEmail"> = me
-    ? await store.getNotificationPrefs(me.id).catch(() => ({ requestSlack: true, requestEmail: true }))
-    : { requestSlack: true, requestEmail: true };
+  const defaults = { requestSlack: true, requestEmail: true, requestDigest: true };
+  const prefs: Pick<NotificationPrefs, "requestSlack" | "requestEmail" | "requestDigest"> = me ? await store.getNotificationPrefs(me.id).catch(() => defaults) : defaults;
 
   return (
     <main>

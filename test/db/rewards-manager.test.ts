@@ -41,12 +41,14 @@ describe("Rewards manager migration (static)", () => {
 
   it("is the one new migration, after every other (the kudos types build's is right before it)", () => {
     expect(MIGRATION).toBeDefined();
-    expect(MIGRATIONS.at(-3)!.file).toBe(FILE);
+    expect(MIGRATIONS.at(-4)!.file).toBe(FILE);
     // Then the Kudos Coach connector build's.
-    expect(MIGRATIONS.at(-2)!.file).toBe("20261218000100_kudos_coach_connector.sql");
+    expect(MIGRATIONS.at(-3)!.file).toBe("20261218000100_kudos_coach_connector.sql");
     // Then the scheduled announcements and holiday sets build's.
-    expect(MIGRATIONS.at(-1)!.file).toBe("20261220000100_kudos_scheduled_announcements.sql");
-    expect(MIGRATIONS.at(-4)!.file).toBe("20261216000100_kudos_types_messages_gifs.sql");
+    expect(MIGRATIONS.at(-2)!.file).toBe("20261220000100_kudos_scheduled_announcements.sql");
+    // Then the V1 launch hardening one (policies rewritten with the same conditions, new columns).
+    expect(MIGRATIONS.at(-1)!.file).toBe("20261221000100_kudos_v1_launch_hardening.sql");
+    expect(MIGRATIONS.at(-5)!.file).toBe("20261216000100_kudos_types_messages_gifs.sql");
   });
 
   it("changes no rows, drops only its own policies and the role check it widens, and creates tables only if missing", () => {

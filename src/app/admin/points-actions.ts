@@ -14,8 +14,10 @@ import { checkVendorOrder, fulfil } from "@/lib/fulfillment/fulfil";
 import { providerEnv } from "@/lib/fulfillment/registry";
 import { catalogProduct, loadCatalog } from "@/lib/fulfillment/tremendous/catalog";
 import { syncTremendousCatalog } from "@/lib/fulfillment/tremendous/sync";
-import { amountProblem, denominationProblem, fillRange, isGiftCardProduct, rangeProblem } from "@/lib/fulfillment/tremendous/catalog-items";
+import { storedGroup } from "@/lib/fulfillment/tremendous/sync-plan";
+import { amountProblem, denominationProblem, fillRange, groupLabel, isGiftCardProduct, rangeProblem } from "@/lib/fulfillment/tremendous/catalog-items";
 import { normalizeProductId, TREMENDOUS_ID } from "@/lib/fulfillment/tremendous/config";
+import { blockedGroupText, isBlockedGroup, isGiftCardGroupId } from "@/lib/points/blocked-groups";
 import { bulkResultMessage, parseBulkAmount } from "@/lib/points/bulk";
 import { formatDenomination, parseTrackingUrl } from "@/lib/points/catalogue";
 import { STORE_PATHS } from "@/lib/shop/storefront";
@@ -134,6 +136,12 @@ export async function savePrizeAction(_prev: ActionResult, formData: FormData): 
     parsed.input.amountMinCents = checked.minCents;
     parsed.input.amountMaxCents = checked.maxCents;
   }
+  // A gift card of a blocked group (food and drink: not kosher) can be a draft, never in the shop.
+  if (type === "gift_card" && parsed.input.isPublished) {
+    const { store } = await getAdminDeps();
+    const blocked = await blockedCardProblem(store, { ...parsed.input, giftCardGroup: existing?.giftCardGroup ?? null });
+    if (blocked) return { ok: false, message: `${blocked} Untick “Show in shop” to keep it as a draft.` };
+  }
   // A new prize's id is picked here, so its photos can be uploaded first under it.
   const prizeId = id ?? randomUUID();
   let capped = 0;
@@ -178,6 +186,26 @@ export async function savePrizeAction(_prev: ActionResult, formData: FormData): 
         ? "Saved (hidden from the shop for now)."
         : "Saved. It's live in the shop.";
   return { ok: true, message: where };
+}
+
+/**
+ * Why this gift card can't go in the shop because its group is blocked (Settings'
+ * blockedGiftCardGroups), or null. The group is the one its product has in the catalog now (cached;
+ * no call with Tremendous off), else the one saved on the card.
+ */
+async function blockedCardProblem(
+  store: KudosStore,
+  card: Pick<Prize, "amountMode" | "giftCardGroup"> & { tremendousProductId?: string | null; denominations: readonly { isActive: boolean; tremendousProductId?: string | null }[] },
+): Promise<string | null> {
+  const { blockedGiftCardGroups } = await store.getSettings();
+  if (blockedGiftCardGroups.length === 0) return null;
+  // What it sells: its one product, or each active amount's.
+  const ids = card.amountMode === "any" ? [card.tremendousProductId] : [...card.denominations.filter((d) => d.isActive).map((d) => d.tremendousProductId), card.tremendousProductId];
+  const catalog = ids.some(Boolean) ? await loadCatalog(providerEnv()) : null;
+  const products = catalog?.state === "ok" ? ids.flatMap((id) => catalogProduct(catalog, id) ?? []) : [];
+  const groups = products.length > 0 ? products.map((p) => storedGroup(p.group)) : card.giftCardGroup ? [card.giftCardGroup] : [];
+  const blocked = groups.find((g) => isBlockedGroup(g, blockedGiftCardGroups));
+  return blocked ? blockedGroupText(blocked) : null;
 }
 
 /**
@@ -290,6 +318,11 @@ export async function setPrizeFlagsAction(_prev: ActionResult, formData: FormDat
   if (!(change in FLAG_CHANGES)) return { ok: false, message: "Unknown change." };
   try {
     const { store } = await getAdminDeps();
+    if (change === "publish" || change === "unarchive") {
+      const prize = await store.getPrize(text(formData, "id"));
+      const blocked = prize?.type === "gift_card" ? await blockedCardProblem(store, prize) : null;
+      if (blocked) return { ok: false, message: blocked };
+    }
     await store.setPrizeFlags(text(formData, "id"), FLAG_CHANGES[change]);
   } catch (error) {
     return { ok: false, message: `Couldn't update: ${errorMessage(error)}` };
@@ -305,6 +338,29 @@ export async function setPrizeFlagsAction(_prev: ActionResult, formData: FormDat
     unfeature: "No longer featured.",
   };
   return { ok: true, message: done[change] };
+}
+
+/**
+ * Admin > Prizes → Blocked gift card groups: blocks a group (its cards are archived in the same
+ * step) or unblocks it (its archived cards stay archived until an admin restores them). Every admin,
+ * checked here; saved with the service role (kudos_set_gift_card_group_block()).
+ */
+export async function setGiftCardGroupBlockAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  await assertAdmin();
+  const group = text(formData, "group");
+  if (!isGiftCardGroupId(group)) return { ok: false, message: "Pick a gift card group." };
+  const blocked = text(formData, "blocked") === "1";
+  let done;
+  try {
+    done = await (await getPointsWriter()).setGiftCardGroupBlock(group, blocked);
+  } catch (error) {
+    return { ok: false, message: `Couldn't save: ${errorMessage(error)}` };
+  }
+  revalidateShop();
+  const label = groupLabel(group);
+  if (!blocked) return { ok: true, message: done.changed ? `${label} is unblocked. Restore the cards you want back from the Archived list.` : `${label} wasn't blocked.` };
+  const left = done.archived > 0 ? ` ${done.archived.toLocaleString("en-US")} card${done.archived === 1 ? "" : "s"} left the shop.` : "";
+  return { ok: true, message: `${label} is blocked.${left}` };
 }
 
 /** Copies a prize (options, stock and photos) as an unpublished draft and opens it. */
@@ -587,6 +643,9 @@ export async function setPrizeProductAction(_prev: ActionResult, formData: FormD
     const { store } = await getAdminDeps();
     const prize = await store.getPrize(prizeId);
     if (!prize || prize.type !== "gift_card") return { ok: false, message: "That gift card doesn't exist anymore." };
+    // A card in the shop can't be moved to a product of a blocked group.
+    const blocked = prize.isPublished ? await blockedCardProblem(store, { amountMode: "any", giftCardGroup: null, tremendousProductId: productId, denominations: [] }) : null;
+    if (blocked) return { ok: false, message: blocked };
     if (prize.amountMode === "any") {
       // Any amount: the product every amount is bought as; an unset range takes its own min and max.
       const catalog = await loadCatalog(providerEnv());

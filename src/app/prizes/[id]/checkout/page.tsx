@@ -9,8 +9,7 @@ import { CheckoutForm } from "@/components/shop/CheckoutForm";
 import { PrizeImage } from "@/components/shop/PrizeImage";
 import { amountRange, questionsOf } from "@/lib/points/amounts";
 import { findOption, isVisibleInShop, requiresShipping, SHIPPING_FIELDS } from "@/lib/points/catalogue";
-import { balanceOf } from "@/lib/points/math";
-import { getShopContext } from "@/lib/shop/context";
+import { getShopPage } from "@/lib/shop/context";
 import { requestRedemptionAction } from "../../actions";
 
 export const dynamic = "force-dynamic";
@@ -25,9 +24,8 @@ export default async function CheckoutPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { id } = await params;
-  const { user, store, me, isAdmin, config } = await getShopContext(`/prizes/${id}`);
+  const { user, store, me, isAdmin, config, data: prize, available: points } = await getShopPage(`/prizes/${id}`, (s) => s.getPrize(id));
   if (!config.pointsEnabled) notFound();
-  const prize = await store.getPrize(id);
   if (!prize || !isVisibleInShop(prize)) notFound();
 
   const raw = (await searchParams).option;
@@ -39,14 +37,13 @@ export default async function CheckoutPage({
   if (!range && !option) redirect(`/rewards/${prize.id}`);
   const questions = questionsOf(prize);
 
-  const [urls, own, mine] = await Promise.all([
+  const [urls, mine] = await Promise.all([
     store.prizeImageUrls(prize.images.slice(0, 1)),
-    me ? store.listLedger({ personId: me.id }) : Promise.resolve([]),
     me && requiresShipping(prize) ? store.listRedemptions({ personId: me.id, limit: 20 }) : Promise.resolve([]),
   ]);
   // Their last address (their own requests only), so they don't type it again.
   const lastAddress = mine.find((r) => r.shipping)?.shipping ?? null;
-  const available = me ? balanceOf(own, me.id).available : 0;
+  const available = points ?? 0;
   const cost = option?.pointCost ?? 0;
   const after = available - cost;
   const physical = requiresShipping(prize);

@@ -90,12 +90,12 @@ function showRewardsStore(store: MemoryStore) {
   const coffee = store.prizes.find((p) => p.name === "Coffee gift card");
   if (coffee) {
     coffee.createdAt = daysAgo(6);
-    coffee.giftCardGroup = "food_and_drink";
+    coffee.giftCardGroup = "grocery_and_supermarkets";
   }
   const cards: [brand: string, color: string, group: string][] = [
     ["Example Books", "#2f5d8a", "entertainment"],
     ["Example Cinema", "#8a2f4f", "entertainment"],
-    ["Example Grocer", "#2f7a4f", "food_and_drink"],
+    ["Example Grocer", "#2f7a4f", "grocery_and_supermarkets"],
     ["Example Travel", "#5b45c9", "travel"],
     ["Example Outdoors", "#7a5a2f", "fashion"],
   ];

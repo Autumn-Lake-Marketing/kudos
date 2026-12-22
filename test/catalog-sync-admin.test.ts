@@ -56,6 +56,9 @@ const catalogCards = () => ctx.store.prizes.filter((p) => ["FAKECOFFEE1", "FAKEB
 beforeEach(() => {
   clearCatalogCache();
   ctx.store = MemoryStore.fromFakeData(buildFakeData(), new Date());
+  // These cards are in food_and_drink, blocked by default; this suite covers the other rules
+  // (blocked groups: test/blocked-groups.test.ts).
+  ctx.store.settings.blockedGiftCardGroups = [];
   ctx.user = OWNER;
   fake = new FakeTremendous();
   vi.stubGlobal("fetch", fake.fetch);

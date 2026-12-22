@@ -71,11 +71,21 @@ function spyWrites(s: MemoryStore) {
 }
 const writes = (spies: ReturnType<typeof spyWrites>) => spies.reduce((n, s) => n + s.mock.calls.length, 0);
 
+/**
+ * An empty store with no blocked groups: many of these cards are in food_and_drink, blocked by
+ * default, and this suite covers the rest of the sync (blocked groups: test/blocked-groups.test.ts).
+ */
+function openStore(): MemoryStore {
+  const s = new MemoryStore();
+  s.settings.blockedGiftCardGroups = [];
+  return s;
+}
+
 beforeEach(() => {
   clearCatalogCache();
   fake = new FakeTremendous();
   fake.products = catalog();
-  store = new MemoryStore();
+  store = openStore();
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -123,7 +133,7 @@ describe("adding the catalogue", () => {
     expect(card("FAKESETS001").denominations.map((d) => d.pointCost)).toEqual([200, 247, 500, 1000]);
 
     clearCatalogCache();
-    store = new MemoryStore();
+    store = openStore();
     store.settings.dollarsPerPoint = 0;
     const result = await sync();
     // Nothing can be priced (an any-amount card would show as 0 points): every card waits. Only
@@ -191,7 +201,7 @@ describe("rule d: idempotent", () => {
   it("the plan of a synced store is empty", async () => {
     await sync();
     const products = fake.products.map(toCatalogProduct).filter((p): p is CatalogProduct => p !== null);
-    const plan = planCatalogSync(products, store.prizes, store.settings.dollarsPerPoint);
+    const plan = planCatalogSync(products, store.prizes, store.settings.dollarsPerPoint, store.settings.blockedGiftCardGroups);
     expect(plan).toMatchObject({ add: [], update: [], hide: [], unhide: [], unchanged: 6 });
   });
 });
@@ -581,7 +591,7 @@ describe("review round 2", () => {
 
     // A catalogue with other product ids: every visible card would go at once.
     clearCatalogCache();
-    store = new MemoryStore();
+    store = openStore();
     fake.products = catalog();
     await sync();
     fake.products = [product({ id: "FAKEOTHER01", name: "Example Other Account Card" })];

@@ -53,3 +53,23 @@ export function kudosFormSubmission(input: { giver: TestUserKey; recipients: Tes
     },
   };
 }
+
+/** A slash command (`/kudos-prizes`, `/kudos-balance`, …) typed by `who`, signed as Slack sends it. */
+export async function postSignedCommand(request: APIRequestContext, who: TestUserKey, command: string, text = ""): Promise<APIResponse> {
+  const user = TEST_USERS[who];
+  const body = new URLSearchParams({
+    team_id: E2E_TEAM_ID,
+    user_id: user.slackUserId,
+    user_name: user.email.split("@")[0]!,
+    channel_id: "CE2EANYWHERE",
+    command,
+    text,
+    trigger_id: `e2e.${Date.now()}`,
+    response_url: "https://hooks.slack.com/commands/TE2E00000/1/e2e",
+  }).toString();
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  return request.post("/api/slack/commands", {
+    headers: { "content-type": "application/x-www-form-urlencoded", "x-slack-request-timestamp": timestamp, "x-slack-signature": computeSlackSignature(signingSecret(), timestamp, body) },
+    data: body,
+  });
+}

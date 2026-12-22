@@ -314,6 +314,14 @@ export interface Settings {
    * default Secular / US and Jewish, Christian / other religious off. Custom dates always show.
    */
   holidaySets: HolidaySet[];
+  /**
+   * Gift card groups (Prize.giftCardGroup) the shop never offers (Admin > Prizes; every admin):
+   * default food_and_drink (the restaurants aren't kosher). The Tremendous sync adds and shows none
+   * of their cards.
+   */
+  blockedGiftCardGroups: string[];
+  /** The requests digest's week marker (the local week start it was last sent for, YYYY-MM-DD). */
+  lastRequestsDigestWeekStart: string | null;
 }
 
 /** A group of built-in special dates an admin turns on or off together (settings.holiday_sets). */
@@ -346,6 +354,8 @@ export interface NotificationPrefs {
   requestSlack: boolean;
   /** An email for each new request (and its reminder), when email is set up. */
   requestEmail: boolean;
+  /** The weekly email of waiting and recently handled requests, when email is set up. */
+  requestDigest: boolean;
   /** Null when nothing is saved (the defaults). */
   updatedAt: Date | null;
 }
@@ -552,6 +562,17 @@ export interface PrizeSourcing {
   pointsOverrideReason: string | null;
   updatedBy: string | null;
   updatedAt: Date | null;
+  // The daily price and shipping check (kudos_record_bot_check()); missing = it hasn't run.
+  /** When the bot last looked at the buy link (lastCheckedAt: the last check that read something). */
+  botCheckedAt?: Date | null;
+  /** ok: it read the page; manual: it couldn't, so an admin has to look (botNote says why). */
+  botResult?: "ok" | "manual" | null;
+  botNote?: string | null;
+  /** Shipping the store's page showed, in US cents (0 = free); null = it never showed any. */
+  shippingCents?: number | null;
+  /** Shipping before a change no admin has seen yet; null = nothing to look at. */
+  shippingWasCents?: number | null;
+  shippingChangedAt?: Date | null;
 }
 
 /** One price check (append-only history). */

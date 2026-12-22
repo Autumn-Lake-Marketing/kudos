@@ -78,6 +78,9 @@ async function submit(fields: Record<string, string>): Promise<{ id: string | nu
 
 beforeEach(async () => {
   ctx.store = MemoryStore.fromFakeData(buildFakeData(), new Date(), { kudosChannelId: "C0KUDOS" });
+  // These cards are in food_and_drink, blocked by default; this suite covers the other rules
+  // (blocked groups: test/blocked-groups.test.ts).
+  ctx.store.settings.blockedGiftCardGroups = [];
   ctx.store.people.forEach((p, i) => (p.slackUserId = `U0SEED${String(i + 1).padStart(2, "0")}`));
   ctx.slack = new FakeSlackClient();
   ctx.deferred = [];

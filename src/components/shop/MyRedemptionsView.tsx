@@ -20,7 +20,7 @@ export async function MyRedemptionsView({ next }: { next: "/redemptions" | "/rew
     <ul className="redemption-list">
       {rows.map((r) => (
         <li key={r.id}>
-          <Link href={`/redemptions/${r.id}`} className="redemption-row">
+          <Link href={`/redemptions/${r.id}`} prefetch={false} className="redemption-row">
             <div>
               <strong>{r.prizeName}</strong>
               {r.optionLabel ? <span className="muted"> · {r.optionLabel}</span> : null}

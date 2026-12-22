@@ -1,6 +1,6 @@
 ---
 name: verify-kudos
-description: How to prove a Kudos change works before anyone looks at it - start the throwaway local test database, seed and reset it, run the unit tests and the Playwright browser tests (give kudos, redeem, admin overview, approve / mark redeemed, sign-in, owners, scheduled Coach announcements and holiday sets) and the screenshot comparisons, decide owners (the admin_allowlist table, fail closed) and open access, run the personal-email check, sign in with test auth and click through like a user, read a failure and its trace, and update screenshot baselines on purpose. Use before saying a Kudos change is done, when CI's `e2e` job fails, or when Avi reports a bug (it becomes a test).
+description: How to prove a Kudos change works before anyone looks at it - start the throwaway local test database, seed and reset it, run the unit tests and the Playwright browser tests (give kudos, redeem, admin overview, approve / mark redeemed, sign-in, owners, scheduled Coach announcements and holiday sets, every page a regular staff member visits, blocked gift cards, approver emails, price checks) and the screenshot comparisons, decide owners (the admin_allowlist table, fail closed) and open access, run the personal-email check, sign in with test auth and click through like a user, read a failure and its trace, and update screenshot baselines on purpose. Use before saying a Kudos change is done, when CI's `e2e` job fails, or when Avi reports a bug (it becomes a test).
 ---
 
 # Verify Kudos
@@ -27,6 +27,9 @@ then read its report (below). Lint, typecheck, `npm test` and the build are fine
 | `e2e/specs/sign-in.spec.ts` | | a page opening signed out; a forged session cookie getting in; test sign-in working without its secret or for someone who isn't a seeded test teammate |
 | `e2e/specs/owners.spec.ts` | | a fresh database seeding anything but the three `owner-…@example.com` placeholders; an email in `admin_allowlist` not getting owner access (super admin controls), or keeping it once taken out; an empty table letting a member in or taking access from a role |
 | `e2e/specs/coach-scheduled.spec.ts` | | Coach drafts: Post now not posting once; Schedule for later posting anything, losing its time or showing it in the wrong zone; a scheduled draft missing from the Scheduled section; Reschedule / Post now / Cancel schedule not doing what they say; `/api/cron/coach-scheduled` posting a due draft twice or answering without `CRON_SECRET`; a proposal offering a schedule; holiday set toggles not saving, not persisting or not changing Special dates; a member or rewards manager reaching them. Saves its pictures to `test-results/coach-proof/` |
+| `e2e/specs/staff.spec.ts` | | as a **regular member** on a staging-size catalogue (about 200 rewards): any member page answering an error, missing its heading, throwing or logging a console error; a store read over a second or refused; Panera Bread (or any food and drink card) in the shop, by link or in Slack; a gift card or premium gift request lost or doubled; an admin page or download open to a member; link prefetches coming back; the crash page instead of **Try again**. Saves its pictures to `test-results/launch-proof/` |
+| `e2e/specs/launch-admin.spec.ts` | | blocked gift card groups not showing, saving or taking cards out; a rewards manager unable to set the weekly digest; `/api/cron/requests-digest` or `/api/cron/price-check` answering without `CRON_SECRET` or failing with email off or a store that can't be read; the Gift shelf not showing manual checks, price reviews or shipping changes; points moving without **Accept** |
+| `test/db/launch-hardening.test.ts` | `npm test` | a role check written bare in a read policy (runs once per row: the shop's timeout), or a policy that shows anyone more or less than before |
 | `e2e/specs/screenshots.spec.ts` | | layout or style changes nobody meant on the rewards store (member) and the admin overview (admin, rewards manager) |
 | Personal-email check | `npm run check:personal-emails` (CI `checks`, before the tests) | the owner's personal addresses or the blocked domains back in any tracked file, text or binary (PNG text chunks, PDF streams, raw bytes); prints file and line only |
 
@@ -206,6 +209,43 @@ holidays and Jewish holidays. Off: Christian / other religious holidays."; Chris
 holiday sets**, reload: the boxes stay, Christmas Day loses the pill and Hanukkah gets it
 (`select holiday_sets from public.settings;`). As **member** or **rewards_manager** the page sends
 you to Admins only.
+
+**As a regular staff member** (as **member**, the pass to do before any demo): Home, Rewards and each
+category (Gift cards, Premium gifts, Apparel, Experiences, Give back), All rewards, Featured, a reward,
+its checkout, My redemptions and a request, Leaderboard, Challenges, Feedback, Give an award
+(`/awards/give`), Celebrations. Each opens at once, with no admin links in the menu; `/admin` says
+**Admins only**. `e2e/launch-data.ts` (`seedStagingSize()`) adds a catalogue the size of staging's,
+because an almost empty shop hides slow queries. If a store read fails, the page says **We couldn't
+load rewards** with **Try again**: to see it, `revoke select on table public.prizes from
+authenticated;` on the local database, open Rewards, then `grant select on table public.prizes to
+authenticated;` and press the button.
+
+**Blocked gift cards** (as **admin**): Admin → Rewards → Overview → **Blocked gift card groups** lists
+Food and drink with how many cards it keeps out; those cards are in **Archived**, and **Restore** on
+one answers "Food and drink gift cards are blocked…". Block another group: its cards leave the shop;
+Unblock it: they stay archived until restored. As **member**, `/rewards/all?q=panera` finds nothing.
+
+**Approver emails** (as **rewards_manager**): Admin → Overview → **Request notifications** has Slack DM,
+Email and **Weekly email digest**, and says email isn't turned on. Untick the digest, Save, reload: it
+stays off (`select * from public.kudos_notification_prefs;`). The digest's cron with email off:
+`curl -H "Authorization: Bearer $E2E_CRON_SECRET" localhost:3000/api/cron/requests-digest` answers
+`"status":"off"`; no header = 401. Never set a real `RESEND_API_KEY` in a test run.
+
+**Price reviews** (as **admin**): Admin → Rewards → **Gift shelf**. The daily check's route is
+`/api/cron/price-check` (same header); it visits the buy links of published gifts, so locally give a
+gift a link that can't answer (`https://store.invalid/x`): it then says **Needs a manual check** with
+the reason on the gift's page. To see a price change and a shipping change without a store, on the
+local database (as the service role; the second call is the change):
+
+```sql
+set role service_role;
+select public.kudos_record_bot_check('<gift id>', 'ok', 4200, null, 'in_stock', false, 0, 'https://store.invalid/x', null);
+select public.kudos_record_bot_check('<gift id>', 'ok', 6000, null, 'in_stock', false, 799, 'https://store.invalid/x', null);
+```
+
+The shelf shows **Price reviews waiting** (the points are still the old ones until **Accept new
+points**) and **Shipping changed** (**Got it** clears it). Record a price on a gift that needs a
+manual check: the mark goes for 7 days.
 
 ## Read a failure
 

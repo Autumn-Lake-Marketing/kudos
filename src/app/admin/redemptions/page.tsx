@@ -81,7 +81,7 @@ function Row({ r, person, prize, timeZone }: { r: Redemption; person: Person | u
         <strong>{person?.realName ?? person?.displayName ?? "Unknown"}</strong>
       </td>
       <td>
-        <Link href={href} className="row-link">
+        <Link href={href} prefetch={false} className="row-link">
           {r.prizeName}
         </Link>
         {r.optionLabel ? <span className="muted"> · {r.optionLabel}</span> : null}
@@ -94,7 +94,7 @@ function Row({ r, person, prize, timeZone }: { r: Redemption; person: Person | u
       <td className="muted small">{formatDate(r.requestedAt, timeZone)}</td>
       <td className="row-next">
         {action ? <NextStep r={r} action={action} /> : attention ? <span className="small attention">{attention}</span> : null}
-        <Link href={href} className="small">
+        <Link href={href} prefetch={false} className="small">
           Details →
         </Link>
       </td>

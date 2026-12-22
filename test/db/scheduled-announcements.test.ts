@@ -38,10 +38,12 @@ const SQL_SIGNATURES = [
 describe("scheduled announcements migration (static)", () => {
   const sql = stripComments(MIGRATION?.sql ?? "");
 
-  it("is the last migration, right after the Coach connector's", () => {
+  it("is right after the Coach connector's (then only the V1 launch hardening one)", () => {
     expect(MIGRATION).toBeDefined();
-    expect(MIGRATIONS.at(-1)!.file).toBe(FILE);
-    expect(MIGRATIONS.at(-2)!.file).toBe("20261218000100_kudos_coach_connector.sql");
+    expect(MIGRATIONS.at(-2)!.file).toBe(FILE);
+    // Then the V1 launch hardening one (policies rewritten with the same conditions, new columns).
+    expect(MIGRATIONS.at(-1)!.file).toBe("20261221000100_kudos_v1_launch_hardening.sql");
+    expect(MIGRATIONS.at(-3)!.file).toBe("20261218000100_kudos_coach_connector.sql");
   });
 
   it("says it's applied by hand before the code that uses it is deployed", () => {

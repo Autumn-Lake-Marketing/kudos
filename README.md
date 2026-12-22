@@ -345,10 +345,12 @@ first.
 | Weekly recap | Sundays 06:00 | 08:00 (winter) / 09:00 (summer) | Recap of last Sunday–Saturday in #kudos |
 | Celebrations | Daily 05:00 | 07:00 / 08:00 | Today's birthdays and work anniversaries (people who turned their post off are left out); posts nothing on a quiet day; then the optional DMs and celebration points |
 | Gift card catalog | Daily 04:00 | 06:00 / 07:00 | Syncs every US Tremendous gift card into Rewards (nothing while Tremendous is off; posts nothing) |
+| Price check | Daily 03:00 | 05:00 / 06:00 | Looks at the store page of every published premium gift: the price, stock and shipping. A price change that would move the points waits for an admin; a page it can't read is marked **Needs a manual check** (posts nothing) |
 | Surveys | Daily 06:00 | 08:00 / 09:00 | Opens due survey rounds and DMs a **Start survey** button, sends the one reminder the day before a round closes, closes rounds (nothing while surveys are off) |
 | Challenges | Daily 05:30 | 07:30 / 08:30 | Ends challenges whose last day has passed and takes the **Submit a claim** button off their post; posts an announcement that didn't go out; DMs the admins about claims nobody was told about (award budgets need nothing: they follow the calendar) |
 | Weekly reminder | Daily 09:00 | 11:00 / 12:00 | Posts the nudge to recognize a teammate only on the configured weekday in `KUDOS_TIMEZONE` (Thursday by default), at most once a week; then the optional DMs to people who gave no kudos that week |
 | QR codes | Daily 05:45 | 07:45 / 08:45 | Deletes the QR forms' rate limit counters older than 2 days; DMs the admins about QR notes nobody was told about; posts approved visitor notes whose kudos channel post failed (for a week, the card only) |
+| Requests digest | Mondays 06:00 | 08:00 / 09:00 | Emails everyone who handles reward requests what's waiting and what was handled in the past week (nothing while email isn't set up, or with nothing to report) |
 | Scheduled Coach posts | Every 5 minutes | every 5 minutes | Posts the Coach announcements admins scheduled (Coach drafts → **Schedule for later**), once each, within about 5 minutes of their time; at most 10 a run, the rest the next run (`/api/cron/coach-scheduled`) |
 
 Each job posts at most once per week or day, even if Vercel retries. Birthdays on Feb 29 are
@@ -460,15 +462,21 @@ active teammates) hears about each new one, except the person who asked:
 - a **Slack DM** with who asked, for what and how many points, **Approve** / **Decline (return
   points)** while it waits, and an **Open the request** button (every DM is updated once someone
   acts, so nobody handles it twice);
-- an **email** with the same summary and an **Open the request** button, when email is set up
-  (below). Never a gift card code or link, what it cost or a buy link.
+- an **email** with the same summary, an **Open the request** button and a link to all requests, when
+  email is set up (below). Never a gift card code or link, what it cost or a buy link.
 
 If a request still needs action **24 hours** (`KUDOS_REQUEST_REMINDER_HOURS`) after it reached its
 current step (asked, approved, ordered, shipped), everyone gets **one reminder** for that step
 (Slack and email), from the hourly `/api/cron/request-reminders` (`CRON_SECRET`). Never on a Friday
 or Saturday in `KUDOS_TIMEZONE`: those go out on Sunday. Each person turns Slack and email on or off
-for themselves in **Admin → Overview → Request notifications** (both on by default). The Requests
-badge in the sidebar counts them either way.
+for themselves in **Admin → Overview → Request notifications** (both on by default; rewards managers
+have the same page). The Requests badge in the sidebar counts them either way.
+
+**The weekly digest** (Mondays, `/api/cron/requests-digest`, `CRON_SECRET`) is one email to each of the
+same people: the requests that need action, oldest first, and the ones handled in the past 7 days,
+each with a link. Your own requests aren't in yours, and with nothing to report no email goes. Each
+person turns it on or off with the **Weekly email digest** box next to the other two (on by default).
+A week's digest goes out once at most, however often the job runs.
 
 Email goes through [Resend](https://resend.com) and is **off** unless all three are set in Vercel:
 `KUDOS_EMAIL_MODE=send`, `RESEND_API_KEY` (a sending key) and `KUDOS_EMAIL_FROM` (a sender on a
@@ -1204,6 +1212,19 @@ points and no end, or an end that hasn't passed. Members never see how we buy it
   check finds it in stock. A new regular price that would change the points, or moves more than
   10% (super admins can change that), waits under **Price reviews**: **Accept new points** or
   **Dismiss**. Points never change on their own.
+- **The daily check** (`/api/cron/price-check`, 03:00 UTC, `CRON_SECRET`; a plain page read, no AI)
+  looks at the buy link of every published gift and reads the price, stock and shipping from the
+  store's own product data (schema.org JSON-LD, then the product meta tags). It records what it saw
+  under the same rules as your own check, so a changed price waits under **Price reviews** and sold
+  out hides the gift. It never changes points, or the regular cost you entered: the same price
+  isn't asked twice, and one you dismissed doesn't come back unless it changes again. **Shipping**
+  that goes from free to paid (or back), or moves more than the same percentage, shows under
+  **Shipping changed** until someone presses **Got it**; when a page shows no shipping, none is
+  made up. A gift you marked **discontinued** stays that way until you record another check. Many stores
+  don't show a price to automatic visits, Amazon among them: in a trial over the 30 starter gifts on
+  Dec 22, 2026, only the JBL and Dyson store links could be read (4 of 30). The others say **Needs a
+  manual check** (there's a tab for them) until you record a price, which counts for 7 days. A link to
+  the maker's own store has a better chance than an Amazon one.
 - **Checkout**: a premium gift asks for a shipping address (filled in from your last request).
   The server prices it at the sale points or the regular points, whatever the page said; then the
   usual approval mode.
@@ -1294,7 +1315,7 @@ automatic Vercel builds for `feat/kudos-round1`.
 ## The full Tremendous gift card catalog in Rewards
 
 Every gift card Tremendous sells in US dollars for the US is a gift card in **Rewards**, kept
-current without adding cards one at a time.
+current without adding cards one at a time, except the blocked groups (below).
 
 - **Sync all gift cards** (Admin → Rewards → Overview, super admins and owners only; the server
   checks that too) and a **daily run** (`/api/cron/tremendous-catalog`, 04:00 UTC, behind
@@ -1323,11 +1344,24 @@ current without adding cards one at a time.
   answers with an error (401, 429, 5xx, a timeout) or with no gift cards at all; the button and the
   run say why. Running it twice in a row changes nothing; a big first sync that reaches its time
   limit says so, and the next run carries on.
-- **Rewards**: the **Gift cards** tab lists cards A to Z with a row of subcategories (Food and
-  drink, Fashion, Prepaid cards, …) to narrow it; search works as before. The **All** view keeps
+- **Rewards**: the **Gift cards** tab lists cards A to Z with a row of subcategories (Grocery and
+  supermarkets, Fashion, Prepaid cards, …) to narrow it; search works as before. The **All** view keeps
   your order from Admin → Prizes, so premium gifts stay up front. Members never see costs, buy
   links, suppliers or Tremendous product ids. Slack's redeem list holds 100 rewards: every other
   reward first, then gift cards in your order; the rest are on the website.
+
+### Blocked gift card groups
+
+Restaurants aren't kosher, so the **Food and drink** group is blocked: its cards (Panera Bread and
+the rest) are archived, and the sync never adds or shows one. **Admin → Rewards → Overview → Blocked
+gift card groups** shows what's blocked, and any admin can change it:
+
+- **Block a group**: its cards leave the shop (and Slack) right away. They're archived, so past
+  requests keep working and they stay in the Archived list.
+- **Unblock it**: the next sync can add new cards from it. The archived ones stay archived until you
+  **Restore** the ones you want.
+- While a group is blocked, its cards can't be restored or published, and one added by hand is hidden
+  by the next sync. Grocery stores, general retail, Visa and every other group aren't affected.
 
 ## Turning on the gift card catalog for staging (Avi)
 
@@ -2101,6 +2135,31 @@ often than daily. `vercel.json` turns off automatic Vercel builds for
    **Cancel schedule** on another one. On **Special dates**, Christmas Day shows **Off (set turned
    off)** until you tick **Christian / other religious holidays** and save.
 
+## Turning on the V1 launch hardening for staging (Avi)
+
+The five things for the New Year's launch: the shop's timeout and the general slowness, a full pass
+as regular staff, no restaurant gift cards, emails for whoever approves requests, and a daily price
+and shipping check. One migration, `20261221000100_kudos_v1_launch_hardening.sql`. No new environment
+variables and no Slack app change. Two new crons in `vercel.json`: `/api/cron/price-check` (daily) and
+`/api/cron/requests-digest` (Mondays). `vercel.json` turns off automatic Vercel builds for
+`feat/kudos-v1-hardening`. Plan and decisions: `V1-HARDENING-TODOS.md`.
+
+1. **The database first.** In the staging Supabase **SQL Editor**, run
+   `20261221000100_kudos_v1_launch_hardening.sql` (after the scheduled announcements file). It rewrites
+   the Kudos read policies so their role checks run once per query (nobody sees more or less than
+   before; this alone fixes the timeout, for the old code too), archives the food and drink gift cards,
+   and adds the block list, the digest switch and the price check's columns and functions. Safe to run
+   twice. The new code reads the new columns by name, so deploy after it.
+2. **Then the code:** merge this branch into the Phase 1 branch so staging redeploys.
+3. **Email** (when you want it): set `KUDOS_EMAIL_MODE=send`, `RESEND_API_KEY` and `KUDOS_EMAIL_FROM` in
+   Vercel (see **Request notifications**). Until then no email goes out and Overview says so.
+4. **Approvers:** give Daniel (or whoever approves) the **Rewards manager** role in **Admin → People**;
+   their switches are in **Admin → Overview → Request notifications**.
+5. **Smoke test:** as someone who isn't an admin, open **Rewards → Premium gifts** and **Gift cards**:
+   they load right away and there's no Panera Bread. As an admin, **Admin → Rewards → Overview** shows
+   Food and drink under **Blocked gift card groups**. The next morning the **Gift shelf** says when
+   each gift was last checked and which need a manual check.
+
 ## Update the Slack app (Avi)
 
 Typing `/ku` in Slack should list every Kudos command, so the manifest now registers four:
@@ -2238,7 +2297,7 @@ npm run check:personal-emails   # no owner's personal address in any tracked fil
 | Piece | Where |
 | --- | --- |
 | Slack endpoints (signature-checked) | `src/app/api/slack/{commands,interactions,events}` |
-| Scheduled jobs (cron-secret-checked) | `src/app/api/cron/{weekly-recap,celebrations,tremendous-catalog,surveys,challenges,qr-recognition,kudos-reminder,request-reminders,coach-scheduled}` |
+| Scheduled jobs (cron-secret-checked) | `src/app/api/cron/{weekly-recap,celebrations,tremendous-catalog,price-check,surveys,challenges,qr-recognition,kudos-reminder,request-reminders,requests-digest,coach-scheduled}` |
 | Surveys | `src/lib/surveys` (rules, schedule, delivery, results), `src/lib/slack/surveys.ts` (the modal), `src/app/admin/surveys`, `src/app/feedback/surveys` |
 | Spot awards and challenges | `src/lib/awards` (budgets, giving), `src/lib/challenges` (rules, claims, evidence files, the daily run), `src/lib/groups`, `src/lib/slack/{awards,challenges}.ts` (the modals and buttons), `src/app/admin/recognition/{awards,challenges,claims}`, `src/app/admin/people/groups`, `src/app/awards/give`, `src/app/challenges` |
 | Kudos Coach connector | `src/app/api/mcp` (the MCP server), `src/lib/coach` (tokens, limits, the protocol, the tools, drafts and approvals; `schedule.ts` and `scheduled.ts` for scheduled announcements), `src/lib/dates` (special dates and holiday sets, the Hebrew calendar), `src/app/admin/{settings/coach,coach-drafts,special-dates}`, `src/app/api/cron/coach-scheduled` |

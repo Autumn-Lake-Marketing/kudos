@@ -269,13 +269,16 @@ describe("roles in the Supabase store (super admins, from the roles migration on
 describe("the admin layout build's tables (request notifications)", () => {
   it("notification settings: the defaults with no row, saved with an upsert on person_id, read back", async () => {
     const { store, db } = storeWith(() => {});
-    expect(await store.getNotificationPrefs("p-1")).toEqual({ personId: "p-1", requestSlack: true, requestEmail: true, updatedAt: null });
+    expect(await store.getNotificationPrefs("p-1")).toEqual({ personId: "p-1", requestSlack: true, requestEmail: true, requestDigest: true, updatedAt: null });
     const saved = await store.saveNotificationPrefs({ personId: "p-1", requestSlack: false, requestEmail: true });
     expect(saved).toMatchObject({ personId: "p-1", requestSlack: false, requestEmail: true });
     expect(saved.updatedAt).toBeInstanceOf(Date);
     const upsert = db.calls.find((c) => c.table === "kudos_notification_prefs" && c.action === "upsert")!;
     expect(upsert.options).toEqual({ onConflict: "person_id" });
     expect(upsert.payload).toMatchObject({ person_id: "p-1", request_slack: false, request_email: true });
+    // A digest switch left out isn't written (the saved one stays); given, it is.
+    expect(upsert.payload).not.toHaveProperty("request_digest");
+    expect(await store.saveNotificationPrefs({ personId: "p-1", requestSlack: false, requestEmail: true, requestDigest: false })).toMatchObject({ requestDigest: false });
     await store.saveNotificationPrefs({ personId: "p-1", requestSlack: true, requestEmail: false });
     expect(await store.listNotificationPrefs()).toEqual([expect.objectContaining({ personId: "p-1", requestSlack: true, requestEmail: false })]);
   });

@@ -11,7 +11,7 @@
  * card's id comes from its product, so the same card can't be added twice.
  */
 import "server-only";
-import type { KudosStore } from "@/lib/data/store";
+import { GiftCardGroupBlockedError, type KudosStore } from "@/lib/data/store";
 import type { Env } from "../provider";
 import { loadCatalog } from "./catalog";
 import { isGiftCardProduct } from "./catalog-items";
@@ -25,8 +25,10 @@ export interface CatalogSyncCounts {
   /** Hidden cards whose product came back. */
   shownAgain: number;
   unchanged: number;
-  /** Gift cards Tremendous lists that we can't offer (outside the US, no amounts, no point value). */
+  /** Gift cards Tremendous lists that we don't offer (outside the US, no amounts, a blocked group). */
   skipped: number;
+  /** Of those, how many are left out because their group is blocked (missing = none). */
+  blocked?: number;
   failed: number;
   /** Not started because the run reached its time budget (the next run carries on). */
   left: number;
@@ -60,7 +62,9 @@ export function syncMessage(counts: CatalogSyncCounts, notes: readonly string[] 
   if (counts.shownAgain > 0) parts.push(`${counts.shownAgain.toLocaleString("en-US")} shown again`);
   parts.push(`${counts.unchanged.toLocaleString("en-US")} unchanged`);
   const extra: string[] = [];
-  if (counts.skipped > 0) extra.push(`${plural(counts.skipped, "card")} Tremendous lists couldn't be offered (outside the US or no amounts).`);
+  const blocked = counts.blocked ?? 0;
+  if (blocked > 0) extra.push(`${plural(blocked, "new card")} left out: ${blocked === 1 ? "its group is" : "their group is"} blocked.`);
+  if (counts.skipped > blocked) extra.push(`${plural(counts.skipped - blocked, "card")} Tremendous lists couldn't be offered (outside the US or no amounts).`);
   if (counts.failed > 0) extra.push(`${plural(counts.failed, "change")} couldn't be saved; run the sync again.`);
   if (counts.left > 0) extra.push(`${plural(counts.left, "card")} still to do: run the sync again to finish (the daily run also carries on).`);
   return [`Gift cards synced: ${parts.join(", ")}.`, ...extra, ...notes].join(" ");
@@ -84,8 +88,8 @@ export async function planTremendousSync(
   if (catalog.warning) return { ok: false, state: "error", message: syncWording(catalog.warning) };
   // No gift cards at all would hide every card: treat it as a problem, not as "everything is gone".
   if (!catalog.products.some(isGiftCardProduct)) return { ok: false, state: "empty", message: SYNC_EMPTY_MESSAGE };
-  const [prizes, config] = await Promise.all([store.listPrizes({ includeHidden: true }), store.getPointsConfig()]);
-  const plan = planCatalogSync(catalog.products, prizes, config.dollarsPerPoint);
+  const [prizes, config, settings] = await Promise.all([store.listPrizes({ includeHidden: true }), store.getPointsConfig(), store.getSettings()]);
+  const plan = planCatalogSync(catalog.products, prizes, config.dollarsPerPoint, settings.blockedGiftCardGroups);
   // Most of our cards gone at once (e.g. the sandbox and production have different product ids):
   // hiding them all and adding a second copy of each would be wrong, so nothing is written.
   // Counted on cards this run would hide because their product isn't listed (not cards hidden for
@@ -128,6 +132,8 @@ export async function syncTremendousCatalog(env: Env, store: KudosStore, options
   if (!planned.ok) return planned;
   const { plan } = planned;
   const counts: CatalogSyncCounts = { added: 0, updated: 0, hidden: 0, shownAgain: 0, unchanged: plan.unchanged, skipped: plan.skipped.filter((s) => s.reason !== "needs_rate").length, failed: 0, left: 0 };
+  const blocked = plan.skipped.filter((s) => s.reason === "blocked_group").length;
+  if (blocked > 0) counts.blocked = blocked;
   const errors: string[] = [];
   const failed = (what: string, error: unknown) => {
     counts.failed += 1;
@@ -161,22 +167,18 @@ export async function syncTremendousCatalog(env: Env, store: KudosStore, options
   });
   counts.left += await pool(plan.add, limit, outOfTime, async (add) => {
     try {
-      await store.savePrize(null, add.input, { newId: add.prizeId, images: add.images });
+      await store.savePrize(null, add.input, { newId: add.prizeId, images: add.images, catalogGroup: add.giftCardGroup });
       counts.added += 1;
     } catch (error) {
+      // An admin blocked its group while this ran: left out, like the ones the plan skipped.
+      if (error instanceof GiftCardGroupBlockedError) {
+        counts.skipped += 1;
+        counts.blocked = (counts.blocked ?? 0) + 1;
+        return;
+      }
       // Another sync added it a moment ago (its id comes from the product): nothing to do.
       if (await store.getPrize(add.prizeId).catch(() => null)) counts.unchanged += 1;
       else failed(`add ${add.productId}`, error);
-      return;
-    }
-    try {
-      await store.updateCatalogGiftCard(add.prizeId, {
-        giftCardGroup: add.giftCardGroup,
-        expect: { productId: add.productId, amountMode: add.input.amountMode ?? "fixed" },
-      });
-    } catch (error) {
-      // The card is in the shop; only its subcategory is missing until the next run.
-      failed(`subcategory for ${add.productId}`, error);
     }
   });
   const waiting = plan.skipped.filter((s) => s.reason === "needs_rate").length;

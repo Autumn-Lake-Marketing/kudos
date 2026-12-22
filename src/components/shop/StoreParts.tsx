@@ -6,7 +6,9 @@ import { balanceParts, STORE_HOME } from "@/lib/shop/storefront";
 export function StoreBreadcrumb({ current }: { current: string }) {
   return (
     <nav className="breadcrumb" aria-label="Breadcrumb">
-      <Link href={STORE_HOME}>Rewards</Link> <span aria-hidden="true">/</span> <span aria-current="page">{current}</span>
+      <Link href={STORE_HOME} prefetch={false}>
+        Rewards
+      </Link> <span aria-hidden="true">/</span> <span aria-current="page">{current}</span>
     </nav>
   );
 }

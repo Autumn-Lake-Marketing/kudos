@@ -18,12 +18,16 @@
  *   amounts) is hidden (stock_hidden), never deleted (redemptions point at prizes), and shown again
  *   when it can be sold again.
  * - Archived prizes are never touched, and their product is never added again.
+ * - A blocked group (settings.blocked_gift_card_groups; food_and_drink by default, not kosher) is
+ *   never offered: none of its products are added, and a card of ours in it that isn't archived
+ *   (restored or added by hand) is hidden and stays hidden until an admin unblocks the group.
  */
 import { createHash } from "node:crypto";
 import type { CatalogGiftCardPatch, DenominationInput, PrizeImageInput, PrizeInput } from "@/lib/data/store";
 import { MAX_DENOMINATION_CENTS } from "@/lib/data/store";
 import type { Prize } from "@/lib/domain/types";
 import { pointsForAmount } from "@/lib/points/amounts";
+import { isBlockedGroup } from "@/lib/points/blocked-groups";
 import { DENOMINATION_ROWS, MAX_POINT_COST, savedGiftCardProduct } from "@/lib/points/prize-form";
 import { denominationProblem, fillRange, isGiftCardProduct, prizeDefaults, rangeProblem, type CatalogProduct } from "./catalog-items";
 import { TREMENDOUS_ID } from "./config";
@@ -32,7 +36,7 @@ import { TREMENDOUS_ID } from "./config";
 export const SYNC_COUNTRY = "US";
 
 /** Why a catalogue product didn't become a gift card. */
-export type SkipReason = "not_gift_card" | "not_us" | "no_amounts" | "needs_rate" | "invalid";
+export type SkipReason = "not_gift_card" | "not_us" | "no_amounts" | "needs_rate" | "invalid" | "blocked_group";
 
 export interface PlannedAdd {
   productId: string;
@@ -164,9 +168,10 @@ function unsellableRange(prize: Prize, product: CatalogProduct): boolean {
 
 /**
  * The plan. `catalog` is every US-dollar product Tremendous listed (all categories: a card whose
- * product is still listed is never hidden), `prizes` every prize, archived ones included.
+ * product is still listed is never hidden), `prizes` every prize, archived ones included,
+ * `blockedGroups` the groups the shop never offers (settings.blockedGiftCardGroups).
  */
-export function planCatalogSync(catalog: readonly CatalogProduct[], prizes: readonly Prize[], dollarsPerPoint: number): CatalogSyncPlan {
+export function planCatalogSync(catalog: readonly CatalogProduct[], prizes: readonly Prize[], dollarsPerPoint: number, blockedGroups: readonly string[]): CatalogSyncPlan {
   const plan: CatalogSyncPlan = { add: [], update: [], hide: [], unhide: [], unchanged: 0, matched: 0, newlyMissing: 0, stillMissing: 0, skipped: [] };
   const listed = new Map(catalog.map((p) => [p.id, p]));
   const prizeIds = new Set(prizes.map((p) => p.id));
@@ -186,9 +191,14 @@ export function planCatalogSync(catalog: readonly CatalogProduct[], prizes: read
     // (members could otherwise spend points on an amount the order would refuse).
     // Every write carries the product and mode it was planned for: an admin's change meanwhile wins.
     const expect = { productId, amountMode: prize.amountMode ?? "fixed" } as const;
-    if (!product || unsellableRange(prize, product)) {
-      if (prize.stockHidden) plan.unchanged += 1;
-      else plan.hide.push({ prizeId: prize.id, productId, name: prize.name, patch: { hide: true, expect } });
+    // A blocked group's card (its group in the catalogue now, else the one saved on it) is hidden the
+    // same way: only archiving keeps it out for good, but it's never shown while the group is blocked.
+    const blocked = isBlockedGroup(product ? storedGroup(product.group) : prize.giftCardGroup, blockedGroups);
+    if (!product || blocked || unsellableRange(prize, product)) {
+      // Its group is saved with it, so Admin > Prizes can say why it's hidden.
+      const group = blocked && product && prize.giftCardGroup !== storedGroup(product.group) ? { giftCardGroup: storedGroup(product.group) } : {};
+      if (prize.stockHidden && !("giftCardGroup" in group)) plan.unchanged += 1;
+      else plan.hide.push({ prizeId: prize.id, productId, name: prize.name, patch: { hide: true, ...group, expect } });
       continue;
     }
     // Still listed but no longer a gift card (rare): shown, its details left as they are.
@@ -208,6 +218,10 @@ export function planCatalogSync(catalog: readonly CatalogProduct[], prizes: read
     const reason = syncSkipReason(product, dollarsPerPoint);
     if (reason === "not_gift_card") continue;
     if (claimed.has(product.id)) continue;
+    if (isBlockedGroup(storedGroup(product.group), blockedGroups)) {
+      plan.skipped.push({ productId: product.id, name: product.name, reason: "blocked_group" });
+      continue;
+    }
     if (reason) {
       plan.skipped.push({ productId: product.id, name: product.name, reason });
       continue;

@@ -26,6 +26,9 @@ beforeEach(() => {
   fake = new FakeTremendous();
   vi.stubGlobal("fetch", fake.fetch);
   ctx.store = new MemoryStore();
+  // These cards are in food_and_drink, blocked by default; this suite covers the rest of the sync
+  // (blocked groups: test/blocked-groups.test.ts).
+  ctx.store.settings.blockedGiftCardGroups = [];
 });
 afterEach(() => {
   vi.unstubAllEnvs();

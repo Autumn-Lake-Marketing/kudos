@@ -192,6 +192,22 @@ export async function decidePriceReviewAction(_prev: ActionResult, formData: For
   return { ok: true, message: decision === "accept" ? `Accepted: it's ${done.review.newPoints.toLocaleString("en-US")} points now.` : "Dismissed. The points stay as they are." };
 }
 
+/** An admin has seen that a gift's shipping changed: the flag goes (nothing else changes). */
+export async function ackShippingChangeAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  const admin = await assertAdmin();
+  const prizeId = text(formData, "prizeId");
+  const seen = text(formData, "seenCents");
+  if (!prizeId || !/^\d{1,9}$/.test(seen)) return { ok: false, message: "Reload the page and try again." };
+  let cleared;
+  try {
+    cleared = await (await getPointsWriter()).ackShippingChange({ prizeId, seenCents: Number(seen), actor: admin.email });
+  } catch (error) {
+    return { ok: false, message: errorMessage(error) };
+  }
+  revalidateShelf(prizeId);
+  return { ok: true, message: cleared ? "Got it." : "It was cleared already, or shipping changed again. Reload the page to see it." };
+}
+
 /** The premium gift markup and the review threshold (super admins and owners only; the database checks too). */
 export async function saveMarkupAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
   await assertSuperAdmin();
