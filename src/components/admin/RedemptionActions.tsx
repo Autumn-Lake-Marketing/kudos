@@ -10,6 +10,7 @@ import { formatDenomination } from "@/lib/points/catalogue";
 import { answersText } from "@/lib/points/amounts";
 import { AUTO_APPROVER, MANUAL_NOTE, NEXT_STATUSES, REDEEM_LABEL, redeemsInOneStep } from "@/lib/points/redemptions";
 import { awaitsLinkDelivery } from "@/lib/redemptions/deliver";
+import { ORDER_IN_QUEUE_TEXT, SHIP_IN_QUEUE_TEXT } from "@/lib/redemptions/queue";
 
 /**
  * One redemption's details and actions, for Admin > Redemptions > a redemption. The list shows
@@ -20,7 +21,7 @@ import { awaitsLinkDelivery } from "@/lib/redemptions/deliver";
 export function OrderButton({ request }: { request: Redemption }) {
   return (
     <Link className="button primary order-button" href={`/admin/rewards/orders?request=${encodeURIComponent(request.id)}`} prefetch={false}>
-      {request.status === "approved" ? "Order gift" : "Add tracking"}
+      {request.status === "approved" ? ORDER_IN_QUEUE_TEXT : SHIP_IN_QUEUE_TEXT}
       <span aria-hidden="true">→</span>
       <LinkProgress />
     </Link>

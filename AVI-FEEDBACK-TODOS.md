@@ -11,11 +11,18 @@ Base `feat/kudos-phase1` at `a243940`. Stop before merge. No staging or producti
 
 - Draft [PR #36](https://github.com/Autumn-Lake-Marketing/kudos/pull/36) opened with the full checklist at `957c754` before implementation. No new environment variables or migrations.
 - The first implementation run passed the new member browser tests. The only difference was the intentional Rewards redesign. Reviewed the Linux Chromium actual, expected and diff, then updated only the Rewards baseline.
-- The local build, typecheck, lint and personal-email guard passed. Vitest reported 3,307 passing and 65 skipped, plus 11 built-app checks. No local Docker daemon was available. CI runs the browser suite on a throwaway Supabase with the local fake Slack API. The PR records head-specific checks, attachments and independent reviews.
+- The local build, typecheck, lint and personal-email guard passed. Vitest reported 3,308 passing and 65 skipped, plus 11 built-app checks. No local Docker daemon was available. CI runs the browser suite on a throwaway Supabase with the local fake Slack API. The PR records head-specific checks, attachments and independent reviews.
 - All four new Playwright tests passed in [run 50998229265](https://github.com/Autumn-Lake-Marketing/kudos/actions/runs/50998229265). The Overview baselines exposed shared table styling. Scoped the new layout to Requests and retained both Overview baselines. The proof files below are from those passing tests, with fake users and products only.
 - The README regression test caught a missing point conversion example. Restored the example and clarified the header shows points only.
 - GitHub’s Vercel integration generated branch previews on early pushes. Added this branch to the preview exclusions in `vercel.json`. No staging or production release.
 - [Playwright](e2e/specs/avi-feedback.spec.ts) checks the interactions below on isolated test accounts. [Store timing tests](test/store-speed.test.ts) hold independent requests open to verify parallelism. [Request tests](test/admin-redemptions.test.ts) cover approval provenance, and [premium fulfillment](test/round1/premium-flow.test.ts) covers order isolation, tracking and invalid IDs.
+
+## Review notes
+
+- `5969ebf` passed both [CI jobs](https://github.com/Autumn-Lake-Marketing/kudos/actions/runs/50999343959), including all four new Playwright flows. The member’s API read of 206 rewards took 69 ms on that runner. This excludes page rendering and image downloads.
+- Codex approved at 9/10 with no blockers. Clarified that Kudos orders through Tremendous and sends the gift card link by Slack DM. Added a regression test and required successful image loads with positive intrinsic widths in the browser tests.
+- Grok approved at 8/10 with no blockers and identified a gap in the static image fixture. Added a separate browser flow for a private Storage upload, member reuse, failed URL recovery and cleanup. Shared the premium action labels with Overview and clarified the paths to a request from Approvals and Orders.
+- Kept lower-page rows and non-premium category pictures lazy. Prioritizing all the images would make the four Premium gifts previews compete with the rest of the catalogue for bandwidth. The current head results and review verdicts are tracked in the PR.
 
 ## Acceptance checklist
 

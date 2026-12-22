@@ -93,6 +93,9 @@ describe("queue stages and the one next step (pure)", () => {
     const shirt = { vendor: null, prize: SHIRT, denominationId: null };
     expect(primaryAction(R({ status: "ordered" }), shirt)).toBeNull();
     expect(needsAttention(R({ status: "ordered" }), shirt)).toBe("Add the tracking link");
+    const premium = { ...shirt, prize: { ...shirt.prize, type: "premium_gift" as const } };
+    expect(needsAttention(R({ status: "approved" }), premium)).toBe("Order gift");
+    expect(needsAttention(R({ status: "ordered" }), premium)).toBe("Add tracking");
     // Apparel is unchanged: Mark ordered (no manual note), then shipped with tracking, then delivered.
     expect(primaryAction(R({ status: "approved" }), shirt)).toEqual({ kind: "transition", to: "ordered", label: "Mark ordered" });
     expect(primaryAction(R({ status: "shipped" }), shirt)).toEqual({ kind: "transition", to: "delivered", label: "Mark delivered" });
@@ -210,6 +213,16 @@ describe("one redemption's page", () => {
 });
 
 describe("Requests and approval provenance", () => {
+  it("explains who orders gift cards and how the recipient gets the link", async () => {
+    vi.stubEnv("KUDOS_TREMENDOUS_ENABLED", "1");
+    try {
+      ctx.store.settings.redemptionApprovalMode = "auto_notify";
+      expect(await list()).toContain("Kudos orders gift cards through Tremendous and sends the links by Slack DM.");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("separates today's mode from actual approvals without changing a request on read", async () => {
     const approved = byStatus("approved");
     const waiting = byStatus("requested");

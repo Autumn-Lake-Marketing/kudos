@@ -1,8 +1,14 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { E2E_REDEMPTIONS, PERSON_IDS } from "../constants";
 import { query } from "../db";
 import { expect, ledgerFor, redemptionsFor, signIn, test } from "../fixtures";
 import { LAUNCH, seedStagingSize } from "../launch-data";
+
+async function expectLoaded(images: Locator) {
+  await expect.poll(() => images.evaluateAll((nodes: HTMLImageElement[]) =>
+    nodes.length > 0 && nodes.every((image) => image.complete && image.naturalWidth > 0),
+  )).toBe(true);
+}
 
 async function proof(page: Page, name: string) {
   const body = await page.screenshot({ path: `test-results/avi-proof/${name}.png`, animations: "disabled", caret: "hide" });
@@ -51,16 +57,19 @@ test("a member browses the premium preview, grid, gallery and breadcrumb without
   await page.goto("/rewards", { waitUntil: "networkidle" });
   const tile = page.locator('.store-tile[href="/rewards/premium-gifts"]');
   await expect(tile.locator('img[loading=eager][fetchpriority=high]')).toHaveCount(4);
+  await expectLoaded(tile.locator("img"));
   await proof(page, "member-rewards");
   await tile.click();
   await expect(page.locator(".store-card img[fetchpriority=high]")).toHaveCount(4);
   await expect(page.locator(".store-card img[loading=lazy]").first()).toBeAttached();
   await page.waitForLoadState("networkidle");
+  await expectLoaded(page.locator(".store-card img[fetchpriority=high]"));
   await proof(page, "member-grid");
   await page.getByRole("link", { name: new RegExp(LAUNCH.tumbler.name) }).click();
   const main = page.locator(".gallery-main img");
   await expect(main).toHaveAttribute("fetchpriority", "high");
   await expect(main).toHaveJSProperty("complete", true);
+  await expectLoaded(main);
   const initial = await main.getAttribute("src");
   const reads: string[] = [];
   page.on("request", (request) => {
@@ -69,8 +78,10 @@ test("a member browses the premium preview, grid, gallery and breadcrumb without
   await page.getByRole("link", { name: "Next photo" }).click();
   await expect(page).toHaveURL(/\?image=1$/);
   await expect(main).toHaveAttribute("src", "/prize-placeholders/lunch.svg");
+  await expectLoaded(main);
   await page.keyboard.press("ArrowLeft");
   await expect(main).toHaveAttribute("src", initial!);
+  await expectLoaded(main);
   expect(reads).toEqual([]);
   await proof(page, "member-product");
   await page.getByRole("link", { name: "Premium gifts", exact: true }).click();
@@ -78,6 +89,55 @@ test("a member browses the premium preview, grid, gallery and breadcrumb without
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await proof(page, "member-mobile");
+});
+
+test("a member reuses a private cover across pages and can recover with a fresh signature", async ({ page }) => {
+  await seedStagingSize();
+  const edit = `/admin/prizes/${LAUNCH.tumbler.id}`;
+  await signIn(page, "admin");
+  await page.goto(edit, { waitUntil: "networkidle" });
+  // Upload the seed's own generic artwork as a PNG through the admin UI. Only the
+  // throwaway local Storage bucket is involved, with the usual upload and read policies.
+  const placeholder = page.locator(".photo-row-body img").first();
+  await placeholder.scrollIntoViewIfNeeded();
+  await expectLoaded(placeholder);
+  const buffer = await placeholder.screenshot();
+  await page.getByLabel("Add photos", { exact: true }).setInputFiles({ name: "gift.png", mimeType: "image/png", buffer });
+  await page.getByRole("button", { name: "Upload", exact: true }).click();
+  const uploaded = page.locator(".photo-row-body").filter({ hasText: "Uploaded" });
+  await expect(uploaded).toHaveCount(1);
+  try {
+    await page.context().clearCookies();
+    await signIn(page, "member");
+    await page.goto("/rewards", { waitUntil: "networkidle" });
+    await page.locator('.store-tile[href="/rewards/premium-gifts"]').click();
+    const card = page.locator(`.store-card[href="/rewards/${LAUNCH.tumbler.id}"]`);
+    const cover = card.locator('img[src*="/object/sign/kudos-prize-images/"]');
+    await expectLoaded(cover);
+    const original = await cover.getAttribute("src");
+    // Storage timestamps signatures in whole seconds. Cross a signing interval so an
+    // uncached product request cannot pass just because both URLs happen to be identical.
+    await page.waitForTimeout(1100);
+    await card.click();
+    const photo = page.locator(".gallery-main img");
+    await expectLoaded(photo);
+    // Compare booleans to keep signed URLs out of assertion messages.
+    expect((await photo.getAttribute("src")) === original).toBe(true);
+    await proof(page, "member-private-cover");
+    await photo.dispatchEvent("error");
+    await expect.poll(async () => (await photo.getAttribute("src")) !== original).toBe(true);
+    await expectLoaded(photo);
+    const fresh = await photo.getAttribute("src");
+    await page.getByRole("link", { name: "Premium gifts", exact: true }).click();
+    await expectLoaded(cover);
+    expect((await cover.getAttribute("src")) === fresh).toBe(true);
+  } finally {
+    await page.context().clearCookies();
+    await signIn(page, "admin");
+    await page.goto(edit, { waitUntil: "networkidle" });
+    await uploaded.getByRole("button", { name: "Remove", exact: true }).click();
+    await expect(uploaded).toHaveCount(0);
+  }
 });
 
 test("an admin opens a whole row, orders just that gift and shares Amazon tracking without the cost", async ({ page }) => {

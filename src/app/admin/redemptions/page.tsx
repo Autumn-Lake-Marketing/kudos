@@ -149,7 +149,7 @@ export default async function FulfillmentPage({ searchParams }: { searchParams: 
         <span>
           {auto.on ? (
             <>
-              {cards.on ? "Requests are approved automatically when placed. Tremendous sends the gift cards." : cards.reason}
+              {cards.on ? "Requests are approved automatically when placed. Kudos orders gift cards through Tremendous and sends the links by Slack DM." : cards.reason}
               {" "}Physical gifts still need to be ordered.
             </>
           ) : (

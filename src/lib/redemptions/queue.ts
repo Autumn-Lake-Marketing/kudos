@@ -15,8 +15,8 @@ import { awaitsLinkDelivery } from "./deliver";
 export const QUEUE_FILTERS = ["needs-action", "in-progress", "done", "all"] as const;
 
 /** A premium gift's next step lives in Admin > Rewards > Order queue. */
-export const ORDER_IN_QUEUE_TEXT = "Order it in the Order queue";
-export const SHIP_IN_QUEUE_TEXT = "Add the tracking in the Order queue";
+export const ORDER_IN_QUEUE_TEXT = "Order gift";
+export const SHIP_IN_QUEUE_TEXT = "Add tracking";
 export type QueueFilter = (typeof QUEUE_FILTERS)[number];
 export type QueueStage = Exclude<QueueFilter, "all">;
 
