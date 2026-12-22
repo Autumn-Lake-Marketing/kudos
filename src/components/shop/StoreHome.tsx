@@ -32,16 +32,20 @@ const NEW_GIFT_CARDS_HREF = `${categoryPath("gift_cards")}?sort=newest`;
  * matching category page with the same filters (legacyShopHref()).
  */
 export async function StoreHome({ searchParams, basePath }: { searchParams: Promise<Record<string, string | string[] | undefined>>; basePath: "/prizes" | "/rewards" }) {
-  const { user, store, me, isAdmin, config, data: prizes, available } = await getShopPage(basePath, (s) => s.listPrizes());
-  if (!config.pointsEnabled) notFound();
-  const old = legacyShopHref(await searchParams);
-  if (old) redirect(old);
+  const { user, me, isAdmin, config, data, available } = await getShopPage(basePath, async (store, pending) => {
+    const [prizes, settings, admin, params] = await Promise.all([store.listPrizes(), pending.config, pending.isAdmin, searchParams]);
+    if (!settings.pointsEnabled) notFound();
+    const old = legacyShopHref(params);
+    if (old) redirect(old);
 
-  const now = new Date();
-  const tiles = categoryTiles(prizes, { isAdmin, now });
-  const rows = homeRows(prizes, now);
-  const cover = (p: Prize) => p.images.slice(0, 1);
-  const urls = await store.prizeImageUrls([...tiles.flatMap((t) => t.pictures), ...rows.newGiftCards.flatMap(cover), ...rows.featuredAndNew.flatMap(cover)]);
+    const now = new Date();
+    const tiles = categoryTiles(prizes, { isAdmin: admin, now });
+    const rows = homeRows(prizes, now);
+    const cover = (p: Prize) => p.images.slice(0, 1);
+    const urls = await store.prizeImageUrls([...tiles.flatMap((t) => t.pictures), ...rows.newGiftCards.flatMap(cover), ...rows.featuredAndNew.flatMap(cover)]);
+    return { prizes, now, tiles, rows, urls };
+  });
+  const { prizes, now, tiles, rows, urls } = data;
   const ctx: RewardCardContext = { urls, dollarsPerPoint: config.dollarsPerPoint, now, available, fresh: newPrizeIds(prizes, now), showCategory: true };
 
   // A row's cards carry their category's tag only where categories mix (not in New gift cards).

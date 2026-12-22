@@ -95,7 +95,7 @@ function Row({ r, person, prize, timeZone }: { r: Redemption; person: Person | u
         <StatusBadge redemption={r} />
       </td>
       <td className="muted small">{formatDate(r.requestedAt, timeZone)}</td>
-      <td className="row-next">
+      <td className="request-next">
         {order ? <OrderButton request={r} /> : action ? <NextStep r={r} action={action} /> : attention ? <span className="small attention">{attention}</span> : null}
         <span className="row-arrow" aria-hidden="true">›</span>
       </td>

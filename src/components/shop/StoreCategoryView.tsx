@@ -33,16 +33,19 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
  */
 export async function StoreCategoryView({ category, searchParams }: { category: PrizeCategory | null; searchParams: SearchParams }) {
   const path = categoryPath(category);
-  const { user, store, me, isAdmin, config, data: prizes, available } = await getShopPage(path, (s) => s.listPrizes({ category: category ?? undefined }));
-  if (!config.pointsEnabled) notFound();
-
-  const parsed = parseShopFilters(await searchParams);
-  // A subcategory only means something under Gift cards.
-  const filters: ShopFilters = { ...parsed, category, group: category === "gift_cards" ? parsed.group : null };
-  const now = new Date();
-  const shown = filterPrizes(prizes, filters, config.dollarsPerPoint, now);
+  const { user, me, isAdmin, config, data, available } = await getShopPage(path, async (store, pending) => {
+    const [prizes, settings, params] = await Promise.all([store.listPrizes({ category: category ?? undefined }), pending.config, searchParams]);
+    if (!settings.pointsEnabled) notFound();
+    const parsed = parseShopFilters(params);
+    // A subcategory only means something under Gift cards.
+    const filters: ShopFilters = { ...parsed, category, group: category === "gift_cards" ? parsed.group : null };
+    const now = new Date();
+    const shown = filterPrizes(prizes, filters, settings.dollarsPerPoint, now);
+    const urls = await store.prizeImageUrls(shown.flatMap((p) => p.images.slice(0, 1)));
+    return { prizes, filters, now, shown, urls };
+  });
+  const { prizes, filters, now, shown, urls } = data;
   const sections = filters.byBrand ? groupByBrand(shown) : null;
-  const urls = await store.prizeImageUrls(shown.flatMap((p) => p.images.slice(0, 1)));
   const total = prizes.filter((p) => isVisibleInShop(p) && (category === null || p.category === category)).length;
   const groups = category === "gift_cards" ? giftCardGroups(prizes) : [];
   const filtered = filters.minPoints !== null || filters.maxPoints !== null || filters.inStockOnly || filters.query !== null;
@@ -176,11 +179,15 @@ export async function StoreCategoryView({ category, searchParams }: { category: 
  * first in the admins' order, then what was added in the last 30 days, newest first.
  */
 export async function StoreFeaturedView() {
-  const { user, store, me, isAdmin, config, data: prizes, available } = await getShopPage(FEATURED_PATH, (s) => s.listPrizes());
-  if (!config.pointsEnabled) notFound();
-  const now = new Date();
-  const shown = featuredAndNew(prizes, now);
-  const urls = await store.prizeImageUrls(shown.flatMap((p) => p.images.slice(0, 1)));
+  const { user, me, isAdmin, config, data, available } = await getShopPage(FEATURED_PATH, async (store, pending) => {
+    const [prizes, settings] = await Promise.all([store.listPrizes(), pending.config]);
+    if (!settings.pointsEnabled) notFound();
+    const now = new Date();
+    const shown = featuredAndNew(prizes, now);
+    const urls = await store.prizeImageUrls(shown.flatMap((p) => p.images.slice(0, 1)));
+    return { prizes, now, shown, urls };
+  });
+  const { prizes, now, shown, urls } = data;
   const ctx: RewardCardContext = { urls, dollarsPerPoint: config.dollarsPerPoint, now, available, fresh: newPrizeIds(prizes, now), showCategory: true };
 
   const firstRow = new Set(shown.slice(0, 4));

@@ -34,13 +34,13 @@ export async function PrizeDetailView({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { id } = await params;
-  const { user, me, isAdmin, config, data, available: points } = await getShopPage(`/rewards/${id}`, async (s) => {
-    const prize = await s.getPrize(id);
+  const { user, me, isAdmin, config, data, available: points } = await getShopPage(`/rewards/${id}`, async (s, pending) => {
+    const [prize, settings] = await Promise.all([s.getPrize(id), pending.config]);
+    if (!settings.pointsEnabled) notFound();
     if (!prize || !isVisibleInShop(prize)) return null;
     const images = prize.images.slice(0, MAX_IMAGES_PER_PRIZE);
     return { prize, images, urls: await s.prizeImageUrls(images) };
   });
-  if (!config.pointsEnabled) notFound();
   if (!data) notFound();
   const { prize, images, urls } = data;
 

@@ -1902,7 +1902,9 @@ sees:
   per category (Gift cards, Premium gifts, Apparel, Experiences, Give back) with its own pictures
   and count, then two rows: **New gift cards** and **Featured and new**, each with **See all**. A
   row with nothing in it isn't shown, and a reward never shows twice on the home. Members don't
-  see a category with nothing in it; admins see it marked **Empty**.
+  see a category with nothing in it. Admins see it marked **Empty**.
+  At 10 points per dollar, the conversion is 1,250 points · $125.00. The balance in the store
+  header shows just the points. Gift cards still show their face values.
 - **Category pages**: `/rewards/gift-cards`, `/rewards/premium-gifts`, `/rewards/apparel`,
   `/rewards/experiences`, `/rewards/give-back`, plus **All rewards** (`/rewards/all`, where the
   search lands) and **Featured and new** (`/rewards/featured`, every featured and new reward). Each

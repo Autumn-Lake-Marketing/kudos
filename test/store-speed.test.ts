@@ -91,6 +91,25 @@ describe("what a store page reads", () => {
     });
   }
 
+  for (const [route, render] of Object.entries(PAGES)) {
+    it(`${route}: starts photo signing while the balance is still pending`, async () => {
+      const gate = Promise.withResolvers<void>();
+      const ledger = ctx.store.listLedger.bind(ctx.store);
+      vi.spyOn(ctx.store, "listLedger").mockImplementation(async (query) => {
+        await gate.promise;
+        return ledger(query);
+      });
+      const sign = vi.spyOn(ctx.store, "prizeImageUrls");
+      const page = render();
+      try {
+        await vi.waitFor(() => expect(sign).toHaveBeenCalledTimes(1));
+      } finally {
+        gate.resolve();
+        await page;
+      }
+    });
+  }
+
   it("a reward's page reads just that reward", async () => {
     const prize = (await ctx.store.listPrizes())[0]!;
     const { calls } = watch(ctx.store, ["listPrizes", "getPrize", "listLedger"]);

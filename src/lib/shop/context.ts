@@ -29,24 +29,29 @@ export async function getShopContext(next: string): Promise<ShopContext> {
   return { user, store, me, isAdmin, config };
 }
 
+// Photo signing depends on which rewards are shown, but never on the balance. Let the page
+// use the same in-flight configuration and role reads to start it as early as possible.
+type ShopRead<T> = (store: KudosStore, pending: { config: Promise<PointsConfig>; isAdmin: Promise<boolean> }) => Promise<T>;
+
 /**
  * getShopContext() for a store page, with what the page shows (`read`: its prizes) and their
  * balance, all read at the same time rather than one after another (each wait is a round trip to
  * the database). Nothing is read before the sign-in is checked.
  */
-export async function getShopPage<T>(next: string, read: (store: KudosStore) => Promise<T>): Promise<ShopPage<T>> {
+export async function getShopPage<T>(next: string, read: ShopRead<T>): Promise<ShopPage<T>> {
   return loadShop(next, read, true);
 }
 
-async function loadShop<T>(next: string, read: (store: KudosStore) => Promise<T>, withBalance: boolean): Promise<ShopPage<T>> {
+async function loadShop<T>(next: string, read: ShopRead<T>, withBalance: boolean): Promise<ShopPage<T>> {
   const user = await requireUserPage(next);
   const store = await getUserStore();
   const person = (user.email ? store.getPersonByEmail(user.email) : Promise.resolve(null)).then((p) => (p?.isActive ? p : null));
+  const pending = { config: store.getPointsConfig(), isAdmin: isAdminUser(user) };
   const [me, config, isAdmin, data, available] = await Promise.all([
     person,
-    store.getPointsConfig(),
-    isAdminUser(user),
-    read(store),
+    pending.config,
+    pending.isAdmin,
+    read(store, pending),
     withBalance ? person.then(async (p) => (p ? balanceOf(await store.listLedger({ personId: p.id }), p.id).available : null)) : Promise.resolve(null),
   ]);
   return { user, store, me, isAdmin, config, data, available };
