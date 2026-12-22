@@ -9,7 +9,8 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { act, createElement } from "react";
-import { createRoot } from "react-dom/client";
+import { createRoot, hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionUser } from "@/lib/auth/authorize";
 import { MemoryStore, PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
@@ -17,11 +18,11 @@ import { buildFakeData } from "@/lib/seed/fake-data";
 import { renderHtml } from "./render";
 import { storePageHtml } from "./store-pages";
 
-const ctx = vi.hoisted(() => ({ user: null as SessionUser | null, store: null as unknown as MemoryStore, links: [] as { href: string; prefetch?: boolean }[], refresh: 0 }));
+const ctx = vi.hoisted(() => ({ user: null as SessionUser | null, store: null as unknown as MemoryStore, links: [] as { href: string; prefetch?: boolean }[], refresh: 0, pending: false }));
 vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
 vi.mock("@/lib/data", () => ({ getUserStore: async () => ctx.store, getOwnerReader: () => ctx.store, getPointsWriter: async () => ctx.store }));
 vi.mock("next/navigation", () => ({
-  useSearchParams: () => null,
+  useSearchParams: () => new URLSearchParams(),
   usePathname: () => "/rewards/gift-cards",
   useRouter: () => ({ refresh: () => void (ctx.refresh += 1) }),
   redirect: (url: string) => {
@@ -34,7 +35,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("next/link", async () => {
   const react = await import("react");
   return {
-    useLinkStatus: () => ({ pending: false }),
+    useLinkStatus: () => ({ pending: ctx.pending }),
     default: ({ href, prefetch, children, scroll: _scroll, replace: _replace, ...rest }: { href: string; prefetch?: boolean; scroll?: boolean; replace?: boolean; children: React.ReactNode }) => {
       ctx.links.push({ href, prefetch });
       return react.createElement("a", { href, ...rest }, children);
@@ -205,6 +206,55 @@ describe("Avi's store walkthrough", () => {
     await act(async () => root.unmount());
   });
 
+  it("reuses an in-place card until the original deadline and never treats an old load as the new URL", async () => {
+    const { StorePhoto } = await import("@/components/shop/StorePhoto");
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    const start = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    const show = async (v: number) => {
+      await act(async () => root.render(createElement(StorePhoto, { photoId: "same-card", src: `/cover?v=${v}`, alt: "" })));
+      return host.querySelector("img")!;
+    };
+    try {
+      const first = await show(1);
+      await act(async () => first.dispatchEvent(new Event("load")));
+      clock.mockReturnValue(start + 25 * 60_000);
+      expect(await show(2)).toBe(first);
+      clock.mockReturnValue(start + 31 * 60_000);
+      const next = await show(3);
+      expect(next).toBe(first);
+      expect(next.getAttribute("src")).toBe("/cover?v=3");
+      // No load event for v3. A new authorization must be used as-is.
+      expect((await show(4)).getAttribute("src")).toBe("/cover?v=4");
+    } finally {
+      clock.mockRestore();
+      await act(async () => root.unmount());
+    }
+  });
+
+  it("keeps server markup and hydration aligned even with a warm document cache", async () => {
+    const { StorePhoto } = await import("@/components/shop/StorePhoto");
+    const host = document.createElement("div");
+    const photo = (v: number) => createElement(StorePhoto, { photoId: "warm", src: `/warm?v=${v}`, alt: "" });
+    const previous = createRoot(host);
+    await act(async () => previous.render(photo(1)));
+    await act(async () => host.querySelector("img")!.dispatchEvent(new Event("load")));
+    await act(async () => previous.unmount());
+    host.innerHTML = renderToString(photo(2));
+    expect(host.querySelector("img")?.getAttribute("src")).toBe("/warm?v=2");
+    const warnings = vi.spyOn(console, "error").mockImplementation(() => {});
+    let root: ReturnType<typeof hydrateRoot> | undefined;
+    try {
+      await act(async () => { root = hydrateRoot(host, photo(2)); });
+      expect(warnings).not.toHaveBeenCalled();
+      expect(host.querySelector("img")?.getAttribute("src")).toBe("/warm?v=1");
+    } finally {
+      warnings.mockRestore();
+      await act(async () => root?.unmount());
+    }
+  });
+
   it("remembers a private picture already loaded before hydration without another load event", async () => {
     const { StorePhoto } = await import("@/components/shop/StorePhoto");
     const rootHost = document.createElement("div");
@@ -223,6 +273,55 @@ describe("Avi's store walkthrough", () => {
       width.mockRestore();
       await act(async () => root.unmount());
     }
+  });
+
+  it("delays announcements and keeps the live region until the last pending navigation finishes", async () => {
+    const { LinkProgress } = await import("@/components/LinkProgress");
+    const host = document.body.appendChild(document.createElement("div"));
+    const status = document.body.appendChild(document.createElement("span"));
+    status.id = "navigation-status";
+    const root = createRoot(host);
+    vi.useFakeTimers();
+    ctx.pending = true;
+    try {
+      const links = [1, 2].map((key) => createElement(LinkProgress, { key }));
+      await act(async () => root.render(links));
+      expect(host.querySelectorAll(".link-pending")).toHaveLength(2);
+      expect(status.textContent).toBe("");
+      await act(async () => { vi.advanceTimersByTime(150); });
+      expect(status.textContent).toBe("Loading…");
+      await act(async () => root.render(links.slice(1)));
+      expect(status.textContent).toBe("Loading…");
+      ctx.pending = false;
+      await act(async () => root.render(createElement(LinkProgress, { key: 2 })));
+      expect(status.textContent).toBe("");
+    } finally {
+      ctx.pending = false;
+      vi.useRealTimers();
+      await act(async () => root.unmount());
+      host.remove();
+      status.remove();
+    }
+  });
+
+  it("starts sidebar reads even on pages that do not show a points balance", async () => {
+    ctx.user = { ...ctx.user!, email: PLACEHOLDER_OWNER_EMAILS[0]! };
+    const { getShopContext } = await import("@/lib/shop/context");
+    const gate = Promise.withResolvers<void>();
+    const config = await ctx.store.getPointsConfig();
+    vi.spyOn(ctx.store, "getPointsConfig").mockImplementationOnce(async () => {
+      await gate.promise;
+      return config;
+    });
+    const states = vi.spyOn(ctx.store, "listRequestStates");
+    const context = getShopContext("/rewards/history");
+    try {
+      await vi.waitFor(() => expect(states).toHaveBeenCalledOnce());
+    } finally {
+      gate.resolve();
+      await context;
+    }
+    expect((await context).sidebar.access).toBe("owner");
   });
 
   it("starts authorized sidebar counts while the catalogue is pending, without reading full requests", async () => {

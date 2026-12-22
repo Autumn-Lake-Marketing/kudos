@@ -137,10 +137,12 @@ lists, nothing from its "Out of scope".
 - Start sidebar reads with page data after sign-in. `loadSidebar()` only requests the badge
   fields for authorized roles. The Requests count uses `listRequestStates()` under the signed-in
   user's RLS, without fetching addresses, notes or order data.
-- Navigation progress uses `useLinkStatus` without prefetching. Category reads restrict the prize
+- Navigation progress uses `useLinkStatus` without prefetching. Show a progress cursor immediately
+  and announce waits after 150 ms. Category reads restrict the prize
   query to that category. Prioritize the Premium gifts tile, first grid row and main product photo.
   Gallery changes stay in the browser. Reuse a signed photo in memory only after a successful load
-  and fresh authorization for the same image and path. Never persist the signed URL.
+  and fresh authorization for the same image and path. Recheck the 30-minute reuse deadline
+  on a new signature even when the card stays mounted. Never persist the signed URL.
 - Home page lists start short and grow with "Show more" (`?feed=` / `?received=` / `?given=`,
   `src/lib/home/feed.ts`).
 - Nav links use `NavLink` (`aria-current="page"`, `isActivePath()` in `src/lib/nav/active.ts`).

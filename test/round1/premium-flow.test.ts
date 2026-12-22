@@ -31,7 +31,7 @@ vi.mock("@/lib/data", () => ({
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/server", () => ({ after: (task: () => Promise<void>) => void ctx.deferred.push(task) }));
 vi.mock("next/navigation", () => ({
-  useSearchParams: () => null,
+  useSearchParams: () => new URLSearchParams(),
   usePathname: () => null,
   redirect: (url: string) => {
     throw new Error(`REDIRECT:${url}`);
@@ -432,6 +432,9 @@ describe("ordering a single premium gift from Requests", () => {
       expect(page).not.toContain("Order it in the Order queue");
       expect(page).toContain("Auto-approved");
     }
+    const { default: Overview } = await import("@/app/admin/overview/page");
+    ctx.store.redemptions.find((r) => r.id === first.id)!.requestedAt = new Date(0);
+    expect(await html(Overview())).toContain(`href="/admin/rewards/orders?request=${first.id}">Order gift`);
     const all = vi.spyOn(ctx.store, "listRedemptions");
     const direct = vi.spyOn(ctx.store, "listDirectGifts");
     const page = await focused(first.id);

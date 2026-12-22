@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
-import { E2E_REDEMPTIONS, PERSON_IDS } from "../constants";
+import { E2E_REDEMPTIONS, PERSON_IDS, TEST_USERS } from "../constants";
 import { query } from "../db";
-import { expect, ledgerFor, redemptionsFor, signIn, test } from "../fixtures";
+import { expect, ledgerFor, redemptionsFor, signIn, slackCalls, test } from "../fixtures";
 import { LAUNCH, seedStagingSize } from "../launch-data";
 
 async function expectLoaded(images: Locator) {
@@ -102,6 +102,10 @@ test("a member browses the premium preview, grid, gallery and breadcrumb without
   const tile = page.locator('.store-tile[href="/rewards/premium-gifts"]');
   await expect(tile.locator('img[loading=eager][fetchpriority=high]')).toHaveCount(4);
   await expectLoaded(tile.locator("img"));
+  const history = page.getByRole("link", { name: "My redemptions", exact: true });
+  await page.keyboard.press("Tab");
+  await history.focus();
+  await expect(history).toHaveCSS("outline-color", "rgb(255, 207, 148)");
   await proof(page, "member-rewards");
   await tile.click();
   await expect(page.locator(".store-card img[fetchpriority=high]")).toHaveCount(4);
@@ -180,8 +184,16 @@ test("a member reuses a private cover across pages and can recover with a fresh 
     // Compare booleans to keep signed URLs out of assertion messages.
     expect((await photo.getAttribute("src")) === original).toBe(true);
     await proof(page, "member-private-cover");
-    await photo.dispatchEvent("error");
-    await expect.poll(async () => (await photo.getAttribute("src")) !== original).toBe(true);
+    // A local HTTP denial makes Chromium fail the actual image load. Keep private
+    // signatures out of interception logs and avoid relying on a cached response.
+    await page.route("**/expired-cover.png", (route) => route.fulfill({ status: 403, body: "" }));
+    const denied = page.waitForResponse((response) => response.url().endsWith("/expired-cover.png"));
+    await photo.evaluate((node) => node.setAttribute("src", "/expired-cover.png"));
+    expect((await denied).status()).toBe(403);
+    await expect.poll(async () => {
+      const src = await photo.getAttribute("src");
+      return src !== original && Boolean(src?.includes("/object/sign/kudos-prize-images/"));
+    }).toBe(true);
     await expectLoaded(photo);
     const fresh = await photo.getAttribute("src");
     await page.getByRole("link", { name: "Premium gifts", exact: true }).click();
@@ -255,6 +267,22 @@ test("an admin opens a whole row, orders just that gift and shares Amazon tracki
   await proof(page, "admin-order");
   await page.getByRole("link", { name: "All orders", exact: true }).click();
   await expect(page.locator(`a[href="/admin/redemptions/${other}"]`)).toBeVisible();
+  // Make it one of the five oldest in the isolated inbox, then verify real manager RLS.
+  await query("update public.redemptions set requested_at = '2025-01-01' where id = $1", [id]);
+  await page.context().clearCookies();
+  await signIn(page, "rewards_manager");
+  for (const path of ["/admin/overview", "/admin/redemptions"]) {
+    await page.goto(path);
+    const gift = page.getByRole("row").filter({ hasText: LAUNCH.tumbler.name });
+    await gift.getByRole("link", { name: /Order gift/ }).click();
+    await expect(page).toHaveURL(orderPath);
+    await expect(page.locator(".order-card")).toHaveCount(1);
+    await expect(page.locator(".order-card")).toContainText(LAUNCH.tumbler.name);
+    await expect(page.locator(".order-card")).not.toContainText("Team T-shirt");
+    if (path === "/admin/overview") await proof(page, "manager-order");
+  }
+  await page.context().clearCookies();
+  await signIn(page, "admin");
   await page.goto("/admin/redemptions");
   const waitingLink = page.locator(`a.row-link[href="/admin/redemptions/${waiting}"]`);
   await waitingLink.press("Enter");
@@ -294,10 +322,13 @@ test("an admin opens a whole row, orders just that gift and shares Amazon tracki
 });
 
 test("a rewards manager can act inline without opening the row, including on mobile", async ({ page }) => {
-  // A card waiting for a link. No code or vendor calls are needed to check the control.
+  // Ephemeral, non-redeemable stand-in. Only the local fake Slack API sees it.
+  const coffee = E2E_REDEMPTIONS.coffeeRequested.id;
+  const dummy = new URL(crypto.randomUUID(), "https://example.invalid/").href;
   await query(`update public.redemptions set status = 'shipped', provider = 'tremendous',
     provider_status = 'placed', approved_at = now(), ordered_at = now(), shipped_at = now()
-    where id = $1`, [E2E_REDEMPTIONS.coffeeRequested.id]);
+    where id = $1`, [coffee]);
+  await query("insert into public.redemption_codes (redemption_id, code) values ($1, $2)", [coffee, dummy]);
   await signIn(page, "rewards_manager");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/admin/redemptions");
@@ -309,8 +340,20 @@ test("a rewards manager can act inline without opening the row, including on mob
   await expect(row.getByRole("cell")).toHaveCount(6);
   await expect(page.getByRole("columnheader", { name: "Points" })).toHaveCount(1);
   await proof(page, "manager-requests");
+  const send = page.getByRole("button", { name: "Send the link", exact: true });
+  await send.click();
+  await expect(send).toHaveCount(0);
+  await expect(page.locator(`a.row-link[href="/admin/redemptions/${coffee}"]`)).toHaveCount(0);
+  await expect(page).toHaveURL("/admin/redemptions");
+  expect((await query("select status from public.redemptions where id = $1", [coffee]))[0]?.status).toBe("delivered");
+  const messages = await slackCalls("chat.postMessage");
+  expect(messages.filter(({ args }) =>
+    args.channel === TEST_USERS.member.slackUserId && JSON.stringify(args.blocks).includes(dummy),
+  ).length).toBe(1);
+  await proof(page, "manager-sent");
   await row.getByRole("button", { name: "Approve", exact: true }).click();
   await expect(row.locator(".status-badge")).toHaveText("Approved");
+  await row.locator(".manual-note").click();
   await expect(page).toHaveURL("/admin/redemptions");
   await row.locator(".num").click();
   await expect(page).toHaveURL(`/admin/redemptions/${id}`);

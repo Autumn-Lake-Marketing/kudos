@@ -5,7 +5,8 @@ import { notFound } from "next/navigation";
 import { ActionForm } from "@/components/ActionForm";
 import { Header } from "@/components/Header";
 import { SurveyFields } from "@/components/surveys/SurveyFields";
-import { isAdminUser, requireUserPage } from "@/lib/auth/guards";
+import { requireUserPage } from "@/lib/auth/guards";
+import { pageNavigation } from "@/lib/nav/header";
 import { appTimezone } from "@/lib/config";
 import { getUserStore } from "@/lib/data";
 import { formatDate } from "@/lib/format";
@@ -26,11 +27,11 @@ export default async function AnswerSurveyPage({ params }: { params: Promise<{ r
   const { roundId } = await params;
   const user = await requireUserPage(`/feedback/surveys/${roundId}`);
   const store = await getUserStore();
-  const [me, config, points, isAdmin] = await Promise.all([
+  const [me, config, points, { isAdmin, sidebar }] = await Promise.all([
     user.email ? store.getPersonByEmail(user.email) : Promise.resolve(null),
     store.getSurveysConfig(),
     store.getPointsConfig(),
-    isAdminUser(user),
+    pageNavigation(user),
   ]);
   if (!me || !isCountedTeammate(me) || !config.surveysEnabled) notFound();
   const [round, invites, done] = await Promise.all([
@@ -48,7 +49,7 @@ export default async function AnswerSurveyPage({ params }: { params: Promise<{ r
 
   return (
     <>
-      <Header email={user.email} isAdmin={isAdmin} points={points} />
+      <Header email={user.email} isAdmin={isAdmin} sidebar={sidebar} points={points} />
       <main className="page narrow-page">
         <p className="breadcrumb">
           <Link href="/feedback">Feedback</Link> /

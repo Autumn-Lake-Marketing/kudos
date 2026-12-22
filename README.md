@@ -1236,8 +1236,8 @@ points and no end, or an end that hasn't passed. Members never see how we buy it
 - **Admin → Rewards → Order queue**: approved premium gifts (and apparel) to buy by hand: who,
   the gift, the address, the buy link and today's cost. **Mark ordered** asks for the order number
   and what you actually paid. Only admins and rewards managers see these details. Points are
-  spent once here. For a premium gift, **Order gift** or **Add tracking** on Requests or the
-  request itself opens just that order. **All orders** returns to the full queue.
+  spent once here. For a premium gift, **Order gift** on Overview opens the selected order directly.
+  **Order gift** and **Add tracking** on Requests and the request page keep that same selection. **All orders** returns to the full queue.
   **Mark shipped** shares tracking with the recipient in Slack and on their request. For Amazon,
   copy the shareable shipment link or enter the tracking number and carrier from **Track package**.
   Keep account and order links private. Tracking is entered by hand. Then **Mark delivered**.

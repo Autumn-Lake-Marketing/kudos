@@ -9,11 +9,11 @@ import { requireFulfilmentPage } from "@/lib/auth/guards";
 import { appTimezone } from "@/lib/config";
 import { getPointsWriter, getUserStore } from "@/lib/data";
 import type { RequestListRow } from "@/lib/data/store";
-import type { Redemption } from "@/lib/domain/types";
+import type { RedemptionStatus } from "@/lib/domain/types";
 import { formatDate } from "@/lib/format";
 import { providerFor } from "@/lib/fulfillment/registry";
 import { answersText } from "@/lib/points/amounts";
-import { STATUS_LABELS } from "@/lib/points/redemptions";
+import { REDEMPTION_STATUSES, STATUS_LABELS } from "@/lib/points/redemptions";
 import { autoApproval } from "@/lib/redemptions/auto-approve";
 import {
   inFilter,
@@ -33,7 +33,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Redemptions" };
 
 /** The one next step for a row, as a one-click button. */
-function NextStep({ r, action }: { r: Redemption; action: PrimaryAction }) {
+function NextStep({ r, action }: { r: RequestListRow["redemption"]; action: PrimaryAction }) {
   if (action.kind === "check-vendor") {
     return (
       <ActionForm action={checkVendorOrderAction} submitLabel={action.label} variant="secondary" className="row-action">
@@ -114,9 +114,15 @@ export default async function FulfillmentPage({ searchParams }: { searchParams: 
   const store = await getUserStore();
   const waiting = filter === "needs-action" || filter === "in-progress";
   // The working tabs only need a count of completed requests, even after years of history.
-  const [rows, closed, settings] = await Promise.all([
-    store.listRequestRows(waiting ? OPEN_STATUSES : undefined),
-    waiting ? store.countRedemptions(["delivered", "declined", "cancelled"]) : 0,
+  const closedStatuses = REDEMPTION_STATUSES.filter((status) => !OPEN_STATUSES.includes(status));
+  const singleStatus = !(QUEUE_FILTERS as readonly string[]).includes(filter);
+  const statuses = waiting ? OPEN_STATUSES : filter === "done" ? closedStatuses : singleStatus ? [filter as RedemptionStatus] : undefined;
+  // Done and legacy single-status links only need state fields for the other tabs.
+  // All deliberately shows the complete history, using the same small row projection.
+  const [rows, closed, otherStates, settings] = await Promise.all([
+    store.listRequestRows(statuses),
+    waiting ? store.countRedemptions(closedStatuses) : 0,
+    !waiting && statuses ? store.listRequestStates(REDEMPTION_STATUSES.filter((s) => !statuses.includes(s))) : [],
     getPointsWriter().then((writer) => writer.getSettings()),
   ]);
   const shown = rows
@@ -124,13 +130,12 @@ export default async function FulfillmentPage({ searchParams }: { searchParams: 
     .sort(({ redemption: a }, { redemption: b }) =>
       waiting ? a.requestedAt.getTime() - b.requestedAt.getTime() : b.requestedAt.getTime() - a.requestedAt.getTime(),
     );
-  const count = (f: QueueFilter) =>
-    rows.filter(({ redemption }) => inFilter(redemption, f)).length + (f === "done" || f === "all" ? closed : 0);
+  const states = [...rows.map(({ redemption }) => redemption), ...otherStates];
+  const count = (f: QueueFilter) => states.filter((r) => inFilter(r, f)).length + (f === "done" || f === "all" ? closed : 0);
   const timeZone = appTimezone();
   const tremendousOn = providerFor({ type: "gift_card" }).id === "tremendous";
   const auto = autoApproval(settings, { type: "premium_gift" });
   const cards = autoApproval(settings, { type: "gift_card" });
-  const singleStatus = !(QUEUE_FILTERS as readonly string[]).includes(filter);
 
   return (
     <main className="requests-page">

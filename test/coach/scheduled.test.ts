@@ -231,7 +231,7 @@ describe("Schedule for later", () => {
     expect(scheduledPart).toContain(`<strong>${scheduledText(instant(day(2), "08:30"), TZ)}</strong> · by ${boss.email}`);
     expect(scheduledPart).toContain(`<strong>${scheduledText(instant(day(9), "10:00"), TZ)}</strong> · by ${admin.email}`);
     expect(await ctx.store.pendingCoachDraftCount()).toBe(1);
-    const header = await html(Header({ email: admin.email, isAdmin: true, points: null, adminAccess: "admin", access: "admin" }));
+    const header = await html(Header({ email: admin.email, isAdmin: true, points: null }));
     expect(header).toContain('Coach drafts <span class="nav-badge" aria-hidden="true">1</span>');
     expect(waiting).toBeTruthy();
   });

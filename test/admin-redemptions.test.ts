@@ -5,6 +5,7 @@ import { MemoryStore, PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import type { Prize, Redemption, RedemptionStatus } from "@/lib/domain/types";
 import { REDEMPTION_STATUSES, statusLabel } from "@/lib/points/redemptions";
 import { inFilter, needsAttention, parseQueueFilter, primaryAction, queueStage } from "@/lib/redemptions/queue";
+import { alreadyHandledText, deciderText } from "@/lib/redemptions/notify";
 import { buildFakeData } from "@/lib/seed/fake-data";
 import { FakeSlackClient } from "@/lib/slack/fake-client";
 
@@ -141,6 +142,21 @@ describe("Admin > Redemptions list", () => {
     expect(all).not.toHaveBeenCalled();
   });
 
+  it("keeps the Done and legacy status tabs scoped and the totals accurate, without private request details", async () => {
+    const read = vi.spyOn(ctx.store, "listRequestRows");
+    const done = await list("done");
+    expect(read).toHaveBeenLastCalledWith(["delivered", "declined", "cancelled"]);
+    const requested = await list("requested");
+    expect(read).toHaveBeenLastCalledWith(["requested"]);
+    for (const html of [done, requested]) {
+      expect(html).toContain(`All <span>${ctx.store.redemptions.length}</span>`);
+      expect(html).toContain(`Needs action <span>${ctx.store.redemptions.filter((r) => queueStage(r) === "needs-action").length}</span>`);
+    }
+    for (const { redemption } of await ctx.store.listRequestRows()) {
+      for (const key of ["shipping", "adminNote", "requestKey", "trackingUrl"]) expect(redemption).not.toHaveProperty(key);
+    }
+  });
+
   it("opens on Needs action, with a count on every tab", async () => {
     const html = await list();
     expect(html).toMatch(/class="chip selected" aria-current="page"[^>]*>Needs action <span>\d+<\/span>/);
@@ -232,6 +248,16 @@ describe("one redemption's page", () => {
 });
 
 describe("Requests and approval provenance", () => {
+  it("attributes similar-looking human and system actors consistently in Slack and stale actions", () => {
+    const approved = byStatus("approved");
+    const person = { ...approved, decidedBy: "auto-approve-team@example.com" };
+    expect(deciderText(person, null)).toBe("by auto-approve-team@example.com");
+    expect(alreadyHandledText(person, { displayName: "Test Admin", realName: null })).toBe("Already approved by Test Admin.");
+    const system = { ...approved, decidedBy: "auto-approve" };
+    expect(deciderText(system, null)).toBe("automatically");
+    expect(alreadyHandledText(system, null)).toBe("Already approved automatically.");
+  });
+
   it("explains who orders gift cards and how the recipient gets the link", async () => {
     vi.stubEnv("KUDOS_TREMENDOUS_ENABLED", "1");
     try {

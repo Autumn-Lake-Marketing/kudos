@@ -2656,19 +2656,32 @@ export class SupabaseStore implements KudosStore {
   async listRequestRows(statuses?: readonly RedemptionStatus[]) {
     // Left embeds retain requests even if RLS hides a related record. Use person_id
     // explicitly because decided_by_person_id also references people.
-    type Row = RedemptionRow & {
+    type Row = Pick<RedemptionRow,
+      "id" | "status" | "decided_by" | "requested_at" | "prize_id" | "prize_name" | "option_label" | "answers" | "points" |
+      "denomination_id" | "variant_id" | "value_cents" | "provider" | "provider_status" | "provider_ref" | "tremendous_product_id"
+    > & {
       requester: Pick<PersonRow, "real_name" | "display_name"> | null;
       prize: Pick<PrizeRow, "type"> | null;
       denomination: DenominationRow | null;
     };
     const rows = await allRows<Row>("list request rows", () => {
       const query = this.db.from("redemptions")
-        .select("*, requester:people!person_id(real_name, display_name), prize:prizes!prize_id(type), denomination:prize_denominations!denomination_id(*)")
+        .select(`
+          id, status, decided_by, requested_at, prize_id, prize_name, option_label, answers, points,
+          denomination_id, variant_id, value_cents, provider, provider_status, provider_ref, tremendous_product_id,
+          requester:people!person_id(real_name, display_name), prize:prizes!prize_id(type),
+          denomination:prize_denominations!denomination_id(id, prize_id, value_cents, point_cost, is_active, sort_order, tremendous_product_id)
+        `)
         .order("requested_at", { ascending: false }).order("id");
       return statuses ? query.in("status", statuses) : query;
     });
     return rows.map((r) => ({
-      redemption: toRedemption(r),
+      redemption: {
+        id: r.id, status: r.status, decidedBy: r.decided_by, requestedAt: new Date(r.requested_at), prizeType: r.prize?.type,
+        prizeName: r.prize_name, optionLabel: r.option_label, answers: toAnswers(r.answers), points: r.points,
+        denominationId: r.denomination_id, variantId: r.variant_id, valueCents: r.value_cents,
+        provider: r.provider, providerStatus: r.provider_status, providerRef: r.provider_ref, tremendousProductId: r.tremendous_product_id,
+      },
       name: r.requester?.real_name ?? r.requester?.display_name ?? "Unknown",
       prize: r.prize ? {
         type: r.prize.type,

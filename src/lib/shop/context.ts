@@ -1,10 +1,10 @@
 import "server-only";
 import type { SessionUser } from "@/lib/auth/authorize";
-import { isAdminUser, requireUserPage } from "@/lib/auth/guards";
+import { requireUserPage } from "@/lib/auth/guards";
 import { getUserStore } from "@/lib/data";
 import type { KudosStore } from "@/lib/data/store";
 import type { Person, PointsConfig } from "@/lib/domain/types";
-import { loadSidebar, type SidebarData } from "@/lib/nav/header";
+import { navigationReads, type SidebarData } from "@/lib/nav/header";
 import { balanceOf } from "@/lib/points/math";
 
 export interface ShopContext {
@@ -15,20 +15,20 @@ export interface ShopContext {
   /** Allowlisted, or a super admin (the same check as the admin pages). */
   isAdmin: boolean;
   config: PointsConfig;
+  sidebar: SidebarData;
 }
 
 export interface ShopPage<T> extends ShopContext {
   /** What `read` returned (the page's prizes). */
   data: T;
-  sidebar?: SidebarData;
   /** Points they can spend; null when the sign-in isn't matched to a teammate. */
   available: number | null;
 }
 
 /** Everything a signed-in page needs to know about points. */
 export async function getShopContext(next: string): Promise<ShopContext> {
-  const { user, store, me, isAdmin, config } = await loadShop(next, async () => null, false);
-  return { user, store, me, isAdmin, config };
+  const { user, store, me, isAdmin, config, sidebar } = await loadShop(next, async () => null, false);
+  return { user, store, me, isAdmin, config, sidebar };
 }
 
 // Photo signing depends on which rewards are shown, but never on the balance. Let the page
@@ -48,14 +48,15 @@ async function loadShop<T>(next: string, read: ShopRead<T>, withBalance: boolean
   const user = await requireUserPage(next);
   const store = await getUserStore();
   const person = (user.email ? store.getPersonByEmail(user.email) : Promise.resolve(null)).then((p) => (p?.isActive ? p : null));
-  const pending = { config: store.getPointsConfig(), isAdmin: isAdminUser(user) };
+  const navigation = navigationReads(user);
+  const pending = { config: store.getPointsConfig(), isAdmin: navigation.isAdmin };
   const [me, config, isAdmin, data, available, sidebar] = await Promise.all([
     person,
     pending.config,
     pending.isAdmin,
     read(store, pending),
     withBalance ? person.then(async (p) => (p ? balanceOf(await store.listLedger({ personId: p.id }), p.id).available : null)) : Promise.resolve(null),
-    withBalance ? pending.isAdmin.then((admin) => loadSidebar(user.email, admin)) : undefined,
+    navigation.sidebar,
   ]);
   return { user, store, me, isAdmin, config, data, available, sidebar };
 }

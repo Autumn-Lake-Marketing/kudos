@@ -76,7 +76,9 @@ export interface QueueContext {
   denominationId: string | null;
 }
 
-export function primaryAction(r: Redemption, ctx: QueueContext): PrimaryAction | null {
+type ActionRow = QueueRedemption & Pick<Redemption, "providerRef" | "tremendousProductId">;
+
+export function primaryAction(r: ActionRow, ctx: QueueContext): PrimaryAction | null {
   const giftCard = ctx.prize?.type === "gift_card";
   // A premium gift is ordered and shipped from the Order queue (order number, what we paid,
   // tracking), so the list has no one-click order or ship step for it.
@@ -116,7 +118,7 @@ export function primaryAction(r: Redemption, ctx: QueueContext): PrimaryAction |
 }
 
 /** Why the list has no button for this one (shown in the row, with a link to its page). */
-export function needsAttention(r: Redemption, ctx: QueueContext): string | null {
+export function needsAttention(r: ActionRow, ctx: QueueContext): string | null {
   if (primaryAction(r, ctx) !== null || queueStage(r) === "done") return null;
   if (ctx.prize?.type === "premium_gift" && r.status === "approved") return ORDER_IN_QUEUE_TEXT;
   if (ctx.prize?.type === "premium_gift" && r.status === "ordered") return SHIP_IN_QUEUE_TEXT;

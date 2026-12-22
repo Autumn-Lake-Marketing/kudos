@@ -13,7 +13,7 @@ import { buildFakeData } from "@/lib/seed/fake-data";
 import { premiumShelfRows, STARTER_SHELF } from "@/lib/seed/premium-shelf";
 import { storePageHtml } from "./store-pages";
 
-const ctx = vi.hoisted(() => ({ user: null as SessionUser | null, store: null as unknown as MemoryStore }));
+const ctx = vi.hoisted(() => ({ user: null as SessionUser | null, store: null as unknown as MemoryStore, params: new URLSearchParams() }));
 
 vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
 vi.mock("@/lib/data", () => ({
@@ -26,7 +26,7 @@ vi.mock("@/lib/data", () => ({
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/server", () => ({ after: () => {} }));
 vi.mock("next/navigation", () => ({
-  useSearchParams: () => null,
+  useSearchParams: () => ctx.params,
   usePathname: () => null,
   redirect: (url: string) => {
     throw new Error(`REDIRECT:${url}`);
@@ -48,8 +48,10 @@ const NOW = new Date("2026-11-29T10:00:00Z");
 const JBL = "premium-jbl-charge-6";
 const STANLEY = "premium-stanley-quencher-h2-0-flowstate-40-oz";
 const DRAFT = "premium-ninja-air-fryer-4-qt";
-const page = async (id: string, query: Record<string, string> = {}) =>
-  await renderHtml(RewardPage({ params: Promise.resolve({ id }), searchParams: Promise.resolve(query) }));
+const page = async (id: string, query: Record<string, string> = {}) => {
+  ctx.params = new URLSearchParams(query);
+  return renderHtml(RewardPage({ params: Promise.resolve({ id }), searchParams: Promise.resolve(query) }));
+};
 const gift = (id: string) => ctx.store.prizes.find((p) => p.id === id)!;
 const jpeg = () => {
   const body = new Uint8Array(500);

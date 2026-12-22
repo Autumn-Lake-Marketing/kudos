@@ -312,7 +312,7 @@ export interface AdminMessageContext {
 
 /** "by @X", "automatically", "by the requester", or "" when nobody is recorded. */
 export function deciderText(r: Pick<Redemption, "decidedBy">, decider: Pick<Person, "slackUserId" | "displayName"> | null | undefined): string {
-  if (r.decidedBy === AUTO_APPROVER || r.decidedBy?.startsWith("auto-approve")) return "automatically";
+  if (r.decidedBy === AUTO_APPROVER) return "automatically";
   if (r.decidedBy === REQUESTER_ACTOR) return "by the requester";
   if (decider) return `by ${mention(decider)}`;
   if (r.decidedBy) return `by ${escapeMrkdwn(r.decidedBy)}`;
@@ -568,7 +568,7 @@ export function alreadyHandledText(r: Redemption, decider: Pick<Person, "display
   let who = "";
   if (r.status === "declined" && r.approvedAt) who = "";
   else if (r.decidedBy === REQUESTER_ACTOR) who = " by the requester";
-  else if (r.decidedBy === AUTO_APPROVER || r.decidedBy?.startsWith("auto-approve")) who = " automatically";
+  else if (r.decidedBy === AUTO_APPROVER) who = " automatically";
   else if (decider) who = ` by ${decider.realName ?? decider.displayName}`;
   else if (r.decidedBy) who = ` by ${r.decidedBy}`;
   return `Already ${word}${who}.`;

@@ -1212,7 +1212,12 @@ export class MemoryStore implements KudosStore {
       const person = people.get(r.personId);
       const prize = prizes.get(r.prizeId);
       return {
-        redemption: clone(r),
+        redemption: clone({
+          id: r.id, status: r.status, decidedBy: r.decidedBy, requestedAt: r.requestedAt, prizeType: prize?.type,
+          prizeName: r.prizeName, optionLabel: r.optionLabel, answers: r.answers, points: r.points,
+          denominationId: r.denominationId, variantId: r.variantId, valueCents: r.valueCents,
+          provider: r.provider, providerStatus: r.providerStatus, providerRef: r.providerRef, tremendousProductId: r.tremendousProductId,
+        }),
         name: person?.realName ?? person?.displayName ?? "Unknown",
         prize: prize && { type: prize.type, denominations: clone(prize.denominations.filter((d) => d.id === r.denominationId)) },
       };

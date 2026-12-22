@@ -4286,7 +4286,7 @@ th {
   background: #ede7ff;
 }
 
-.store-hero :focus-visible {
+.store .store-hero-side a:focus-visible {
   outline-color: #ffcf94;
 }
 
@@ -5132,13 +5132,17 @@ th {
 }
 
 /* One indicator per active navigation. LinkStatus resets even on cancellation. */
+.link-pending,
 .link-progress {
   position: absolute;
   pointer-events: none;
 }
 
-a:has(> .link-progress) {
+a:has(> .link-pending, > .link-progress) {
   cursor: progress;
+}
+
+a:has(> .link-progress) {
   outline: 2px solid var(--brand);
   outline-offset: -2px;
 }

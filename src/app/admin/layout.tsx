@@ -40,7 +40,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const isAdmin = isAdminAccess(user.access);
   const [config, sidebar] = await Promise.all([
     getUserStore().then((store) => store.getPointsConfig()),
-    loadSidebar(user.email, isAdmin, user.access),
+    loadSidebar(user.email, user.access),
   ]);
   return (
     <>

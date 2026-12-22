@@ -68,13 +68,15 @@ export function redeemsInOneStep(type: PrizeType | null | undefined): boolean {
   return type !== null && type !== undefined && ONE_STEP_PRIZE_TYPES.includes(type);
 }
 
-type OneStepShape = Pick<Redemption, "denominationId" | "variantId"> & Partial<Pick<Redemption, "valueCents" | "shipping">>;
+type OneStepShape = Pick<Redemption, "denominationId" | "variantId"> & Partial<Pick<Redemption, "valueCents" | "shipping">> & { prizeType?: PrizeType };
 
 /**
  * The same, from the redemption alone (for pages that don't load the prize): only custom prizes
  * and donations are redeemed without a gift card amount, a size and color, or an address.
  */
 export function isOneStepRedemption(r: OneStepShape): boolean {
+  // The admin list knows the prize type and deliberately never reads addresses.
+  if (r.prizeType) return redeemsInOneStep(r.prizeType);
   // An any-amount gift card has no listed amount either, but it has a face value; a premium gift
   // has neither, but it ships (it always has an address).
   return r.denominationId === null && r.variantId === null && (r.valueCents ?? null) === null && (r.shipping ?? null) === null;

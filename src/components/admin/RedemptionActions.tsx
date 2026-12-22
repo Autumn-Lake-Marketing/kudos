@@ -18,7 +18,7 @@ import { ORDER_IN_QUEUE_TEXT, SHIP_IN_QUEUE_TEXT } from "@/lib/redemptions/queue
  */
 
 /** This only opens the order form. Neither navigation nor an approval places an order. */
-export function OrderButton({ request }: { request: Redemption }) {
+export function OrderButton({ request }: { request: Pick<Redemption, "id" | "status"> }) {
   return (
     <Link className="button primary order-button" href={`/admin/rewards/orders?request=${encodeURIComponent(request.id)}`} prefetch={false}>
       {request.status === "approved" ? ORDER_IN_QUEUE_TEXT : SHIP_IN_QUEUE_TEXT}
@@ -31,7 +31,7 @@ export function OrderButton({ request }: { request: Redemption }) {
 /** The vendor that handles this redemption's next step (Tremendous for gift cards when it's on), if any. */
 export type Vendor = { name: string } | null;
 
-export function vendorFor(r: Redemption, prize: Pick<Prize, "type"> | undefined): Vendor {
+export function vendorFor(r: Pick<Redemption, "status" | "provider" | "providerStatus">, prize: Pick<Prize, "type"> | undefined): Vendor {
   if (!prize) return null;
   const provider = providerForRedemption(prize, r);
   return provider.automatic && provider.id !== "manual" ? { name: provider.id === "tremendous" ? "Tremendous" : provider.id } : null;

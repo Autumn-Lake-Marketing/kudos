@@ -7,7 +7,7 @@ import type { MouseEvent, ReactNode } from "react";
 export function RequestRow({ children }: { children: ReactNode }) {
   function open(event: MouseEvent<HTMLTableRowElement>) {
     if (event.defaultPrevented || event.button !== 0 || !(event.target instanceof Element)) return;
-    if (event.target.closest("a, button, input, select, textarea, label") || window.getSelection()?.isCollapsed === false) return;
+    if (event.target.closest("a, button, input, select, textarea, label, form, .manual-note") || window.getSelection()?.isCollapsed === false) return;
     const link = event.currentTarget.querySelector<HTMLAnchorElement>("a.row-link");
     if (!link) return;
     if (event.metaKey || event.ctrlKey || event.shiftKey) window.open(link.href, "_blank", "noopener");

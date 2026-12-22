@@ -341,7 +341,10 @@ export const MAX_DENOMINATION_CENTS = 100_000_000;
 
 /** A Requests row includes just its requester's name, prize type and chosen denomination. */
 export interface RequestListRow {
-  redemption: Redemption;
+  redemption: Pick<Redemption,
+    "id" | "status" | "decidedBy" | "requestedAt" | "prizeName" | "optionLabel" | "answers" | "points" |
+    "denominationId" | "variantId" | "valueCents" | "provider" | "providerStatus" | "providerRef" | "tremendousProductId"
+  > & { prizeType?: PrizeType };
   name: string;
   prize: Pick<Prize, "type" | "denominations"> | undefined;
 }

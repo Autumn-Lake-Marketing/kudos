@@ -20,17 +20,16 @@ interface GalleryProps {
   name: string;
   type: PrizeType;
   images: { id: string; alt: string; src?: string; stored: boolean }[];
-  initial: number;
   option?: string;
 }
 
 /** Every photo is already authorized. Keep real links for new tabs and no-JS navigation,
  * but changing the selection here needs no server render or new Storage signatures. */
-export function ProductGallery({ prizeId, name, type, images, initial, option }: GalleryProps) {
+export function ProductGallery({ prizeId, name, type, images, option }: GalleryProps) {
   // The URL is the source of truth when Back restores a cached product page.
   const params = useSearchParams();
   const last = images.length - 1;
-  const selected = params ? Number.parseInt(params.get("image") ?? "0", 10) || 0 : initial;
+  const selected = Number.parseInt(params.get("image") ?? "0", 10) || 0;
   const imageIndex = Math.min(Math.max(selected, 0), Math.max(0, last));
   const main = images[imageIndex];
   function link(index: number) {

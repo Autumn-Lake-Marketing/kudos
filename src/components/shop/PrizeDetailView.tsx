@@ -46,8 +46,6 @@ export async function PrizeDetailView({
 
   const query = await searchParams;
   const available = points ?? 0;
-  const last = Math.max(images.length - 1, 0);
-  const imageIndex = Math.min(Math.max(Number.parseInt(first(query.image) ?? "0", 10) || 0, 0), last);
   const now = new Date();
   const options = prizeOptions(prize, config.dollarsPerPoint, now);
   const single = options.length === 1 && options[0]!.kind === "single" ? options[0]! : null;
@@ -83,12 +81,11 @@ export async function PrizeDetailView({
 
         <div className="prize-detail">
           <ProductGallery
-            key={`${prize.id}-${imageIndex}`}
+            key={prize.id}
             prizeId={prize.id}
             name={prize.name}
             type={prize.type}
             images={images.map((img) => ({ id: img.id, alt: img.alt, src: urls.get(img.id), stored: Boolean(img.storagePath && !img.url) }))}
-            initial={imageIndex}
             option={preselected}
           />
 

@@ -74,7 +74,7 @@ export default async function HomePage({ searchParams }: { searchParams?: Promis
           </p>
           {canGiveAwards ? (
             <p>
-              <Link className="button" href="/awards/give">
+              <Link className="button" prefetch={false} href="/awards/give">
                 Give an award
                 <LinkProgress />
               </Link>

@@ -15,7 +15,7 @@ const MEDALS = ["🥇", "🥈", "🥉"];
 const LEADERBOARD_SIZE = 20;
 
 export default async function LeaderboardPage({ searchParams }: { searchParams: Promise<{ range?: string }> }) {
-  const { user, store, me, isAdmin, config } = await getShopContext("/leaderboard");
+  const { user, store, me, isAdmin, config, sidebar } = await getShopContext("/leaderboard");
   if (!config.pointsEnabled || !config.leaderboardEnabled) notFound();
 
   const allTime = (await searchParams).range === "all";
@@ -31,7 +31,7 @@ export default async function LeaderboardPage({ searchParams }: { searchParams: 
 
   return (
     <>
-      <Header email={user.email} isAdmin={isAdmin} points={config} />
+      <Header email={user.email} isAdmin={isAdmin} sidebar={sidebar} points={config} />
       <main className="page narrow-page">
         <div className="toolbar">
           <h1>Leaderboard</h1>

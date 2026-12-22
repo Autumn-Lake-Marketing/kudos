@@ -5,7 +5,8 @@ import { notFound } from "next/navigation";
 import { ActionForm } from "@/components/ActionForm";
 import { ClaimList } from "@/components/ClaimList";
 import { Header } from "@/components/Header";
-import { isAdminUser, requireUserPage } from "@/lib/auth/guards";
+import { requireUserPage } from "@/lib/auth/guards";
+import { pageNavigation } from "@/lib/nav/header";
 import { memberChallenges } from "@/lib/challenges/claims";
 import { EVIDENCE_HINT_TEXT } from "@/lib/challenges/evidence";
 import { challengeDatesText } from "@/lib/challenges/form";
@@ -25,7 +26,7 @@ export default async function ChallengePage({ params }: { params: Promise<{ id: 
   const store = await getUserStore();
   const now = new Date();
   const timeZone = appTimezone();
-  const [me, config, isAdmin] = await Promise.all([user.email ? store.getPersonByEmail(user.email) : Promise.resolve(null), store.getPointsConfig(), isAdminUser(user)]);
+  const [me, config, { isAdmin, sidebar }] = await Promise.all([user.email ? store.getPersonByEmail(user.email) : Promise.resolve(null), store.getPointsConfig(), pageNavigation(user)]);
   const found = me ? (await memberChallenges(store, me.id, now).catch(() => [])).find((m) => m.challenge.id === id) : undefined;
   if (!found) notFound();
   const { challenge: c, claims, refusal } = found;
@@ -42,7 +43,7 @@ export default async function ChallengePage({ params }: { params: Promise<{ id: 
 
   return (
     <>
-      <Header email={user.email} isAdmin={isAdmin} points={config} />
+      <Header email={user.email} isAdmin={isAdmin} sidebar={sidebar} points={config} />
       <main className="page narrow-page">
         <nav className="breadcrumb" aria-label="Breadcrumb">
           <Link href="/challenges">Challenges</Link> <span aria-hidden="true">/</span> {c.title}
