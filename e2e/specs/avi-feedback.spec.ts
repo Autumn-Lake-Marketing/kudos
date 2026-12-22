@@ -222,8 +222,9 @@ test("an admin opens a whole row, orders just that gift and shares Amazon tracki
   await expect(row.getByRole("link", { name: /Details/ })).toHaveCount(0);
   await expect(row.getByRole("link", { name: /Order gift/ })).toHaveAttribute("href", orderPath);
   await expect(row.locator(".row-link")).toHaveAccessibleName(`${LAUNCH.tumbler.name} for E2E Member`);
-  await row.scrollIntoViewIfNeeded();
+  // Capture the whole page from the top so the sticky header leaves the mode visible.
   await proof(page, "admin-requests");
+  await row.scrollIntoViewIfNeeded();
   // A selected name can be copied without opening the request.
   const person = row.getByRole("cell").first();
   await person.evaluate((cell) => {
