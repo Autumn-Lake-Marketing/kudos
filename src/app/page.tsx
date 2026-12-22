@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LinkProgress } from "@/components/LinkProgress";
 import { Header } from "@/components/Header";
 import { buildKudosContext, FeedList, KudosList } from "@/components/KudosItem";
 import { giverAwards } from "@/lib/awards/give";
@@ -24,31 +25,25 @@ export default async function HomePage({ searchParams }: { searchParams?: Promis
     received: shownCount(params.received, MINE_WINDOW),
     given: shownCount(params.given, MINE_WINDOW),
   };
-  const [me, people, latest, latestAwards, awards, config, isAdmin, cardTypes, visitors] = await Promise.all([
-    user.email ? store.getPersonByEmail(user.email) : Promise.resolve(null),
+  // Start each personalized read as soon as its inputs are ready. A slow team feed or role
+  // lookup must not hold up the next page of "Kudos you gave".
+  const person = user.email ? store.getPersonByEmail(user.email) : Promise.resolve(null);
+  const settings = store.getPointsConfig();
+  const [me, people, latest, latestAwards, awards, config, isAdmin, cardTypes, visitors, received, given, counts, points, canGiveAwards] = await Promise.all([
+    person,
     store.listPeople(),
-    // One extra tells us whether there's more to show.
     store.listKudos({ limit: shown.feed + 1 }),
-    // Spot awards share the team feed (before the awards migration: none).
     store.listAwardGrants({ limit: shown.feed + 1 }).catch(() => []),
     store.listAwards({ includeArchived: true }).catch(() => []),
-    store.getPointsConfig(),
-    // Allowlisted, or a super admin (the Admin link).
+    settings,
     isAdminUser(user),
-    // Kudos cards (turned-off ones too: old kudos keep their card). No cards table yet: plain kudos.
     store.listKudosTypes({ includeInactive: true }).catch(() => []),
-    // Approved visitors' notes share the team feed (before the QR migration: none).
     store.listVisitorRecognitions({ limit: shown.feed + 1 }).catch(() => []),
-  ]);
-  // Only what's shown (plus one, to know there's more) and the totals: never the whole history.
-  const [received, given, counts, points, canGiveAwards] = await Promise.all([
-    me ? store.listKudos({ receivedBy: me.id, limit: shown.received + 1 }) : Promise.resolve([]),
-    me ? store.listKudos({ givenBy: me.id, limit: shown.given + 1 }) : Promise.resolve([]),
-    me ? store.kudosCounts(me.id) : Promise.resolve({ received: 0, given: 0, givers: 0 }),
-    // Points off: no balance or allowance anywhere (Phase 1 home page).
-    me && config.pointsEnabled ? pointsSnapshot(store, me.id, new Date(), appTimezone(), config, config) : Promise.resolve(null),
-    // "Give an award" only for someone who can give one now (a failed read only costs the button).
-    me ? giverAwards(store, me, new Date(), appTimezone()).then((g) => g.awards.length > 0, () => false) : Promise.resolve(false),
+    person.then((p) => p ? store.listKudos({ receivedBy: p.id, limit: shown.received + 1 }) : []),
+    person.then((p) => p ? store.listKudos({ givenBy: p.id, limit: shown.given + 1 }) : []),
+    person.then((p) => p ? store.kudosCounts(p.id) : { received: 0, given: 0, givers: 0 }),
+    Promise.all([person, settings]).then(([p, c]) => p && c.pointsEnabled ? pointsSnapshot(store, p.id, new Date(), appTimezone(), c, c) : null),
+    person.then((p) => p ? giverAwards(store, p, new Date(), appTimezone()).then((g) => g.awards.length > 0, () => false) : false),
   ]);
   const feed = listWindow(mergeFeed(latest, latestAwards, visitors), shown.feed, FEED_WINDOW);
   const awardById = new Map(awards.map((a) => [a.id, a]));
@@ -59,8 +54,9 @@ export default async function HomePage({ searchParams }: { searchParams?: Promis
     next === null ? null : (
       <p className="show-more">
         {/* No JavaScript: the browser jumps to the first new item. With it: the page stays put. */}
-        <Link href={showMoreHref(params, key, next, `${key}-${shown[key] + 1}`)} scroll={false} className="button small">
+        <Link href={showMoreHref(params, key, next, `${key}-${shown[key] + 1}`)} scroll={false} prefetch={false} className="button small">
           Show more <span className="visually-hidden">{what}</span>
+          <LinkProgress />
         </Link>
       </p>
     );
@@ -79,6 +75,7 @@ export default async function HomePage({ searchParams }: { searchParams?: Promis
             <p>
               <Link className="button" href="/awards/give">
                 Give an award
+                <LinkProgress />
               </Link>
             </p>
           ) : null}

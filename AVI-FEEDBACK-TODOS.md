@@ -3,7 +3,7 @@
 Base `feat/kudos-phase1` at `a243940`. Stop before merge. No deployments or live changes.
 
 1. [x] Review the recording from the opening dialog through the last audio sample.
-2. [ ] Publish this checklist in a draft PR before implementation.
+2. [x] Publish this checklist in a draft PR before implementation.
 3. [ ] Implement the in-scope items with regression coverage, update docs and run checks.
 4. [ ] Attach test-user browser proof, confirm checks and e2e on the head and record independent reviews.
 

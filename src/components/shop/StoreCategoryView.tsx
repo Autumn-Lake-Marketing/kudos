@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LinkProgress } from "@/components/LinkProgress";
 import { notFound } from "next/navigation";
 import { Header } from "@/components/Header";
 import { RewardCard, type RewardCardContext } from "@/components/shop/RewardCard";
@@ -32,7 +33,7 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
  */
 export async function StoreCategoryView({ category, searchParams }: { category: PrizeCategory | null; searchParams: SearchParams }) {
   const path = categoryPath(category);
-  const { user, store, me, isAdmin, config, data: prizes, available } = await getShopPage(path, (s) => s.listPrizes());
+  const { user, store, me, isAdmin, config, data: prizes, available } = await getShopPage(path, (s) => s.listPrizes({ category: category ?? undefined }));
   if (!config.pointsEnabled) notFound();
 
   const parsed = parseShopFilters(await searchParams);
@@ -47,6 +48,8 @@ export async function StoreCategoryView({ category, searchParams }: { category: 
   const filtered = filters.minPoints !== null || filters.maxPoints !== null || filters.inStockOnly || filters.query !== null;
   const label = category ? CATEGORY_LABELS[category] : ALL_REWARDS_LABEL;
   const ctx: RewardCardContext = { urls, dollarsPerPoint: config.dollarsPerPoint, now, available, fresh: newPrizeIds(prizes, now), showCategory: category === null };
+
+  const firstRow = new Set((sections?.flatMap((section) => section.prizes) ?? shown).slice(0, 4));
 
   return (
     <>
@@ -66,6 +69,7 @@ export async function StoreCategoryView({ category, searchParams }: { category: 
           <nav className="category-tabs store-subcategories" aria-label="Gift card types">
             <Link href={storeHref(filters, { group: null })} prefetch={false} className={!filters.group ? "chip selected" : "chip"} aria-current={!filters.group ? "page" : undefined}>
               All gift cards <span>{total}</span>
+              <LinkProgress />
             </Link>
             {groups.map((g) => (
               <Link
@@ -76,6 +80,7 @@ export async function StoreCategoryView({ category, searchParams }: { category: 
                 aria-current={filters.group === g.id ? "page" : undefined}
               >
                 {g.label} <span>{g.count}</span>
+                <LinkProgress />
               </Link>
             ))}
           </nav>
@@ -123,6 +128,7 @@ export async function StoreCategoryView({ category, searchParams }: { category: 
             {filtered ? (
               <Link href={storeHref(filters, { minPoints: null, maxPoints: null, inStockOnly: false, query: null })} className="button ghost small">
                 Clear filters
+                <LinkProgress />
               </Link>
             ) : null}
           </div>
@@ -136,7 +142,7 @@ export async function StoreCategoryView({ category, searchParams }: { category: 
               "Nothing matches these filters. Try a wider points range or clear the filters."
             ) : (
               <>
-                Nothing here yet. <Link href={ALL_REWARDS_PATH}>See all rewards</Link>
+                Nothing here yet. <Link href={ALL_REWARDS_PATH}>See all rewards<LinkProgress /></Link>
               </>
             )}
           </p>
@@ -148,7 +154,7 @@ export async function StoreCategoryView({ category, searchParams }: { category: 
               </h2>
               <ul className="store-grid">
                 {section.prizes.map((p) => (
-                  <RewardCard key={p.id} prize={p} ctx={ctx} heading="h3" />
+                  <RewardCard key={p.id} prize={p} ctx={ctx} priority={firstRow.has(p)} heading="h3" />
                 ))}
               </ul>
             </section>
@@ -156,7 +162,7 @@ export async function StoreCategoryView({ category, searchParams }: { category: 
         ) : (
           <ul className="store-grid">
             {shown.map((p) => (
-              <RewardCard key={p.id} prize={p} ctx={ctx} heading="h2" />
+              <RewardCard key={p.id} prize={p} ctx={ctx} priority={firstRow.has(p)} heading="h2" />
             ))}
           </ul>
         )}
@@ -177,6 +183,8 @@ export async function StoreFeaturedView() {
   const urls = await store.prizeImageUrls(shown.flatMap((p) => p.images.slice(0, 1)));
   const ctx: RewardCardContext = { urls, dollarsPerPoint: config.dollarsPerPoint, now, available, fresh: newPrizeIds(prizes, now), showCategory: true };
 
+  const firstRow = new Set(shown.slice(0, 4));
+
   return (
     <>
       <Header email={user.email} isAdmin={isAdmin} points={config} />
@@ -192,12 +200,12 @@ export async function StoreFeaturedView() {
         {!me ? <NoTeammateNotice /> : null}
         {shown.length === 0 ? (
           <p className="card muted empty">
-            Nothing featured or new right now. <Link href={ALL_REWARDS_PATH}>See all rewards</Link>
+            Nothing featured or new right now. <Link href={ALL_REWARDS_PATH}>See all rewards<LinkProgress /></Link>
           </p>
         ) : (
           <ul className="store-grid">
             {shown.map((p) => (
-              <RewardCard key={p.id} prize={p} ctx={ctx} heading="h2" />
+              <RewardCard key={p.id} prize={p} ctx={ctx} priority={firstRow.has(p)} heading="h2" />
             ))}
           </ul>
         )}

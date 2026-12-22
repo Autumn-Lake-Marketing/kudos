@@ -3977,7 +3977,8 @@ th {
 .store {
   /* The card grids pick their columns from the page's width (the sidebar takes some). */
   container: store / inline-size;
-  --store-media-bg: #f3f2ee;
+  --store-media-bg: #f1f1f5;
+  --muted: color-mix(in srgb, var(--ink-2) 70%, #888);
   --store-radius: 14px;
 }
 
@@ -4003,25 +4004,91 @@ th {
   outline-offset: 2px;
 }
 
-/* The home's header: title on the left, balance and My redemptions on the right. */
+/* The points balance and search share one header, with room for a ribbon on wide screens. */
 .store-hero {
+  isolation: isolate;
+  position: relative;
+  overflow: hidden;
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  gap: 1rem 2rem;
-  margin: 0.25rem 0 1.5rem;
+  flex-wrap: wrap;
+  gap: 1.5rem;
+  margin: 0 0 2rem;
+  padding: clamp(1.25rem, 3.2cqi, 2.5rem);
+  color: #fff;
+  background: linear-gradient(112deg, #24194d, #523aa1 65%, #35216b);
+  border-radius: 1.4rem;
 }
 
-.store-hero-text p {
-  margin: 0.35rem 0 0;
+.store-ribbon {
+  position: absolute;
+  z-index: -1;
+  height: 100%;
+  left: 48%;
+  top: 0;
+  pointer-events: none;
+}
+
+.store-hero-text {
+  flex: 1 1 18rem;
+  max-width: 28rem;
+}
+
+.store-hero h1 {
+  font-size: clamp(2rem, 4.3cqi, 3rem);
+  letter-spacing: -0.045em;
+  color: inherit;
 }
 
 .store-hero-side {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.75rem 1.5rem;
+}
+
+.store-hero .store-balance {
+  padding: 0;
+  border: none;
+  background: none;
+}
+
+.store-hero .store-balance :is(span, strong) {
+  color: white;
+}
+
+.store-hero .store-balance-value strong {
+  font-size: 1.8rem;
+}
+
+.store-hero .button {
+  background: #fff;
+  color: #392976;
+  border-color: transparent;
+}
+
+.store-hero .button:hover {
+  background: #ede7ff;
+}
+
+.store-hero :focus-visible {
+  outline-color: #ffcf94;
+}
+
+@container store (min-width: 45rem) {
+  .store-hero-side {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+@container store (max-width: 62rem) {
+  .store-ribbon {
+    left: auto;
+    right: -2rem;
+    opacity: 0.13;
+  }
 }
 
 .store-balance {
@@ -4079,25 +4146,34 @@ th {
 .store-search {
   display: flex;
   gap: 0.5rem;
-  max-width: 34rem;
-  margin: 0 0 2.25rem;
+  margin-top: 1rem;
+  padding: 0.3rem;
+  background: white;
+  border-radius: 0.85rem;
 }
 
 .store-search input {
   flex: 1;
   min-width: 0;
-  height: 2.6rem;
-  padding: 0 1.1rem;
-  border: 1px solid var(--axis);
-  border-radius: 999px;
-  background: var(--surface-raised);
-  color: var(--ink);
+  height: 2.45rem;
+  padding: 0 0.75rem;
+  color-scheme: light;
+  color: #24194d;
+  background: transparent;
+  border: none;
+  border-radius: 0.6rem;
   font: inherit;
 }
 
 .store-search .button {
-  border-radius: 999px;
+  background: #5337a9;
+  color: white;
+  border-radius: 0.6rem;
   padding: 0 1.15rem;
+}
+
+.store-search .button:hover {
+  background: #392976;
 }
 
 /* Section headings with a See all link. */
@@ -4220,6 +4296,12 @@ th {
   opacity: 0.8;
 }
 
+.store-tiles a[href$="/gift-cards"] { --store-media-bg: #ebe6fa; }
+.store-tiles a[href$="/premium-gifts"] { --store-media-bg: #f9ebdd; }
+.store-tiles a[href$="/apparel"] { --store-media-bg: #dff1ee; }
+.store-tiles a[href$="/experiences"] { --store-media-bg: #e2edff; }
+.store-tiles a[href$="/give-back"] { --store-media-bg: #fae5ed; }
+
 .store-tile-text {
   display: grid;
   gap: 0.15rem;
@@ -4253,6 +4335,13 @@ th {
   margin-bottom: 1.25rem;
 }
 
+.store-page-head > div {
+  display: flex;
+  align-items: baseline;
+  gap: 0.7rem;
+  flex-wrap: wrap;
+}
+
 .store-page-head p {
   margin: 0.3rem 0 0;
 }
@@ -4268,7 +4357,7 @@ th {
   align-items: center;
   gap: 0.85rem 1.25rem;
   padding: 1rem 1.1rem;
-  margin-bottom: 1.75rem;
+  margin-bottom: 1.5rem;
   border: 1px solid var(--border);
   border-radius: var(--store-radius);
   background: var(--surface-raised);
@@ -4365,12 +4454,12 @@ th {
   flex-direction: column;
   width: 100%;
   overflow: hidden;
-  border: 1px solid var(--border);
+  border: 1px solid transparent;
   border-radius: var(--store-radius);
-  background: var(--surface-raised);
+  background: transparent;
   color: var(--ink);
   text-decoration: none;
-  box-shadow: 0 1px 2px rgba(11, 11, 11, 0.04);
+
   transition: box-shadow 0.2s ease, transform 0.2s ease, border-color 0.2s ease;
 }
 
@@ -4392,7 +4481,8 @@ th {
   position: relative;
   aspect-ratio: 1 / 1;
   background: var(--store-media-bg);
-  border-bottom: 1px solid var(--border);
+  border-radius: var(--store-radius);
+  overflow: hidden;
 }
 
 .store-card-media .prize-image {
@@ -4458,7 +4548,7 @@ th {
   display: flex;
   flex: 1;
   flex-direction: column;
-  padding: 0.8rem 0.95rem 0.9rem;
+  padding: 0.9rem 0.55rem 1rem;
 }
 
 .store-card-body p {
@@ -4469,7 +4559,7 @@ th {
 .store-card-body h2,
 .store-card-body h3 {
   margin: 0;
-  font-size: 0.95rem;
+  font-size: 1rem;
   font-weight: 600;
   line-height: 1.35;
   min-height: calc(2 * 1.35em);
@@ -4482,8 +4572,13 @@ th {
 }
 
 .store-card-body .store-card-brand {
+  order: -1;
   min-height: 1.5em;
-  margin-top: 0.15rem;
+  margin-bottom: 0.2rem;
+  letter-spacing: 0.07em;
+  font-size: 0.72rem;
+  font-weight: 650;
+  text-transform: uppercase;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4496,8 +4591,8 @@ th {
 }
 
 .store-card .prize-cost strong {
-  color: var(--ink);
-  font-size: 1.12rem;
+  color: var(--brand);
+  font-size: 1.15rem;
   font-variant-numeric: tabular-nums;
 }
 
@@ -4784,4 +4879,67 @@ th {
   .coach-draft-facts {
     grid-template-columns: 1fr;
   }
+}
+
+/* Product photography and the primary purchase control. */
+.store-product .gallery-main {
+  background: #f1f1f5;
+  border: 0;
+  border-radius: 1.25rem;
+}
+
+.store-product .gallery-main img {
+  padding: 5%;
+  mix-blend-mode: multiply;
+}
+
+.store-product .gallery-thumbs {
+  flex-wrap: wrap;
+}
+
+.store-product .prize-info h1 {
+  font-size: clamp(1.65rem, 3vw, 2.25rem);
+  line-height: 1.16;
+  letter-spacing: -0.035em;
+}
+
+.store-product .prize-price-block {
+  padding: 1rem 0;
+  border-block: 1px solid var(--hairline);
+  margin-block: 1.2rem;
+}
+
+.store-product .option-form .button {
+  min-height: 3rem;
+}
+
+.store-product, .requests-page, .request-detail, .orders-page {
+  --muted: color-mix(in srgb, var(--ink-2) 70%, #888);
+}
+
+/* One indicator per active navigation. LinkStatus resets even on cancellation. */
+a:has(> .link-progress) {
+  cursor: progress;
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+
+body:has(.link-progress)::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  height: 4px;
+  z-index: 100;
+  background: linear-gradient(90deg, #6744ce, #dfacfa, #6744ce) 0 / 200%;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  body:has(.link-progress)::before {
+    animation: navigate 1s linear infinite;
+  }
+}
+
+@keyframes navigate {
+  to { background-position: -200%; }
 }

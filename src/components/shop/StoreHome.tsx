@@ -1,5 +1,7 @@
 import Link from "next/link";
+import { LinkProgress } from "@/components/LinkProgress";
 import { notFound, redirect } from "next/navigation";
+import { StorePhoto } from "./StorePhoto";
 import { Header } from "@/components/Header";
 import { RewardCard, type RewardCardContext } from "@/components/shop/RewardCard";
 import { CategoryArt, NoTeammateNotice, StoreBalance } from "@/components/shop/StoreParts";
@@ -50,6 +52,7 @@ export async function StoreHome({ searchParams, basePath }: { searchParams: Prom
           <h2 id={id}>{title}</h2>
           <Link href={href} prefetch={false} className="store-see-all" aria-label={`See all ${title.toLowerCase()}`}>
             See all <span aria-hidden="true">→</span>
+            <LinkProgress />
           </Link>
         </div>
         <ul className="store-grid store-grid-row">
@@ -65,34 +68,39 @@ export async function StoreHome({ searchParams, basePath }: { searchParams: Prom
       <Header email={user.email} isAdmin={isAdmin} points={config} />
       <main className="page store">
         <div className="store-hero">
+          <svg className="store-ribbon" viewBox="0 0 290 190" aria-hidden="true" fill="none">
+            <path d="M10 210C42 150 181 109 166 38C157 -6 82 32 119 95C149 147 227 108 258 52" stroke="#b8a6ff" strokeWidth="22" />
+            <path d="M72 217Q93 157 148 104C215 42 260 98 221 133C180 170 107 103 60 -27" stroke="#ffbd94" strokeWidth="14" />
+            <path d="m56 71 5 13 13 5-13 5-5 13-5-13-13-5 13-5zm158-60 4 10 10 4-10 4-4 10-4-10-10-4 10-4z" fill="#fff2d4" />
+          </svg>
           <div className="store-hero-text">
             <h1>Rewards</h1>
-            <p className="muted">Turn the points your teammates gave you into something nice.</p>
+            <form className="store-search" method="get" action={ALL_REWARDS_PATH} role="search" aria-label="Search all rewards">
+              <label className="visually-hidden" htmlFor="store-search">
+                Search all rewards
+              </label>
+              <input id="store-search" type="search" name="q" maxLength={80} placeholder="Search rewards" />
+              <button type="submit" className="button primary small">
+                Search
+              </button>
+            </form>
           </div>
           <div className="store-hero-side">
             {available !== null ? <StoreBalance points={available} /> : null}
             <Link href="/rewards/history" prefetch={false} className="button secondary small">
               My redemptions
+              <LinkProgress />
             </Link>
           </div>
         </div>
         {!me ? <NoTeammateNotice /> : null}
-
-        <form className="store-search" method="get" action={ALL_REWARDS_PATH} role="search" aria-label="Search all rewards">
-          <label className="visually-hidden" htmlFor="store-search">
-            Search all rewards
-          </label>
-          <input id="store-search" type="search" name="q" maxLength={80} placeholder="Search rewards" />
-          <button type="submit" className="button primary small">
-            Search
-          </button>
-        </form>
 
         <section className="store-categories" aria-labelledby="store-categories-title">
           <div className="store-row-head">
             <h2 id="store-categories-title">Shop by category</h2>
             <Link href={ALL_REWARDS_PATH} prefetch={false} className="store-see-all" aria-label="See all rewards">
               See all <span aria-hidden="true">→</span>
+              <LinkProgress />
             </Link>
           </div>
           <ul className="store-tiles">
@@ -112,6 +120,7 @@ export async function StoreHome({ searchParams, basePath }: { searchParams: Prom
 /** One category's tile: its pictures (a 2 × 2 mosaic, one picture, or our line art), name and count. */
 function CategoryTileCard({ tile, urls }: { tile: CategoryTile; urls: Map<string, string> }) {
   const pictures = tile.pictures.filter((img) => urls.has(img.id));
+  const premium = tile.category === "premium_gifts";
   const shown = pictures.length >= 4 ? pictures.slice(0, 4) : pictures.slice(0, 1);
   return (
     <li>
@@ -121,8 +130,8 @@ function CategoryTileCard({ tile, urls }: { tile: CategoryTile; urls: Map<string
             <CategoryArt category={tile.category} />
           ) : (
             shown.map((img) => (
-              // eslint-disable-next-line @next/next/no-img-element -- signed Storage URLs and admin-entered URLs come from many hosts.
-              <img key={img.id} src={urls.get(img.id)} alt="" loading="lazy" />
+              <StorePhoto key={img.id} photoId={img.storagePath && !img.url ? img.id : undefined}
+                src={urls.get(img.id)!} alt="" loading={premium ? "eager" : "lazy"} fetchPriority={premium ? "high" : undefined} />
             ))
           )}
         </div>
@@ -133,6 +142,7 @@ function CategoryTileCard({ tile, urls }: { tile: CategoryTile; urls: Map<string
             {tile.count === 0 ? <span className="pill">Empty</span> : null}
           </span>
         </div>
+        <LinkProgress />
       </Link>
     </li>
   );

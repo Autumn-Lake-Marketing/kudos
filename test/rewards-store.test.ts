@@ -426,3 +426,13 @@ describe("points off and titles", () => {
     for (const c of CATEGORIES) expect(tab(CategoryPages[c])).toBe(`Kudos – ${CATEGORY_LABELS[c]}`);
   });
 });
+
+it("prioritizes the premium category preview for members and admins", async () => {
+  for (const admin of [false, true]) {
+    if (admin) ctx.store.ownerEmails.push(MAYA.email!);
+    const page = await home();
+    const tile = page.split('href="/rewards/premium-gifts">')[1]!.split("</a>")[0]!;
+    expect(tile).toMatch(/<img [^>]*alt="" loading="eager" fetchPriority="high"/i);
+    expect(page).toMatch(/class="store-hero"[\s\S]+class="store-search"[\s\S]+class="store-balance"/);
+  }
+});

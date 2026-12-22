@@ -20,8 +20,13 @@ export default async function ChallengesPage() {
   const store = await getUserStore();
   const now = new Date();
   const timeZone = appTimezone();
-  const [me, config, isAdmin] = await Promise.all([user.email ? store.getPersonByEmail(user.email) : Promise.resolve(null), store.getPointsConfig(), isAdminUser(user)]);
-  const mine = me ? await memberChallenges(store, me.id, now).catch(() => []) : [];
+  const person = user.email ? store.getPersonByEmail(user.email) : Promise.resolve(null);
+  const [me, config, isAdmin, mine] = await Promise.all([
+    person,
+    store.getPointsConfig(),
+    isAdminUser(user),
+    person.then((p) => p ? memberChallenges(store, p.id, now).catch(() => []) : []),
+  ]);
   const open = claimable(mine);
   const soon = upcoming(mine, now);
   const claims = mine.flatMap((m) => m.claims).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());

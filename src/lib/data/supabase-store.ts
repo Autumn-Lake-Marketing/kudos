@@ -2428,6 +2428,7 @@ export class SupabaseStore implements KudosStore {
   async listPrizes(query: PrizeQuery = {}) {
     const rows = await allRows<PrizeRow>("list prizes", () => {
       const q = this.db.from("prizes").select(PRIZE_SELECT).order("sort_order").order("name").order("id");
+      if (query.category) q.eq("category", query.category);
       return query.includeHidden ? q : q.eq("is_published", true).eq("is_archived", false);
     });
     // A gift hidden for stock stays out of the shop (filtered here, so a database without the

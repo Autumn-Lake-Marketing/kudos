@@ -33,6 +33,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("next/link", async () => {
   const react = await import("react");
   return {
+    useLinkStatus: () => ({ pending: false }),
     default: ({ href, prefetch, children, scroll: _scroll, replace: _replace, ...rest }: { href: string; prefetch?: boolean; scroll?: boolean; replace?: boolean; children: React.ReactNode }) => {
       ctx.links.push({ href, prefetch });
       return react.createElement("a", { href, ...rest }, children);
@@ -139,5 +140,59 @@ describe("a read that fails", () => {
     expect(ctx.refresh).toBe(1);
     expect(reset).toHaveBeenCalledTimes(1);
     await act(async () => root.unmount());
+  });
+});
+
+describe("Avi's store walkthrough", () => {
+  it("loads just one category, starting the first row before the rest", async () => {
+    const read = vi.spyOn(ctx.store, "listPrizes");
+    await storePageHtml({ category: "premium_gifts" });
+    expect(read).toHaveBeenCalledExactlyOnceWith({ category: "premium_gifts" });
+    const all = await storePageHtml();
+    const grid = new DOMParser().parseFromString(all, "text/html");
+    const cards = [...grid.querySelectorAll(".store-card")];
+    expect(cards.length).toBeGreaterThan(4);
+    expect(grid.querySelector(".store-card img[loading=eager]")).not.toBeNull();
+    for (const [index, card] of cards.entries()) {
+      const photo = card.querySelector("img");
+      if (photo) expect(photo.getAttribute("loading")).toBe(index < 4 ? "eager" : "lazy");
+    }
+  });
+
+  it("reuses a loaded private picture only with a fresh authorization for that object and retries a failed URL", async () => {
+    const { StorePhoto } = await import("@/components/shop/StorePhoto");
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    async function render(photoId: string, src: string) {
+      await act(async () => root.render(createElement(StorePhoto, { photoId, src, alt: "Test", key: src })));
+      return host.querySelector("img")!;
+    }
+    const first = await render("one", "/private/a?v=1");
+    await act(async () => first.dispatchEvent(new Event("load")));
+    const second = await render("one", "/private/a?v=2");
+    expect(second.getAttribute("src")).toBe("/private/a?v=1");
+    await act(async () => second.dispatchEvent(new Event("error")));
+    expect(second.getAttribute("src")).toBe("/private/a?v=2");
+    await act(async () => second.dispatchEvent(new Event("load")));
+    expect((await render("one", "/private/b?v=3")).getAttribute("src")).toBe("/private/b?v=3");
+    expect((await render("two", "/private/a?v=4")).getAttribute("src")).toBe("/private/a?v=4");
+    await act(async () => root.unmount());
+  });
+
+  it("does not wait for the team feed to start loading the next page of personal kudos", async () => {
+    const original = ctx.store.listKudos.bind(ctx.store);
+    let release!: () => void;
+    const team = new Promise<void>((resolve) => { release = resolve; });
+    const read = vi.spyOn(ctx.store, "listKudos").mockImplementation(async (query) => {
+      if (!query?.givenBy && !query?.receivedBy) await team;
+      return original(query);
+    });
+    const pending = HomePage({ searchParams: Promise.resolve({ given: "10" }) });
+    try {
+      await vi.waitFor(() => expect(read.mock.calls.some(([q]) => q?.givenBy)).toBe(true));
+    } finally {
+      release();
+      await pending;
+    }
   });
 });

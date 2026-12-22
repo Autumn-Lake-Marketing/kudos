@@ -5,7 +5,6 @@ import { isAdminUser, requireUserPage } from "@/lib/auth/guards";
 import { isCountedPerson } from "@/lib/awards/rules";
 import { birthdayLabel, MONTH_NAMES } from "@/lib/celebrations/prefs";
 import { getUserStore, ownCelebrations } from "@/lib/data";
-import type { MyCelebrations } from "@/lib/domain/types";
 import { clearMyBirthdayAction, saveMyBirthdayAction, saveMyCelebrationPrefsAction } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -19,14 +18,18 @@ export const metadata: Metadata = { title: "Celebrations" };
 export default async function MyCelebrationsPage() {
   const user = await requireUserPage("/me/celebrations");
   const store = await getUserStore();
-  const [person, config, isAdmin] = await Promise.all([user.email ? store.getPersonByEmail(user.email) : Promise.resolve(null), store.getPointsConfig(), isAdminUser(user)]);
-  let mine: MyCelebrations | null = null;
-  if (person && isCountedPerson(person)) {
-    mine = await (await ownCelebrations(person.id)).read().catch((error: unknown) => {
-      console.error("read own celebrations failed", error instanceof Error ? error.name : typeof error);
-      return null;
-    });
-  }
+  const teammate = user.email ? store.getPersonByEmail(user.email) : Promise.resolve(null);
+  const [config, isAdmin, mine] = await Promise.all([
+    store.getPointsConfig(),
+    isAdminUser(user),
+    teammate.then(async (p) => {
+      if (!p || !isCountedPerson(p)) return null;
+      return (await ownCelebrations(p.id)).read().catch((error: unknown) => {
+        console.error("read own celebrations failed", error instanceof Error ? error.name : typeof error);
+        return null;
+      });
+    }),
+  ]);
 
   return (
     <>

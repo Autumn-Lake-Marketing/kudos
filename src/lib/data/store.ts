@@ -225,6 +225,7 @@ export interface PointsAdjustmentInput {
 }
 
 export interface PrizeQuery {
+  category?: PrizeCategory;
   /** Include unpublished and archived prizes (admin views). */
   includeHidden?: boolean;
 }

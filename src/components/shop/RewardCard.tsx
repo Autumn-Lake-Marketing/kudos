@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LinkProgress } from "@/components/LinkProgress";
 import { PrizeImage } from "@/components/shop/PrizeImage";
 import { SalePrice } from "@/components/shop/SalePrice";
 import type { Prize } from "@/lib/domain/types";
@@ -28,7 +29,7 @@ export interface RewardCardContext {
  * so every card in a row is the same size. Members see only what's in `prizes`: no cost, supplier
  * or buy link exists on a Prize.
  */
-export function RewardCard({ prize: p, ctx, heading }: { prize: Prize; ctx: RewardCardContext; heading: "h2" | "h3" }) {
+export function RewardCard({ prize: p, ctx, heading, priority }: { priority?: boolean; prize: Prize; ctx: RewardCardContext; heading: "h2" | "h3" }) {
   const Title = heading;
   const cost = minCost(p, ctx.dollarsPerPoint, ctx.now) ?? 0;
   const inStock = isInStock(p);
@@ -46,7 +47,7 @@ export function RewardCard({ prize: p, ctx, heading }: { prize: Prize; ctx: Rewa
       {/* No prefetch: each one would run the whole sign-in check and a prize read, once per card on the page. */}
       <Link href={`/rewards/${p.id}`} prefetch={false} className={inStock ? "store-card" : "store-card sold-out"}>
         <div className="store-card-media">
-          <PrizeImage src={ctx.urls.get(p.images[0]?.id ?? "")} alt={p.images[0]?.alt ?? ""} type={p.type} className="store-card-image" />
+          <PrizeImage photoId={p.images[0]?.storagePath && !p.images[0].url ? p.images[0].id : undefined} priority={priority} src={ctx.urls.get(p.images[0]?.id ?? "")} alt={p.images[0]?.alt ?? ""} type={p.type} className="store-card-image" />
           {tags.length > 0 ? (
             <span className="store-card-tags">
               {tags.map((t) => (
@@ -82,6 +83,7 @@ export function RewardCard({ prize: p, ctx, heading }: { prize: Prize; ctx: Rewa
             ) : null}
           </p>
         </div>
+        <LinkProgress />
       </Link>
     </li>
   );

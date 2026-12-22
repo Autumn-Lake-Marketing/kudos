@@ -959,6 +959,7 @@ export class MemoryStore implements KudosStore {
 
   async listPrizes(query: PrizeQuery = {}) {
     return this.prizes
+      .filter((p) => !query.category || p.category === query.category)
       .filter((p) => query.includeHidden || (p.isPublished && !p.isArchived && !p.stockHidden))
       .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
       .map(clone);
