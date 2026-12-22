@@ -64,16 +64,19 @@ function OrderForms({ row, admin }: { row: OrderQueueRow; admin: boolean }) {
     );
   }
   // To order, or marked ordered on its own page (apparel) without the order details yet.
+  // Keep the form's result (including "Already ordered") across refreshes. Key the
+  // fields by purpose: apparel can switch to tracking without changing stage, and
+  // React must never reuse an input containing the private order number or cost.
   if (row.stage === "to_order" || (row.stage === "ordered" && !row.order)) {
     return (
       <ActionForm action={recordOrderAction} submitLabel="Mark ordered" className="order-form">
         {ids}
         <p className="small muted">Only admins and rewards managers see the order number and cost. Add tracking after ordering.</p>
-        <label className="field">
+        <label key="orderNumber" className="field">
           <span>Order number</span>
           <input name="orderNumber" required maxLength={120} />
         </label>
-        <label className="field">
+        <label key="actualPaid" className="field">
           <span>Actual paid (USD, tax and shipping in)</span>
           <input name="actualPaid" required inputMode="decimal" placeholder={row.sourcing?.currentCostCents ? (row.sourcing.currentCostCents / 100).toFixed(2) : ""} />
         </label>
@@ -88,15 +91,15 @@ function OrderForms({ row, admin }: { row: OrderQueueRow; admin: boolean }) {
           Add a shareable tracking link or tracking number. For Amazon, use the shipment details from Track package.
           The recipient gets these details in Slack. Keep private order links out.
         </p>
-        <label className="field">
+        <label key="trackingUrl" className="field">
           <span>Tracking link</span>
           <input name="trackingUrl" type="url" maxLength={1000} placeholder="https://" />
         </label>
-        <label className="field">
+        <label key="trackingNumber" className="field">
           <span>Tracking number</span>
           <input name="trackingNumber" maxLength={120} />
         </label>
-        <label className="field">
+        <label key="trackingCarrier" className="field">
           <span>Carrier</span>
           <input name="trackingCarrier" maxLength={60} list="shipping-carriers" placeholder="Amazon, UPS, USPS, FedEx…" />
         </label>
@@ -265,7 +268,7 @@ export default async function OrderQueuePage({ searchParams }: { searchParams: P
                       <Link href="/admin/rewards/direct-gifts">All direct gifts →</Link>
                     ) : null}
                   </div>
-                  <OrderForms key={row.stage} row={row} admin={admin} />
+                  <OrderForms row={row} admin={admin} />
                 </div>
               </li>
             );

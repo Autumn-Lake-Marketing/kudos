@@ -1238,6 +1238,8 @@ points and no end, or an end that hasn't passed. Members never see how we buy it
   and what you actually paid. Only admins and rewards managers see these details. Points are
   spent once here. For a premium gift, **Order gift** on Overview opens the selected order directly.
   **Order gift** and **Add tracking** on Requests and the request page keep that same selection. **All orders** returns to the full queue.
+  If two people record an order, the first entry stays and the second person sees who saved it.
+  The tracking fields start empty, even for apparel already marked ordered.
   **Mark shipped** shares tracking with the recipient in Slack and on their request. For Amazon,
   copy the shareable shipment link or enter the tracking number and carrier from **Track package**.
   Keep account and order links private. Tracking is entered by hand. Then **Mark delivered**.

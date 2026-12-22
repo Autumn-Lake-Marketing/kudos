@@ -39,6 +39,13 @@ Base `feat/kudos-phase1` at `a243940`. Stop before merge. No staging or producti
 - Local typecheck, lint, build, 11 built-app checks and the personal-email guard passed. Two tests timed out on the shared host with two workers. The full one-worker run passed with 3,318 tests and 65 skips. Browser verification runs in CI on isolated Supabase and fake Slack.
 - Round 7 is the final independent review. The PR records the verified head, proof, decisions, scores and any outstanding issues.
 
+## Round 7 and the order privacy fix
+
+- [Both jobs](https://github.com/Autumn-Lake-Marketing/kudos/actions/runs/51029154827) passed on `84de3f0`. All seven walkthrough tests passed again. The member Celebrations sample was 129 ms on that run. The earlier 845 ms observation below was an outlier on CI. Neither run measures staging.
+- The final reviews on `84de3f0` were Codex 7.5/10 with one blocker, Fable 8.5/10 approved and Grok 9/10 approved. The PR records remaining findings and head verification. No further review round.
+- Codex found that React could reuse a paid amount as a tracking number when an already-ordered shirt switched forms without changing stage. Keep the form’s result and give each input group a distinct key. This also keeps a second buyer’s “Already ordered” notice visible when tracking appears.
+- [Component tests](test/order-form.test.ts) check the submitted fields on both paths. [Playwright](e2e/specs/avi-feedback.spec.ts) checks a link-only shipment in the database, the recipient’s page and fake Slack, plus a stale order in a second tab. The report includes `admin-link-only.png` and `member-link-only.png`. No live shipments or messages.
+
 ## Browser verification on `4ab9332`
 
 [Checks](https://github.com/Autumn-Lake-Marketing/kudos/actions/runs/51027556461/job/157542979285) and [e2e](https://github.com/Autumn-Lake-Marketing/kudos/actions/runs/51027556461/job/157542978575) passed. The [Playwright report](https://github.com/Autumn-Lake-Marketing/kudos/actions/runs/51027556461/artifacts/17534690519) shows all seven walkthrough tests passing, 79 passes across the suite, 12 skips, zero failures and zero flaky results. The 15 screenshots and five recordings in the checklist come from this run with seeded accounts. The manager’s mobile flow checks delivery to fake Slack and the removal of that request. The order flow also checks a manager opening the selected gift directly from Overview.

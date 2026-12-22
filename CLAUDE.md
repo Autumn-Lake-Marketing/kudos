@@ -85,6 +85,9 @@ lists, nothing from its "Out of scope".
   `/admin/redemptions/[id]`. For premium gifts, **Order gift** and **Add tracking** on either
   page link to `/admin/rewards/orders?request=<id>`. Keep both the reads and display scoped to
   that request. Invalid ids give an empty view. The full queue is still available via **All orders**.
+  Keep the result of an order submission visible on the card and give tracking fields their
+  own React keys. Apparel can switch from order details to tracking while still Ordered.
+  Never carry the private order number or cost into the recipient's tracking.
 - Custom prizes and donations are redeemed in one step: "Mark redeemed" calls
   `redeem_redemption()` (approved → ordered → delivered in one transaction, spend once; a repeat
   returns `redeemed: false`). People see "Redeemed": status words go through `statusLabel()` /

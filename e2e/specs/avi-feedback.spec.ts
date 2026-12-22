@@ -361,3 +361,71 @@ test("a rewards manager can act inline without opening the row, including on mob
   await expect(page.getByText("No order found for this request.")).toBeVisible();
   await expect(page.locator("address")).toHaveCount(0);
 });
+
+test("an already-ordered shirt ships with a link alone and keeps the order number and cost private", async ({ page }) => {
+  const id = E2E_REDEMPTIONS.shirtApproved.id;
+  const reference = "FAKE-SHIRT-123";
+  const cost = "57.23";
+  const tracking = "https://tracking.example.com/shirt";
+  await signIn(page, "admin");
+  await page.goto("/admin/redemptions");
+  const row = page.getByRole("row").filter({ has: page.locator(`a.row-link[href="/admin/redemptions/${id}"]`) });
+  await row.getByRole("button", { name: "Mark ordered", exact: true }).click();
+  await expect(row).toHaveCount(0);
+
+  // Recording details now changes the fields but leaves the card in Ordered.
+  await page.goto("/admin/rewards/orders?stage=ordered");
+  const card = page.locator(".order-card").filter({ has: page.locator(`a[href="/admin/redemptions/${id}"]`) });
+  await card.getByLabel("Order number", { exact: true }).fill(reference);
+  await card.getByLabel(/Actual paid/).fill(cost);
+  await card.getByRole("button", { name: "Mark ordered" }).click();
+  await expect(card.getByLabel("Tracking link")).toHaveValue("");
+  await expect(card.getByLabel("Tracking number")).toHaveValue("");
+  await expect(card.locator('input[name="trackingCarrier"]')).toHaveValue("");
+  await card.getByLabel("Tracking link").fill(tracking);
+  await proof(page, "admin-link-only");
+  await card.getByRole("button", { name: "Mark shipped" }).click();
+  await expect(card).toHaveCount(0);
+  expect(await query("select tracking_url, tracking_number, tracking_carrier from public.redemptions where id = $1", [id]))
+    .toEqual([{ tracking_url: tracking, tracking_number: null, tracking_carrier: null }]);
+  expect(await ledgerFor(id)).toEqual({ hold: 1, spend: 1 });
+
+  // The shipping notification is sent after the response, to the local fake service only.
+  const shippingMessages = async () => (await slackCalls("chat.postMessage"))
+    .filter(({ args }) => args.channel === TEST_USERS.member.slackUserId && JSON.stringify(args.blocks).includes(tracking));
+  await expect.poll(async () => (await shippingMessages()).length).toBe(1);
+  const message = JSON.stringify((await shippingMessages())[0]!.args);
+  expect(message).not.toContain(cost);
+  expect(message).not.toContain(reference);
+  await page.context().clearCookies();
+  await signIn(page, "member");
+  await page.goto(`/redemptions/${id}`);
+  await expect(page.getByRole("link", { name: /Track your package/ })).toHaveAttribute("href", tracking);
+  await expect(page.locator("main")).not.toContainText(cost);
+  await expect(page.locator("main")).not.toContainText(reference);
+  await proof(page, "member-link-only");
+});
+
+test("a second order tab keeps the first buyer's warning after the tracking fields appear", async ({ page }) => {
+  const id = E2E_REDEMPTIONS.shirtApproved.id;
+  const path = `/admin/rewards/orders?request=${id}`;
+  await signIn(page, "admin");
+  const second = await page.context().newPage();
+  try {
+    for (const tab of [page, second]) {
+      await tab.goto(path);
+      await tab.getByLabel("Order number", { exact: true }).fill(tab === page ? "FIRST-123" : "STALE-456");
+      await tab.getByLabel(/Actual paid/).fill(tab === page ? "15.00" : "57.23");
+    }
+    await page.getByRole("button", { name: "Mark ordered" }).click();
+    await expect(page.getByLabel("Tracking link")).toBeVisible();
+    await second.getByRole("button", { name: "Mark ordered" }).click();
+    await expect(second.getByLabel("Tracking link")).toHaveValue("");
+    await expect(second.getByLabel("Tracking number")).toHaveValue("");
+    await expect(second.locator(".order-form .result")).toContainText(/Already ordered by .*FIRST-123.*Nothing changed/);
+    await expect(second.locator(".order-card")).not.toContainText("STALE-456");
+    expect(await ledgerFor(id)).toEqual({ hold: 1, spend: 1 });
+  } finally {
+    await second.close();
+  }
+});
