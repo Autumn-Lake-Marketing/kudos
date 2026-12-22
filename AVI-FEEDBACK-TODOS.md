@@ -1,0 +1,97 @@
+# Avi’s Kudos walkthrough · 22 December 2026
+
+Base `feat/kudos-phase1` at `a243940`. Stop before merge. No deployments or live changes.
+
+1. [x] Review the recording from the opening dialog through the last audio sample.
+2. [ ] Publish this checklist in a draft PR before implementation.
+3. [ ] Implement the in-scope items with regression coverage, update docs and run checks.
+4. [ ] Attach test-user browser proof, confirm checks and e2e on the head and record independent reviews.
+
+## Acceptance checklist
+
+1. [ ] **0:02–0:17, 1:33–1:42** “There is definitely a delay” and “each page to load.” Premium gifts → Home → Rewards, then Feedback → Challenges → Celebrations → Requests. Give immediate navigation feedback and reduce repeated waits without speculative list reads. **Visual** at 0:12–0:15, Home’s Show more under Kudos you gave also needs a clear response.
+2. [ ] **0:19–0:33** “Even see there in the preview.” On `/rewards`, prioritize the Premium gifts tile. **Visual** at 0:19, one quadrant has a picture and three are blank. Reserve the layout and avoid staggered empty previews.
+3. [ ] **0:33–0:44** “Took like four seconds to load” and “all the gift images also take some time.” Speed up opening `/rewards/premium-gifts` and loading its grid. **Visual** at 0:36–0:43, blank first row, then missing pictures farther down. Prioritize visible items without fetching every product page.
+4. [ ] **0:45–1:18** “The site itself to feel more premium” and “feel like a real store.” Give staff and admins a polished, original Rewards home, filters, product grid and detail view. **Visual** at 0:59–1:16, Avi compares a product pair and a rewards page, scrolls a grid, then the reference stops loading. Use only the design goal.
+5. [ ] **1:19–1:32** “Even when I click into it” and “the delays are just way too much.” Speed up `/rewards/[id]` and returning via the Premium gifts breadcrumb. **Visual** at 1:21–1:30, the bag gallery and four thumbnails start empty, then the grid goes blank again on return. Reuse loaded photos.
+6. [ ] **1:42–1:51** “It looks kind of funny. It’s hard to know what to do.” Organize `/admin/redemptions` around the person, reward, status and a clear next action. Make Requests recognizable from the sidebar.
+7. [ ] **1:51–2:25** “Right when they get viewed” and “when auto-approve is on it should just say that. Auto-approved.” Show current approval mode and actual automatic approvals distinctly. Viewing a list or detail must never approve anything. **Visual** at 2:15–2:19, `/admin/settings` has automatic approval with admin notifications selected. Preserve the setting.
+8. [ ] **2:28–2:39** “You could just send a link … that’s a lot easier.” Preserve inline gift-card actions and make ordering equally discoverable from Requests. **Visual** at 2:30–2:36, two separate sends show progress then disappear from Needs action. Actions must not trigger row navigation.
+9. [ ] **2:38–3:00** “Click on the whole bar” and “the Details doesn’t make any sense.” Open a request from anywhere on the row outside controls, with keyboard access. Remove the redundant Details link. **Visual** at 2:45 and 2:53, the bottle name works but clicking the gap by Points does nothing.
+10. [ ] **3:00–3:04** “This design here also I don’t really like. Make it look nicer.” Improve `/admin/redemptions/[id]` with a readable timeline, summary, next action and history. **Visual** at 3:01–3:03, Avi zooms in on the Approved marker and cramped decline controls.
+11. [ ] **3:05–3:14** “It looks like a weird text link. I want it to look like a button.” Make ordering the clear primary button, separate from declining and returning points.
+12. [ ] **3:14–3:28** “I was just on the single one … now it goes to all the order queues.” Keep the specific request selected in `/admin/rewards/orders` with an explicit way back to all orders. **Visual** at 3:18–3:25, he highlights the bottle name and repeats the jump to a list also containing a tracker.
+13. [ ] **3:28–3:38** “Put the order number in here. I guess that’s just for ourselves.” Clarify who sees the internal order reference and how to record it. **Visual** at 3:30–3:37, he hovers Buy at Amazon and the required Order number field. Keep the separate cost field and required validation.
+14. [ ] **3:38–3:44** “Is there a way to add Amazon tracking?” Make manual shipment tracking for Amazon orders apparent and usable through the existing shipping flow. Distinguish it from the order reference.
+15. [ ] **3:45–4:06 · held** “Did we get the GIFs yet?” and “Could we add a GIF library to here?” **Visual** at 3:47–4:05, Admin → Kudos types → Compassion → Curated GIFs shows upload, URL and alt text. Avi returns to Messages at the end. No change to regular kudos GIFs or message editing pending Avi’s decision.
+
+## Decisions
+
+- Keep navigation reads authenticated and request-scoped. Preserve the launch guard against list and sidebar prefetches. Treat “instant” as immediate feedback and removing redundant work, without promising a fixed staging latency.
+- Match the quality goal with original Kudos styling. The reference is not a request to copy its assets, wording, features or brands.
+- Approval is a display and clarity issue. Use recorded approval provenance for individual requests, never infer it from today’s settings.
+- Use a single-order view with a path back to the queue. Keep the existing manual purchase, cost and shipping steps. No retailer login, scraping or automatic tracking sync.
+
+## Needs Avi’s decision
+
+15. Keep the regular kudos GIF library on hold after launch. Decide whether to add library search to the existing curated upload and URL controls. The final scroll over preset messages contains no request to edit them.
+
+## Scraper mentions (Avi handling separately)
+
+None. The Amazon references concern approval, ordering and tracking. The price and shipping check and price review flow are outside this work.
+
+## Intake
+
+The source was read in place. Native video review covered 0:00–4:05.835 with 63 frames and continuous audio through 4:05.792. FFmpeg extracted 16 kHz mono audio, 246 one-second frames at 1728 px wide and eight scene changes above 0.2. I checked 216 additional frames at 4 fps around clicks and 12 native-resolution frames for fine text and the end. All extracts stayed outside Git. The first Whisper pass lost part of the approval discussion. I reconciled small.en and medium.en against the audio, including that passage. Times below are approximate. Brackets mark non-speech.
+
+## Transcript
+
+| Time | Speech |
+| --- | --- |
+| 0:00–0:02 | [Opening dialog closes. No speech.] |
+| 0:02–0:06 | So now on the Kudos site, um… |
+| 0:06–0:12 | Still after I click, there is definitely a delay when I, uh… |
+| 0:12–0:17 | When I click on, after I click on things. Even there you saw there was a few second delay. I want it to be even faster. |
+| 0:17–0:19 | [Breath, clears throat.] |
+| 0:19–0:24 | Also, the premium gifts images take time to load, I noticed, after… |
+| 0:24–0:29 | You could even see there in the preview, just of the premium gifts. It… |
+| 0:29–0:33 | [Clears throat.] It was, uh, not so fast. |
+| 0:33–0:38 | Now if I click on premium gifts, again it takes one, two, three. It took like four seconds to load, |
+| 0:38–0:44 | and all the gift images also take some time to load. I want that to be more instant. |
+| 0:44–0:50 | Um, and I also want the, the site itself to feel more premium. Obviously I’m on the admin side of it, |
+| 0:50–0:55 | um, but this is also what the users will see, and it, it kind of feels |
+| 0:55–1:02 | like a AI vibe-coded website. I want it to feel a lot more premium. If you look at Matter and their rewards page, um, |
+| 1:02–1:09 | it definitely feels, uh, more premium. Um… [Clicks.] |
+| 1:09–1:15 | I don’t know if I’m able to view their page anymore, but that’s the idea. I, I would like it to… |
+| 1:15–1:19 | to feel like a real store. Um… |
+| 1:19–1:25 | Even when I click into it, again it takes three, four, five seconds to load. The images take time to load. |
+| 1:25–1:29 | Uh, something I want to be a lot faster. Definitely have to work on that. |
+| 1:29–1:35 | [Clears throat.] Wow, the delays are just way too much. Um… |
+| 1:35–1:42 | If I go here, again, it takes time for each page to load. Um, definitely something we have to fix. |
+| 1:42–1:48 | Another thing I noticed is this whole redemption page, or Requests, I mean, um, for like an admin. |
+| 1:48–1:54 | Uh, it, it looks kind of funny. It’s hard to know what to do. Also, like, for these orders on Amazon, |
+| 1:54–1:59 | uh, for some reason, right when they get viewed, |
+| 1:59–2:05 | not even, like, clicked into, they autom’ly go, they automatically go to Approved, um, which… |
+| 2:05–2:10 | I don’t know why that automatically happens, in ca— unless it’s in the settings. |
+| 2:10–2:15 | I remember there was a setting to auto-approve things. I just don’t remember if that’s how we set it up. |
+| 2:15–2:21 | Um, there you go. So it is auto-approving. Um… |
+| 2:21–2:25 | Maybe when auto-approve is on it should just say that. Auto-approved. |
+| 2:25–2:31 | Um… [Clears throat.] And then, but like here for example you could just send a link, |
+| 2:31–2:36 | and, uh, you know, that’s a lot easier. |
+| 2:36–2:43 | But for this it’s like, it, you have to click into the Details button, which seems like it’s so off to the side, and |
+| 2:43–2:49 | like you wouldn’t know how to do it otherwise. Um, I guess you could, I even now realize you could click on that, |
+| 2:49–2:55 | but I, it, I don’t want you to have to, like, click on a specific button. It should just, you could like click on the whole bar. |
+| 2:55–3:00 | And also the Details doesn’t make any sense because I could just click on the bar. |
+| 3:00–3:05 | Um, this design here also I don’t really like. Make it look nicer. |
+| 3:05–3:12 | Um, and then also here, this, this is how I go to order it, but it looks like a weird text link. I want it to look like a button. |
+| 3:12–3:18 | Um, and I click here, and now it goes to all the orders. Meaning if you saw here, |
+| 3:18–3:23 | I was just on the single one, this guy’s request for the Owala bottle, |
+| 3:23–3:28 | then I go to here and now it goes to all the order queues. Um… |
+| 3:28–3:34 | And… yeah. [Clears throat.] |
+| 3:34–3:38 | I realize you could put the order number in here. I guess that’s just for ourselves. |
+| 3:38–3:45 | And is there a way to add Amazon tracking, or is that not really possible? Just curious if that’s a possibility. |
+| 3:45–3:50 | Um, so yeah, overall would like to just add all those things, and I don’t know what we… |
+| 3:50–3:55 | Oh, did we get the GIFs yet, or we have to ch— we have to upload a GIF? |
+| 3:55–4:01 | Could we add a GIF library to here, or, um… [Clicks.] |
+| 4:01–4:04 | Or that was something that we weren’t able to do? |
+| 4:04–4:05.835 | [No further speech. Compassion editor remains on screen through the end.] |
