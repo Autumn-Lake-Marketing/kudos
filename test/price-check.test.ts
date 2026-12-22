@@ -54,6 +54,12 @@ describe("reading a product page", () => {
     expect(readProductPage(offer({ "@type": "AggregateOffer", lowPrice: 35, highPrice: 35, priceCurrency: "USD", availability: "InStock" }), URL_)).toMatchObject({ ok: true, facts: { priceCents: 3500, stock: "in_stock" } });
   });
 
+  it("“from $35” is the price when the page says there's just the one offer (review r5)", () => {
+    const from = (offerCount: unknown) => readProductPage(offer({ "@type": "AggregateOffer", lowPrice: 35, offerCount, priceCurrency: "USD" }), URL_);
+    for (const one of [1, "1"]) expect(from(one)).toMatchObject({ ok: true, facts: { priceCents: 3500 } });
+    for (const other of [2, "2", undefined]) expect(from(other).ok).toBe(false);
+  });
+
   it("sizes at one price: in stock while any is, sold out only when all are; pre-order says nothing", () => {
     const sizes = (...stock: string[]) => offer(stock.map((s) => ({ price: 35, priceCurrency: "USD", availability: `https://schema.org/${s}` })));
     expect(readProductPage(sizes("OutOfStock", "InStock"), URL_)).toMatchObject({ facts: { stock: "in_stock" } });

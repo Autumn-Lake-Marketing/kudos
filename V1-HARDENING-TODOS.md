@@ -35,7 +35,7 @@ link, more store brands, editing the preset messages, who may give points, super
 - [x] 6. Docs: CLAUDE.md, README, supabase/README, verify-kudos skill, .env.example (a comment)
 - [x] 7. PR: checklist marked with proof (`docs/screenshots/v1-hardening`), migration named at the top,
   timings
-- [ ] 8. Review stack (Codex, Fable, Grok; Neon skipped for Kudos) ≥ 9, no blockers; stop
+- [x] 8. Review stack (Codex, Fable, Grok; Neon skipped for Kudos) ≥ 9, no blockers; stop
 
 ## What was slow (measured)
 | | Before | After |
@@ -151,6 +151,11 @@ that prize, against the same small database the list was waiting on.
      compared with 1 and nothing else. The hostile-page sweep covers every field the reader looks at,
      each long value shared by 60,000 references: 1,141 pages, the slowest 1.1 s, nothing threw.
   2. (Fable) An address with a "#part" was cut again for every offer; a test for the very long "@graph".
+- Round 5 (`a6bae28`): Fable 9, Codex 9, Grok 9, all "approve". **Passed.** Since then only a test, a
+  duplicate picture and this file changed. Taken: (Fable F20) a test that a "from" price with one offer
+  is the price; (Fable F21) `staff-gift-cards.png` was the same picture as `staff-gift-cards-no-food.png`.
+  Declined: (Fable F19) a limit on different addresses per page: only a made-up page with 175,000 of them
+  takes 4.4 s, it's linear, and gifts a run doesn't get to go first the next day.
 
 ## What the staff pass found
 Every member page (30 page tests), both request flows, the refusals and the Slack paths, as
