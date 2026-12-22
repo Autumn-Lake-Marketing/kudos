@@ -34,6 +34,12 @@ const resolveHost = async (host: string) => (await lookup(host, { all: true })).
 
 const NOT_PUBLIC = "The buy link isn't a public web address.";
 class PrivateAddressError extends Error {}
+/** A status a Response can't have: some stores answer bots with 999. */
+class OddStatusError extends Error {
+  constructor(readonly status: number) {
+    super(`HTTP ${status}`);
+  }
+}
 
 /** Loopback, private, link-local, shared, multicast and reserved ranges (IPv4, IPv6 and IPv4 inside IPv6). */
 export function isPrivateAddress(address: string): boolean {
@@ -78,11 +84,12 @@ export function getWith(lookup: LookupFunction, send: typeof request = request):
           const kept = new Headers();
           for (const name of ["location", "content-type"] as const) if (res.headers[name]) kept.set(name, res.headers[name]);
           const status = res.statusCode ?? 502;
+          if (status < 200 || status > 599) throw new OddStatusError(status);
           const empty = status === 204 || status === 205 || status === 304;
           if (empty) res.resume();
           done(new Response(empty ? null : (Readable.toWeb(res) as ReadableStream<Uint8Array>), { status, headers: kept }));
         } catch (error) {
-          // A status a Response can't have (some stores answer bots with 999): thrown here it would crash the run.
+          // Thrown from this callback it would crash the run.
           res.destroy();
           fail(error);
         }
@@ -101,7 +108,7 @@ function isPublicUrl(url: URL): boolean {
 
 function statusReason(status: number): string {
   if (status === 404 || status === 410) return `The page is gone (HTTP ${status}): the link may be old, or the item discontinued.`;
-  if (status === 401 || status === 403 || status === 429 || status === 503) return `The store blocked the check (HTTP ${status}).`;
+  if (status === 401 || status === 403 || status === 429 || status === 503 || status > 599) return `The store blocked the check (HTTP ${status}).`;
   return `The store answered with an error (HTTP ${status}).`;
 }
 
@@ -154,6 +161,7 @@ export async function fetchProductPage(link: string, deps: FetchPageDeps = {}): 
     return { ok: false, reason: "The store kept redirecting the check." };
   } catch (error) {
     if (error instanceof PrivateAddressError) return { ok: false, reason: NOT_PUBLIC };
+    if (error instanceof OddStatusError) return { ok: false, reason: statusReason(error.status) };
     return { ok: false, reason: signal.aborted ? "The store took too long to answer." : "The store couldn't be reached." };
   }
 }

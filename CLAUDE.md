@@ -379,7 +379,7 @@ lists, nothing from its "Out of scope".
   5 at a time, none started after `PRICE_CHECK_BUDGET_MS`. `fetchProductPage()` (`fetch-page.ts`:
   https public hosts only, each redirect too; DNS is checked in the connection's own lookup,
   `publicLookup()`; 8 s, 3 MB, says who it is, never retries a refusal) → `readProductPage()`
-  (`price-page.ts`, pure, linear scans only: JSON-LD offers, and product meta tags only when there are
+  (`price-page.ts`, pure, linear scans only, lists walked only through `itemsOf()` (`MAX_STEPS`): JSON-LD offers, and product meta tags only when there are
   none; several prices, a price not said to be in USD or no price = a reason, never a guess; no AI) →
   `recordBotPriceCheck()` → `kudos_record_bot_check()`, which goes through
   `kudos_record_price_check()` as `bot`: reviews wait for an admin, the same waiting or dismissed price

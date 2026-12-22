@@ -131,6 +131,19 @@ that prize, against the same small database the list was waiting on.
      megabytes of spaces or slashes (a price over 40 characters or an address over 2,048 isn't read).
   Declined: (Fable F11) a guard for `savePrize(id, …, { catalogGroup })` on an existing prize: the one
   caller, the sync, only ever adds.
+- Round 3 (`ce7e6ab`): Grok 9, Fable 8.5, Codex 8.5; nothing open in the policies, the blocking or the
+  emails. Fixed in the price page reader, each with a test:
+  1. (Fable) A small page whose parts all point at each other ("@id") multiplied the work: everything a
+     page can make the reader follow now counts against one limit (`MAX_STEPS`, then "The page lists too
+     many offers to read."), an object's reference and an address are worked out once, and every value it
+     reads has a length limit.
+  2. (all three) A page address over 2,048 characters after a redirect broke the reading: such a page is
+     read without comparing addresses.
+  3. (Fable) A status like 999 now says "The store blocked the check (HTTP 999)."
+  Also found while in there: an offer's own currency (in its price specification) goes before the one of
+  the list it's in; a very long "@graph" was dropped without a word.
+  Declined: (Grok F6) reading "sold out" from a page in another currency with no price: a foreign
+  storefront's stock isn't ours, so it stays with an admin.
 
 ## What the staff pass found
 Every member page (30 page tests), both request flows, the refusals and the Slack paths, as

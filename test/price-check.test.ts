@@ -99,6 +99,60 @@ describe("reading a product page", () => {
     expect(performance.now() - started).toBeLessThan(10_000);
   }, 60_000);
 
+  it("a small page whose parts all point at each other can't use up the run either (review r3)", () => {
+    const graph = (...nodes: unknown[]) => {
+      const html = `<script type="application/ld+json">${JSON.stringify({ "@graph": nodes })}</script>`;
+      expect(html.length).toBeLessThan(3 * 1024 * 1024);
+      return html;
+    };
+    const times = <T,>(n: number, make: (i: number) => T) => Array.from({ length: n }, (_, i) => make(i));
+    const tooMany = { ok: false, reason: "The page lists too many offers to read." };
+    const usd = { price: 35, priceCurrency: "USD" };
+    const started = performance.now();
+    // Every product at one list of offers; every variant at it; every offer at one list of rates, or of countries.
+    const all = { "@id": "#all", offers: times(20_000, () => usd) };
+    expect(readProductPage(graph(...times(20_000, () => ({ "@type": "Product", offers: { "@id": "#all" } })), all), URL_)).toEqual(tooMany);
+    expect(readProductPage(graph({ "@type": "ProductGroup", hasVariant: times(20_000, () => ({ "@id": "#all" })) }, all), URL_)).toEqual(tooMany);
+    const shipping = (ship: object) => readProductPage(graph({ "@type": "Product", offers: times(20_000, () => ({ ...usd, shippingDetails: { "@id": "#ship" } })) }, { "@id": "#ship", ...ship }), URL_);
+    expect(shipping({ shippingRate: times(20_000, (i) => ({ value: i })) })).toEqual(tooMany);
+    expect(shipping({ shippingDestination: { addressCountry: times(20_000, () => "CA") }, shippingRate: { value: 1 } })).toEqual(tooMany);
+    // One long value that every offer shares is looked at once, or not at all.
+    const long = "x".repeat(1_000_000);
+    const shared = (offerNode: object, detail: object = {}) => readProductPage(graph({ "@type": "Product", offers: times(20_000, () => ({ "@id": "#o" })) }, { "@id": "#o", ...usd, ...offerNode }, { "@id": "#d", ...detail }), URL_);
+    for (const field of ["url", "availability", "@type"]) expect(shared({ [field]: long }), field).toMatchObject({ ok: true, facts: { priceCents: 3500 } });
+    expect(shared({ priceCurrency: long }).ok).toBe(false);
+    expect(shared({ shippingDetails: { "@id": "#d" } }, { shippingDestination: { addressCountry: long }, shippingRate: { value: 1 } })).toMatchObject({ facts: { shippingCents: null } });
+    expect(shared({ "@type": times(200_000, () => "Offer") })).toMatchObject({ ok: true });
+    expect(shared({ shippingDetails: { "@id": "#d", ...Object.fromEntries(times(100_000, (i) => [`k${i}`, 1])) } })).toMatchObject({ ok: true });
+    expect(performance.now() - started).toBeLessThan(10_000);
+  }, 60_000);
+
+  it("a big but real page is still read: 100 sizes, each with shipping to 50 countries and references for both", () => {
+    const countries = ["CA", "GB", "US", ...Array.from({ length: 47 }, (_, i) => `X${i}`)];
+    const html = `<script type="application/ld+json">${JSON.stringify({
+      "@graph": [
+        { "@type": "ProductGroup", hasVariant: Array.from({ length: 100 }, (_, i) => ({ "@id": `#v${i}` })) },
+        ...Array.from({ length: 100 }, (_, i) => ({ "@id": `#v${i}`, offers: { price: 35, priceCurrency: "USD", availability: "InStock", shippingDetails: { "@id": "#ship" } } })),
+        { "@id": "#ship", shippingRate: { value: 5, currency: "USD" }, shippingDestination: countries.map((c) => ({ addressCountry: c })) },
+      ],
+    })}</script>`;
+    expect(readProductPage(html, URL_)).toEqual({ ok: true, facts: { priceCents: 3500, listCents: null, stock: "in_stock", shippingCents: 500 } });
+  });
+
+  it("a page address too long to compare with (after a redirect) doesn't break the reading (review r3)", () => {
+    const longUrl = `${URL_}?session=${"x".repeat(5_000)}`;
+    expect(readProductPage(offer({ price: 35, priceCurrency: "USD", url: "/products/tumbler" }), longUrl)).toMatchObject({ ok: true, facts: { priceCents: 3500 } });
+    // Which offer is this page's can't be told: several prices are for an admin.
+    expect(readProductPage(offer([{ price: 35, priceCurrency: "USD", url: "/products/tumbler" }, { price: 9, priceCurrency: "USD", url: "/products/straw" }]), longUrl).ok).toBe(false);
+  });
+
+  it("an offer inside a list of offers says what it is itself; the list only fills in what it leaves out", () => {
+    const inside = (o: object) => offer({ "@type": "AggregateOffer", priceCurrency: "USD", availability: "InStock", offers: [o] });
+    expect(readProductPage(inside({ price: 35 }), URL_)).toMatchObject({ ok: true, facts: { priceCents: 3500, stock: "in_stock" } });
+    expect(readProductPage(inside({ price: 35, availability: "SoldOut" }), URL_)).toMatchObject({ facts: { stock: "out_of_stock" } });
+    expect(readProductPage(inside({ priceSpecification: { price: 35, priceCurrency: "EUR" } }), URL_)).toEqual({ ok: false, reason: "The page's price is in EUR, not US dollars." });
+  });
+
   it("other products on the page (recommendations) never give the price", () => {
     const html = offer({ price: 35, priceCurrency: "USD" }, { url: URL_ }) + offer({ price: 9, priceCurrency: "USD" }, { url: "https://shop.example.com/products/straw" });
     expect(readProductPage(html, `${URL_}?utm_source=x`)).toMatchObject({ ok: true, facts: { priceCents: 3500 } });
@@ -203,7 +257,7 @@ describe("fetching a page", () => {
       expect(await visit("/none")).toMatchObject({ ok: true, html: "" });
       expect(await visit("/stalls", 200)).toEqual({ ok: false, reason: "The store took too long to answer." });
       expect(await visit("/hangs-up")).toEqual({ ok: false, reason: "The store couldn't be reached." });
-      expect(await visit("/999")).toEqual({ ok: false, reason: "The store couldn't be reached." });
+      expect(await visit("/999")).toEqual({ ok: false, reason: "The store blocked the check (HTTP 999)." });
     } finally {
       server.closeAllConnections();
       await new Promise((closed) => server.close(closed));
