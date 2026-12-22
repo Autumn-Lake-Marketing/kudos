@@ -203,7 +203,7 @@ describe("Mark redeemed (admin action)", () => {
 });
 
 describe("the same words everywhere", () => {
-  const rowOf = (page: string, id: string) => page.split("<tr>").find((row) => row.includes(`/admin/redemptions/${id}`))!;
+  const rowOf = (page: string, id: string) => page.split('<tr role="row">').find((row) => row.includes(`/admin/redemptions/${id}`))!;
 
   it("admin list: Mark redeemed with the manual note; no Mark ordered for custom prizes", async () => {
     const r = await approvedRequest("custom");

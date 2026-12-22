@@ -11,8 +11,48 @@ async function expectLoaded(images: Locator) {
 }
 
 async function proof(page: Page, name: string) {
-  const body = await page.screenshot({ path: `test-results/avi-proof/${name}.png`, animations: "disabled", caret: "hide" });
+  const body = await page.screenshot({ fullPage: name === "admin-requests", path: `test-results/avi-proof/${name}.png`, animations: "disabled", caret: "hide" });
   await test.info().attach(name, { body, contentType: "image/png" });
+}
+
+// Record real click-to-display samples on the same throwaway stack for both roles.
+// Wait for the critical pictures to decode and paint. No artificial delays or staging traffic.
+for (const role of ["admin", "member"] as const) {
+  test(`walkthrough timings on a full catalogue as ${role}`, async ({ page }) => {
+    await seedStagingSize();
+    await signIn(page, role);
+    await page.goto("/", { waitUntil: "networkidle" });
+    const sidebar = (name: string) => page.locator("#app-sidebar .sidebar-list").first().getByRole("link", { name, exact: true });
+    const grid = page.locator(".store-card img[fetchpriority=high]");
+    const tile = page.locator('.store-tile[href="/rewards/premium-gifts"]');
+    const timings: Record<string, number> = {};
+    async function measure(label: string, link: Locator, visible: Locator, images?: Locator) {
+      await link.waitFor({ state: "visible" });
+      const start = performance.now();
+      await link.click();
+      await visible.first().waitFor({ state: "visible" });
+      if (images) {
+        await images.first().waitFor({ state: "visible" });
+        await images.evaluateAll((photos: HTMLImageElement[]) => Promise.all(photos.map((img) => img.decode())));
+      }
+      await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+      const ms = Math.round(performance.now() - start);
+      timings[label] = ms;
+      test.info().annotations.push({ type: "timing", description: `${role} · ${label} · ${ms} ms` });
+    }
+    await measure("Rewards", sidebar("Rewards"), tile, tile.locator("img"));
+    await measure("Premium gifts", tile, grid, grid);
+    await measure("Product", page.locator(`.store-card[href="/rewards/${LAUNCH.tumbler.id}"]`), page.locator(".gallery-main"), page.locator(".gallery-main img"));
+    await measure("Back to grid", page.getByRole("link", { name: "Premium gifts", exact: true }), grid, grid);
+    await measure("Home", sidebar("Home"), page.locator(".hero h1"));
+    for (const title of ["Feedback", "Challenges", "Celebrations"]) {
+      await measure(title, sidebar(title), page.getByRole("heading", { level: 1, name: title, exact: true }));
+    }
+    if (role === "admin") {
+      await measure("Requests", page.locator('a[href="/admin/redemptions?status=needs-action"]').first(), page.locator(".requests-page .row-link"));
+    }
+    await test.info().attach(`${role}-timings`, { body: JSON.stringify(timings, null, 2), contentType: "application/json" });
+  });
 }
 
 test("a member gets immediate feedback while navigation waits, including Show more", async ({ page }) => {
@@ -37,9 +77,12 @@ test("a member gets immediate feedback while navigation waits, including Show mo
       await route.continue();
     });
     const link = page.getByRole("link", { name, exact: true });
+    const width = await link.evaluate((element) => element.getBoundingClientRect().width);
     try {
       await link.click({ noWaitAfter: true });
       await expect(link.locator(".link-progress")).toBeAttached();
+      await expect(page.locator("#navigation-status")).toHaveText("Loading…");
+      expect(await link.evaluate((element) => element.getBoundingClientRect().width)).toBe(width);
       if (name === "Feedback") await proof(page, "member-pending");
     } finally {
       gate.resolve();
@@ -47,6 +90,7 @@ test("a member gets immediate feedback while navigation waits, including Show mo
     }
     await expect(page.locator(destination)).toBeVisible();
     await expect(page.locator(".link-progress")).toHaveCount(0);
+    await expect(page.locator("#navigation-status")).toBeEmpty();
     if (name.startsWith("Show")) await proof(page, "member-expanded");
   }
 });
@@ -89,6 +133,14 @@ test("a member browses the premium preview, grid, gallery and breadcrumb without
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await proof(page, "member-mobile");
+  await page.getByRole("link", { name: new RegExp(LAUNCH.tumbler.name) }).click();
+  await page.getByRole("link", { name: "Next photo" }).click();
+  await expect(page).toHaveURL(/\?image=1$/);
+  await page.getByRole("link", { name: "Premium gifts", exact: true }).click();
+  await expect(page.locator(".store-card").first()).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/\?image=1$/);
+  await expect(main).toHaveAttribute("src", "/prize-placeholders/lunch.svg");
 });
 
 test("a member reuses a private cover across pages and can recover with a fresh signature", async ({ page }) => {
@@ -113,6 +165,10 @@ test("a member reuses a private cover across pages and can recover with a fresh 
     await page.locator('.store-tile[href="/rewards/premium-gifts"]').click();
     const card = page.locator(`.store-card[href="/rewards/${LAUNCH.tumbler.id}"]`);
     const cover = card.locator('img[src*="/object/sign/kudos-prize-images/"]');
+    await expectLoaded(cover);
+    // Start a new document with no in-memory photos. The eager private cover may
+    // have finished loading before React attaches listeners to the server HTML.
+    await page.reload({ waitUntil: "networkidle" });
     await expectLoaded(cover);
     const original = await cover.getAttribute("src");
     // Storage timestamps signatures in whole seconds. Cross a signing interval so an
@@ -165,8 +221,20 @@ test("an admin opens a whole row, orders just that gift and shares Amazon tracki
   await expect(row.locator(".status-badge")).toHaveText("Auto-approved");
   await expect(row.getByRole("link", { name: /Details/ })).toHaveCount(0);
   await expect(row.getByRole("link", { name: /Order gift/ })).toHaveAttribute("href", orderPath);
+  await expect(row.locator(".row-link")).toHaveAccessibleName(`${LAUNCH.tumbler.name} for E2E Member`);
   await row.scrollIntoViewIfNeeded();
   await proof(page, "admin-requests");
+  // A selected name can be copied without opening the request.
+  const person = row.getByRole("cell").first();
+  await person.evaluate((cell) => {
+    if (!(cell instanceof HTMLTableCellElement)) throw new Error("Expected a request cell");
+    const selection = window.getSelection()!;
+    selection.selectAllChildren(cell);
+    cell.click();
+  });
+  await expect(page).toHaveURL("/admin/redemptions");
+  expect(await page.evaluate(() => window.getSelection()?.toString().trim())).toBe("E2E Member");
+  await page.evaluate(() => window.getSelection()?.removeAllRanges());
   // Click on points, away from the prize name and the order button.
   const box = (await row.locator(".num").boundingBox())!;
   await page.mouse.click(box.x + 5, box.y + box.height / 2);
@@ -217,6 +285,8 @@ test("an admin opens a whole row, orders just that gift and shares Amazon tracki
   await expect(page.getByRole("link", { name: /Track your package/ })).toHaveAttribute("href", "https://tracking.example.com/shipment");
   await expect(page.locator("main")).not.toContainText("E2E-ORDER-234");
   await expect(page.locator("main")).not.toContainText("18.71");
+  await expect(page.locator(".tracker")).not.toContainText("Auto-approved");
+  await expect(page.locator(".tracker")).toContainText("Approved");
   await proof(page, "member-tracking");
   await page.goto(orderPath);
   await expect(page).toHaveURL(/\/not-allowed\?reason=admin$/);
@@ -235,10 +305,14 @@ test("a rewards manager can act inline without opening the row, including on mob
   const row = page.locator("tbody tr").filter({ has: page.locator(`a[href="/admin/redemptions/${id}"]`) });
   await expect(row.locator(".status-badge")).toHaveText("Requested");
   await row.scrollIntoViewIfNeeded();
+  await expect(row.getByRole("cell")).toHaveCount(6);
+  await expect(page.getByRole("columnheader", { name: "Points" })).toHaveCount(1);
   await proof(page, "manager-requests");
   await row.getByRole("button", { name: "Approve", exact: true }).click();
   await expect(row.locator(".status-badge")).toHaveText("Approved");
   await expect(page).toHaveURL("/admin/redemptions");
+  await row.locator(".num").click();
+  await expect(page).toHaveURL(`/admin/redemptions/${id}`);
   await page.goto("/admin/rewards/orders?request=invalid");
   await expect(page.getByText("No order found for this request.")).toBeVisible();
   await expect(page.locator("address")).toHaveCount(0);

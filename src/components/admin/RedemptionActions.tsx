@@ -31,7 +31,7 @@ export function OrderButton({ request }: { request: Redemption }) {
 /** The vendor that handles this redemption's next step (Tremendous for gift cards when it's on), if any. */
 export type Vendor = { name: string } | null;
 
-export function vendorFor(r: Redemption, prize: Prize | undefined): Vendor {
+export function vendorFor(r: Redemption, prize: Pick<Prize, "type"> | undefined): Vendor {
   if (!prize) return null;
   const provider = providerForRedemption(prize, r);
   return provider.automatic && provider.id !== "manual" ? { name: provider.id === "tremendous" ? "Tremendous" : provider.id } : null;

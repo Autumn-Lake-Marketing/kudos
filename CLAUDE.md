@@ -81,7 +81,7 @@ lists, nothing from its "Out of scope".
   switch turns giving off). Slack surfaces pass the settings row to `pointsSnapshot()` /
   `givingFor()`, so `/kudos-balance`, the form's picker and help agree.
 - Admin > Redemptions: the list's tab and one next step come from `src/lib/redemptions/queue.ts`;
-  the prize link covers the row except its own buttons. The full actions and history live on
+  the row forwards clicks to the prize link except on controls and during text selection. The full actions and history live on
   `/admin/redemptions/[id]`. For premium gifts, **Order gift** and **Add tracking** on either
   page link to `/admin/rewards/orders?request=<id>`. Keep both the reads and display scoped to
   that request. Invalid ids give an empty view. The full queue is still available via **All orders**.
@@ -134,6 +134,9 @@ lists, nothing from its "Out of scope".
   `reorderPrizes()` / `kudos_reorder_prizes()` (exactly the unarchived prizes, all or nothing).
   New prizes and copies go to the end, edits keep their place (the form sends no order).
   `listPrizes()` order drives the shop, `/kudos-prizes` and the Slack redeem dropdown.
+- Start sidebar reads with page data after sign-in. `loadSidebar()` only requests the badge
+  fields for authorized roles. The Requests count uses `listRequestStates()` under the signed-in
+  user's RLS, without fetching addresses, notes or order data.
 - Navigation progress uses `useLinkStatus` without prefetching. Category reads restrict the prize
   query to that category. Prioritize the Premium gifts tile, first grid row and main product photo.
   Gallery changes stay in the browser. Reuse a signed photo in memory only after a successful load
@@ -344,7 +347,8 @@ lists, nothing from its "Out of scope".
   `approvalPlan()`), changed only by super admins and owners (`saveRedemptionSettingsAction`,
   `settings_giving_guard`). `gift_card_approval` is no longer read. Gift cards auto-approve only
   while Tremendous is on. The Requests banner describes the current setting. Only an actual
-  approval with `decided_by = 'auto-approve'` gets an Auto-approved label. Views never approve.
+  approval with `decided_by = 'auto-approve'` gets an Auto-approved label on the fulfillment
+  list and detail. Member views and the digest retain Approved. Views never approve.
 - Any-amount gift cards: `prizes.amount_mode = 'any'` with a range and a prize-level
   `tremendous_product_id`; points = ceil(amount ÷ `dollars_per_point`) (`pointsForAmount()` in
   `src/lib/points/amounts.ts`, integer maths; the database prices it again). The most they can

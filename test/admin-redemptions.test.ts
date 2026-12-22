@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionUser } from "@/lib/auth/authorize";
 import { MemoryStore, PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import type { Prize, Redemption, RedemptionStatus } from "@/lib/domain/types";
-import { REDEMPTION_STATUSES } from "@/lib/points/redemptions";
+import { REDEMPTION_STATUSES, statusLabel } from "@/lib/points/redemptions";
 import { inFilter, needsAttention, parseQueueFilter, primaryAction, queueStage } from "@/lib/redemptions/queue";
 import { buildFakeData } from "@/lib/seed/fake-data";
 import { FakeSlackClient } from "@/lib/slack/fake-client";
@@ -38,7 +38,7 @@ const MEMBER: SessionUser = { id: "u-maya", email: "maya.cohen@example.com", ema
 
 const list = async (status?: string) => renderToStaticMarkup(await ListPage({ searchParams: Promise.resolve(status ? { status } : {}) }));
 const detail = async (id: string) => renderToStaticMarkup(await DetailPage({ params: Promise.resolve({ id }) }));
-const rows = (html: string) => (html.match(/<tbody>([\s\S]*)<\/tbody>/)?.[1] ?? "").split("<tr>").slice(1);
+const rows = (html: string) => (html.match(/<tbody role="rowgroup">([\s\S]*)<\/tbody>/)?.[1] ?? "").split('<tr role="row">').slice(1);
 const byStatus = (status: RedemptionStatus) => ctx.store.redemptions.find((r) => r.status === status)!;
 
 /** A bare redemption for the pure functions. */
@@ -122,6 +122,25 @@ describe("queue stages and the one next step (pure)", () => {
 });
 
 describe("Admin > Redemptions list", () => {
+  it("loads just open requests and a closed count on both working tabs without fetching the directory or catalogue", async () => {
+    const read = vi.spyOn(ctx.store, "listRequestRows");
+    const count = vi.spyOn(ctx.store, "countRedemptions");
+    const people = vi.spyOn(ctx.store, "listPeople");
+    const prizes = vi.spyOn(ctx.store, "listPrizes");
+    const all = vi.spyOn(ctx.store, "listRedemptions");
+    const closed = ctx.store.redemptions.filter((r) => queueStage(r) === "done").length;
+    for (const tab of ["needs-action", "in-progress"]) {
+      const html = await list(tab);
+      expect(read).toHaveBeenLastCalledWith(["requested", "approved", "ordered", "shipped"]);
+      expect(count).toHaveBeenLastCalledWith(["delivered", "declined", "cancelled"]);
+      expect(html).toContain(`Done <span>${closed}</span>`);
+      expect(html).toContain(`All <span>${ctx.store.redemptions.length}</span>`);
+    }
+    expect(people).not.toHaveBeenCalled();
+    expect(prizes).not.toHaveBeenCalled();
+    expect(all).not.toHaveBeenCalled();
+  });
+
   it("opens on Needs action, with a count on every tab", async () => {
     const html = await list();
     expect(html).toMatch(/class="chip selected" aria-current="page"[^>]*>Needs action <span>\d+<\/span>/);
@@ -233,17 +252,22 @@ describe("Requests and approval provenance", () => {
     expect(page).toContain("Manual approval");
     const row = rows(page).find((r) => r.includes(approved.id))!;
     expect(row).toContain(">Auto-approved</span>");
+    expect(statusLabel(approved, "approved")).toBe("Approved");
+    expect(statusLabel(approved, "approved", true)).toBe("Auto-approved");
+    expect(row).toContain('class="visually-hidden"> for ');
     expect(row.match(/class="row-link"/g)).toHaveLength(1);
     expect(row).not.toContain("Details →");
     expect(await detail(approved.id)).toContain("Auto-approved when requested");
     await detail(waiting.id);
     expect(ctx.store.redemptions).toEqual(before);
 
+    expect(statusLabel({ ...approved, decidedBy: "auto-approve-team@example.com" }, "approved", true)).toBe("Approved");
     approved.decidedBy = "e2e-admin@example.com";
     for (const mode of ["auto_notify", "auto_silent"] as const) {
       ctx.store.settings.redemptionApprovalMode = mode;
       const auto = await list();
       expect(auto).toContain("Auto-approval is on");
+      expect(auto).toContain("mark custom prizes and donations redeemed when fulfilled");
       expect(rows(auto).find((r) => r.includes(approved.id))).toContain(">Approved</span>");
       expect(await detail(waiting.id)).toContain(">Requested</span>");
       expect(waiting.status).toBe("requested");

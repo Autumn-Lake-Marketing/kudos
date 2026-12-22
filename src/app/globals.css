@@ -2267,39 +2267,26 @@ th {
 }
 
 .requests-page .redemption-table tbody tr {
-  position: relative;
+  cursor: pointer;
 }
 
 .requests-page .redemption-table tbody tr:is(:hover, :focus-within) {
   background: var(--brand-wash);
 }
 
-/* The prize is the only link to details. Stretch its hit area over the row, leaving every
-   action independently focusable, with native link behavior for Enter and open in new tab. */
-.row-link {
+.requests-page .row-link {
   font-weight: 650;
   color: var(--ink);
   text-decoration: none;
 }
 
-.row-link::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-}
-
-.row-link:focus-visible::after {
+.requests-page .row-link:focus-visible {
   outline: 2px solid var(--brand);
-  outline-offset: -2px;
-}
-
-.request-next :is(button, a) {
-  position: relative;
-  z-index: 2;
+  outline-offset: 2px;
 }
 
 .requests-page .redemption-table .request-next {
+  position: relative;
   padding-right: 2.5rem;
 }
 
@@ -2335,6 +2322,7 @@ th {
   }
 
   .requests-page .redemption-table tbody tr {
+    position: relative;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
@@ -2350,7 +2338,7 @@ th {
 
   .requests-page .redemption-table td:nth-child(2) {
     grid-column: 1 / -1;
-    grid-row: 1;
+    grid-row: 2;
   }
 
   .requests-page .redemption-table td:nth-child(4) {
@@ -2360,6 +2348,7 @@ th {
   }
 
   .requests-page .redemption-table .request-next {
+    position: static;
     grid-column: 1 / -1;
     padding: 0.25rem 0 0;
   }
@@ -5143,6 +5132,11 @@ th {
 }
 
 /* One indicator per active navigation. LinkStatus resets even on cancellation. */
+.link-progress {
+  position: absolute;
+  pointer-events: none;
+}
+
 a:has(> .link-progress) {
   cursor: progress;
   outline: 2px solid var(--brand);

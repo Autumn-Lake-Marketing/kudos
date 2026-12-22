@@ -2,12 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { LinkProgress } from "@/components/LinkProgress";
 import { ActionForm } from "@/components/ActionForm";
+import { RequestRow } from "@/components/admin/RequestRow";
 import { OrderButton, vendorFor } from "@/components/admin/RedemptionActions";
 import { StatusBadge } from "@/components/shop/Status";
 import { requireFulfilmentPage } from "@/lib/auth/guards";
 import { appTimezone } from "@/lib/config";
 import { getPointsWriter, getUserStore } from "@/lib/data";
-import type { Person, Prize, Redemption } from "@/lib/domain/types";
+import type { RequestListRow } from "@/lib/data/store";
+import type { Redemption } from "@/lib/domain/types";
 import { formatDate } from "@/lib/format";
 import { providerFor } from "@/lib/fulfillment/registry";
 import { answersText } from "@/lib/points/amounts";
@@ -16,6 +18,7 @@ import { autoApproval } from "@/lib/redemptions/auto-approve";
 import {
   inFilter,
   needsAttention,
+  OPEN_STATUSES,
   parseQueueFilter,
   primaryAction,
   QUEUE_FILTER_LABELS,
@@ -71,35 +74,35 @@ function NextStep({ r, action }: { r: Redemption; action: PrimaryAction }) {
   );
 }
 
-function Row({ r, person, prize, timeZone }: { r: Redemption; person: Person | undefined; prize: Prize | undefined; timeZone: string }) {
+function Row({ redemption: r, name, prize, timeZone }: RequestListRow & { timeZone: string }) {
   const ctx = { vendor: vendorFor(r, prize)?.name ?? null, prize, denominationId: r.denominationId };
   const action = primaryAction(r, ctx);
   const order = prize?.type === "premium_gift" && (r.status === "approved" || r.status === "ordered");
   const attention = needsAttention(r, ctx);
   const href = `/admin/redemptions/${r.id}`;
   return (
-    <tr>
-      <td>
-        <strong>{person?.realName ?? person?.displayName ?? "Unknown"}</strong>
+    <RequestRow>
+      <td role="cell">
+        <strong>{name}</strong>
       </td>
-      <td>
+      <td role="cell">
         <Link href={href} prefetch={false} className="row-link">
-          {r.prizeName}
+          {r.prizeName}<span className="visually-hidden"> for {name}</span>
           <LinkProgress />
         </Link>
         {r.optionLabel ? <span className="muted"> · {r.optionLabel}</span> : null}
         {answersText(r.answers) ? <span className="muted small"> · {answersText(r.answers)}</span> : null}
       </td>
-      <td className="num">{r.points.toLocaleString("en-US")} pts</td>
-      <td>
-        <StatusBadge redemption={r} />
+      <td role="cell" className="num">{r.points.toLocaleString("en-US")} pts</td>
+      <td role="cell">
+        <StatusBadge redemption={r} showApprovalSource />
       </td>
-      <td className="muted small">{formatDate(r.requestedAt, timeZone)}</td>
-      <td className="request-next">
+      <td role="cell" className="muted small">{formatDate(r.requestedAt, timeZone)}</td>
+      <td role="cell" className="request-next">
         {order ? <OrderButton request={r} /> : action ? <NextStep r={r} action={action} /> : attention ? <span className="small attention">{attention}</span> : null}
         <span className="row-arrow" aria-hidden="true">›</span>
       </td>
-    </tr>
+    </RequestRow>
   );
 }
 
@@ -109,20 +112,20 @@ export default async function FulfillmentPage({ searchParams }: { searchParams: 
   await requireFulfilmentPage("/admin/redemptions");
   const filter = parseQueueFilter((await searchParams).status);
   const store = await getUserStore();
-  const [all, people, prizes, settings] = await Promise.all([
-    store.listRedemptions(),
-    store.listPeople(),
-    store.listPrizes({ includeHidden: true }),
-    (await getPointsWriter()).getSettings(),
-  ]);
   const waiting = filter === "needs-action" || filter === "in-progress";
-  const shown = all
-    .filter((r) => inFilter(r, filter))
-    // Oldest first while something is waiting, so nothing waits forever; newest first otherwise.
-    .sort((a, b) => (waiting ? a.requestedAt.getTime() - b.requestedAt.getTime() : b.requestedAt.getTime() - a.requestedAt.getTime()));
-  const peopleById = new Map(people.map((p) => [p.id, p]));
-  const prizesById = new Map(prizes.map((p) => [p.id, p]));
-  const count = (f: QueueFilter) => all.filter((r) => inFilter(r, f)).length;
+  // The working tabs only need a count of completed requests, even after years of history.
+  const [rows, closed, settings] = await Promise.all([
+    store.listRequestRows(waiting ? OPEN_STATUSES : undefined),
+    waiting ? store.countRedemptions(["delivered", "declined", "cancelled"]) : 0,
+    getPointsWriter().then((writer) => writer.getSettings()),
+  ]);
+  const shown = rows
+    .filter(({ redemption }) => inFilter(redemption, filter))
+    .sort(({ redemption: a }, { redemption: b }) =>
+      waiting ? a.requestedAt.getTime() - b.requestedAt.getTime() : b.requestedAt.getTime() - a.requestedAt.getTime(),
+    );
+  const count = (f: QueueFilter) =>
+    rows.filter(({ redemption }) => inFilter(redemption, f)).length + (f === "done" || f === "all" ? closed : 0);
   const timeZone = appTimezone();
   const tremendousOn = providerFor({ type: "gift_card" }).id === "tremendous";
   const auto = autoApproval(settings, { type: "premium_gift" });
@@ -150,7 +153,7 @@ export default async function FulfillmentPage({ searchParams }: { searchParams: 
           {auto.on ? (
             <>
               {cards.on ? "Requests are approved automatically when placed. Kudos orders gift cards through Tremendous and sends the links by Slack DM." : cards.reason}
-              {" "}Physical gifts still need to be ordered.
+              {" "}Order physical gifts and mark custom prizes and donations redeemed when fulfilled.
             </>
           ) : (
             <>Choose Approve to accept a request.{tremendousOn ? " Order with Tremendous buys the card and sends the link." : ""}</>
@@ -171,22 +174,22 @@ export default async function FulfillmentPage({ searchParams }: { searchParams: 
         <p className="card muted empty">Nothing here{filter === "needs-action" ? ". All caught up! 🎉" : "."}</p>
       ) : (
         <div className="card table-card">
-          <table className="redemption-table">
-            <thead>
-              <tr>
-                <th scope="col">Person</th>
-                <th scope="col">Prize</th>
-                <th scope="col" className="num">
+          <table className="redemption-table" role="table" aria-label="Reward requests">
+            <thead role="rowgroup">
+              <tr role="row">
+                <th role="columnheader" scope="col">Person</th>
+                <th role="columnheader" scope="col">Prize</th>
+                <th role="columnheader" scope="col" className="num">
                   Points
                 </th>
-                <th scope="col">Status</th>
-                <th scope="col">Requested</th>
-                <th scope="col">Next step</th>
+                <th role="columnheader" scope="col">Status</th>
+                <th role="columnheader" scope="col">Requested</th>
+                <th role="columnheader" scope="col">Next step</th>
               </tr>
             </thead>
-            <tbody>
-              {shown.map((r) => (
-                <Row key={r.id} r={r} person={peopleById.get(r.personId)} prize={prizesById.get(r.prizeId)} timeZone={timeZone} />
+            <tbody role="rowgroup">
+              {shown.map((row) => (
+                <Row key={row.redemption.id} {...row} timeZone={timeZone} />
               ))}
             </tbody>
           </table>

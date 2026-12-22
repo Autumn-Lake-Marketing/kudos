@@ -6,7 +6,8 @@ import { giverAwards } from "@/lib/awards/give";
 import { PointsCards } from "@/components/shop/PointsCards";
 import { StatTile } from "@/components/StatTile";
 import { StickySide } from "@/components/StickySide";
-import { isAdminUser, requireUserPage } from "@/lib/auth/guards";
+import { requireUserPage } from "@/lib/auth/guards";
+import { pageNavigation } from "@/lib/nav/header";
 import { appTimezone } from "@/lib/config";
 import { getUserStore } from "@/lib/data";
 import { FEED_WINDOW, listWindow, mergeFeed, MINE_WINDOW, shownCount, showMoreHref } from "@/lib/home/feed";
@@ -29,14 +30,14 @@ export default async function HomePage({ searchParams }: { searchParams?: Promis
   // lookup must not hold up the next page of "Kudos you gave".
   const person = user.email ? store.getPersonByEmail(user.email) : Promise.resolve(null);
   const settings = store.getPointsConfig();
-  const [me, people, latest, latestAwards, awards, config, isAdmin, cardTypes, visitors, received, given, counts, points, canGiveAwards] = await Promise.all([
+  const [me, people, latest, latestAwards, awards, config, { isAdmin, sidebar }, cardTypes, visitors, received, given, counts, points, canGiveAwards] = await Promise.all([
     person,
     store.listPeople(),
     store.listKudos({ limit: shown.feed + 1 }),
     store.listAwardGrants({ limit: shown.feed + 1 }).catch(() => []),
     store.listAwards({ includeArchived: true }).catch(() => []),
     settings,
-    isAdminUser(user),
+    pageNavigation(user),
     store.listKudosTypes({ includeInactive: true }).catch(() => []),
     store.listVisitorRecognitions({ limit: shown.feed + 1 }).catch(() => []),
     person.then((p) => p ? store.listKudos({ receivedBy: p.id, limit: shown.received + 1 }) : []),
@@ -63,7 +64,7 @@ export default async function HomePage({ searchParams }: { searchParams?: Promis
 
   return (
     <>
-      <Header email={user.email} isAdmin={isAdmin} points={config} />
+      <Header email={user.email} isAdmin={isAdmin} sidebar={sidebar} points={config} />
       <main className="page">
         <section className="hero">
           <h1>{me ? `Hi ${me.displayName} 👋` : "Welcome to Kudos"}</h1>

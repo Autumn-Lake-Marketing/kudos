@@ -35,7 +35,7 @@ export function parseQueueFilter(value: string | undefined): QueueFilter | Redem
   return "needs-action";
 }
 
-type QueueRedemption = Pick<Redemption, "status" | "provider" | "providerStatus" | "providerRef">;
+type QueueRedemption = Pick<Redemption, "status" | "provider" | "providerStatus">;
 
 /** A vendor order is open (sent, not finished): someone has to check it, but nothing to decide. */
 function vendorOrderOpen(r: QueueRedemption): boolean {

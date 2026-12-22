@@ -1,12 +1,9 @@
 import Link from "next/link";
 import type { AdminAccess, FulfilmentAccess } from "@/lib/auth/authorize";
-import { fulfilmentAccess } from "@/lib/auth/guards";
 import { isDemoMode } from "@/lib/demo";
 import type { PointsConfig } from "@/lib/domain/types";
-import { coachDraftsWaitingCount } from "@/lib/nav/coach-drafts-count";
-import { requestsNeedingActionCount } from "@/lib/nav/requests-count";
-import { adminNav, memberNav, requestsNav, type NavAccess } from "@/lib/nav/sidebar";
-import { savedCollapsedGroups, sidebarUserKey } from "@/lib/nav/sidebar-server";
+import { loadSidebar, type SidebarData } from "@/lib/nav/header";
+import { memberNav, requestsNav } from "@/lib/nav/sidebar";
 import { Sidebar } from "./Sidebar";
 
 /**
@@ -24,6 +21,7 @@ export async function Header({
   points = null,
   adminAccess,
   access: given,
+  sidebar,
 }: {
   email: string | null;
   isAdmin: boolean;
@@ -33,18 +31,10 @@ export async function Header({
   adminAccess?: AdminAccess;
   /** Who they are, when the page already checked (the admin layout); otherwise worked out here. */
   access?: FulfilmentAccess | null;
+  sidebar?: SidebarData;
 }) {
-  const access: NavAccess =
-    given !== undefined ? given : isAdmin ? (adminAccess ?? "admin") : (await fulfilmentAccess()) === "rewards_manager" ? "rewards_manager" : null;
-  const admin = adminNav(access);
-  const userKey = sidebarUserKey(email);
-  const [collapsed, requestCount, coachDraftCount] = await Promise.all([
-    admin.length > 0 ? savedCollapsedGroups(userKey) : Promise.resolve([]),
-    // Only for someone who sees Requests; members never get the count.
-    access ? requestsNeedingActionCount() : Promise.resolve(null),
-    // Only for admins (the Admin section); rewards managers and members never get it.
-    admin.length > 0 ? coachDraftsWaitingCount() : Promise.resolve(null),
-  ]);
+  const { access, admin, userKey, collapsed, requestCount, coachDraftCount } =
+    sidebar ?? await loadSidebar(email, isAdmin, given !== undefined ? given : isAdmin ? adminAccess : undefined);
   return (
     <>
       <input type="checkbox" id="sidebar-toggle" className="sidebar-toggle" aria-label="Show the menu" />

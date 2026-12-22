@@ -13,6 +13,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="en">
       <body>
+        <span className="visually-hidden" aria-live="polite" aria-atomic="true" id="navigation-status" />
         {isOpenAccess() ? (
           <div className="staging-banner" role="status">
             {OPEN_ACCESS_BANNER}

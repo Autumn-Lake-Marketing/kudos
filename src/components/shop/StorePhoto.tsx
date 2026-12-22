@@ -29,7 +29,10 @@ export function StorePhoto({ src, alt, className, photoId, ...props }: Props) {
 
   return (
     // eslint-disable-next-line @next/next/no-img-element -- private Storage photos and third-party hosts.
-    <img className={className} src={url} alt={alt} {...props} onLoad={remember} onError={() => {
+    <img className={className} src={url} alt={alt} {...props} onLoad={remember} ref={(image) => {
+      // A high-priority image can finish before hydration attaches the load listener.
+      if (image?.complete && image.naturalWidth > 0) remember();
+    }} onError={() => {
       if (key && loaded.get(key)?.url === url) loaded.delete(key);
       if (cached) forget(null);
     }} />

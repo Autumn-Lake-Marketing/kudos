@@ -973,6 +973,18 @@ function toPersonGiving(r: PersonGivingRow): PersonGiving {
   };
 }
 
+function toDenomination(d: DenominationRow) {
+  return {
+    id: d.id,
+    prizeId: d.prize_id,
+    valueCents: d.value_cents,
+    pointCost: d.point_cost,
+    isActive: d.is_active,
+    sortOrder: d.sort_order,
+    tremendousProductId: d.tremendous_product_id ?? null,
+  };
+}
+
 function toPrize(r: PrizeRow): Prize {
   return {
     id: r.id,
@@ -987,15 +999,7 @@ function toPrize(r: PrizeRow): Prize {
     isArchived: r.is_archived,
     isExample: r.is_example,
     sortOrder: r.sort_order,
-    denominations: bySort(r.prize_denominations).map((d) => ({
-      id: d.id,
-      prizeId: d.prize_id,
-      valueCents: d.value_cents,
-      pointCost: d.point_cost,
-      isActive: d.is_active,
-      sortOrder: d.sort_order,
-      tremendousProductId: d.tremendous_product_id ?? null,
-    })),
+    denominations: bySort(r.prize_denominations).map(toDenomination),
     variants: bySort(r.prize_variants).map((v) => ({
       id: v.id,
       prizeId: v.prize_id,
@@ -2648,6 +2652,43 @@ export class SupabaseStore implements KudosStore {
   // ---------------------------------------------------------------------------
   // Redemptions
   // ---------------------------------------------------------------------------
+
+  async listRequestRows(statuses?: readonly RedemptionStatus[]) {
+    // Left embeds retain requests even if RLS hides a related record. Use person_id
+    // explicitly because decided_by_person_id also references people.
+    type Row = RedemptionRow & {
+      requester: Pick<PersonRow, "real_name" | "display_name"> | null;
+      prize: Pick<PrizeRow, "type"> | null;
+      denomination: DenominationRow | null;
+    };
+    const rows = await allRows<Row>("list request rows", () => {
+      const query = this.db.from("redemptions")
+        .select("*, requester:people!person_id(real_name, display_name), prize:prizes!prize_id(type), denomination:prize_denominations!denomination_id(*)")
+        .order("requested_at", { ascending: false }).order("id");
+      return statuses ? query.in("status", statuses) : query;
+    });
+    return rows.map((r) => ({
+      redemption: toRedemption(r),
+      name: r.requester?.real_name ?? r.requester?.display_name ?? "Unknown",
+      prize: r.prize ? {
+        type: r.prize.type,
+        denominations: r.denomination?.prize_id === r.prize_id ? [toDenomination(r.denomination)] : [],
+      } : undefined,
+    }));
+  }
+
+  async countRedemptions(statuses: readonly RedemptionStatus[]) {
+    const res = await this.db.from("redemptions").select("id", { count: "exact", head: true }).in("status", statuses);
+    if (res.error) throw new Error(`count requests: ${res.error.message}`);
+    return res.count ?? 0;
+  }
+
+  async listRequestStates(statuses: readonly RedemptionStatus[]) {
+    const states = await allRows<Pick<RedemptionRow, "status" | "provider" | "provider_status">>("list request states", () =>
+      this.db.from("redemptions").select("status, provider, provider_status").in("status", statuses).order("id"),
+    );
+    return states.map(({ status, provider, provider_status }) => ({ status, provider, providerStatus: provider_status }));
+  }
 
   async listRedemptions(query: RedemptionQuery = {}) {
     const out: Redemption[] = [];

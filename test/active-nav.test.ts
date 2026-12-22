@@ -17,7 +17,7 @@ vi.mock("next/headers", () => ({
 vi.mock("@/lib/data", () => ({
   getUserStore: async () => ({
     getPointsConfig: async () => ({ pointsEnabled: true, leaderboardEnabled: true, monthlyAllowance: 100, pointOptions: [] }),
-    listRedemptions: async () => {
+    listRequestStates: async () => {
       if (!nav.redemptions) throw new Error("no table");
       return nav.redemptions;
     },

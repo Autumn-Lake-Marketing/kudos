@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useSearchParams } from "next/navigation";
 import type { PrizeType } from "@/lib/domain/types";
 import { GalleryKeys } from "./GalleryKeys";
 import { PrizeImage } from "./PrizeImage";
@@ -27,9 +27,12 @@ interface GalleryProps {
 /** Every photo is already authorized. Keep real links for new tabs and no-JS navigation,
  * but changing the selection here needs no server render or new Storage signatures. */
 export function ProductGallery({ prizeId, name, type, images, initial, option }: GalleryProps) {
-  const [imageIndex, select] = useState(initial);
-  const main = images[imageIndex];
+  // The URL is the source of truth when Back restores a cached product page.
+  const params = useSearchParams();
   const last = images.length - 1;
+  const selected = params ? Number.parseInt(params.get("image") ?? "0", 10) || 0 : initial;
+  const imageIndex = Math.min(Math.max(selected, 0), Math.max(0, last));
+  const main = images[imageIndex];
   function link(index: number) {
     const href = photoHref(prizeId, index, option);
     return {
@@ -37,7 +40,6 @@ export function ProductGallery({ prizeId, name, type, images, initial, option }:
       prefetch: false,
       onNavigate(event: { preventDefault(): void }) {
         event.preventDefault();
-        select(index);
         window.history.replaceState(null, "", href);
       },
     };

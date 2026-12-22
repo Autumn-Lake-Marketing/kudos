@@ -33,7 +33,7 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
  */
 export async function StoreCategoryView({ category, searchParams }: { category: PrizeCategory | null; searchParams: SearchParams }) {
   const path = categoryPath(category);
-  const { user, me, isAdmin, config, data, available } = await getShopPage(path, async (store, pending) => {
+  const { user, me, isAdmin, sidebar, config, data, available } = await getShopPage(path, async (store, pending) => {
     const [prizes, settings, params] = await Promise.all([store.listPrizes({ category: category ?? undefined }), pending.config, searchParams]);
     if (!settings.pointsEnabled) notFound();
     const parsed = parseShopFilters(params);
@@ -56,7 +56,7 @@ export async function StoreCategoryView({ category, searchParams }: { category: 
 
   return (
     <>
-      <Header email={user.email} isAdmin={isAdmin} points={config} />
+      <Header email={user.email} isAdmin={isAdmin} sidebar={sidebar} points={config} />
       <main className="page store">
         <StoreBreadcrumb current={label} />
         <div className="store-page-head">
@@ -179,7 +179,7 @@ export async function StoreCategoryView({ category, searchParams }: { category: 
  * first in the admins' order, then what was added in the last 30 days, newest first.
  */
 export async function StoreFeaturedView() {
-  const { user, me, isAdmin, config, data, available } = await getShopPage(FEATURED_PATH, async (store, pending) => {
+  const { user, me, isAdmin, sidebar, config, data, available } = await getShopPage(FEATURED_PATH, async (store, pending) => {
     const [prizes, settings] = await Promise.all([store.listPrizes(), pending.config]);
     if (!settings.pointsEnabled) notFound();
     const now = new Date();
@@ -194,7 +194,7 @@ export async function StoreFeaturedView() {
 
   return (
     <>
-      <Header email={user.email} isAdmin={isAdmin} points={config} />
+      <Header email={user.email} isAdmin={isAdmin} sidebar={sidebar} points={config} />
       <main className="page store">
         <StoreBreadcrumb current={FEATURED_LABEL} />
         <div className="store-page-head">

@@ -745,8 +745,8 @@ wait for an admin and their DM says why. Other prizes are approved and wait for 
 them over (**Mark redeemed**). (This replaces the old "Gift card requests: Auto-approve" choice:
 a company that had it on starts on *Approve automatically and tell admins*.)
 
-**Requests** shows the current mode. **Auto-approved** on a request means Kudos approved it
-when it was placed. Opening the list or an individual request never approves it. Click anywhere
+**Requests** shows the current mode. **Auto-approved** on a request tells admins and rewards
+managers that Kudos approved it when it was placed. The member still sees **Approved**. Opening the list or an individual request never approves it. Click anywhere
 on a row or focus the prize and press Enter to see its history. The buttons on the row work
 independently, including **Send the link** for a gift card.
 

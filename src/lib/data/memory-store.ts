@@ -1205,6 +1205,28 @@ export class MemoryStore implements KudosStore {
   // Redemptions (mirrors request_redemption / transition_redemption)
   // ---------------------------------------------------------------------------
 
+  async listRequestRows(statuses?: readonly Redemption["status"][]) {
+    const people = new Map(this.people.map((p) => [p.id, p]));
+    const prizes = new Map(this.prizes.map((p) => [p.id, p]));
+    return this.redemptions.filter((r) => !statuses || statuses.includes(r.status)).map((r) => {
+      const person = people.get(r.personId);
+      const prize = prizes.get(r.prizeId);
+      return {
+        redemption: clone(r),
+        name: person?.realName ?? person?.displayName ?? "Unknown",
+        prize: prize && { type: prize.type, denominations: clone(prize.denominations.filter((d) => d.id === r.denominationId)) },
+      };
+    });
+  }
+
+  async countRedemptions(statuses: readonly Redemption["status"][]) {
+    return this.redemptions.filter((r) => statuses.includes(r.status)).length;
+  }
+
+  async listRequestStates(statuses: readonly Redemption["status"][]) {
+    return this.redemptions.filter((r) => statuses.includes(r.status)).map(({ status, provider, providerStatus }) => ({ status, provider, providerStatus }));
+  }
+
   async listRedemptions(query: RedemptionQuery = {}) {
     const rows = this.redemptions
       .filter((r) => !query.ids || query.ids.includes(r.id))

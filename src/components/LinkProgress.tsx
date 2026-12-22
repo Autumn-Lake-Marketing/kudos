@@ -1,9 +1,20 @@
 "use client";
 
 import { useLinkStatus } from "next/link";
+import { useEffect } from "react";
 
-/** Inside a Next link. Pending starts on navigation, even while the server checks the session. */
+/** Keep the live region mounted across navigations, outside the link's accessible name. */
+function Pending() {
+  useEffect(() => {
+    const status = document.getElementById("navigation-status");
+    if (!status) return;
+    status.textContent = "Loading…";
+    return () => { status.textContent = ""; };
+  }, []);
+  return <span className="link-progress" aria-hidden="true" />;
+}
+
 export function LinkProgress() {
   const { pending } = useLinkStatus();
-  return pending ? <span className="link-progress" role="status"><span className="visually-hidden">Loading…</span></span> : null;
+  return pending ? <Pending /> : null;
 }

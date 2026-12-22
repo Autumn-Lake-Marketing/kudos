@@ -12,7 +12,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionUser } from "@/lib/auth/authorize";
-import { MemoryStore } from "@/lib/data/memory-store";
+import { MemoryStore, PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import { buildFakeData } from "@/lib/seed/fake-data";
 import { renderHtml } from "./render";
 import { storePageHtml } from "./store-pages";
@@ -21,6 +21,7 @@ const ctx = vi.hoisted(() => ({ user: null as SessionUser | null, store: null as
 vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
 vi.mock("@/lib/data", () => ({ getUserStore: async () => ctx.store, getOwnerReader: () => ctx.store, getPointsWriter: async () => ctx.store }));
 vi.mock("next/navigation", () => ({
+  useSearchParams: () => null,
   usePathname: () => "/rewards/gift-cards",
   useRouter: () => ({ refresh: () => void (ctx.refresh += 1) }),
   redirect: (url: string) => {
@@ -202,6 +203,58 @@ describe("Avi's store walkthrough", () => {
       clock.mockRestore();
     }
     await act(async () => root.unmount());
+  });
+
+  it("remembers a private picture already loaded before hydration without another load event", async () => {
+    const { StorePhoto } = await import("@/components/shop/StorePhoto");
+    const rootHost = document.createElement("div");
+    const root = createRoot(rootHost);
+    const complete = vi.spyOn(HTMLImageElement.prototype, "complete", "get").mockReturnValue(true);
+    const width = vi.spyOn(HTMLImageElement.prototype, "naturalWidth", "get").mockReturnValue(200);
+    try {
+      for (const version of [1, 2]) {
+        await act(async () => root.render(createElement(StorePhoto, {
+          key: version, photoId: "hydrated", src: `/private/ready?v=${version}`, alt: "",
+        })));
+      }
+      expect(rootHost.querySelector("img")?.getAttribute("src")).toBe("/private/ready?v=1");
+    } finally {
+      complete.mockRestore();
+      width.mockRestore();
+      await act(async () => root.unmount());
+    }
+  });
+
+  it("starts authorized sidebar counts while the catalogue is pending, without reading full requests", async () => {
+    ctx.user = { ...ctx.user!, email: PLACEHOLDER_OWNER_EMAILS[0]! };
+    const gate = Promise.withResolvers<void>();
+    vi.spyOn(ctx.store, "listPrizes").mockImplementation(async () => {
+      await gate.promise;
+      return [];
+    });
+    const states = vi.spyOn(ctx.store, "listRequestStates");
+    const drafts = vi.spyOn(ctx.store, "pendingCoachDraftCount");
+    const requests = vi.spyOn(ctx.store, "listRedemptions");
+    const page = renderHtml(RewardsPage({ searchParams: Promise.resolve({}) }));
+    try {
+      await vi.waitFor(() => {
+        expect(states).toHaveBeenCalledOnce();
+        expect(drafts).toHaveBeenCalledOnce();
+      });
+    } finally {
+      gate.resolve();
+      await page;
+    }
+    expect(states).toHaveBeenCalledOnce();
+    expect(requests).not.toHaveBeenCalled();
+  });
+
+  it("does not start sidebar counts for regular staff", async () => {
+    const states = vi.spyOn(ctx.store, "listRequestStates");
+    const drafts = vi.spyOn(ctx.store, "pendingCoachDraftCount");
+    await renderHtml(HomePage());
+    expect(states).not.toHaveBeenCalled();
+    expect(drafts).not.toHaveBeenCalled();
   });
 
   it("does not wait for the team feed to start loading the next page of personal kudos", async () => {

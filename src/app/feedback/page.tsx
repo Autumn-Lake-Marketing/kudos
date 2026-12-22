@@ -4,7 +4,8 @@ import { Header } from "@/components/Header";
 import { AwardItem, buildKudosContext, KudosList, VisitorItem } from "@/components/KudosItem";
 import { giverAwards } from "@/lib/awards/give";
 import { StatTile } from "@/components/StatTile";
-import { isAdminUser, requireUserPage } from "@/lib/auth/guards";
+import { requireUserPage } from "@/lib/auth/guards";
+import { pageNavigation } from "@/lib/nav/header";
 import { appTimezone } from "@/lib/config";
 import { getUserStore } from "@/lib/data";
 import { formatDate } from "@/lib/format";
@@ -26,11 +27,11 @@ export default async function FeedbackPage({ searchParams }: { searchParams?: Pr
   const store = await getUserStore();
   const person = user.email ? store.getPersonByEmail(user.email) : Promise.resolve(null);
   const surveySettings = store.getSurveysConfig().catch(() => ({ surveysEnabled: false, minResponses: 3 }));
-  const [me, people, config, isAdmin, cardTypes, received, given, counts, surveys, awardsReceived, awards, canGiveAwards, visitorNotes] = await Promise.all([
+  const [me, people, config, { isAdmin, sidebar }, cardTypes, received, given, counts, surveys, awardsReceived, awards, canGiveAwards, visitorNotes] = await Promise.all([
     person,
     store.listPeople(),
     store.getPointsConfig(),
-    isAdminUser(user),
+    pageNavigation(user),
     store.listKudosTypes({ includeInactive: true }).catch(() => []),
     person.then((p) => p ? store.listKudos({ receivedBy: p.id, limit: LIMIT }) : []),
     person.then((p) => p ? store.listKudos({ givenBy: p.id, limit: LIMIT }) : []),
@@ -48,7 +49,7 @@ export default async function FeedbackPage({ searchParams }: { searchParams?: Pr
 
   return (
     <>
-      <Header email={user.email} isAdmin={isAdmin} points={config} />
+      <Header email={user.email} isAdmin={isAdmin} sidebar={sidebar} points={config} />
       <main className="page">
         <h1>Feedback</h1>
         {!me ? <div className="notice">We couldn&apos;t match your sign-in email to a teammate, so there&apos;s nothing to show.</div> : null}

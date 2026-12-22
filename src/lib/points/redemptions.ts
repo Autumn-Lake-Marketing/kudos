@@ -81,8 +81,8 @@ export function isOneStepRedemption(r: OneStepShape): boolean {
 }
 
 /** What people see for a status: "Redeemed" for a one-step prize that's done, else the usual label. */
-export function statusLabel(r: OneStepShape & Partial<Pick<Redemption, "decidedBy">>, status: RedemptionStatus): string {
-  if (status === "approved" && r.decidedBy === AUTO_APPROVER) return "Auto-approved";
+export function statusLabel(r: OneStepShape & Partial<Pick<Redemption, "decidedBy">>, status: RedemptionStatus, showApprovalSource = false): string {
+  if (showApprovalSource && status === "approved" && r.decidedBy === AUTO_APPROVER) return "Auto-approved";
   return status === "delivered" && isOneStepRedemption(r) ? REDEEMED_LABEL : STATUS_LABELS[status];
 }
 

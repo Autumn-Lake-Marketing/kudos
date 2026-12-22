@@ -6,6 +6,7 @@ import { isAdminAccess } from "@/lib/auth/authorize";
 import { isFulfilmentPath, PATH_HEADER } from "@/lib/auth/fulfilment-paths";
 import { ADMINS_ONLY_PATH, requireFulfilmentPage } from "@/lib/auth/guards";
 import { getUserStore } from "@/lib/data";
+import { loadSidebar } from "@/lib/nav/header";
 import { ADMIN_TITLE } from "@/lib/meta/titles";
 
 export const dynamic = "force-dynamic";
@@ -36,10 +37,14 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const path = await renderedPath();
   const user = await requireFulfilmentPage(path || "/admin");
   if (!isAdminAccess(user.access) && !isFulfilmentPath(path)) redirect(ADMINS_ONLY_PATH);
-  const config = await (await getUserStore()).getPointsConfig();
+  const isAdmin = isAdminAccess(user.access);
+  const [config, sidebar] = await Promise.all([
+    getUserStore().then((store) => store.getPointsConfig()),
+    loadSidebar(user.email, isAdmin, user.access),
+  ]);
   return (
     <>
-      <Header email={user.email} isAdmin={isAdminAccess(user.access)} points={config} adminAccess={isAdminAccess(user.access) ? user.access : undefined} access={user.access} />
+      <Header email={user.email} isAdmin={isAdmin} points={config} sidebar={sidebar} />
       <div className="page">{children}</div>
     </>
   );

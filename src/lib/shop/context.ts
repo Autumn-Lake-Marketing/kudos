@@ -4,6 +4,7 @@ import { isAdminUser, requireUserPage } from "@/lib/auth/guards";
 import { getUserStore } from "@/lib/data";
 import type { KudosStore } from "@/lib/data/store";
 import type { Person, PointsConfig } from "@/lib/domain/types";
+import { loadSidebar, type SidebarData } from "@/lib/nav/header";
 import { balanceOf } from "@/lib/points/math";
 
 export interface ShopContext {
@@ -19,6 +20,7 @@ export interface ShopContext {
 export interface ShopPage<T> extends ShopContext {
   /** What `read` returned (the page's prizes). */
   data: T;
+  sidebar?: SidebarData;
   /** Points they can spend; null when the sign-in isn't matched to a teammate. */
   available: number | null;
 }
@@ -47,12 +49,13 @@ async function loadShop<T>(next: string, read: ShopRead<T>, withBalance: boolean
   const store = await getUserStore();
   const person = (user.email ? store.getPersonByEmail(user.email) : Promise.resolve(null)).then((p) => (p?.isActive ? p : null));
   const pending = { config: store.getPointsConfig(), isAdmin: isAdminUser(user) };
-  const [me, config, isAdmin, data, available] = await Promise.all([
+  const [me, config, isAdmin, data, available, sidebar] = await Promise.all([
     person,
     pending.config,
     pending.isAdmin,
     read(store, pending),
     withBalance ? person.then(async (p) => (p ? balanceOf(await store.listLedger({ personId: p.id }), p.id).available : null)) : Promise.resolve(null),
+    withBalance ? pending.isAdmin.then((admin) => loadSidebar(user.email, admin)) : undefined,
   ]);
-  return { user, store, me, isAdmin, config, data, available };
+  return { user, store, me, isAdmin, config, data, available, sidebar };
 }

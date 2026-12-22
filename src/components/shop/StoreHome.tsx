@@ -32,7 +32,7 @@ const NEW_GIFT_CARDS_HREF = `${categoryPath("gift_cards")}?sort=newest`;
  * matching category page with the same filters (legacyShopHref()).
  */
 export async function StoreHome({ searchParams, basePath }: { searchParams: Promise<Record<string, string | string[] | undefined>>; basePath: "/prizes" | "/rewards" }) {
-  const { user, me, isAdmin, config, data, available } = await getShopPage(basePath, async (store, pending) => {
+  const { user, me, isAdmin, sidebar, config, data, available } = await getShopPage(basePath, async (store, pending) => {
     const [prizes, settings, admin, params] = await Promise.all([store.listPrizes(), pending.config, pending.isAdmin, searchParams]);
     if (!settings.pointsEnabled) notFound();
     const old = legacyShopHref(params);
@@ -69,7 +69,7 @@ export async function StoreHome({ searchParams, basePath }: { searchParams: Prom
 
   return (
     <>
-      <Header email={user.email} isAdmin={isAdmin} points={config} />
+      <Header email={user.email} isAdmin={isAdmin} sidebar={sidebar} points={config} />
       <main className="page store">
         <div className="store-hero">
           <svg className="store-ribbon" viewBox="0 0 290 190" aria-hidden="true" fill="none">

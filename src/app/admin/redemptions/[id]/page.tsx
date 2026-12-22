@@ -36,7 +36,7 @@ function history(r: Redemption, ledger: LedgerEntry[]): HistoryItem[] {
   const steps: HistoryItem[] = (Object.keys(STATUS_TIMESTAMP) as RedemptionStatus[]).flatMap((s) => {
     const at = r[STATUS_TIMESTAMP[s]];
     if (redeemed && (s === "ordered" || s === "shipped")) return [];
-    return at ? [{ at, text: statusLabel(r, s) }] : [];
+    return at ? [{ at, text: statusLabel(r, s, true) }] : [];
   });
   const points: HistoryItem[] = ledger
     .filter((e) => e.redemptionId === r.id && LEDGER_WORDS[e.kind])
@@ -78,7 +78,7 @@ export default async function AdminRedemptionPage({ params }: { params: Promise<
           {r.prizeName}
           {r.optionLabel ? <span className="muted"> · {r.optionLabel}</span> : null}
         </h1>
-        <StatusBadge redemption={r} />
+        <StatusBadge redemption={r} showApprovalSource />
       </div>
       <p className="muted">
         {person?.realName ?? person?.displayName ?? "Unknown"}
@@ -86,7 +86,7 @@ export default async function AdminRedemptionPage({ params }: { params: Promise<
         {formatUsd(dollarsFor(r.points, settings.dollarsPerPoint))}
       </p>
 
-      <StatusTracker redemption={r} timeZone={timeZone} />
+      <StatusTracker redemption={r} timeZone={timeZone} showApprovalSource />
 
       <div className="redemption-detail">
         <section className="card" aria-labelledby="next-title">
