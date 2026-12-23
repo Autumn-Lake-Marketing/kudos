@@ -31,6 +31,7 @@ then read its report (below). Lint, typecheck, `npm test` and the build are fine
 | `e2e/specs/launch-admin.spec.ts` | | blocked gift card groups not showing, saving or taking cards out; a rewards manager unable to set the weekly digest; `/api/cron/requests-digest` or `/api/cron/price-check` answering without `CRON_SECRET` or failing with email off or a store that can't be read; the Gift shelf not showing manual checks, price reviews or shipping changes; points moving without **Accept** |
 | `test/db/launch-hardening.test.ts` | `npm test` | a role check written bare in a read policy (runs once per row: the shop's timeout), or a policy that shows anyone more or less than before |
 | `e2e/specs/screenshots.spec.ts` | | layout or style changes nobody meant on the rewards store (member) and the admin overview (admin, rewards manager) |
+| `e2e/specs/design-system.spec.ts` | | Figtree missing or asked from Google; the accent or canvas not applied in light or dark; points and counts not rolling in, moving the page, or rolling with reduced motion; a hydration warning; NumberFlow's code on a page that doesn't use it; a page scrolling sideways on a phone; a focus ring gone |
 | Personal-email check | `npm run check:personal-emails` (CI `checks`, before the tests) | the owner's personal addresses or the blocked domains back in any tracked file, text or binary (PNG text chunks, PDF streams, raw bytes); prints file and line only |
 
 ## Owners, admins and open access
@@ -283,6 +284,9 @@ Changing a page on purpose:
    mcr.microsoft.com/playwright:v1.65.2-noble npm run e2e:update` (with the env above).
 4. Commit the PNGs with a line in the PR saying what changed and why, and put the new pictures in
    the PR so the reviewer sees them.
+
+The design system's before / after pictures (`docs/screenshots/design-system`) come from the same run
+(`e2e/specs/design-shots.spec.ts`), in `test-results/design-shots/`.
 
 The admin pictures in `docs/screenshots` are taken the same way, as the seeded super admin, never as
 a real person: Actions → CI → Run workflow on your branch with **docs_screenshots** checked

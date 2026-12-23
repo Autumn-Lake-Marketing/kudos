@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { RollingNumber } from "@/components/RollingNumber";
 import { RequestNotificationsCard } from "@/components/admin/RequestNotificationsCard";
 import { vendorFor } from "@/components/admin/RedemptionActions";
 import { isAdminAccess } from "@/lib/auth/authorize";
@@ -29,7 +30,9 @@ function QueueCard({ id, title, count, href, waiting, link }: { id: string; titl
       <h2 id={`${id}-title`}>{title}</h2>
       {count > 0 ? (
         <p>
-          <strong className="overview-count">{count.toLocaleString("en-US")}</strong> {waiting}
+          <strong className="overview-count">
+            <RollingNumber text={count.toLocaleString("en-US")} />
+          </strong> {waiting}
         </p>
       ) : (
         <p className="muted">All caught up 🎉</p>
@@ -69,7 +72,9 @@ export default async function OverviewPage() {
         </div>
         {data.needsAction > 0 ? (
           <p>
-            <strong className="overview-count">{data.needsAction.toLocaleString("en-US")}</strong>{" "}
+            <strong className="overview-count">
+              <RollingNumber text={data.needsAction.toLocaleString("en-US")} />
+            </strong>{" "}
             {data.needsAction === 1 ? "request needs action" : "requests need action"}
             {data.needsAction > INBOX_ROWS ? `; the ${INBOX_ROWS} oldest:` : "."}
           </p>

@@ -42,6 +42,22 @@ lists, nothing from its "Out of scope".
    keys in the repo. Gift-card codes and reward links are never logged, exported to CSV,
    seeded or committed.
 
+## Design system
+Follow the shared Autumn Lake design system: docs/DESIGN.md (tokens, Figtree, components, tab titles "App – Page", approved UI libraries).
+Use its tokens and base components; do not introduce new palettes, fonts, or UI libraries. Accent exceptions must be recorded here as approved by Avi.
+Accent exception: Kudos purple #5B45C9, kept provisionally pending Avi's visual review.
+
+- Kudos styles are plain CSS in `src/app/globals.css` (no Tailwind, no Radix): the guide's tokens are the
+  two blocks at the top (light, and dark through `prefers-color-scheme`), and no rule below them has a
+  colour value (`test/design-system.test.ts`, which also checks contrast in both themes). `.always-light`
+  keeps a part light in dark mode (the public QR page, posters, the brand preview).
+- Figtree is `src/app/fonts.ts` (`next/font`, downloaded at build, served by us; `test/next-font-stub.ts`
+  stands in for it in Vitest).
+- Prominent numbers (balances, allowance left, stat tiles, overview counts) use `RollingNumber`
+  (`src/components/RollingNumber.tsx`, `@number-flow/react`) with the number as it should read; the real
+  text stays in the page. Never in tables or lists. Page tests read it as plain text (`renderHtml()` /
+  `plainNumbers()` in `test/render.ts`).
+
 ## Conventions
 - Owners (the admin allowlist) live in one place: the `admin_allowlist` table, never in the code,
   docs, tests or screenshots (the repo may be public). The app reads it on the server only:

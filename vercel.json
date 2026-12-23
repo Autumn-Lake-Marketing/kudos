@@ -47,7 +47,8 @@
       "feat/kudos-testing": false,
       "feat/kudos-admin-emails": false,
       "feat/kudos-scheduled-announcements": false,
-      "feat/kudos-v1-hardening": false
+      "feat/kudos-v1-hardening": false,
+      "feat/kudos-design-system": false
     }
   }
 }
