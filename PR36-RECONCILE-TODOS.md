@@ -8,20 +8,20 @@ Not merged or deployed from here. No migration, no environment variable, no chan
 
 | # | Check | Expected result | Result |
 | --- | --- | --- | --- |
-| 1 | PR #36's feedback still works | Every flow in `avi-feedback.spec.ts` passes after the merge: click feedback, premium previews and grid, gallery, private photo reuse, Requests rows, inline sending, focused orders, tracking | pending CI |
-| 2 | The design is on the pages PR #36 changed | Rewards, Premium gifts, a gift, Requests, one request, the Order queue and Admin > Overview use Sand, the design's cards, Figtree and Kudos purple, in light and dark | pending CI |
-| 3 | NumberFlow | The balance on Rewards and Premium gifts and the Overview counts roll once, without moving the page | pending CI |
-| 4 | CI | `checks` and `e2e` green on the head commit | pending CI |
-| 5 | Private order details | Order number and cost never reach a member's page or Slack message | pending CI |
+| 1 | PR #36's feedback still works | Every flow in `avi-feedback.spec.ts` passes after the merge: click feedback, premium previews and grid, gallery, private photo reuse, Requests rows, inline sending, focused orders, tracking | **PASS** CI run 51341571516: every test in `avi-feedback.spec.ts`, desktop and phone, as member, admin and rewards manager; new pictures and videos in `docs/screenshots/avi-feedback` |
+| 2 | The design is on the pages PR #36 changed | Rewards, Premium gifts, a gift, Requests, one request, the Order queue and Admin > Overview use Sand, the design's cards, Figtree and Kudos purple, in light and dark | **PASS** `design-system.spec.ts` reads the canvas, card and font on Premium gifts, Requests and one request; `test/design-system.test.ts` allows no colour outside the tokens; every page looked at in light and dark |
+| 3 | NumberFlow | The balance on Rewards and Premium gifts and the Overview counts roll once, without moving the page | **PASS** `design-system.spec.ts`: `/rewards`, `/rewards/premium-gifts`, `/admin/overview` and two more roll, layout shift 0, nothing rolls with reduced motion |
+| 4 | CI | `checks` and `e2e` green on the head commit | **PASS** CI run 51341571516: `checks` and `e2e` (122 passed, 0 failed) on the app code; the head commit's own run is on the PR |
+| 5 | Private order details | Order number and cost never reach a member's page or Slack message | **PASS** `avi-feedback.spec.ts` checks the member page and the fake Slack messages; pictures `member-tracking`, `member-link-only`; `test/order-form.test.ts` |
 
 ## Steps
 
 1. [x] Fetch, merge `feat/kudos-phase1`, list the conflicts
 2. [x] Resolve them so both sides survive
 3. [x] Check no rule of either side was lost; look at every page in demo mode (light, dark, phone, tablet)
-4. [ ] Local checks: build, lint, typecheck, unit tests, `test:built`, personal-email check
-5. [ ] Push; new Rewards baseline and proof pictures from CI, each looked at
-6. [ ] CI `checks` and `e2e` green
+4. [x] Local checks: build, lint, typecheck, unit tests, `test:built`, personal-email check
+5. [x] Push; new Rewards baseline and proof pictures from CI, each looked at
+6. [x] CI `checks` and `e2e` green
 7. [ ] Bring PR #36 up to date without a force-push
 8. [ ] Review stack: at least two reviewers at 9 or higher, no open blocker
 9. [ ] Stop before merging
