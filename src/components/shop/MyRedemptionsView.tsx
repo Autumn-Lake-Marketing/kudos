@@ -9,7 +9,7 @@ import { getShopContext } from "@/lib/shop/context";
 
 /** My requests (Rewards → My requests at /rewards/history; /redemptions keeps working). */
 export async function MyRedemptionsView({ next }: { next: "/redemptions" | "/rewards/history" }) {
-  const { user, store, me, isAdmin, config } = await getShopContext(next);
+  const { user, store, me, isAdmin, config, sidebar } = await getShopContext(next);
   if (!config.pointsEnabled) notFound();
   const redemptions = me ? await store.listRedemptions({ personId: me.id }) : [];
   const timeZone = appTimezone();
@@ -38,7 +38,7 @@ export async function MyRedemptionsView({ next }: { next: "/redemptions" | "/rew
 
   return (
     <>
-      <Header email={user.email} isAdmin={isAdmin} points={config} />
+      <Header email={user.email} isAdmin={isAdmin} sidebar={sidebar} points={config} />
       <main className="page">
         <div className="shop-head">
           <div>

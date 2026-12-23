@@ -37,6 +37,9 @@ export const STATUS_LABELS: Readonly<Record<RedemptionStatus, string>> = {
   cancelled: "Cancelled",
 };
 
+/** The recorded decision is independent of the approval mode in effect today. */
+export const AUTO_APPROVER = "auto-approve";
+
 /** Labels for the admin's buttons. */
 export const ACTION_LABELS: Readonly<Record<RedemptionStatus, string>> = {
   requested: "Request",
@@ -65,20 +68,23 @@ export function redeemsInOneStep(type: PrizeType | null | undefined): boolean {
   return type !== null && type !== undefined && ONE_STEP_PRIZE_TYPES.includes(type);
 }
 
-type OneStepShape = Pick<Redemption, "denominationId" | "variantId"> & Partial<Pick<Redemption, "valueCents" | "shipping">>;
+type OneStepShape = Pick<Redemption, "denominationId" | "variantId"> & Partial<Pick<Redemption, "valueCents" | "shipping">> & { prizeType?: PrizeType };
 
 /**
  * The same, from the redemption alone (for pages that don't load the prize): only custom prizes
  * and donations are redeemed without a gift card amount, a size and color, or an address.
  */
 export function isOneStepRedemption(r: OneStepShape): boolean {
+  // The admin list knows the prize type and deliberately never reads addresses.
+  if (r.prizeType) return redeemsInOneStep(r.prizeType);
   // An any-amount gift card has no listed amount either, but it has a face value; a premium gift
   // has neither, but it ships (it always has an address).
   return r.denominationId === null && r.variantId === null && (r.valueCents ?? null) === null && (r.shipping ?? null) === null;
 }
 
 /** What people see for a status: "Redeemed" for a one-step prize that's done, else the usual label. */
-export function statusLabel(r: OneStepShape, status: RedemptionStatus): string {
+export function statusLabel(r: OneStepShape & Partial<Pick<Redemption, "decidedBy">>, status: RedemptionStatus, showApprovalSource = false): string {
+  if (showApprovalSource && status === "approved" && r.decidedBy === AUTO_APPROVER) return "Auto-approved";
   return status === "delivered" && isOneStepRedemption(r) ? REDEEMED_LABEL : STATUS_LABELS[status];
 }
 

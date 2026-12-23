@@ -1,9 +1,9 @@
 import Link from "next/link";
+import { LinkProgress } from "@/components/LinkProgress";
 import { notFound } from "next/navigation";
 import { Header } from "@/components/Header";
-import { GalleryKeys } from "@/components/shop/GalleryKeys";
+import { ProductGallery } from "./ProductGallery";
 import { PrizeDescription } from "@/components/shop/PrizeDescription";
-import { PrizeImage } from "@/components/shop/PrizeImage";
 import { SalePrice } from "@/components/shop/SalePrice";
 import { appTimezone } from "@/lib/config";
 import { formatDate } from "@/lib/format";
@@ -15,15 +15,6 @@ import { getShopPage } from "@/lib/shop/context";
 import { categoryPath } from "@/lib/shop/storefront";
 
 const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
-
-/** The product page's own address with a photo (and the picked option) in the query. */
-function photoHref(prizeId: string, image: number, option: string | undefined): string {
-  const params = new URLSearchParams();
-  if (image > 0) params.set("image", String(image));
-  if (option) params.set("option", option);
-  const query = params.toString();
-  return `/rewards/${prizeId}${query ? `?${query}` : ""}`;
-}
 
 /**
  * A reward's own page (/rewards/[id]; /prizes/[id] redirects here): the photo gallery on the
@@ -43,17 +34,18 @@ export async function PrizeDetailView({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { id } = await params;
-  const { user, store, me, isAdmin, config, data: prize, available: points } = await getShopPage(`/rewards/${id}`, (s) => s.getPrize(id));
-  if (!config.pointsEnabled) notFound();
-  if (!prize || !isVisibleInShop(prize)) notFound();
+  const { user, me, isAdmin, sidebar, config, data, available: points } = await getShopPage(`/rewards/${id}`, async (s, pending) => {
+    const [prize, settings] = await Promise.all([s.getPrize(id), pending.config]);
+    if (!settings.pointsEnabled) notFound();
+    if (!prize || !isVisibleInShop(prize)) return null;
+    const images = prize.images.slice(0, MAX_IMAGES_PER_PRIZE);
+    return { prize, images, urls: await s.prizeImageUrls(images) };
+  });
+  if (!data) notFound();
+  const { prize, images, urls } = data;
 
   const query = await searchParams;
-  const images = prize.images.slice(0, MAX_IMAGES_PER_PRIZE);
-  const urls = await store.prizeImageUrls(images);
   const available = points ?? 0;
-  const last = Math.max(images.length - 1, 0);
-  const imageIndex = Math.min(Math.max(Number.parseInt(first(query.image) ?? "0", 10) || 0, 0), last);
-  const main = images[imageIndex];
   const now = new Date();
   const options = prizeOptions(prize, config.dollarsPerPoint, now);
   const single = options.length === 1 && options[0]!.kind === "single" ? options[0]! : null;
@@ -73,75 +65,29 @@ export async function PrizeDetailView({
 
   return (
     <>
-      <Header email={user.email} isAdmin={isAdmin} points={config} />
-      <main className="page">
+      <Header email={user.email} isAdmin={isAdmin} sidebar={sidebar} points={config} />
+      <main className="page store-product">
         <nav className="breadcrumb" aria-label="Breadcrumb">
           <Link href="/rewards" prefetch={false}>
             Rewards
+            <LinkProgress />
           </Link>{" "}
           <span aria-hidden="true">/</span>{" "}
           <Link href={categoryPath(prize.category)} prefetch={false}>
             {CATEGORY_LABELS[prize.category]}
+            <LinkProgress />
           </Link>
         </nav>
 
         <div className="prize-detail">
-          <div className="gallery" aria-label="Photos" role="group">
-            <div className="gallery-main">
-              <PrizeImage src={urls.get(main?.id ?? "")} alt={main?.alt || prize.name} type={prize.type} />
-              {images.length > 1 ? (
-                <>
-                  <Link
-                    href={photoHref(prize.id, imageIndex === 0 ? last : imageIndex - 1, preselected)}
-                    className="gallery-arrow prev"
-                    aria-label="Previous photo"
-                    data-gallery="prev"
-                    prefetch={false}
-                    scroll={false}
-                    replace
-                  >
-                    <span aria-hidden="true">‹</span>
-                  </Link>
-                  <Link
-                    href={photoHref(prize.id, imageIndex === last ? 0 : imageIndex + 1, preselected)}
-                    className="gallery-arrow next"
-                    aria-label="Next photo"
-                    data-gallery="next"
-                    prefetch={false}
-                    scroll={false}
-                    replace
-                  >
-                    <span aria-hidden="true">›</span>
-                  </Link>
-                  <span className="gallery-count small">
-                    {imageIndex + 1} / {images.length}
-                  </span>
-                </>
-              ) : null}
-            </div>
-            {images.length > 1 ? (
-              <>
-                <ul className="gallery-thumbs" aria-label="More photos">
-                  {images.map((img, i) => (
-                    <li key={img.id}>
-                      <Link
-                        href={photoHref(prize.id, i, preselected)}
-                        className={i === imageIndex ? "thumb selected" : "thumb"}
-                        aria-label={`Photo ${i + 1}${img.alt ? `: ${img.alt}` : ""}`}
-                        aria-current={i === imageIndex ? "true" : undefined}
-                        prefetch={false}
-                        scroll={false}
-                        replace
-                      >
-                        <PrizeImage src={urls.get(img.id)} alt="" type={prize.type} />
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-                <GalleryKeys />
-              </>
-            ) : null}
-          </div>
+          <ProductGallery
+            key={prize.id}
+            prizeId={prize.id}
+            name={prize.name}
+            type={prize.type}
+            images={images.map((img) => ({ id: img.id, alt: img.alt, src: urls.get(img.id), stored: Boolean(img.storagePath && !img.url) }))}
+            option={preselected}
+          />
 
           <div className="prize-info">
             <p className="eyebrow">

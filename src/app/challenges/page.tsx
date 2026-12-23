@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Header } from "@/components/Header";
 import { ClaimList } from "@/components/ClaimList";
-import { isAdminUser, requireUserPage } from "@/lib/auth/guards";
+import { requireUserPage } from "@/lib/auth/guards";
+import { pageNavigation } from "@/lib/nav/header";
 import { claimable, memberChallenges, upcoming } from "@/lib/challenges/claims";
 import { challengeDatesText } from "@/lib/challenges/form";
 import { challengePointsLine, EVIDENCE_LABELS } from "@/lib/challenges/rules";
@@ -20,8 +21,13 @@ export default async function ChallengesPage() {
   const store = await getUserStore();
   const now = new Date();
   const timeZone = appTimezone();
-  const [me, config, isAdmin] = await Promise.all([user.email ? store.getPersonByEmail(user.email) : Promise.resolve(null), store.getPointsConfig(), isAdminUser(user)]);
-  const mine = me ? await memberChallenges(store, me.id, now).catch(() => []) : [];
+  const person = user.email ? store.getPersonByEmail(user.email) : Promise.resolve(null);
+  const [me, config, { isAdmin, sidebar }, mine] = await Promise.all([
+    person,
+    store.getPointsConfig(),
+    pageNavigation(user),
+    person.then((p) => p ? memberChallenges(store, p.id, now).catch(() => []) : []),
+  ]);
   const open = claimable(mine);
   const soon = upcoming(mine, now);
   const claims = mine.flatMap((m) => m.claims).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
@@ -39,7 +45,7 @@ export default async function ChallengesPage() {
 
   return (
     <>
-      <Header email={user.email} isAdmin={isAdmin} points={config} />
+      <Header email={user.email} isAdmin={isAdmin} sidebar={sidebar} points={config} />
       <main className="page">
         <h1>Challenges</h1>
         {!me ? <div className="notice">We couldn&apos;t match your sign-in email to a teammate, so there&apos;s nothing to show.</div> : null}

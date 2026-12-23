@@ -29,6 +29,7 @@ vi.mock("@/lib/data", () => ({
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/server", () => ({ after: (task: () => Promise<void>) => void ctx.deferred.push(task) }));
 vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(),
   usePathname: () => null,
   redirect: (url: string) => {
     throw new Error(`REDIRECT:${url}`);

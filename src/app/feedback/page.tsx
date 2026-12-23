@@ -4,7 +4,8 @@ import { Header } from "@/components/Header";
 import { AwardItem, buildKudosContext, KudosList, VisitorItem } from "@/components/KudosItem";
 import { giverAwards } from "@/lib/awards/give";
 import { StatTile } from "@/components/StatTile";
-import { isAdminUser, requireUserPage } from "@/lib/auth/guards";
+import { requireUserPage } from "@/lib/auth/guards";
+import { pageNavigation } from "@/lib/nav/header";
 import { appTimezone } from "@/lib/config";
 import { getUserStore } from "@/lib/data";
 import { formatDate } from "@/lib/format";
@@ -24,26 +25,22 @@ const LIMIT = 20;
 export default async function FeedbackPage({ searchParams }: { searchParams?: Promise<{ survey?: string; points?: string }> } = {}) {
   const user = await requireUserPage("/feedback");
   const store = await getUserStore();
-  const [me, people, config, isAdmin, cardTypes, surveysConfig] = await Promise.all([
-    user.email ? store.getPersonByEmail(user.email) : Promise.resolve(null),
+  const person = user.email ? store.getPersonByEmail(user.email) : Promise.resolve(null);
+  const surveySettings = store.getSurveysConfig().catch(() => ({ surveysEnabled: false, minResponses: 3 }));
+  const [me, people, config, { isAdmin, sidebar }, cardTypes, received, given, counts, surveys, awardsReceived, awards, canGiveAwards, visitorNotes] = await Promise.all([
+    person,
     store.listPeople(),
     store.getPointsConfig(),
-    isAdminUser(user),
+    pageNavigation(user),
     store.listKudosTypes({ includeInactive: true }).catch(() => []),
-    store.getSurveysConfig().catch(() => ({ surveysEnabled: false, minResponses: 3 })),
-  ]);
-  const showSurveys = surveysConfig.surveysEnabled && me !== null;
-  const [received, given, counts, surveys, awardsReceived, awards, canGiveAwards, visitorNotes] = await Promise.all([
-    me ? store.listKudos({ receivedBy: me.id, limit: LIMIT }) : Promise.resolve([]),
-    me ? store.listKudos({ givenBy: me.id, limit: LIMIT }) : Promise.resolve([]),
-    me ? store.kudosCounts(me.id) : Promise.resolve({ received: 0, given: 0, givers: 0 }),
-    showSurveys ? memberSurveys(store, me.id).catch(() => null) : Promise.resolve(null),
-    // Before the awards migration: none.
-    me ? store.listAwardGrants({ recipientId: me.id, limit: LIMIT }).catch(() => []) : Promise.resolve([]),
+    person.then((p) => p ? store.listKudos({ receivedBy: p.id, limit: LIMIT }) : []),
+    person.then((p) => p ? store.listKudos({ givenBy: p.id, limit: LIMIT }) : []),
+    person.then((p) => p ? store.kudosCounts(p.id) : { received: 0, given: 0, givers: 0 }),
+    Promise.all([person, surveySettings]).then(([p, s]) => p && s.surveysEnabled ? memberSurveys(store, p.id).catch(() => null) : null),
+    person.then((p) => p ? store.listAwardGrants({ recipientId: p.id, limit: LIMIT }).catch(() => []) : []),
     store.listAwards({ includeArchived: true }).catch(() => []),
-    me ? giverAwards(store, me, new Date(), appTimezone()).then((g) => g.awards.length > 0, () => false) : Promise.resolve(false),
-    // Approved notes from visitors (QR codes) about them (before the QR migration: none).
-    me ? store.listVisitorRecognitions({ recipientId: me.id, limit: LIMIT }).catch(() => []) : Promise.resolve([]),
+    person.then((p) => p ? giverAwards(store, p, new Date(), appTimezone()).then((g) => g.awards.length > 0, () => false) : false),
+    person.then((p) => p ? store.listVisitorRecognitions({ recipientId: p.id, limit: LIMIT }).catch(() => []) : []),
   ]);
   const awardById = new Map(awards.map((a) => [a.id, a]));
   const flash = (await searchParams) ?? {};
@@ -52,7 +49,7 @@ export default async function FeedbackPage({ searchParams }: { searchParams?: Pr
 
   return (
     <>
-      <Header email={user.email} isAdmin={isAdmin} points={config} />
+      <Header email={user.email} isAdmin={isAdmin} sidebar={sidebar} points={config} />
       <main className="page">
         <h1>Feedback</h1>
         {!me ? <div className="notice">We couldn&apos;t match your sign-in email to a teammate, so there&apos;s nothing to show.</div> : null}

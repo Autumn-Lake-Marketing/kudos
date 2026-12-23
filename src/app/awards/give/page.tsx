@@ -6,7 +6,8 @@ import { Header } from "@/components/Header";
 import { giverAwards } from "@/lib/awards/give";
 import { awardPointsLine, budgetLine, MAX_AWARD_MESSAGE } from "@/lib/awards/rules";
 import { awardRecipients, webEmoji } from "@/lib/awards/web";
-import { isAdminUser, requireUserPage } from "@/lib/auth/guards";
+import { requireUserPage } from "@/lib/auth/guards";
+import { pageNavigation } from "@/lib/nav/header";
 import { appTimezone } from "@/lib/config";
 import { getUserStore } from "@/lib/data";
 import { giveAwardAction } from "./actions";
@@ -22,11 +23,11 @@ export const metadata: Metadata = { title: "Give an award" };
 export default async function GiveAwardPage() {
   const user = await requireUserPage("/awards/give");
   const store = await getUserStore();
-  const [me, people, config, isAdmin] = await Promise.all([
+  const [me, people, config, { isAdmin, sidebar }] = await Promise.all([
     user.email ? store.getPersonByEmail(user.email) : Promise.resolve(null),
     store.listPeople(),
     store.getPointsConfig(),
-    isAdminUser(user),
+    pageNavigation(user),
   ]);
   const mine = me ? await giverAwards(store, me, new Date(), appTimezone()).catch(() => ({ isAdmin: false, awards: [] })) : { isAdmin: false, awards: [] };
   const open = mine.awards.filter((a) => a.left === null || a.left > 0);
@@ -34,7 +35,7 @@ export default async function GiveAwardPage() {
 
   return (
     <>
-      <Header email={user.email} isAdmin={isAdmin} points={config} />
+      <Header email={user.email} isAdmin={isAdmin} sidebar={sidebar} points={config} />
       <main className="page narrow-page">
         <h1>Give an award</h1>
         {mine.awards.length === 0 ? (

@@ -119,9 +119,9 @@ export async function assertSuperAdmin(): Promise<AdminUser> {
  * How the signed-in user may handle reward requests: their admin access, "rewards_manager", or
  * null (a member, signed out, refused). For the sidebar; never throws (a failure is null).
  */
-export async function fulfilmentAccess(): Promise<FulfilmentAccess | null> {
+export async function fulfilmentAccess(user?: SessionUser): Promise<FulfilmentAccess | null> {
   try {
-    const decision = await fulfilmentDecision(await getSessionUser());
+    const decision = await fulfilmentDecision(user ?? await getSessionUser());
     return decision.ok ? decision.user.access : null;
   } catch {
     return null;

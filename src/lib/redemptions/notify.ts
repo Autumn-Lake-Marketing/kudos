@@ -25,7 +25,7 @@ import { requestEmail } from "@/lib/email/request-email";
 import { answersText } from "@/lib/points/amounts";
 import { countedRole, hasAdminRole } from "@/lib/points/giving";
 import { formatUsd, pointsPhrase } from "@/lib/points/math";
-import { isOneStepRedemption, MANUAL_NOTE, redeemsInOneStep } from "@/lib/points/redemptions";
+import { AUTO_APPROVER, isOneStepRedemption, MANUAL_NOTE, redeemsInOneStep } from "@/lib/points/redemptions";
 import { clip } from "@/lib/slack/blockkit";
 import type { Block, SlackClient } from "@/lib/slack/client";
 import { APPROVE_ACTION_ID, CANCEL_ACTION_ID, DECLINE_ACTION_ID, HOME_LINK_ACTION_ID, MARK_REDEEMED_ACTION_ID, REDEEM_OPEN_ACTION_ID } from "@/lib/slack/ids";
@@ -41,8 +41,7 @@ export interface NotifyResult {
   errors: string[];
 }
 
-/** Recorded as the actor when a request is approved on its own (approval modes). */
-export const AUTO_APPROVER = "auto-approve";
+export { AUTO_APPROVER };
 /** The actor saved when the requester cancels (kudos_cancel_redemption*). */
 export const REQUESTER_ACTOR = "requester";
 
@@ -313,7 +312,7 @@ export interface AdminMessageContext {
 
 /** "by @X", "automatically", "by the requester", or "" when nobody is recorded. */
 export function deciderText(r: Pick<Redemption, "decidedBy">, decider: Pick<Person, "slackUserId" | "displayName"> | null | undefined): string {
-  if (r.decidedBy === AUTO_APPROVER || r.decidedBy?.startsWith("auto-approve")) return "automatically";
+  if (r.decidedBy === AUTO_APPROVER) return "automatically";
   if (r.decidedBy === REQUESTER_ACTOR) return "by the requester";
   if (decider) return `by ${mention(decider)}`;
   if (r.decidedBy) return `by ${escapeMrkdwn(r.decidedBy)}`;
@@ -569,7 +568,7 @@ export function alreadyHandledText(r: Redemption, decider: Pick<Person, "display
   let who = "";
   if (r.status === "declined" && r.approvedAt) who = "";
   else if (r.decidedBy === REQUESTER_ACTOR) who = " by the requester";
-  else if (r.decidedBy === AUTO_APPROVER || r.decidedBy?.startsWith("auto-approve")) who = " automatically";
+  else if (r.decidedBy === AUTO_APPROVER) who = " automatically";
   else if (decider) who = ` by ${decider.realName ?? decider.displayName}`;
   else if (r.decidedBy) who = ` by ${r.decidedBy}`;
   return `Already ${word}${who}.`;

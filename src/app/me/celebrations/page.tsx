@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 import { ActionForm } from "@/components/ActionForm";
 import { Header } from "@/components/Header";
-import { isAdminUser, requireUserPage } from "@/lib/auth/guards";
+import { requireUserPage } from "@/lib/auth/guards";
+import { pageNavigation } from "@/lib/nav/header";
 import { isCountedPerson } from "@/lib/awards/rules";
 import { birthdayLabel, MONTH_NAMES } from "@/lib/celebrations/prefs";
 import { getUserStore, ownCelebrations } from "@/lib/data";
-import type { MyCelebrations } from "@/lib/domain/types";
 import { clearMyBirthdayAction, saveMyBirthdayAction, saveMyCelebrationPrefsAction } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -19,18 +19,22 @@ export const metadata: Metadata = { title: "Celebrations" };
 export default async function MyCelebrationsPage() {
   const user = await requireUserPage("/me/celebrations");
   const store = await getUserStore();
-  const [person, config, isAdmin] = await Promise.all([user.email ? store.getPersonByEmail(user.email) : Promise.resolve(null), store.getPointsConfig(), isAdminUser(user)]);
-  let mine: MyCelebrations | null = null;
-  if (person && isCountedPerson(person)) {
-    mine = await (await ownCelebrations(person.id)).read().catch((error: unknown) => {
-      console.error("read own celebrations failed", error instanceof Error ? error.name : typeof error);
-      return null;
-    });
-  }
+  const teammate = user.email ? store.getPersonByEmail(user.email) : Promise.resolve(null);
+  const [config, { isAdmin, sidebar }, mine] = await Promise.all([
+    store.getPointsConfig(),
+    pageNavigation(user),
+    teammate.then(async (p) => {
+      if (!p || !isCountedPerson(p)) return null;
+      return (await ownCelebrations(p.id)).read().catch((error: unknown) => {
+        console.error("read own celebrations failed", error instanceof Error ? error.name : typeof error);
+        return null;
+      });
+    }),
+  ]);
 
   return (
     <>
-      <Header email={user.email} isAdmin={isAdmin} points={config} />
+      <Header email={user.email} isAdmin={isAdmin} sidebar={sidebar} points={config} />
       <main className="page narrow-page">
         <h1>Celebrations</h1>
         <p className="muted">Kudos posts birthdays and work anniversaries in Slack so the team can cheer you on. It&apos;s up to you.</p>

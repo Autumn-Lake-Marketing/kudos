@@ -10,7 +10,7 @@ import { needsAction, OPEN_STATUSES } from "@/lib/redemptions/queue";
 export async function requestsNeedingActionCount(): Promise<number | null> {
   try {
     const store = await getUserStore();
-    return needsAction(await store.listRedemptions({ statuses: [...OPEN_STATUSES] })).length;
+    return needsAction(await store.listRequestStates(OPEN_STATUSES)).length;
   } catch (error) {
     console.error("Couldn't count the requests that need action:", error instanceof Error ? error.name : typeof error);
     return null;

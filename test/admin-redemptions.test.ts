@@ -3,8 +3,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionUser } from "@/lib/auth/authorize";
 import { MemoryStore, PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import type { Prize, Redemption, RedemptionStatus } from "@/lib/domain/types";
-import { REDEMPTION_STATUSES } from "@/lib/points/redemptions";
+import { REDEMPTION_STATUSES, statusLabel } from "@/lib/points/redemptions";
 import { inFilter, needsAttention, parseQueueFilter, primaryAction, queueStage } from "@/lib/redemptions/queue";
+import { alreadyHandledText, deciderText } from "@/lib/redemptions/notify";
 import { buildFakeData } from "@/lib/seed/fake-data";
 import { FakeSlackClient } from "@/lib/slack/fake-client";
 
@@ -38,7 +39,7 @@ const MEMBER: SessionUser = { id: "u-maya", email: "maya.cohen@example.com", ema
 
 const list = async (status?: string) => renderToStaticMarkup(await ListPage({ searchParams: Promise.resolve(status ? { status } : {}) }));
 const detail = async (id: string) => renderToStaticMarkup(await DetailPage({ params: Promise.resolve({ id }) }));
-const rows = (html: string) => (html.match(/<tbody>([\s\S]*)<\/tbody>/)?.[1] ?? "").split("<tr>").slice(1);
+const rows = (html: string) => (html.match(/<tbody role="rowgroup">([\s\S]*)<\/tbody>/)?.[1] ?? "").split('<tr role="row">').slice(1);
 const byStatus = (status: RedemptionStatus) => ctx.store.redemptions.find((r) => r.status === status)!;
 
 /** A bare redemption for the pure functions. */
@@ -93,6 +94,9 @@ describe("queue stages and the one next step (pure)", () => {
     const shirt = { vendor: null, prize: SHIRT, denominationId: null };
     expect(primaryAction(R({ status: "ordered" }), shirt)).toBeNull();
     expect(needsAttention(R({ status: "ordered" }), shirt)).toBe("Add the tracking link");
+    const premium = { ...shirt, prize: { ...shirt.prize, type: "premium_gift" as const } };
+    expect(needsAttention(R({ status: "approved" }), premium)).toBe("Order gift");
+    expect(needsAttention(R({ status: "ordered" }), premium)).toBe("Add tracking");
     // Apparel is unchanged: Mark ordered (no manual note), then shipped with tracking, then delivered.
     expect(primaryAction(R({ status: "approved" }), shirt)).toEqual({ kind: "transition", to: "ordered", label: "Mark ordered" });
     expect(primaryAction(R({ status: "shipped" }), shirt)).toEqual({ kind: "transition", to: "delivered", label: "Mark delivered" });
@@ -119,6 +123,40 @@ describe("queue stages and the one next step (pure)", () => {
 });
 
 describe("Admin > Redemptions list", () => {
+  it("loads just open requests and a closed count on both working tabs without fetching the directory or catalogue", async () => {
+    const read = vi.spyOn(ctx.store, "listRequestRows");
+    const count = vi.spyOn(ctx.store, "countRedemptions");
+    const people = vi.spyOn(ctx.store, "listPeople");
+    const prizes = vi.spyOn(ctx.store, "listPrizes");
+    const all = vi.spyOn(ctx.store, "listRedemptions");
+    const closed = ctx.store.redemptions.filter((r) => queueStage(r) === "done").length;
+    for (const tab of ["needs-action", "in-progress"]) {
+      const html = await list(tab);
+      expect(read).toHaveBeenLastCalledWith(["requested", "approved", "ordered", "shipped"]);
+      expect(count).toHaveBeenLastCalledWith(["delivered", "declined", "cancelled"]);
+      expect(html).toContain(`Done <span>${closed}</span>`);
+      expect(html).toContain(`All <span>${ctx.store.redemptions.length}</span>`);
+    }
+    expect(people).not.toHaveBeenCalled();
+    expect(prizes).not.toHaveBeenCalled();
+    expect(all).not.toHaveBeenCalled();
+  });
+
+  it("keeps the Done and legacy status tabs scoped and the totals accurate, without private request details", async () => {
+    const read = vi.spyOn(ctx.store, "listRequestRows");
+    const done = await list("done");
+    expect(read).toHaveBeenLastCalledWith(["delivered", "declined", "cancelled"]);
+    const requested = await list("requested");
+    expect(read).toHaveBeenLastCalledWith(["requested"]);
+    for (const html of [done, requested]) {
+      expect(html).toContain(`All <span>${ctx.store.redemptions.length}</span>`);
+      expect(html).toContain(`Needs action <span>${ctx.store.redemptions.filter((r) => queueStage(r) === "needs-action").length}</span>`);
+    }
+    for (const { redemption } of await ctx.store.listRequestRows()) {
+      for (const key of ["shipping", "adminNote", "requestKey", "trackingUrl"]) expect(redemption).not.toHaveProperty(key);
+    }
+  });
+
   it("opens on Needs action, with a count on every tab", async () => {
     const html = await list();
     expect(html).toMatch(/class="chip selected" aria-current="page"[^>]*>Needs action <span>\d+<\/span>/);
@@ -206,5 +244,59 @@ describe("one redemption's page", () => {
     await expect(detail("00000000-0000-4000-8000-000000000000")).rejects.toThrow("NOT_FOUND");
     ctx.user = MEMBER;
     await expect(detail(byStatus("requested").id)).rejects.toThrow();
+  });
+});
+
+describe("Requests and approval provenance", () => {
+  it("attributes similar-looking human and system actors consistently in Slack and stale actions", () => {
+    const approved = byStatus("approved");
+    const person = { ...approved, decidedBy: "auto-approve-team@example.com" };
+    expect(deciderText(person, null)).toBe("by auto-approve-team@example.com");
+    expect(alreadyHandledText(person, { displayName: "Test Admin", realName: null })).toBe("Already approved by Test Admin.");
+    const system = { ...approved, decidedBy: "auto-approve" };
+    expect(deciderText(system, null)).toBe("automatically");
+    expect(alreadyHandledText(system, null)).toBe("Already approved automatically.");
+  });
+
+  it("explains who orders gift cards and how the recipient gets the link", async () => {
+    vi.stubEnv("KUDOS_TREMENDOUS_ENABLED", "1");
+    try {
+      ctx.store.settings.redemptionApprovalMode = "auto_notify";
+      expect(await list()).toContain("Kudos orders gift cards through Tremendous and sends the links by Slack DM.");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("separates today's mode from actual approvals without changing a request on read", async () => {
+    const approved = byStatus("approved");
+    const waiting = byStatus("requested");
+    approved.decidedBy = "auto-approve";
+    ctx.store.settings.redemptionApprovalMode = "manual";
+    const before = structuredClone(ctx.store.redemptions);
+    const page = await list();
+    expect(page).toContain("Manual approval");
+    const row = rows(page).find((r) => r.includes(approved.id))!;
+    expect(row).toContain(">Auto-approved</span>");
+    expect(statusLabel(approved, "approved")).toBe("Approved");
+    expect(statusLabel(approved, "approved", true)).toBe("Auto-approved");
+    expect(row).toContain('class="visually-hidden"> for ');
+    expect(row.match(/class="row-link"/g)).toHaveLength(1);
+    expect(row).not.toContain("Details →");
+    expect(await detail(approved.id)).toContain("Auto-approved when requested");
+    await detail(waiting.id);
+    expect(ctx.store.redemptions).toEqual(before);
+
+    expect(statusLabel({ ...approved, decidedBy: "auto-approve-team@example.com" }, "approved", true)).toBe("Approved");
+    approved.decidedBy = "e2e-admin@example.com";
+    for (const mode of ["auto_notify", "auto_silent"] as const) {
+      ctx.store.settings.redemptionApprovalMode = mode;
+      const auto = await list();
+      expect(auto).toContain("Auto-approval is on");
+      expect(auto).toContain("mark custom prizes and donations redeemed when fulfilled");
+      expect(rows(auto).find((r) => r.includes(approved.id))).toContain(">Approved</span>");
+      expect(await detail(waiting.id)).toContain(">Requested</span>");
+      expect(waiting.status).toBe("requested");
+    }
   });
 });

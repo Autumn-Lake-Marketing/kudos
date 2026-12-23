@@ -745,6 +745,11 @@ wait for an admin and their DM says why. Other prizes are approved and wait for 
 them over (**Mark redeemed**). (This replaces the old "Gift card requests: Auto-approve" choice:
 a company that had it on starts on *Approve automatically and tell admins*.)
 
+**Requests** shows the current mode. **Auto-approved** on a request tells admins and rewards
+managers that Kudos approved it when it was placed. The member still sees **Approved**. Opening the list or an individual request never approves it. Click anywhere
+on a row or focus the prize and press Enter to see its history. The buttons on the row work
+independently, including **Send the link** for a gift card.
+
 ### Low balance alert
 
 Also on **Settings → Prize requests**: a dollar amount (empty = off). After every gift card
@@ -1230,9 +1235,14 @@ points and no end, or an end that hasn't passed. Members never see how we buy it
   usual approval mode.
 - **Admin → Rewards → Order queue**: approved premium gifts (and apparel) to buy by hand: who,
   the gift, the address, the buy link and today's cost. **Mark ordered** asks for the order number
-  and what you actually paid (both admin-only; the points are spent here, once). **Mark shipped**
-  asks for a tracking link and/or a tracking number and carrier, and DMs the member in Slack with
-  the gift and the tracking. Then **Mark delivered**. Decline and cancel still return the points.
+  and what you actually paid. Only admins and rewards managers see these details. Points are
+  spent once here. For a premium gift, **Order gift** on Overview opens the selected order directly.
+  **Order gift** and **Add tracking** on Requests and the request page keep that same selection. **All orders** returns to the full queue.
+  If two people record an order, the first entry stays and the second person sees who saved it.
+  The tracking fields start empty, even for apparel already marked ordered.
+  **Mark shipped** shares tracking with the recipient in Slack and on their request. For Amazon,
+  copy the shareable shipment link or enter the tracking number and carrier from **Track package**.
+  Keep account and order links private. Tracking is entered by hand. Then **Mark delivered**.
 - **Admin → Rewards → Direct gifts**: send a premium gift straight to someone, no
   points needed, with an optional note. Enter the address, or pick **Ask them in Slack**: they get
   a DM with **Confirm shipping address** (only they can use it) and the gift waits in the Order
@@ -1890,20 +1900,21 @@ sees:
 
 **Rewards** (`/rewards`, and `/prizes` for older links) is a store front:
 
-- **The home**: "Rewards", your balance and what it's worth ("1,250 points · $125.00" at the
-  Settings point value, 10 points = $1), **My redemptions**, a search over everything, a large tile
+- **The home** shows your balance in points, **My redemptions**, a search over everything, a large tile
   per category (Gift cards, Premium gifts, Apparel, Experiences, Give back) with its own pictures
   and count, then two rows: **New gift cards** and **Featured and new**, each with **See all**. A
   row with nothing in it isn't shown, and a reward never shows twice on the home. Members don't
-  see a category with nothing in it; admins see it marked **Empty**.
+  see a category with nothing in it. Admins see it marked **Empty**.
+  At 10 points per dollar, the conversion is 1,250 points · $125.00. The balance in the store
+  header shows just the points. Gift cards still show their face values.
 - **Category pages**: `/rewards/gift-cards`, `/rewards/premium-gifts`, `/rewards/apparel`,
   `/rewards/experiences`, `/rewards/give-back`, plus **All rewards** (`/rewards/all`, where the
   search lands) and **Featured and new** (`/rewards/featured`, every featured and new reward). Each
   has a breadcrumb back to Rewards; the five category pages and All rewards also have one toolbar:
   search, points from / to, in stock only, sort, group by brand (the same filters and addresses as
-  before; Gift cards keeps its subcategory row). Every reward is the same
-  boxed card: a square picture box (photos and logos of any shape sit whole in it, never
-  cropped), the name (two lines), the brand, the points and whether you can redeem it.
+  before; Gift cards keeps its subcategory row). Each card shows the whole picture, brand, name,
+  points and whether you can redeem it. Premium gift previews and the first grid row load first.
+  The product gallery switches photos with thumbnails or arrow keys without reloading the page.
 - **New** means added in the last 30 days (`prizes.created_at`); a gift card brand is new while its
   first card in the shop is (archived and hidden cards aren't counted: members can't read them). **Featured** is up to you: **Admin → Prizes → Feature** (on the list or a prize's
   page; **Unfeature** to undo). Featured rewards lead Featured and new (in your Admin → Prizes

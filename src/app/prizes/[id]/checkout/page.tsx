@@ -24,7 +24,7 @@ export default async function CheckoutPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { id } = await params;
-  const { user, store, me, isAdmin, config, data: prize, available: points } = await getShopPage(`/prizes/${id}`, (s) => s.getPrize(id));
+  const { user, store, me, isAdmin, sidebar, config, data: prize, available: points } = await getShopPage(`/prizes/${id}`, (s) => s.getPrize(id));
   if (!config.pointsEnabled) notFound();
   if (!prize || !isVisibleInShop(prize)) notFound();
 
@@ -52,7 +52,7 @@ export default async function CheckoutPage({
 
   return (
     <>
-      <Header email={user.email} isAdmin={isAdmin} points={config} />
+      <Header email={user.email} isAdmin={isAdmin} sidebar={sidebar} points={config} />
       <main className="page">
         <nav className="breadcrumb" aria-label="Breadcrumb">
           <Link href="/rewards">Rewards</Link> <span aria-hidden="true">/</span>{" "}

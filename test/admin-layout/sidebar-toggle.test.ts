@@ -13,6 +13,7 @@ const nav = vi.hoisted(() => ({ pathname: "/admin/people" }));
 vi.mock("next/navigation", () => ({ usePathname: () => nav.pathname }));
 // Like the real Link, `prefetch` never reaches the <a>.
 vi.mock("next/link", () => ({
+  useLinkStatus: () => ({ pending: false }),
   default: ({ href, children, prefetch: _prefetch, ...rest }: { href: string; children: unknown; prefetch?: boolean }) => createElement("a", { href, ...rest }, children as never),
 }));
 

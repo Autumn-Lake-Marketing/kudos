@@ -31,6 +31,7 @@ vi.mock("@/lib/data", () => ({
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/server", () => ({ after: (task: () => Promise<void>) => void ctx.deferred.push(task) }));
 vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(),
   usePathname: () => null,
   redirect: (url: string) => {
     throw new Error(`REDIRECT:${url}`);
@@ -413,5 +414,50 @@ describe("review round 5 fixes", () => {
     const after = keys(await html(GiftPage({ params: Promise.resolve({ id }) })));
     expect(after.join(" ")).toContain('value="45.00"');
     expect(after.join(" ")).toContain('value="4500"');
+  });
+});
+
+describe("ordering a single premium gift from Requests", () => {
+  it("opens only that order and keeps it selected for tracking", async () => {
+    const { default: List } = await import("@/app/admin/redemptions/page");
+    const { default: Detail } = await import("@/app/admin/redemptions/[id]/page");
+    const first = await checkout(gift("jbl-charge-6")) as { id: string };
+    const other = await checkout(gift("yeti-rambler-20-oz-tumbler")) as { id: string };
+    ctx.user = HEAD;
+    for (const { id } of [first, other]) await ctx.store.actOnRedemption({ redemptionId: id, action: "approve", actor: "auto-approve" });
+    const detail = () => html(Detail({ params: Promise.resolve({ id: first.id }) }));
+    const focused = (request: string | string[]) => html(OrderQueuePage({ searchParams: Promise.resolve({ request }) }));
+    for (const page of [await html(List({ searchParams: Promise.resolve({}) })), await detail()]) {
+      expect(page).toContain(`class="button primary order-button" href="/admin/rewards/orders?request=${first.id}">Order gift`);
+      expect(page).not.toContain("Order it in the Order queue");
+      expect(page).toContain("Auto-approved");
+    }
+    const { default: Overview } = await import("@/app/admin/overview/page");
+    ctx.store.redemptions.find((r) => r.id === first.id)!.requestedAt = new Date(0);
+    expect(await html(Overview())).toContain(`href="/admin/rewards/orders?request=${first.id}">Order gift`);
+    const all = vi.spyOn(ctx.store, "listRedemptions");
+    const direct = vi.spyOn(ctx.store, "listDirectGifts");
+    const page = await focused(first.id);
+    expect(page).toContain("JBL Charge 6");
+    expect(page).not.toContain(other.id);
+    expect(page).toContain("All orders");
+    expect(page).toContain("Only admins and rewards managers see the order number and cost");
+    expect(page).toMatch(/required=""[^>]*name="orderNumber"/);
+    for (const bad of ["", "invalid", [first.id, other.id], "00000000-0000-0000-0000-000000000000"]) {
+      const missing = await focused(bad);
+      expect(missing).toContain("No order found");
+      expect(missing).not.toContain("1 Example Street");
+    }
+    expect(all).not.toHaveBeenCalled();
+    expect(direct).not.toHaveBeenCalled();
+    expect(await actions.recordOrderAction(null, form({ id: first.id, orderNumber: "E2E-123", actualPaid: "139.95" }))).toMatchObject({ ok: true });
+    expect(await detail()).toContain(`href="/admin/rewards/orders?request=${first.id}">Add tracking`);
+    const ordered = await focused(first.id);
+    expect(ordered).toContain("For Amazon");
+    expect(ordered).toContain('name="trackingNumber"');
+    expect(ordered).not.toContain(other.id);
+    expect(await actions.shipOrderAction(null, form({ id: first.id, trackingCarrier: "Amazon", trackingNumber: "TBA0001" }))).toMatchObject({ ok: true });
+    expect(await focused(first.id)).toContain("Amazon TBA0001");
+    expect((await ctx.store.getRedemption(other.id))!.status).toBe("approved");
   });
 });

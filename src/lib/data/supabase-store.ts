@@ -973,6 +973,18 @@ function toPersonGiving(r: PersonGivingRow): PersonGiving {
   };
 }
 
+function toDenomination(d: DenominationRow) {
+  return {
+    id: d.id,
+    prizeId: d.prize_id,
+    valueCents: d.value_cents,
+    pointCost: d.point_cost,
+    isActive: d.is_active,
+    sortOrder: d.sort_order,
+    tremendousProductId: d.tremendous_product_id ?? null,
+  };
+}
+
 function toPrize(r: PrizeRow): Prize {
   return {
     id: r.id,
@@ -987,15 +999,7 @@ function toPrize(r: PrizeRow): Prize {
     isArchived: r.is_archived,
     isExample: r.is_example,
     sortOrder: r.sort_order,
-    denominations: bySort(r.prize_denominations).map((d) => ({
-      id: d.id,
-      prizeId: d.prize_id,
-      valueCents: d.value_cents,
-      pointCost: d.point_cost,
-      isActive: d.is_active,
-      sortOrder: d.sort_order,
-      tremendousProductId: d.tremendous_product_id ?? null,
-    })),
+    denominations: bySort(r.prize_denominations).map(toDenomination),
     variants: bySort(r.prize_variants).map((v) => ({
       id: v.id,
       prizeId: v.prize_id,
@@ -2428,6 +2432,7 @@ export class SupabaseStore implements KudosStore {
   async listPrizes(query: PrizeQuery = {}) {
     const rows = await allRows<PrizeRow>("list prizes", () => {
       const q = this.db.from("prizes").select(PRIZE_SELECT).order("sort_order").order("name").order("id");
+      if (query.category) q.eq("category", query.category);
       return query.includeHidden ? q : q.eq("is_published", true).eq("is_archived", false);
     });
     // A gift hidden for stock stays out of the shop (filtered here, so a database without the
@@ -2648,6 +2653,56 @@ export class SupabaseStore implements KudosStore {
   // Redemptions
   // ---------------------------------------------------------------------------
 
+  async listRequestRows(statuses?: readonly RedemptionStatus[]) {
+    // Left embeds retain requests even if RLS hides a related record. Use person_id
+    // explicitly because decided_by_person_id also references people.
+    type Row = Pick<RedemptionRow,
+      "id" | "status" | "decided_by" | "requested_at" | "prize_id" | "prize_name" | "option_label" | "answers" | "points" |
+      "denomination_id" | "variant_id" | "value_cents" | "provider" | "provider_status" | "provider_ref" | "tremendous_product_id"
+    > & {
+      requester: Pick<PersonRow, "real_name" | "display_name"> | null;
+      prize: Pick<PrizeRow, "type"> | null;
+      denomination: DenominationRow | null;
+    };
+    const rows = await allRows<Row>("list request rows", () => {
+      const query = this.db.from("redemptions")
+        .select(`
+          id, status, decided_by, requested_at, prize_id, prize_name, option_label, answers, points,
+          denomination_id, variant_id, value_cents, provider, provider_status, provider_ref, tremendous_product_id,
+          requester:people!person_id(real_name, display_name), prize:prizes!prize_id(type),
+          denomination:prize_denominations!denomination_id(id, prize_id, value_cents, point_cost, is_active, sort_order, tremendous_product_id)
+        `)
+        .order("requested_at", { ascending: false }).order("id");
+      return statuses ? query.in("status", statuses) : query;
+    });
+    return rows.map((r) => ({
+      redemption: {
+        id: r.id, status: r.status, decidedBy: r.decided_by, requestedAt: new Date(r.requested_at), prizeType: r.prize?.type,
+        prizeName: r.prize_name, optionLabel: r.option_label, answers: toAnswers(r.answers), points: r.points,
+        denominationId: r.denomination_id, variantId: r.variant_id, valueCents: r.value_cents,
+        provider: r.provider, providerStatus: r.provider_status, providerRef: r.provider_ref, tremendousProductId: r.tremendous_product_id,
+      },
+      name: r.requester?.real_name ?? r.requester?.display_name ?? "Unknown",
+      prize: r.prize ? {
+        type: r.prize.type,
+        denominations: r.denomination?.prize_id === r.prize_id ? [toDenomination(r.denomination)] : [],
+      } : undefined,
+    }));
+  }
+
+  async countRedemptions(statuses: readonly RedemptionStatus[]) {
+    const res = await this.db.from("redemptions").select("id", { count: "exact", head: true }).in("status", statuses);
+    if (res.error) throw new Error(`count requests: ${res.error.message}`);
+    return res.count ?? 0;
+  }
+
+  async listRequestStates(statuses: readonly RedemptionStatus[]) {
+    const states = await allRows<Pick<RedemptionRow, "status" | "provider" | "provider_status">>("list request states", () =>
+      this.db.from("redemptions").select("status, provider, provider_status").in("status", statuses).order("id"),
+    );
+    return states.map(({ status, provider, provider_status }) => ({ status, provider, providerStatus: provider_status }));
+  }
+
   async listRedemptions(query: RedemptionQuery = {}) {
     const out: Redemption[] = [];
     for (let offset = 0; ; offset += PAGE_SIZE) {
@@ -2665,6 +2720,7 @@ export class SupabaseStore implements KudosStore {
   }
 
   async getRedemption(id: string) {
+    if (!UUID.test(id)) return null;
     const res = await this.db.from("redemptions").select("*").eq("id", id).maybeSingle();
     if (res.error) throw new Error(`get redemption: ${res.error.message}`);
     return res.data ? toRedemption(res.data as RedemptionRow) : null;

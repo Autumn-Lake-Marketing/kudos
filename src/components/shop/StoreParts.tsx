@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LinkProgress } from "@/components/LinkProgress";
 import { RollingNumber } from "@/components/RollingNumber";
 import type { PrizeCategory } from "@/lib/domain/types";
 import { balanceParts, STORE_HOME } from "@/lib/shop/storefront";
@@ -9,6 +10,7 @@ export function StoreBreadcrumb({ current }: { current: string }) {
     <nav className="breadcrumb" aria-label="Breadcrumb">
       <Link href={STORE_HOME} prefetch={false}>
         Rewards
+        <LinkProgress />
       </Link> <span aria-hidden="true">/</span> <span aria-current="page">{current}</span>
     </nav>
   );

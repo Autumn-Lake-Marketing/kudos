@@ -6,7 +6,7 @@
  * on a phone. NumberFlow's code only reaches pages that use it.
  */
 import type { Page } from "@playwright/test";
-import { SEED_PRIZES } from "../constants";
+import { E2E_REDEMPTIONS, SEED_PRIZES } from "../constants";
 import { expect, signIn, test } from "../fixtures";
 
 /** Console errors and warnings (hydration problems are among them), and requests to Google. */
@@ -28,6 +28,7 @@ const rolling = (page: Page) => page.locator(".rolling-number");
 for (const [who, url, numbers] of [
   ["member", "/", 5],
   ["member", "/rewards", 1],
+  ["member", "/rewards/premium-gifts", 1],
   ["admin", "/admin/overview", 2],
   ["super_admin", "/admin/points", 4],
 ] as const) {
@@ -108,10 +109,25 @@ test("the accent stays Kudos purple, on Sand in light and warm dark in dark", as
   expect(await colours("dark")).toEqual(["rgb(28, 24, 21)", "rgb(144, 133, 233)"]);
 });
 
+test("Premium gifts, Requests and one request sit on Sand with the design's cards", async ({ page }) => {
+  await signIn(page, "admin");
+  for (const [url, card] of [
+    ["/rewards/premium-gifts", ".store-toolbar"],
+    ["/admin/redemptions?status=all", ".requests-page .table-card"],
+    [`/admin/redemptions/${E2E_REDEMPTIONS.lunchRequested.id}`, ".request-detail .tracker"],
+  ] as const) {
+    await page.goto(url);
+    const surface = page.locator(card);
+    await expect(surface, url).toHaveCSS("background-color", "rgb(255, 253, 250)");
+    await expect(surface, url).toHaveCSS("font-family", /^"?Figtree/);
+    await expect(page.locator("body"), url).toHaveCSS("background-color", "rgb(240, 239, 229)");
+  }
+});
+
 test("keyboard focus is visible, and a phone never scrolls sideways", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page, "super_admin");
-  for (const url of ["/", "/rewards", `/rewards/${SEED_PRIZES.teeShirt.id}`, "/me/celebrations", "/admin/overview", "/admin/redemptions", "/admin/points", "/admin", "/admin/people", "/admin/settings"]) {
+  for (const url of ["/", "/rewards", `/rewards/${SEED_PRIZES.teeShirt.id}`, "/me/celebrations", "/rewards/premium-gifts", "/admin/overview", "/admin/redemptions", "/admin/rewards/orders", "/admin/points", "/admin", "/admin/people", "/admin/settings"]) {
     await page.goto(url);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), url).toBeLessThanOrEqual(0);
   }

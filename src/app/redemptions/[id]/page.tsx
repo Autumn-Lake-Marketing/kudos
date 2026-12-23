@@ -35,7 +35,7 @@ export default async function RedemptionPage({
   searchParams: Promise<{ placed?: string }>;
 }) {
   const { id } = await params;
-  const { user, store, me, isAdmin, config } = await getShopContext(`/redemptions/${id}`);
+  const { user, store, me, isAdmin, config, sidebar } = await getShopContext(`/redemptions/${id}`);
   if (!config.pointsEnabled) notFound();
   const redemption = await store.getRedemption(id);
   // RLS already limits this to the requester and admins; check again for the open-access reader.
@@ -56,7 +56,7 @@ export default async function RedemptionPage({
 
   return (
     <>
-      <Header email={user.email} isAdmin={isAdmin} points={config} />
+      <Header email={user.email} isAdmin={isAdmin} sidebar={sidebar} points={config} />
       <main className="page narrow-page">
         <nav className="breadcrumb" aria-label="Breadcrumb">
           <Link href="/redemptions">My redemptions</Link>

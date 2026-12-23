@@ -655,13 +655,13 @@ describe("the sidebar", () => {
 
   it("Recognition → Special dates and Coach drafts, with the waiting drafts' badge (hidden at 0); admins only", async () => {
     ctx.path = "/admin/coach-drafts";
-    const none = await html(Header({ email: admin.email, isAdmin: true, points: null, adminAccess: "admin", access: "admin" }));
+    const none = await html(Header({ email: admin.email, isAdmin: true, points: null }));
     const drafts = links(none).find(([href]) => href === "/admin/coach-drafts")!;
     expect(drafts[1]).toBe("Coach drafts");
     expect(links(none).some(([href]) => href === "/admin/special-dates")).toBe(true);
     expect(none).not.toContain("drafts waiting for review");
     for (let i = 0; i < 3; i++) await draft({ body: `Note ${i}` });
-    const three = await html(Header({ email: admin.email, isAdmin: true, points: null, adminAccess: "admin", access: "admin" }));
+    const three = await html(Header({ email: admin.email, isAdmin: true, points: null }));
     expect(three).toContain('Coach drafts <span class="nav-badge" aria-hidden="true">3</span><span class="visually-hidden"> (3 drafts waiting for review)</span>');
     expect([...three.matchAll(/aria-current="page"[^>]*>([^<]*)/g)].map((m) => m[1]!.trim())).toEqual(["Coach drafts"]);
     // A rewards manager and a member: no link, no count.

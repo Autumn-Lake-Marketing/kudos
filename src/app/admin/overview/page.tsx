@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { RollingNumber } from "@/components/RollingNumber";
 import { RequestNotificationsCard } from "@/components/admin/RequestNotificationsCard";
-import { vendorFor } from "@/components/admin/RedemptionActions";
+import { OrderButton, vendorFor } from "@/components/admin/RedemptionActions";
 import { isAdminAccess } from "@/lib/auth/authorize";
 import { requireFulfilmentPage } from "@/lib/auth/guards";
 import { INBOX_ROWS, loadOverview, type InboxRow } from "@/lib/admin/overview";
@@ -115,7 +115,11 @@ export default async function OverviewPage() {
                       <td className="num">{r.points.toLocaleString("en-US")} pts</td>
                       <td className="muted small">{formatDate(r.requestedAt, timeZone)}</td>
                       <td>
-                        <Link href={`/admin/redemptions/${r.id}`}>{nextStep(row)} →</Link>
+                        {row.prize?.type === "premium_gift" && (r.status === "approved" || r.status === "ordered") ? (
+                          <OrderButton request={r} />
+                        ) : (
+                          <Link prefetch={false} href={`/admin/redemptions/${r.id}`}>{nextStep(row)} →</Link>
+                        )}
                       </td>
                     </tr>
                   );

@@ -225,6 +225,7 @@ export interface PointsAdjustmentInput {
 }
 
 export interface PrizeQuery {
+  category?: PrizeCategory;
   /** Include unpublished and archived prizes (admin views). */
   includeHidden?: boolean;
 }
@@ -337,6 +338,16 @@ export interface CatalogGiftCardPatch {
 
 /** The database's cap on a gift-card amount (prize_denominations.value_cents): $1,000,000. */
 export const MAX_DENOMINATION_CENTS = 100_000_000;
+
+/** A Requests row includes just its requester's name, prize type and chosen denomination. */
+export interface RequestListRow {
+  redemption: Pick<Redemption,
+    "id" | "status" | "decidedBy" | "requestedAt" | "prizeName" | "optionLabel" | "answers" | "points" |
+    "denominationId" | "variantId" | "valueCents" | "provider" | "providerStatus" | "providerRef" | "tremendousProductId"
+  > & { prizeType?: PrizeType };
+  name: string;
+  prize: Pick<Prize, "type" | "denominations"> | undefined;
+}
 
 export interface RedemptionQuery {
   /** Only these redemptions. */
@@ -1068,6 +1079,10 @@ export interface KudosStore {
   // Redemptions. Writes go through the service-role Postgres functions (transactional).
   /** Newest first. */
   listRedemptions(query?: RedemptionQuery): Promise<Redemption[]>;
+  listRequestRows(statuses?: readonly RedemptionStatus[]): Promise<RequestListRow[]>;
+  countRedemptions(statuses: readonly RedemptionStatus[]): Promise<number>;
+  /** Just the fields behind the sidebar count. No shipping addresses, notes or order details. */
+  listRequestStates(statuses: readonly RedemptionStatus[]): Promise<Pick<Redemption, "status" | "provider" | "providerStatus">[]>;
   getRedemption(id: string): Promise<Redemption | null>;
   /** Checks the option, reserves stock and holds the points, or throws PointsRuleError. */
   requestRedemption(input: NewRedemption): Promise<Redemption>;

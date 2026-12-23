@@ -959,6 +959,7 @@ export class MemoryStore implements KudosStore {
 
   async listPrizes(query: PrizeQuery = {}) {
     return this.prizes
+      .filter((p) => !query.category || p.category === query.category)
       .filter((p) => query.includeHidden || (p.isPublished && !p.isArchived && !p.stockHidden))
       .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
       .map(clone);
@@ -1203,6 +1204,33 @@ export class MemoryStore implements KudosStore {
   // ---------------------------------------------------------------------------
   // Redemptions (mirrors request_redemption / transition_redemption)
   // ---------------------------------------------------------------------------
+
+  async listRequestRows(statuses?: readonly Redemption["status"][]) {
+    const people = new Map(this.people.map((p) => [p.id, p]));
+    const prizes = new Map(this.prizes.map((p) => [p.id, p]));
+    return this.redemptions.filter((r) => !statuses || statuses.includes(r.status)).map((r) => {
+      const person = people.get(r.personId);
+      const prize = prizes.get(r.prizeId);
+      return {
+        redemption: clone({
+          id: r.id, status: r.status, decidedBy: r.decidedBy, requestedAt: r.requestedAt, prizeType: prize?.type,
+          prizeName: r.prizeName, optionLabel: r.optionLabel, answers: r.answers, points: r.points,
+          denominationId: r.denominationId, variantId: r.variantId, valueCents: r.valueCents,
+          provider: r.provider, providerStatus: r.providerStatus, providerRef: r.providerRef, tremendousProductId: r.tremendousProductId,
+        }),
+        name: person?.realName ?? person?.displayName ?? "Unknown",
+        prize: prize && { type: prize.type, denominations: clone(prize.denominations.filter((d) => d.id === r.denominationId)) },
+      };
+    });
+  }
+
+  async countRedemptions(statuses: readonly Redemption["status"][]) {
+    return this.redemptions.filter((r) => statuses.includes(r.status)).length;
+  }
+
+  async listRequestStates(statuses: readonly Redemption["status"][]) {
+    return this.redemptions.filter((r) => statuses.includes(r.status)).map(({ status, provider, providerStatus }) => ({ status, provider, providerStatus }));
+  }
 
   async listRedemptions(query: RedemptionQuery = {}) {
     const rows = this.redemptions

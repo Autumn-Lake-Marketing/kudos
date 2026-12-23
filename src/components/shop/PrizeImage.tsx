@@ -1,3 +1,4 @@
+import { StorePhoto } from "./StorePhoto";
 import type { PrizeType } from "@/lib/domain/types";
 
 export const TYPE_ICONS: Readonly<Record<PrizeType, string>> = {
@@ -9,7 +10,7 @@ export const TYPE_ICONS: Readonly<Record<PrizeType, string>> = {
 };
 
 /** A prize photo (signed Storage URL or image URL), or a soft placeholder with the type's icon. */
-export function PrizeImage({ src, alt, type, className = "" }: { src: string | undefined; alt: string; type: PrizeType; className?: string }) {
+export function PrizeImage({ src, alt, type, className = "", photoId, priority }: { photoId?: string; priority?: boolean; src: string | undefined; alt: string; type: PrizeType; className?: string }) {
   if (!src) {
     return (
       <span className={`prize-image placeholder ${className}`} aria-hidden="true">
@@ -17,6 +18,8 @@ export function PrizeImage({ src, alt, type, className = "" }: { src: string | u
       </span>
     );
   }
-  // eslint-disable-next-line @next/next/no-img-element -- signed Storage URLs and admin-entered URLs come from many hosts.
-  return <img className={`prize-image ${className}`} src={src} alt={alt} loading="lazy" />;
+  return (
+    <StorePhoto key={photoId ?? src} photoId={photoId} className={`prize-image ${className}`} src={src} alt={alt}
+      loading={priority ? "eager" : "lazy"} fetchPriority={priority ? "high" : undefined} />
+  );
 }

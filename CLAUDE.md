@@ -97,7 +97,13 @@ Accent exception: Kudos purple #5B45C9, kept provisionally pending Avi's visual 
   switch turns giving off). Slack surfaces pass the settings row to `pointsSnapshot()` /
   `givingFor()`, so `/kudos-balance`, the form's picker and help agree.
 - Admin > Redemptions: the list's tab and one next step come from `src/lib/redemptions/queue.ts`;
-  every action lives on `/admin/redemptions/[id]` (`src/components/admin/RedemptionActions.tsx`).
+  the row forwards clicks to the prize link except on controls and during text selection. The full actions and history live on
+  `/admin/redemptions/[id]`. For premium gifts, **Order gift** and **Add tracking** on either
+  page link to `/admin/rewards/orders?request=<id>`. Keep both the reads and display scoped to
+  that request. Invalid ids give an empty view. The full queue is still available via **All orders**.
+  Keep the result of an order submission visible on the card and give tracking fields their
+  own React keys. Apparel can switch from order details to tracking while still Ordered.
+  Never carry the private order number or cost into the recipient's tracking.
 - Custom prizes and donations are redeemed in one step: "Mark redeemed" calls
   `redeem_redemption()` (approved → ordered → delivered in one transaction, spend once; a repeat
   returns `redeemed: false`). People see "Redeemed": status words go through `statusLabel()` /
@@ -147,6 +153,15 @@ Accent exception: Kudos purple #5B45C9, kept provisionally pending Avi's visual 
   `reorderPrizes()` / `kudos_reorder_prizes()` (exactly the unarchived prizes, all or nothing).
   New prizes and copies go to the end, edits keep their place (the form sends no order).
   `listPrizes()` order drives the shop, `/kudos-prizes` and the Slack redeem dropdown.
+- Start sidebar reads with page data after sign-in. `loadSidebar()` only requests the badge
+  fields for authorized roles. The Requests count uses `listRequestStates()` under the signed-in
+  user's RLS, without fetching addresses, notes or order data.
+- Navigation progress uses `useLinkStatus` without prefetching. Show a progress cursor immediately
+  and announce waits after 150 ms. Category reads restrict the prize
+  query to that category. Prioritize the Premium gifts tile, first grid row and main product photo.
+  Gallery changes stay in the browser. Reuse a signed photo in memory only after a successful load
+  and fresh authorization for the same image and path. Recheck the 30-minute reuse deadline
+  on a new signature even when the card stays mounted. Never persist the signed URL.
 - Home page lists start short and grow with "Show more" (`?feed=` / `?received=` / `?given=`,
   `src/lib/home/feed.ts`).
 - Nav links use `NavLink` (`aria-current="page"`, `isActivePath()` in `src/lib/nav/active.ts`).
@@ -352,7 +367,9 @@ Accent exception: Kudos purple #5B45C9, kept provisionally pending Avi's visual 
 - Approval modes: `settings.redemption_approval_mode` (`manual` / `auto_notify` / `auto_silent`;
   `approvalPlan()`), changed only by super admins and owners (`saveRedemptionSettingsAction`,
   `settings_giving_guard`). `gift_card_approval` is no longer read. Gift cards auto-approve only
-  while Tremendous is on.
+  while Tremendous is on. The Requests banner describes the current setting. Only an actual
+  approval with `decided_by = 'auto-approve'` gets an Auto-approved label on the fulfillment
+  list and detail. Member views and the digest retain Approved. Views never approve.
 - Any-amount gift cards: `prizes.amount_mode = 'any'` with a range and a prize-level
   `tremendous_product_id`; points = ceil(amount ÷ `dollars_per_point`) (`pointsForAmount()` in
   `src/lib/points/amounts.ts`, integer maths; the database prices it again). The most they can

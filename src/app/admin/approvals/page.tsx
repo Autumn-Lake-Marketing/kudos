@@ -73,8 +73,8 @@ export default async function ApprovalsPage() {
                           <input type="hidden" name="to" value="approved" />
                         </ActionForm>
                       ) : null}
-                      <Link href={`/admin/redemptions/${r.id}`} className="small">
-                        Decline or details →
+                      <Link href={`/admin/redemptions/${r.id}`} prefetch={false} className="small">
+                        Review or decline →
                       </Link>
                     </td>
                   </tr>

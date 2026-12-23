@@ -36,7 +36,7 @@ function history(r: Redemption, ledger: LedgerEntry[]): HistoryItem[] {
   const steps: HistoryItem[] = (Object.keys(STATUS_TIMESTAMP) as RedemptionStatus[]).flatMap((s) => {
     const at = r[STATUS_TIMESTAMP[s]];
     if (redeemed && (s === "ordered" || s === "shipped")) return [];
-    return at ? [{ at, text: statusLabel(r, s) }] : [];
+    return at ? [{ at, text: statusLabel(r, s, true) }] : [];
   });
   const points: HistoryItem[] = ledger
     .filter((e) => e.redemptionId === r.id && LEDGER_WORDS[e.kind])
@@ -56,30 +56,29 @@ export default async function AdminRedemptionPage({ params }: { params: Promise<
   // Settings and the ledger are admin-only under row level security: a rewards manager's page reads
   // the point value and this request's own points entries with the service role, after the check.
   const writer = isAdminAccess(user.access) ? store : await getPointsWriter();
-  const [people, prize, settings, ledger] = await Promise.all([
-    store.listPeople(),
+  const [person, prize, settings, ledger] = await Promise.all([
+    store.getPerson(r.personId),
     store.getPrize(r.prizeId),
     writer.getSettings(),
     writer.listLedger({ personId: r.personId }).then((entries) => entries.filter((e) => e.redemptionId === r.id)),
   ]);
-  const person = people.find((p) => p.id === r.personId);
   const timeZone = appTimezone();
   const vendor = vendorFor(r, prize ?? undefined);
   const stage = queueStage(r);
   const items = history(r, ledger);
 
   return (
-    <main>
+    <main className="request-detail">
       <nav className="breadcrumb" aria-label="Breadcrumb">
-        <Link href="/admin/redemptions">Redemptions</Link> <span aria-hidden="true">/</span>{" "}
-        <Link href={`/admin/redemptions?status=${stage}`}>{QUEUE_FILTER_LABELS[stage]}</Link> <span aria-hidden="true">/</span> {r.prizeName}
+        <Link prefetch={false} href="/admin/redemptions">Redemptions</Link> <span aria-hidden="true">/</span>{" "}
+        <Link prefetch={false} href={`/admin/redemptions?status=${stage}`}>{QUEUE_FILTER_LABELS[stage]}</Link> <span aria-hidden="true">/</span> {r.prizeName}
       </nav>
       <div className="toolbar">
         <h1>
           {r.prizeName}
           {r.optionLabel ? <span className="muted"> · {r.optionLabel}</span> : null}
         </h1>
-        <StatusBadge redemption={r} />
+        <StatusBadge redemption={r} showApprovalSource />
       </div>
       <p className="muted">
         {person?.realName ?? person?.displayName ?? "Unknown"}
@@ -87,7 +86,7 @@ export default async function AdminRedemptionPage({ params }: { params: Promise<
         {formatUsd(dollarsFor(r.points, settings.dollarsPerPoint))}
       </p>
 
-      <StatusTracker redemption={r} timeZone={timeZone} />
+      <StatusTracker redemption={r} timeZone={timeZone} showApprovalSource />
 
       <div className="redemption-detail">
         <section className="card" aria-labelledby="next-title">
@@ -116,7 +115,7 @@ export default async function AdminRedemptionPage({ params }: { params: Promise<
             {prize && isAdminAccess(user.access) ? (
               <>
                 {" "}
-                <Link href={`/admin/prizes/${prize.id}`}>Edit the prize</Link>
+                <Link prefetch={false} href={`/admin/prizes/${prize.id}`}>Edit the prize</Link>
               </>
             ) : null}
           </p>

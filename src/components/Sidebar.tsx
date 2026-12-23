@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { LinkProgress } from "@/components/LinkProgress";
 import { usePathname } from "next/navigation";
 import { useState, type SyntheticEvent } from "react";
 import { isActivePath } from "@/lib/nav/active";
@@ -55,6 +56,7 @@ function List({ items, lit, counts }: { items: NavItem[]; lit: string | null; co
           <Link href={i.href} prefetch={false} className={i.href === lit ? "active" : undefined} aria-current={i.href === lit ? "page" : undefined}>
             {i.label}
             {i.badge ? <Badge kind={i.badge} counts={counts} /> : null}
+            <LinkProgress />
           </Link>
         </li>
       ))}

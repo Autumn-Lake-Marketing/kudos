@@ -1,5 +1,6 @@
 import { trackingText } from "@/lib/premium/queue";
 import Link from "next/link";
+import { LinkProgress } from "@/components/LinkProgress";
 import { ActionForm } from "@/components/ActionForm";
 import { checkVendorOrderAction, redeemRedemptionAction, sendGiftCardLinkAction, transitionRedemptionAction } from "@/app/admin/points-actions";
 import type { Prize, Redemption, RedemptionStatus } from "@/lib/domain/types";
@@ -7,18 +8,30 @@ import { formatDateTime } from "@/lib/format";
 import { providerForRedemption } from "@/lib/fulfillment/registry";
 import { formatDenomination } from "@/lib/points/catalogue";
 import { answersText } from "@/lib/points/amounts";
-import { MANUAL_NOTE, NEXT_STATUSES, REDEEM_LABEL, redeemsInOneStep } from "@/lib/points/redemptions";
+import { AUTO_APPROVER, MANUAL_NOTE, NEXT_STATUSES, REDEEM_LABEL, redeemsInOneStep } from "@/lib/points/redemptions";
 import { awaitsLinkDelivery } from "@/lib/redemptions/deliver";
+import { ORDER_IN_QUEUE_TEXT, SHIP_IN_QUEUE_TEXT } from "@/lib/redemptions/queue";
 
 /**
  * One redemption's details and actions, for Admin > Redemptions > a redemption. The list shows
  * only the next step (src/lib/redemptions/queue.ts); every action lives here.
  */
 
+/** This only opens the order form. Neither navigation nor an approval places an order. */
+export function OrderButton({ request }: { request: Pick<Redemption, "id" | "status"> }) {
+  return (
+    <Link className="button primary order-button" href={`/admin/rewards/orders?request=${encodeURIComponent(request.id)}`} prefetch={false}>
+      {request.status === "approved" ? ORDER_IN_QUEUE_TEXT : SHIP_IN_QUEUE_TEXT}
+      <span aria-hidden="true">→</span>
+      <LinkProgress />
+    </Link>
+  );
+}
+
 /** The vendor that handles this redemption's next step (Tremendous for gift cards when it's on), if any. */
 export type Vendor = { name: string } | null;
 
-export function vendorFor(r: Redemption, prize: Prize | undefined): Vendor {
+export function vendorFor(r: Pick<Redemption, "status" | "provider" | "providerStatus">, prize: Pick<Prize, "type"> | undefined): Vendor {
   if (!prize) return null;
   const provider = providerForRedemption(prize, r);
   return provider.automatic && provider.id !== "manual" ? { name: provider.id === "tremendous" ? "Tremendous" : provider.id } : null;
@@ -194,9 +207,12 @@ export function RedemptionActions({
         if ((to === "ordered" || to === "shipped") && prize?.type === "premium_gift") {
           // Ordered and shipped from the Order queue (order number, what we paid, tracking).
           return (
-            <p key={to} className="small">
-              <Link href="/admin/rewards/orders">{to === "ordered" ? "Order it in the Order queue →" : "Add the tracking in the Order queue →"}</Link>
-            </p>
+            <div key={to} className="request-order">
+              <OrderButton request={r} />
+              <p className="muted small">
+                {to === "ordered" ? "Open this gift’s order form to buy it and record the cost." : "Share the shipment link or tracking number with the recipient."}
+              </p>
+            </div>
           );
         }
         if (to === "ordered" && vendor && r.providerStatus === "failed" && r.providerRef) {
@@ -277,6 +293,7 @@ export function RedemptionActions({
 /** What's known about one redemption: address, tracking, codes sent, vendor order, note. */
 export function RedemptionFacts({ r, prize, timeZone }: { r: Redemption; prize: Prize | undefined; timeZone: string }) {
   const s = r.shipping;
+  const approval = r.decidedBy === AUTO_APPROVER ? "Auto-approved when requested" : `Approved by ${r.decidedBy}`;
   return (
     <div className="fulfil-body">
       {answersText(r.answers) ? (
@@ -289,10 +306,10 @@ export function RedemptionFacts({ r, prize, timeZone }: { r: Redemption; prize: 
           {r.status === "cancelled"
             ? "Cancelled by the requester"
             : r.status === "declined" && r.approvedAt
-              ? `Approved by ${r.decidedBy}, then declined`
+              ? `${approval}, then declined`
               : r.status === "declined"
                 ? `Declined by ${r.decidedBy}`
-                : `Approved by ${r.decidedBy}`}
+                : approval}
         </p>
       ) : null}
       {s ? (
