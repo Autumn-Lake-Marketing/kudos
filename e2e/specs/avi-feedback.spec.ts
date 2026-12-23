@@ -105,7 +105,8 @@ test("a member browses the premium preview, grid, gallery and breadcrumb without
   const history = page.getByRole("link", { name: "My redemptions", exact: true });
   await page.keyboard.press("Tab");
   await history.focus();
-  await expect(history).toHaveCSS("outline-color", "rgb(255, 207, 148)");
+  // The focus ring on the purple header is the panel's own text colour (--accent-panel-text).
+  await expect(history).toHaveCSS("outline-color", "rgb(255, 255, 255)");
   await proof(page, "member-rewards");
   await tile.click();
   await expect(page.locator(".store-card img[fetchpriority=high]")).toHaveCount(4);

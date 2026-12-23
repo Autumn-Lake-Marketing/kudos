@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionUser } from "@/lib/auth/authorize";
 import { MemoryStore, PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import type { Person } from "@/lib/domain/types";
+import { plainNumbers } from "../render";
 
 const ctx = vi.hoisted(() => ({ user: null as SessionUser | null, store: null as unknown as MemoryStore }));
 vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
@@ -31,7 +32,7 @@ const form = (fields: Record<string, string | string[]>) => {
   for (const [k, v] of Object.entries(fields)) for (const x of Array.isArray(v) ? v : [v]) fd.append(k, x);
   return fd;
 };
-const page = async (params: Record<string, string | string[]>) => renderToStaticMarkup(await AnalyticsPage({ searchParams: Promise.resolve({ range: "4w", ...params }) }));
+const page = async (params: Record<string, string | string[]>) => plainNumbers(renderToStaticMarkup(await AnalyticsPage({ searchParams: Promise.resolve({ range: "4w", ...params }) })));
 const tile = (html: string, label: string) => new RegExp(`${label}</[^>]+>\\s*<[^>]+>([0-9,.%]+)<`).exec(html)?.[1];
 
 let eng: string;

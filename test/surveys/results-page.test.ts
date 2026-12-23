@@ -11,6 +11,7 @@ import { MemoryStore, PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import { buildFakeData } from "@/lib/seed/fake-data";
 import { FakeSlackClient } from "@/lib/slack/fake-client";
 import type { SurveyInput } from "@/lib/surveys/rules";
+import { plainNumbers } from "../render";
 
 const ctx = vi.hoisted(() => ({ user: null as SessionUser | null, store: null as unknown as MemoryStore, slack: null as unknown as FakeSlackClient }));
 vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
@@ -74,7 +75,7 @@ async function answer(surveyId: string, roundId: string, who: number, enps: numb
     requestKey: `form-key-${roundId}-${who}`,
   });
 }
-const page = async (surveyId: string, roundId?: string) => renderToStaticMarkup(await ResultsPage({ params: Promise.resolve({ id: surveyId }), searchParams: Promise.resolve(roundId ? { round: roundId } : {}) }));
+const page = async (surveyId: string, roundId?: string) => plainNumbers(renderToStaticMarkup(await ResultsPage({ params: Promise.resolve({ id: surveyId }), searchParams: Promise.resolve(roundId ? { round: roundId } : {}) })));
 const csv = (surveyId: string, roundId: string, view?: string) =>
   exportGET(new Request(`https://kudos.example.com/admin/surveys/${surveyId}/export?round=${roundId}${view ? `&view=${view}` : ""}`), { params: Promise.resolve({ id: surveyId }) });
 

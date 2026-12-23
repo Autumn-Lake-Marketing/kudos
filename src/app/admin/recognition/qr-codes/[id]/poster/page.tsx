@@ -41,7 +41,7 @@ export default async function QrPosterPage({ params }: { params: Promise<{ id: s
         </div>
       </div>
       {!code.active ? <p className="notice warn no-print">This code is off: scanning it shows that it isn&apos;t active.</p> : null}
-      <article className="qr-poster" style={{ borderColor: brand.primary }}>
+      <article className="qr-poster always-light" style={{ borderColor: brand.primary }}>
         <header className="qr-poster-brand" style={{ background: brand.primary, color: textOn(brand.primary) }}>
           {/* eslint-disable-next-line @next/next/no-img-element -- a short-lived signed Storage link */}
           {logoUrl ? <img src={logoUrl} alt="" className="qr-poster-logo" /> : null}

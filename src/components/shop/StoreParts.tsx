@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { LinkProgress } from "@/components/LinkProgress";
+import { RollingNumber } from "@/components/RollingNumber";
 import type { PrizeCategory } from "@/lib/domain/types";
 import { balanceParts, STORE_HOME } from "@/lib/shop/storefront";
 
@@ -25,7 +26,9 @@ export function StoreBalance({ points, compact = false }: { points: number; comp
     <p className={compact ? "store-balance compact" : "store-balance"}>
       <span className="store-balance-label">Your balance</span>{" "}
       <span className="store-balance-value">
-        <strong>{count}</strong> {unit.join(" ")}
+        <strong>
+          <RollingNumber text={count!} />
+        </strong> {unit.join(" ")}
       </span>
     </p>
   );

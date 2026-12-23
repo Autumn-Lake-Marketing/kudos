@@ -48,7 +48,9 @@
       "feat/kudos-admin-emails": false,
       "feat/kudos-scheduled-announcements": false,
       "feat/kudos-v1-hardening": false,
-      "feat/kudos-avi-feedback": false
+      "feat/kudos-avi-feedback": false,
+      "feat/kudos-design-system": false,
+      "feat/kudos-pr36-design-reconcile": false
     }
   }
 }

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { BarList } from "@/components/charts/BarList";
 import { Meter } from "@/components/charts/Meter";
+import { RollingNumber } from "@/components/RollingNumber";
 import { StatTile } from "@/components/StatTile";
 import { requireAdminPage } from "@/lib/auth/guards";
 import { appTimezone } from "@/lib/config";
@@ -27,7 +28,9 @@ function EnpsGauge({ distribution }: { distribution: number[] }) {
   return (
     <div className="enps-gauge">
       <div>
-        <span className="enps-score">{signed(e.score)}</span> <span className="muted small">eNPS (−100 to +100): % promoters − % detractors</span>
+        <span className="enps-score">
+          <RollingNumber text={signed(e.score)} />
+        </span> <span className="muted small">eNPS (−100 to +100): % promoters − % detractors</span>
       </div>
       {e.total > 0 ? (
         <div className="enps-split" role="img" aria-label={`${e.detractors} detractors, ${e.passives} passives, ${e.promoters} promoters`}>

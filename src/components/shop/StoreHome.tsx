@@ -73,9 +73,9 @@ export async function StoreHome({ searchParams, basePath }: { searchParams: Prom
       <main className="page store">
         <div className="store-hero">
           <svg className="store-ribbon" viewBox="0 0 290 190" aria-hidden="true" fill="none">
-            <path d="M10 210C42 150 181 109 166 38C157 -6 82 32 119 95C149 147 227 108 258 52" stroke="#b8a6ff" strokeWidth="22" />
-            <path d="M72 217Q93 157 148 104C215 42 260 98 221 133C180 170 107 103 60 -27" stroke="#ffbd94" strokeWidth="14" />
-            <path d="m56 71 5 13 13 5-13 5-5 13-5-13-13-5 13-5zm158-60 4 10 10 4-10 4-4 10-4-10-10-4 10-4z" fill="#fff2d4" />
+            <path d="M10 210C42 150 181 109 166 38C157 -6 82 32 119 95C149 147 227 108 258 52" stroke="currentColor" strokeWidth="22" />
+            <path d="M72 217Q93 157 148 104C215 42 260 98 221 133C180 170 107 103 60 -27" stroke="currentColor" strokeWidth="14" />
+            <path d="m56 71 5 13 13 5-13 5-5 13-5-13-13-5 13-5zm158-60 4 10 10 4-10 4-4 10-4-10-10-4 10-4z" fill="currentColor" />
           </svg>
           <div className="store-hero-text">
             <h1>Rewards</h1>

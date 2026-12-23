@@ -15,7 +15,7 @@ export function QrShell({ brand, logoUrl, children }: { brand: Brand | null; log
     "--qr-ink": qrColors({ primary }).dark,
   } as CSSProperties;
   return (
-    <div className="qr-page" style={style}>
+    <div className="qr-page always-light" style={style}>
       <header className="qr-bar">
         {/* eslint-disable-next-line @next/next/no-img-element -- a short-lived signed Storage link */}
         {logoUrl ? <img src={logoUrl} alt="" className="qr-logo" /> : null}
