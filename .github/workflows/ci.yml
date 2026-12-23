@@ -1,0 +1,129 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  # By hand only, to make new screenshot baselines on purpose (Actions → CI → Run workflow →
+  # "update_screenshots"): the e2e job then uploads them as the e2e-screenshots artifact to review
+  # and commit (.cursor/skills/verify-kudos/SKILL.md, "Screenshots").
+  workflow_dispatch:
+    inputs:
+      update_screenshots:
+        description: "Make new screenshot baselines (uploaded as the e2e-screenshots artifact)"
+        type: boolean
+        default: false
+      docs_screenshots:
+        description: "Also take the docs' admin screenshots as a test teammate (e2e/specs/docs-screenshots.spec.ts; in the playwright-report artifact)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    # A throwaway Postgres for the multi-connection concurrency tests (test/db-pg). The tests make
+    # their own database on it, apply every migration, and drop it.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # No personal address of the owner (or the blocked domains) in any tracked file, text or
+      # binary: scripts/check-no-personal-emails.ts. Owners live in the admin_allowlist table.
+      - run: npm run check:personal-emails
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+        env:
+          KUDOS_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+      - run: npm run build
+      # The real 404s and the signed-out redirect to Sign in with Slack on the build above: next start
+      # (test/built-app-404.test.ts, test/built-app-signin.test.ts).
+      - run: npm run test:built
+
+  # Browser tests (Playwright, Chromium) of the main flows against a real, throwaway database: the
+  # Supabase CLI's local stack (Postgres, Auth, PostgREST, Storage) on this runner, with every
+  # migration applied in order, the fake seed and the e2e seed (e2e/seed.ts). The app runs with
+  # `next start` in test mode (src/lib/test-mode.ts: test sign-in for seeded e2e-…@example.com
+  # teammates, a local fake Slack API); nothing here reaches the shared Supabase project, a live
+  # database or a real Slack workspace. Screenshots are compared with the baselines in
+  # e2e/__screenshots__. How to run it locally: .cursor/skills/verify-kudos/SKILL.md.
+  e2e:
+    # Pinned, so the screenshot baselines (made on this image) keep matching.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      NEXT_PUBLIC_SITE_URL: http://localhost:3000
+      # Placeholders: supabase/config.toml's Slack (OIDC) provider needs a value to start. Nobody
+      # signs in through Slack on this stack.
+      SUPABASE_AUTH_EXTERNAL_SLACK_OIDC_CLIENT_ID: e2e-not-a-real-client
+      SUPABASE_AUTH_EXTERNAL_SLACK_OIDC_SECRET: e2e-not-a-real-secret
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.121.0
+      - name: Start the throwaway local Supabase (migrations in order, then supabase/seed.sql)
+        run: supabase start -x realtime,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+      - name: Point the app and the tests at it
+        run: |
+          supabase status -o json > "$RUNNER_TEMP/supabase.json"
+          jq -r '"NEXT_PUBLIC_SUPABASE_URL=\(.API_URL)", "NEXT_PUBLIC_SUPABASE_ANON_KEY=\(.ANON_KEY)", "SUPABASE_SERVICE_ROLE_KEY=\(.SERVICE_ROLE_KEY)", "E2E_DATABASE_URL=\(.DB_URL)"' "$RUNNER_TEMP/supabase.json" > "$RUNNER_TEMP/supabase.env"
+          if grep -q '=null$' "$RUNNER_TEMP/supabase.env"; then echo "supabase status is missing a value:"; cut -d= -f1,2 "$RUNNER_TEMP/supabase.env" | grep '=null$'; exit 1; fi
+          cut -d= -f1 "$RUNNER_TEMP/supabase.env"
+          cat "$RUNNER_TEMP/supabase.env" >> "$GITHUB_ENV"
+      - name: Make this run's test secrets (random, CI only; not credentials)
+        run: |
+          for name in KUDOS_TEST_AUTH_SECRET E2E_SLACK_SIGNING_SECRET E2E_CRON_SECRET; do
+            value="$(openssl rand -hex 32)"
+            echo "::add-mask::$value"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Browser tests and screenshot comparisons
+        run: npm run e2e -- ${{ inputs.update_screenshots && '--update-snapshots' || '' }}
+        env:
+          E2E_DOCS_SCREENSHOTS: ${{ inputs.docs_screenshots && '1' || '' }}
+      - name: Upload the Playwright report (traces, videos, screenshots and diffs)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14
+      - name: Upload the screenshot baselines (new ones when update_screenshots is on)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-screenshots
+          path: e2e/__screenshots__/
+          if-no-files-found: ignore
+          retention-days: 14
