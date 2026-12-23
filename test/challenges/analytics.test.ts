@@ -5,6 +5,7 @@ import type { SessionUser } from "@/lib/auth/authorize";
 import { recognitionCounts } from "@/lib/analytics/analytics";
 import { MemoryStore, PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import { buildFakeData } from "@/lib/seed/fake-data";
+import { plainNumbers } from "../render";
 
 const ctx = vi.hoisted(() => ({ user: null as SessionUser | null, store: null as unknown as MemoryStore }));
 vi.mock("@/lib/auth/session", () => ({ getSessionUser: async () => ctx.user, getSessionState: async () => (ctx.user ? { kind: "ok", user: ctx.user } : { kind: "signed_out" }) }));
@@ -50,7 +51,7 @@ describe("Admin > Analytics", () => {
     const one = await ctx.store.submitChallengeClaim({ challengeId: c, personId: noa, note: "", evidenceUrl: null, evidencePath: null, evidenceName: null, requestKey: "analytics-key-2" });
     await ctx.store.submitChallengeClaim({ challengeId: c, personId: noa, note: "", evidenceUrl: null, evidencePath: null, evidenceName: null, requestKey: "analytics-key-3" });
     await ctx.store.reviewChallengeClaim({ claimId: one.claim.id, adminPersonId: maya, decision: "approve", note: null, actor: "maya" });
-    const html = renderToStaticMarkup(await AnalyticsPage({ searchParams: Promise.resolve({ range: "4w" }) }));
+    const html = plainNumbers(renderToStaticMarkup(await AnalyticsPage({ searchParams: Promise.resolve({ range: "4w" }) })));
     const tile = (label: string) => new RegExp(`${label}</[^>]+>\\s*<[^>]+>([0-9,]+)<`).exec(html)?.[1];
     expect(tile("Awards given")).toBe("1");
     expect(tile("Challenges completed")).toBe("1");

@@ -14,5 +14,10 @@ export async function renderHtml(node: ReactNode | Promise<ReactNode>): Promise<
   let html = "";
   for await (const chunk of prelude) html += typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8");
   if (errors.length > 0) throw errors[0];
-  return html.replace(/<!--[\s\S]*?-->/g, "");
+  return plainNumbers(html.replace(/<!--[\s\S]*?-->/g, ""));
+}
+
+/** A rolling number (RollingNumber) read as the plain text it holds, so tests match what the page says. */
+export function plainNumbers(html: string): string {
+  return html.replace(/<span class="rolling-number"><span class="rolling-number-text">([^<]*)<\/span><\/span>/g, "$1");
 }

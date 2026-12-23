@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { RollingNumber } from "@/components/RollingNumber";
 import { periodPhrase, SUPER_ADMIN_HELP } from "@/lib/points/giving";
 import type { AllowanceSummary, Balance } from "@/lib/points/math";
 import { formatCalendarDate } from "@/lib/time/zoned";
@@ -27,7 +28,7 @@ export function PointsCards({
           Your balance
         </p>
         <p className="points-card-value">
-          {balance.available.toLocaleString("en-US")} <span>points</span>
+          <RollingNumber text={balance.available.toLocaleString("en-US")} /> <span className="points-card-unit">points</span>
         </p>
         <p className="points-card-note">
           {balance.held > 0 ? `${balance.held.toLocaleString("en-US")} more on hold for requests in progress · ` : ""}
@@ -71,7 +72,7 @@ function AllowanceCard({ allowance }: { allowance: AllowanceSummary }) {
         {allowance.period === "manual" ? "Left to give" : `Left to give ${periodPhrase(allowance.period)}`}
       </p>
       <p className="points-card-value">
-        {allowance.remaining.toLocaleString("en-US")} <span>of {allowance.allowance.toLocaleString("en-US")}</span>
+        <RollingNumber text={allowance.remaining.toLocaleString("en-US")} /> <span className="points-card-unit">of {allowance.allowance.toLocaleString("en-US")}</span>
       </p>
       <div
         className="meter-track"

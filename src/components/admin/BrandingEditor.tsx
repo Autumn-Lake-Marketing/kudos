@@ -88,7 +88,7 @@ export function BrandingEditor({
       </ActionForm>
       <aside className="type-preview" aria-label="Preview">
         <p className="muted small">Preview</p>
-        <div className="brand-preview" style={{ borderColor: p }}>
+        <div className="brand-preview always-light" style={{ borderColor: p }}>
           <div className="brand-preview-bar" style={{ background: p, color: textOn(p) }}>
             {/* eslint-disable-next-line @next/next/no-img-element -- a blob: preview or a signed Storage link */}
             {shown ? <img src={shown} alt="" className="brand-preview-logo" /> : null}
