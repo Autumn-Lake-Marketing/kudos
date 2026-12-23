@@ -1,8 +1,8 @@
 /**
  * The design system and the rolling numbers in a real browser (docs/DESIGN.md, DESIGN-TODOS.md):
  * Figtree served from our own site on member and admin pages, the accent and canvas tokens applied in
- * light and dark, points and counts that roll in on load without moving the page, warning about
- * hydration or hiding the real number, no rolling with reduced motion, and no page that scrolls sideways
+ * light and dark, points and counts that roll in on load without moving the page or warning about
+ * hydration and end as plain text, no rolling with reduced motion, and no page that scrolls sideways
  * on a phone. NumberFlow's code only reaches pages that use it.
  */
 import type { Page } from "@playwright/test";
@@ -51,22 +51,15 @@ for (const [who, url, numbers] of [
     await signIn(page, who);
     await page.goto(url);
     await expect(rolling(page)).toHaveCount(numbers);
-    await expect(page.locator(".rolling-number[data-rolling] number-flow-react")).toHaveCount(numbers);
-    await page.waitForTimeout(1_200);
+    // Every number rolled, and then only its real text is left (nothing extra to find, copy or read out).
+    await expect(page.locator('.rolling-number[data-rolling="done"]')).toHaveCount(numbers);
+    await expect(page.locator("number-flow-react")).toHaveCount(0);
+    for (const text of await page.locator(".rolling-number-text").all()) {
+      await expect(text).toHaveCSS("opacity", "1");
+      await expect(text).toHaveText(/\d/);
+    }
     expect(await page.evaluate(() => (window as unknown as { animated: number }).animated), "digits rolled").toBeGreaterThan(0);
     expect(await page.evaluate(() => (window as unknown as { shift: number }).shift), "layout shift").toBe(0);
-
-    // The rolled digits sit exactly on the real text, which is what assistive tech reads.
-    for (const box of await rolling(page).evaluateAll((all) =>
-      all.map((el) => {
-        const [text, digits] = [el.querySelector(".rolling-number-text")!, el.querySelector("number-flow-react")!];
-        return { text: text.textContent, hidden: digits.getAttribute("aria-hidden"), off: Math.abs(text.getBoundingClientRect().width - digits.getBoundingClientRect().width) };
-      }),
-    )) {
-      expect(box.text).toMatch(/\d/);
-      expect(box.hidden).toBe("true");
-      expect(box.off, box.text!).toBeLessThan(1.5);
-    }
 
     expect(await page.evaluate(() => getComputedStyle(document.body).fontFamily)).toMatch(/^"?Figtree/);
     expect(await page.evaluate(() => [...document.fonts].some((f) => /^"?Figtree"?$/.test(f.family) && f.status === "loaded"))).toBe(true);

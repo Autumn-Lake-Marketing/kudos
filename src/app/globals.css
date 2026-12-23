@@ -629,6 +629,11 @@ p.empty {
   padding: 0 0.3rem;
 }
 
+/* No box around these, so their legend lines up with the fields under it. */
+:is(.option-form, .bulk-form, .swatches, .people-checklist, .address-fields, .mode-toggle, .holiday-sets) legend {
+  padding: 0;
+}
+
 ::placeholder {
   color: var(--placeholder);
   opacity: 1;
@@ -773,6 +778,8 @@ p.empty {
   font-size: 0.75rem;
   font-weight: 600;
   line-height: 1.3;
+  letter-spacing: 0;
+  text-transform: none;
   margin-left: 0.4rem;
 }
 
@@ -4498,6 +4505,7 @@ fieldset.people-checklist {
   border: 1px solid var(--line);
   border-radius: var(--radius-xl);
   background: var(--surface);
+  box-shadow: var(--shadow-card);
 }
 
 .store-toolbar-search {
@@ -4695,7 +4703,7 @@ fieldset.people-checklist {
 .store-card-body h3 {
   margin: 0;
   font-size: 0.95rem;
-  font-weight: 600;
+  font-weight: 700;
   line-height: 1.35;
   min-height: calc(2 * 1.35em);
   display: -webkit-box;
@@ -5030,7 +5038,7 @@ fieldset.people-checklist {
   --number-flow-mask-height: 0.15em;
   --number-flow-mask-width: 0.3em;
 }
-.rolling-number[data-rolling] .rolling-number-text {
+.rolling-number[data-rolling="on"] .rolling-number-text {
   opacity: 0;
 }
 /* Until the page's script starts the roll, the number waits unseen instead of flashing its final
