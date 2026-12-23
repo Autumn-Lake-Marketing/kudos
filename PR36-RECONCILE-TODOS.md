@@ -8,10 +8,10 @@ Not merged or deployed from here. No migration, no environment variable, no chan
 
 | # | Check | Expected result | Result |
 | --- | --- | --- | --- |
-| 1 | PR #36's feedback still works | Every flow in `avi-feedback.spec.ts` passes after the merge: click feedback, premium previews and grid, gallery, private photo reuse, Requests rows, inline sending, focused orders, tracking | **PASS** CI run 51341571516: every test in `avi-feedback.spec.ts`, desktop and phone, as member, admin and rewards manager; new pictures and videos in `docs/screenshots/avi-feedback` |
-| 2 | The design is on the pages PR #36 changed | Rewards, Premium gifts, a gift, Requests, one request, the Order queue and Admin > Overview use Sand, the design's cards, Figtree and Kudos purple, in light and dark | **PASS** `design-system.spec.ts` reads the canvas, card and font on Premium gifts, Requests and one request; `test/design-system.test.ts` allows no colour outside the tokens; every page looked at in light and dark |
+| 1 | PR #36's feedback still works | Every flow in `avi-feedback.spec.ts` passes after the merge: click feedback, premium previews and grid, gallery, private photo reuse, Requests rows, inline sending, focused orders, tracking | **PASS** CI run 51343412775 on `71a8487`: every test in `avi-feedback.spec.ts`, desktop and phone, as member, admin and rewards manager; new pictures and videos in `docs/screenshots/avi-feedback` |
+| 2 | The design is on the pages PR #36 changed | Rewards, Premium gifts, a gift, Requests, one request, the Order queue and Admin > Overview use Sand, the design's cards, Figtree and Kudos purple, in light and dark | **PASS** `design-system.spec.ts` reads the canvas, card and font on Premium gifts, Requests and one request; `test/design-system.test.ts` allows no colour outside the tokens; every page looked at in light and dark (`member-rewards-dark`, `admin-overview`) |
 | 3 | NumberFlow | The balance on Rewards and Premium gifts and the Overview counts roll once, without moving the page | **PASS** `design-system.spec.ts`: `/rewards`, `/rewards/premium-gifts`, `/admin/overview` and two more roll, layout shift 0, nothing rolls with reduced motion |
-| 4 | CI | `checks` and `e2e` green on the head commit | **PASS** CI run 51341571516: `checks` and `e2e` (122 passed, 0 failed) on the app code; the head commit's own run is on the PR |
+| 4 | CI | `checks` and `e2e` green on the head commit | **PASS** CI run 51343412775 on `71a8487`: `checks` (3,412 unit tests) and `e2e` (91 browser tests, compared with the new baselines). Run 51341571516 made the baselines and pictures. Later commits are docs only; their run is on the PR |
 | 5 | Private order details | Order number and cost never reach a member's page or Slack message | **PASS** `avi-feedback.spec.ts` checks the member page and the fake Slack messages; pictures `member-tracking`, `member-link-only`; `test/order-form.test.ts` |
 
 ## Steps
@@ -22,9 +22,9 @@ Not merged or deployed from here. No migration, no environment variable, no chan
 4. [x] Local checks: build, lint, typecheck, unit tests, `test:built`, personal-email check
 5. [x] Push; new Rewards baseline and proof pictures from CI, each looked at
 6. [x] CI `checks` and `e2e` green
-7. [ ] Bring PR #36 up to date without a force-push
-8. [ ] Review stack: at least two reviewers at 9 or higher, no open blocker
-9. [ ] Stop before merging
+7. [x] Bring PR #36 up to date without a force-push
+8. [x] Review stack: at least two reviewers at 9 or higher, no open blocker
+9. [x] Stop before merging
 
 ## Conflicts and how each was resolved
 
@@ -45,3 +45,9 @@ Not merged or deployed from here. No migration, no environment variable, no chan
   combined page, and looked at.
 - Not a conflict: `StoreHome.tsx`'s ribbon had its own colours; it takes the banner's now. One browser
   test expected the old peach focus ring; it expects the banner's white now.
+
+## Review
+
+Round 1 on `71a8487`: Codex 9.5, Fable 9, Grok 9. All approve, no blocker. Fable's three nits: the CI run cited
+above (fixed), no dark Rewards picture (added), and the "loading" outline being faint on the white My
+redemptions button (left: the top bar, cursor and announcement still show it, and PR #36 had the same).
