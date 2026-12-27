@@ -544,6 +544,9 @@ export interface PrizeSourcing {
   seedKey: string | null;
   buyUrl: string | null;
   supplier: string | null;
+  /** Another store to buy it from (never Amazon). Admin-only, like buyUrl. */
+  backupBuyUrl?: string | null;
+  backupSupplier?: string | null;
   /** What exactly to buy ("MagSlider lid, Black"). */
   buyNote: string | null;
   tier: string | null;
@@ -644,6 +647,12 @@ export interface GiftOrder {
   orderNumber: string;
   /** What we actually paid, in US cents. */
   actualPaidCents: number;
+  /** The store actually used (null on orders from before claims). */
+  retailer: string | null;
+  /** What the points were worth when it was bought, at 10 points = $1. */
+  pointsValueCents: number | null;
+  /** Who bought it knowing it cost more than its points are worth. */
+  overPriceAckBy: string | null;
   orderedBy: string;
   orderedAt: Date;
 }
@@ -677,6 +686,85 @@ export interface ShippingAddress {
   postalCode: string;
   country: string;
   phone: string;
+  // The delivery instructions and how the address was checked. Missing or null on orders from
+  // before 20261228000100 ("Not provided"); every new order has them (DeliveryDetails).
+  /** They said there's no apartment, suite or unit (so an empty line 2 is on purpose). */
+  noUnit?: boolean | null;
+  addressType?: AddressType | null;
+  /** When someone is there to take it (business addresses). */
+  businessHours?: string | null;
+  /** Where to leave the package. */
+  leaveAt?: string | null;
+  gateCode?: string | null;
+  validation?: AddressValidation | null;
+}
+
+export type AddressType = "residential" | "business";
+
+/**
+ * confirmed: Google confirmed it. format_only: only its format, state and ZIP were checked.
+ * unconfirmed: Google couldn't confirm it and the person said it's right.
+ */
+export type AddressValidation = "confirmed" | "format_only" | "unconfirmed";
+
+/** Checked delivery details for a new order or a saved address: a US address and every field the forms ask for. */
+export interface DeliveryDetails extends ShippingAddress {
+  region: string;
+  noUnit: boolean;
+  addressType: AddressType;
+  businessHours: string | null;
+  leaveAt: string;
+  gateCode: string | null;
+}
+
+/** Delivery details whose address went through the review step. */
+export interface ConfirmedDelivery extends DeliveryDetails {
+  validation: AddressValidation;
+}
+
+/** A teammate's saved address (kudos_saved_addresses). */
+export interface SavedAddress {
+  personId: string;
+  delivery: ConfirmedDelivery;
+  updatedAt: Date;
+}
+
+/** A request or a direct gift: the two kinds of order the Order queue buys. */
+export type OrderKind = "request" | "direct";
+
+/** Who is buying an order (kudos_order_claims). */
+export interface OrderClaim {
+  id: string;
+  redemptionId: string | null;
+  directGiftId: string | null;
+  /** Their email. */
+  claimedBy: string;
+  claimedByPersonId: string | null;
+  claimedAt: Date;
+}
+
+export type OrderDmStage = "ordered" | "shipped" | "delivered";
+
+/** A stage's Slack DM (kudos_order_dms): sent, or why it wasn't. */
+export interface OrderDm {
+  redemptionId: string | null;
+  directGiftId: string | null;
+  stage: OrderDmStage;
+  claimedAt: Date;
+  sentAt: Date | null;
+  problem: string | null;
+}
+
+/** All the public status page is ever given about an order. */
+export interface PublicOrderStatus {
+  firstName: string;
+  item: string;
+  orderedAt: Date | null;
+  shippedAt: Date | null;
+  deliveredAt: Date | null;
+  trackingUrl: string | null;
+  trackingNumber: string | null;
+  trackingCarrier: string | null;
 }
 
 export interface Redemption {

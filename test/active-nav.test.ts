@@ -117,7 +117,7 @@ describe("the sidebar highlights the current page (one item)", () => {
     nav.pathname = "/";
     nav.redemptions = waiting(3);
     const member = await renderHtml(Header({ email: "maya@example.com", isAdmin: false, points: POINTS_ON }));
-    expect(links(member)).toEqual(["Home", "Rewards", "Feedback", "Challenges", "Celebrations"]);
+    expect(links(member)).toEqual(["Home", "Rewards", "Feedback", "Challenges", "Celebrations", "My settings"]);
     expect(member).not.toContain('aria-label="Admin"');
     expect(member).not.toContain("/admin");
     expect(member).not.toContain("nav-badge");
@@ -131,7 +131,7 @@ describe("Requests in the main sidebar (admins)", () => {
   it("links to the requests that need action, after the member items", async () => {
     const html = await header("/");
     const main = html.slice(html.indexOf('aria-label="Main"'), html.indexOf('aria-label="Admin"'));
-    expect(links(main)).toEqual(["Home", "Rewards", "Feedback", "Challenges", "Celebrations", "Requests"]);
+    expect(links(main)).toEqual(["Home", "Rewards", "Feedback", "Challenges", "Celebrations", "My settings", "Requests"]);
     expect(main).toContain('href="/admin/redemptions?status=needs-action"');
   });
 

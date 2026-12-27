@@ -95,7 +95,8 @@ describe("premium gift shelf (PGlite)", () => {
   }
 
   beforeAll(async () => {
-    db = await createDatabase({ seed: true });
+    // As it was before 20261228000100 replaced these steps (that one's rules: order-tracking.test.ts).
+    db = await createDatabase({ seed: true, before: "20261228000100_kudos_order_tracking.sql" });
     ownerEmail = (await db.query<{ email: string }>("select email from public.admin_allowlist order by email limit 1")).rows[0]!.email;
     await db.query(
       `insert into public.people (id, email, display_name, is_active) values

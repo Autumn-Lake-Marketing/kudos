@@ -6,7 +6,7 @@
  * admin-only and aren't read for them at all.
  */
 import type { KudosStore } from "@/lib/data/store";
-import type { Person, Prize, PrizeType, Redemption } from "@/lib/domain/types";
+import type { Person, Prize, Redemption } from "@/lib/domain/types";
 import { orderQueueRows } from "@/lib/premium/queue";
 import { needsAction, OPEN_STATUSES } from "@/lib/redemptions/queue";
 
@@ -58,8 +58,7 @@ export async function loadOverview(store: KudosStore, options: { full: boolean }
   await Promise.all(
     [...new Set(oldest.map((r) => r.personId))].map(async (id) => people.set(id, await quietly("a person", () => store.getPerson(id), null))),
   );
-  const prizeTypes = new Map<string, PrizeType>(prizes.map((p) => [p.id, p.type]));
-  const toOrder = orderQueueRows({ redemptions: approved, directGifts, prizeTypes, sourcing: new Map(), orders: [] }).filter((r) => r.stage === "to_order").length;
+  const toOrder = orderQueueRows({ redemptions: approved, directGifts, prizes: prizesById, sourcing: new Map(), orders: [] }).filter((r) => r.stage === "to_order").length;
   return {
     needsAction: waiting.length,
     inbox: oldest.map((r) => ({ redemption: r, person: people.get(r.personId) ?? null, prize: prizesById.get(r.prizeId) ?? null })),

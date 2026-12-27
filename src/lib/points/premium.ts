@@ -10,6 +10,7 @@
  * 10 points = $1: 3,500 × 10,700 / 500,000 = 74.9 → 75 → 375 points.
  */
 import type { Prize, PrizeSourcing, StockStatus } from "@/lib/domain/types";
+import { isAmazonUrl } from "@/lib/premium/amazon";
 
 export const DEFAULT_PREMIUM_MARKUP = 1.07;
 export const MIN_PREMIUM_MARKUP = 1;
@@ -94,10 +95,11 @@ export const MANUAL_CHECK_DAYS = 7;
 
 /**
  * Whether an admin has to look at a gift's store page: the daily check couldn't read it, and nobody
- * has recorded a price in the last MANUAL_CHECK_DAYS days (some stores block it every day).
+ * has recorded a price in the last MANUAL_CHECK_DAYS days (some stores block it every day). A gift
+ * bought on Amazon is never checked for you, so it needs one that often too.
  */
-export function needsManualCheck(sourcing: Pick<PrizeSourcing, "botResult" | "lastCheckedAt"> | null | undefined, now: Date): boolean {
-  if (sourcing?.botResult !== "manual") return false;
+export function needsManualCheck(sourcing: (Pick<PrizeSourcing, "botResult" | "lastCheckedAt"> & Partial<Pick<PrizeSourcing, "buyUrl">>) | null | undefined, now: Date): boolean {
+  if (!sourcing || (sourcing.botResult !== "manual" && !isAmazonUrl(sourcing.buyUrl))) return false;
   return !sourcing.lastCheckedAt || sourcing.lastCheckedAt.getTime() <= now.getTime() - MANUAL_CHECK_DAYS * 86_400_000;
 }
 

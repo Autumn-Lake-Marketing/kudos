@@ -2,7 +2,15 @@ import type { Locator, Page } from "@playwright/test";
 import { E2E_REDEMPTIONS, PERSON_IDS, TEST_USERS } from "../constants";
 import { query } from "../db";
 import { expect, ledgerFor, redemptionsFor, signIn, slackCalls, test } from "../fixtures";
+import { checkout } from "../delivery";
 import { LAUNCH, seedStagingSize } from "../launch-data";
+
+/** Claims the order in `scope` (a page, or one card of the queue). */
+async function claimOrder(scope: Page | Locator) {
+  await scope.getByRole("button", { name: "Claim it to buy it" }).click();
+  await expect(scope.getByLabel("Store you bought it from")).toBeVisible();
+}
+const trackingLink = (scope: Page | Locator) => scope.getByLabel("Tracking link", { exact: true });
 
 async function expectLoaded(images: Locator) {
   await expect.poll(() => images.evaluateAll((nodes: HTMLImageElement[]) =>
@@ -215,11 +223,7 @@ test("an admin opens a whole row, orders just that gift and shares Amazon tracki
   await query(`insert into public.prize_sourcing (prize_id, supplier, buy_url, regular_cost_cents)
     values ($1, 'Amazon', 'https://store.example.com/tumbler', 1850)`, [LAUNCH.tumbler.id]);
   await signIn(page, "member");
-  await page.goto(`/prizes/${LAUNCH.tumbler.id}/checkout`);
-  const address = { "Full name": "E2E Member", "Address line 1": "1 Example Street", City: "Sampletown", "Postal code": "00001", Country: "Example Country", "Phone (for the courier)": "+1 555 0100" };
-  for (const [label, value] of Object.entries(address)) await page.getByLabel(label, { exact: true }).fill(value);
-  await page.getByRole("button", { name: "Request it for 150 points" }).click();
-  await expect(page).toHaveURL(/\/redemptions\/[0-9a-f-]{36}\?placed=1$/);
+  await checkout(page, LAUNCH.tumbler.id);
   const requests = () => redemptionsFor("member", LAUNCH.tumbler.id);
   await expect.poll(async () => (await requests())[0]?.status).toBe("approved");
   const { id } = (await requests())[0]!;
@@ -262,9 +266,9 @@ test("an admin opens a whole row, orders just that gift and shares Amazon tracki
   await expect(page).toHaveURL(orderPath);
   await expect(page.locator(".order-card")).toHaveCount(1);
   await expect(page.locator(".order-card")).toContainText(LAUNCH.tumbler.name);
-  await expect(page.locator(".order-form")).toContainText("Only admins and rewards managers");
   await expect(page.getByRole("link", { name: /Buy at Amazon/ })).toHaveAttribute("href", "https://store.example.com/tumbler");
-  await expect(page.getByLabel("Order number", { exact: true })).toHaveJSProperty("required", true);
+  // Nothing to fill in until someone claims it.
+  await expect(page.getByLabel("Order number", { exact: true })).toHaveCount(0);
   await proof(page, "admin-order");
   await page.getByRole("link", { name: "All orders", exact: true }).click();
   await expect(page.locator(`a[href="/admin/redemptions/${other}"]`)).toBeVisible();
@@ -292,17 +296,23 @@ test("an admin opens a whole row, orders just that gift and shares Amazon tracki
   await page.goto("/admin/redemptions");
   await row.getByRole("link", { name: /Order gift/ }).click();
   await expect(page).toHaveURL(orderPath);
+  await claimOrder(page);
+  await expect(page.locator(".order-step")).toContainText("Only admins and rewards managers");
+  await expect(page.getByLabel("Order number", { exact: true })).toHaveJSProperty("required", true);
+  await page.getByLabel("Store you bought it from").fill("Amazon");
   await page.getByLabel("Order number", { exact: true }).fill("E2E-ORDER-234");
-  await page.getByLabel(/Actual paid/).fill("18.71");
+  await page.getByLabel(/^Actual paid/).fill("13.71");
   await page.getByRole("button", { name: "Mark ordered" }).click();
   await expect(page.getByLabel("Tracking number")).toBeVisible();
   await expect(page).toHaveURL(orderPath);
   await expect(page.locator(".order-form")).toContainText("For Amazon");
+  await expect(page.locator(".order-form")).toContainText("Never paste a private order page");
   await expect(page.getByLabel("Tracking number")).toHaveValue("");
-  await expect(page.getByLabel("Tracking link")).toHaveValue("");
-  await page.getByLabel("Tracking link").fill("https://tracking.example.com/shipment");
+  await expect(trackingLink(page)).toHaveValue("");
+  await trackingLink(page).fill("https://tracking.example.com/shipment");
   await page.getByLabel("Tracking number").fill("TBA0001");
-  await page.locator('input[name="trackingCarrier"]').fill("Amazon");
+  await page.getByLabel("Carrier").selectOption("Amazon");
+  await page.getByLabel(/shareable tracking link/).check();
   await proof(page, "admin-tracking");
   await page.getByRole("button", { name: "Mark shipped" }).click();
   await expect(page.locator(".order-card")).toContainText("Amazon TBA0001");
@@ -312,9 +322,9 @@ test("an admin opens a whole row, orders just that gift and shares Amazon tracki
   await signIn(page, "member");
   await page.goto(`/redemptions/${id}`);
   await expect(page.locator("main")).toContainText("Amazon TBA0001");
-  await expect(page.getByRole("link", { name: /Track your package/ })).toHaveAttribute("href", "https://tracking.example.com/shipment");
+  await expect(page.getByRole("link", { name: /^Track (with|the)/ })).toHaveAttribute("href", "https://tracking.example.com/shipment");
   await expect(page.locator("main")).not.toContainText("E2E-ORDER-234");
-  await expect(page.locator("main")).not.toContainText("18.71");
+  await expect(page.locator("main")).not.toContainText("13.71");
   await expect(page.locator(".tracker")).not.toContainText("Auto-approved");
   await expect(page.locator(".tracker")).toContainText("Approved");
   await proof(page, "member-tracking");
@@ -368,30 +378,34 @@ test("an already-ordered shirt ships with a link alone and keeps the order numbe
   const reference = "FAKE-SHIRT-123";
   const cost = "57.23";
   const tracking = "https://tracking.example.com/shirt";
+  // As the page before claims left it: ordered, its points spent, no purchase saved.
+  await query("update public.redemptions set status = 'ordered', ordered_at = now() where id = $1", [id]);
+  await query("insert into public.points_ledger (kind, person_id, amount, redemption_id) values ('spend', $1, 200, $2)", [PERSON_IDS.member, id]);
   await signIn(page, "admin");
-  await page.goto("/admin/redemptions");
-  const row = page.getByRole("row").filter({ has: page.locator(`a.row-link[href="/admin/redemptions/${id}"]`) });
-  await row.getByRole("button", { name: "Mark ordered", exact: true }).click();
-  await expect(row).toHaveCount(0);
 
   // Recording details now changes the fields but leaves the card in Ordered.
   await page.goto("/admin/rewards/orders?stage=ordered");
   const card = page.locator(".order-card").filter({ has: page.locator(`a[href="/admin/redemptions/${id}"]`) });
+  await claimOrder(card);
+  await card.getByLabel("Store you bought it from").fill("Shirt Shop");
   await card.getByLabel("Order number", { exact: true }).fill(reference);
-  await card.getByLabel(/Actual paid/).fill(cost);
+  await card.getByLabel(/^Actual paid/).fill(cost);
+  await card.getByLabel(/I know it costs more/).check();
   await card.getByRole("button", { name: "Mark ordered" }).click();
-  await expect(card.getByLabel("Tracking link")).toHaveValue("");
+  await expect(trackingLink(card)).toHaveValue("");
   await expect(card.getByLabel("Tracking number")).toHaveValue("");
-  await expect(card.locator('input[name="trackingCarrier"]')).toHaveValue("");
-  await card.getByLabel("Tracking link").fill(tracking);
+  await expect(card.getByLabel("Carrier")).toHaveValue("");
+  await card.getByLabel("Carrier").selectOption("Other");
+  await trackingLink(card).fill(tracking);
+  await card.getByLabel(/shareable tracking link/).check();
   await proof(page, "admin-link-only");
   await card.getByRole("button", { name: "Mark shipped" }).click();
   await expect(card).toHaveCount(0);
   expect(await query("select tracking_url, tracking_number, tracking_carrier from public.redemptions where id = $1", [id]))
-    .toEqual([{ tracking_url: tracking, tracking_number: null, tracking_carrier: null }]);
+    .toEqual([{ tracking_url: tracking, tracking_number: null, tracking_carrier: "Other" }]);
   expect(await ledgerFor(id)).toEqual({ hold: 1, spend: 1 });
 
-  // The shipping notification is sent after the response, to the local fake service only.
+  // The shipping notification goes to the local fake service only.
   const shippingMessages = async () => (await slackCalls("chat.postMessage"))
     .filter(({ args }) => args.channel === TEST_USERS.member.slackUserId && JSON.stringify(args.blocks).includes(tracking));
   await expect.poll(async () => (await shippingMessages()).length).toBe(1);
@@ -401,7 +415,7 @@ test("an already-ordered shirt ships with a link alone and keeps the order numbe
   await page.context().clearCookies();
   await signIn(page, "member");
   await page.goto(`/redemptions/${id}`);
-  await expect(page.getByRole("link", { name: /Track your package/ })).toHaveAttribute("href", tracking);
+  await expect(page.getByRole("link", { name: /^Track (with|the)/ })).toHaveAttribute("href", tracking);
   await expect(page.locator("main")).not.toContainText(cost);
   await expect(page.locator("main")).not.toContainText(reference);
   await proof(page, "member-link-only");
@@ -413,17 +427,20 @@ test("a second order tab keeps the first buyer's warning after the tracking fiel
   await signIn(page, "admin");
   const second = await page.context().newPage();
   try {
+    await page.goto(path);
+    await claimOrder(page);
+    await second.goto(path);
     for (const tab of [page, second]) {
-      await tab.goto(path);
+      await tab.getByLabel("Store you bought it from").fill("Shirt Shop");
       await tab.getByLabel("Order number", { exact: true }).fill(tab === page ? "FIRST-123" : "STALE-456");
-      await tab.getByLabel(/Actual paid/).fill(tab === page ? "15.00" : "57.23");
+      await tab.getByLabel(/^Actual paid/).fill(tab === page ? "15.00" : "16.23");
     }
     await page.getByRole("button", { name: "Mark ordered" }).click();
-    await expect(page.getByLabel("Tracking link")).toBeVisible();
+    await expect(trackingLink(page)).toBeVisible();
     await second.getByRole("button", { name: "Mark ordered" }).click();
-    await expect(second.getByLabel("Tracking link")).toHaveValue("");
+    await expect(trackingLink(second)).toHaveValue("");
     await expect(second.getByLabel("Tracking number")).toHaveValue("");
-    await expect(second.locator(".order-form .result")).toContainText(/Already ordered by .*FIRST-123.*Nothing changed/);
+    await expect(second.locator(".order-step .result").first()).toContainText(/Already ordered by .*FIRST-123.*Nothing changed/);
     await expect(second.locator(".order-card")).not.toContainText("STALE-456");
     expect(await ledgerFor(id)).toEqual({ hold: 1, spend: 1 });
   } finally {

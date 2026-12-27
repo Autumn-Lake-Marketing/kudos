@@ -25,6 +25,9 @@ import type {
   RedemptionApprovalMode,
   RedemptionStatus,
   Settings,
+  AddressType,
+  AddressValidation,
+  ConfirmedDelivery,
   DirectGift,
   DirectGiftStatus,
   KudosType,
@@ -36,7 +39,14 @@ import type {
   PriceCheck,
   PriceReview,
   PriceReviewStatus,
+  OrderClaim,
+  OrderDm,
+  OrderDmStage,
+  OrderKind,
   PrizeSourcing,
+  PublicOrderStatus,
+  SavedAddress,
+  ShippingAddress,
   StockStatus,
   RewardSource,
   Survey,
@@ -126,13 +136,16 @@ import {
   type SavePrizeOptions,
   type SavedKudos,
   type SlackPersonInput,
-  type GiftOrderInput,
+  type AddressCheck,
+  type OrderRef,
+  type PurchaseInput,
+  type PurchaseResult,
+  type ShipOrderInput,
   type BotPriceCheckInput,
   type BotPriceCheckResult,
   type PriceCheckInput,
   type PriceCheckResult,
   type PrizeSourcingInput,
-  type ShipGiftInput,
   type DirectGiftInput,
   type KudosTypeSave,
   type GifOwner,
@@ -678,6 +691,13 @@ interface RedemptionRow {
   ship_postal_code: string | null;
   ship_country: string | null;
   ship_phone: string | null;
+  /** Missing before 20261228000100. */
+  ship_no_unit?: boolean | null;
+  ship_address_type?: AddressType | null;
+  ship_business_hours?: string | null;
+  ship_leave_at?: string | null;
+  ship_gate_code?: string | null;
+  ship_validation?: AddressValidation | null;
   tracking_url: string | null;
   admin_note: string | null;
   provider: FulfillmentProviderId;
@@ -728,6 +748,8 @@ interface SourcingRow {
   bot_result?: "ok" | "manual" | null;
   bot_note?: string | null;
   shipping_cents?: number | null;
+  backup_buy_url?: string | null;
+  backup_supplier?: string | null;
   shipping_was_cents?: number | null;
   shipping_changed_at?: string | null;
 }
@@ -767,6 +789,10 @@ interface GiftOrderRow {
   direct_gift_id?: string | null;
   order_number: string;
   actual_paid_cents: number;
+  /** Missing before 20261228000100. */
+  retailer?: string | null;
+  points_value_cents?: number | null;
+  over_price_ack_by?: string | null;
   ordered_by: string;
   ordered_at: string;
 }
@@ -788,6 +814,13 @@ interface DirectGiftRow {
   ship_postal_code: string | null;
   ship_country: string | null;
   ship_phone: string | null;
+  /** Missing before 20261228000100. */
+  ship_no_unit?: boolean | null;
+  ship_address_type?: AddressType | null;
+  ship_business_hours?: string | null;
+  ship_leave_at?: string | null;
+  ship_gate_code?: string | null;
+  ship_validation?: AddressValidation | null;
   tracking_url: string | null;
   tracking_number: string | null;
   tracking_carrier: string | null;
@@ -809,10 +842,7 @@ function toDirectGift(r: DirectGiftRow): DirectGift {
     sentBy: r.sent_by,
     sentByPersonId: r.sent_by_person_id,
     note: r.note,
-    shipping:
-      r.ship_line1 && r.ship_name && r.ship_city && r.ship_postal_code && r.ship_country
-        ? { name: r.ship_name, line1: r.ship_line1, line2: r.ship_line2, city: r.ship_city, region: r.ship_region, postalCode: r.ship_postal_code, country: r.ship_country, phone: r.ship_phone ?? "" }
-        : null,
+    shipping: toShipping(r),
     trackingUrl: r.tracking_url,
     trackingNumber: r.tracking_number,
     trackingCarrier: r.tracking_carrier,
@@ -825,8 +855,86 @@ function toDirectGift(r: DirectGiftRow): DirectGift {
   };
 }
 
-const addressArg = (s: { name: string; line1: string; line2: string | null; city: string; region: string | null; postalCode: string; country: string; phone: string } | null) =>
-  s ? { name: s.name, line1: s.line1, line2: s.line2, city: s.city, region: s.region, postal_code: s.postalCode, country: s.country, phone: s.phone } : null;
+type ShipColumns = Pick<
+  RedemptionRow,
+  | "ship_name" | "ship_line1" | "ship_line2" | "ship_city" | "ship_region" | "ship_postal_code" | "ship_country" | "ship_phone"
+  | "ship_no_unit" | "ship_address_type" | "ship_business_hours" | "ship_leave_at" | "ship_gate_code" | "ship_validation"
+>;
+
+function toShipping(r: ShipColumns): ShippingAddress | null {
+  if (!r.ship_line1 || !r.ship_name || !r.ship_city || !r.ship_postal_code || !r.ship_country) return null;
+  return {
+    name: r.ship_name,
+    line1: r.ship_line1,
+    line2: r.ship_line2,
+    city: r.ship_city,
+    region: r.ship_region,
+    postalCode: r.ship_postal_code,
+    country: r.ship_country,
+    phone: r.ship_phone ?? "",
+    noUnit: r.ship_no_unit ?? null,
+    addressType: r.ship_address_type ?? null,
+    businessHours: r.ship_business_hours ?? null,
+    leaveAt: r.ship_leave_at ?? null,
+    gateCode: r.ship_gate_code ?? null,
+    validation: r.ship_validation ?? null,
+  };
+}
+
+/** What kudos_clean_delivery() reads. */
+const deliveryArg = (s: ShippingAddress | null) =>
+  s
+    ? {
+        name: s.name,
+        phone: s.phone,
+        line1: s.line1,
+        line2: s.line2,
+        no_unit: s.noUnit ?? false,
+        city: s.city,
+        region: s.region,
+        postal_code: s.postalCode,
+        country: s.country,
+        address_type: s.addressType ?? null,
+        business_hours: s.businessHours ?? null,
+        leave_at: s.leaveAt ?? null,
+        gate_code: s.gateCode ?? null,
+        validation: s.validation ?? null,
+      }
+    : null;
+
+interface SavedAddressRow extends ShipColumns {
+  person_id: string;
+  updated_at: string;
+}
+
+const toSavedAddress = (r: SavedAddressRow): SavedAddress => ({ personId: r.person_id, delivery: toShipping(r) as ConfirmedDelivery, updatedAt: new Date(r.updated_at) });
+
+interface OrderTargetRow {
+  redemption_id: string | null;
+  direct_gift_id: string | null;
+}
+
+interface OrderClaimRow extends OrderTargetRow {
+  id: string;
+  claimed_by: string;
+  claimed_by_person_id: string | null;
+  claimed_at: string;
+}
+
+const toOrderClaim = (r: OrderClaimRow): OrderClaim => ({
+  id: r.id,
+  redemptionId: r.redemption_id,
+  directGiftId: r.direct_gift_id,
+  claimedBy: r.claimed_by,
+  claimedByPersonId: r.claimed_by_person_id,
+  claimedAt: new Date(r.claimed_at),
+});
+
+/** A function's order row as the kind it was asked about. */
+const orderRow = (kind: OrderKind, row: unknown) => ({
+  redemption: kind === "request" ? toRedemption(row as RedemptionRow) : null,
+  gift: kind === "direct" ? toDirectGift(row as DirectGiftRow) : null,
+});
 
 function toSourcing(r: SourcingRow): PrizeSourcing {
   return {
@@ -834,6 +942,8 @@ function toSourcing(r: SourcingRow): PrizeSourcing {
     seedKey: r.seed_key,
     buyUrl: r.buy_url,
     supplier: r.supplier,
+    backupBuyUrl: r.backup_buy_url ?? null,
+    backupSupplier: r.backup_supplier ?? null,
     buyNote: r.buy_note,
     tier: r.tier,
     regularCostCents: r.regular_cost_cents,
@@ -895,6 +1005,9 @@ function toGiftOrder(r: GiftOrderRow): GiftOrder {
     directGiftId: r.direct_gift_id ?? null,
     orderNumber: r.order_number,
     actualPaidCents: r.actual_paid_cents,
+    retailer: r.retailer ?? null,
+    pointsValueCents: r.points_value_cents ?? null,
+    overPriceAckBy: r.over_price_ack_by ?? null,
     orderedBy: r.ordered_by,
     orderedAt: new Date(r.ordered_at),
   };
@@ -1043,19 +1156,7 @@ function toRedemption(r: RedemptionRow): Redemption {
     points: r.points,
     stockReserved: r.stock_reserved,
     status: r.status,
-    shipping:
-      r.ship_line1 && r.ship_name && r.ship_city && r.ship_postal_code && r.ship_country
-        ? {
-            name: r.ship_name,
-            line1: r.ship_line1,
-            line2: r.ship_line2,
-            city: r.ship_city,
-            region: r.ship_region,
-            postalCode: r.ship_postal_code,
-            country: r.ship_country,
-            phone: r.ship_phone ?? "",
-          }
-        : null,
+    shipping: toShipping(r),
     trackingUrl: r.tracking_url,
     adminNote: r.admin_note,
     provider: r.provider,
@@ -1441,16 +1542,12 @@ function rpcResult<T>(result: { data: unknown; error: { message: string; code?: 
 }
 
 function redemptionArgs(input: NewRedemption) {
-  const s = input.shipping;
-  const shipping = s
-    ? { name: s.name, line1: s.line1, line2: s.line2, city: s.city, region: s.region, postal_code: s.postalCode, country: s.country, phone: s.phone }
-    : null;
   return {
     p_person_id: input.personId,
     p_prize_id: input.prizeId,
     p_denomination_id: input.denominationId,
     p_variant_id: input.variantId,
-    p_shipping: shipping,
+    p_shipping: deliveryArg(input.shipping),
     p_request_key: input.requestKey ?? null,
     p_amount: input.amount ?? null,
     p_answers: input.answers ?? null,
@@ -2736,11 +2833,11 @@ export class SupabaseStore implements KudosStore {
   }
 
   async placeRedemption(input: NewRedemption & { requestKey: string }) {
-    const placed = rpcResult<{ created: boolean; redemption: RedemptionRow }>(
-      await this.db.rpc("kudos_request_redemption", redemptionArgs(input)),
+    const placed = rpcResult<{ created: boolean; redemption: RedemptionRow; address_saved: boolean }>(
+      await this.db.rpc("kudos_place_redemption", { ...redemptionArgs(input), p_save_address: input.saveAddress ?? false }),
       "request redemption",
     );
-    return { redemption: toRedemption(placed.redemption), created: placed.created };
+    return { redemption: toRedemption(placed.redemption), created: placed.created, addressSaved: placed.address_saved };
   }
 
   async transitionRedemption(input: RedemptionTransitionInput) {
@@ -2886,6 +2983,7 @@ export class SupabaseStore implements KudosStore {
       prize_id: input.prizeId,
       buy_url: input.buyUrl,
       supplier: input.supplier,
+      ...(input.backupBuyUrl === undefined ? {} : { backup_buy_url: input.backupBuyUrl, backup_supplier: input.backupSupplier ?? null }),
       buy_note: input.buyNote,
       tier: input.tier,
       compare_coins: input.compareCoins,
@@ -2993,42 +3091,179 @@ export class SupabaseStore implements KudosStore {
     return rows.map(toGiftOrder);
   }
 
-  async recordGiftOrder(input: GiftOrderInput) {
-    const done = rpcResult<{ ordered: boolean; recorded?: boolean; redemption: RedemptionRow; order: GiftOrderRow }>(
-      await this.db.rpc("kudos_record_gift_order", {
-        p_redemption_id: input.redemptionId,
-        p_order_number: input.orderNumber,
-        p_actual_paid_cents: input.actualPaidCents,
-        p_actor: input.actor,
-      }),
-      "record gift order",
+  async claimOrder(input: OrderRef & { actor: string; actorPersonId: string | null }) {
+    const done = rpcResult<{ claimed: boolean; claim: OrderClaimRow }>(
+      await this.db.rpc("kudos_claim_order", { p_kind: input.kind, p_id: input.id, p_actor: input.actor, p_actor_person_id: input.actorPersonId }),
+      "claim order",
     );
-    return { ordered: done.ordered, recorded: done.recorded === true, redemption: toRedemption(done.redemption), order: toGiftOrder(done.order) };
+    return { claimed: done.claimed, claim: toOrderClaim(done.claim) };
   }
 
-  async shipGift(input: ShipGiftInput) {
-    const done = rpcResult<{ shipped: boolean; redemption: RedemptionRow }>(
-      await this.db.rpc("kudos_ship_gift", {
-        p_redemption_id: input.redemptionId,
-        p_tracking_url: input.trackingUrl,
-        p_tracking_number: input.trackingNumber,
-        p_tracking_carrier: input.trackingCarrier,
+  async releaseOrder(input: OrderRef & { actor: string; actorIsAdmin: boolean; nothingBought: boolean }) {
+    return rpcResult<{ released: boolean }>(
+      await this.db.rpc("kudos_release_order", {
+        p_kind: input.kind,
+        p_id: input.id,
+        p_actor: input.actor,
+        p_actor_is_admin: input.actorIsAdmin,
+        p_nothing_bought: input.nothingBought,
+      }),
+      "release order",
+    );
+  }
+
+  async listOrderClaims(ids: { redemptionIds: string[]; directGiftIds: string[] }) {
+    const rows = await this.forOrders<OrderClaimRow>("list order claims", "kudos_order_claims", "id, redemption_id, direct_gift_id, claimed_by, claimed_by_person_id, claimed_at", ids, "released_at");
+    return rows.map(toOrderClaim);
+  }
+
+  async recordPurchase(input: PurchaseInput): Promise<PurchaseResult> {
+    const done = rpcResult<{ ordered: boolean; recorded: boolean; order?: GiftOrderRow; over_cents?: number; row: unknown }>(
+      await this.db.rpc("kudos_record_purchase", {
+        p_kind: input.kind,
+        p_id: input.id,
+        p_retailer: input.retailer,
+        p_order_number: input.orderNumber,
+        p_actual_paid_cents: input.actualPaidCents,
+        p_over_price_ok: input.overPriceOk,
+        p_token: input.token,
         p_actor: input.actor,
       }),
-      "ship gift",
+      "record purchase",
     );
-    return { shipped: done.shipped, redemption: toRedemption(done.redemption) };
+    return { ordered: done.ordered, recorded: done.recorded, order: done.order ? toGiftOrder(done.order) : null, overCents: done.over_cents ?? null, ...orderRow(input.kind, done.row) };
+  }
+
+  async shipOrder(input: ShipOrderInput) {
+    const done = rpcResult<{ shipped: boolean; row: unknown }>(
+      await this.db.rpc("kudos_ship_order", {
+        p_kind: input.kind,
+        p_id: input.id,
+        p_carrier: input.carrier,
+        p_tracking_number: input.trackingNumber,
+        p_tracking_url: input.trackingUrl,
+        p_actor: input.actor,
+      }),
+      "ship order",
+    );
+    return { shipped: done.shipped, ...orderRow(input.kind, done.row) };
+  }
+
+  async statusLink(input: OrderRef & { token: string; replace: boolean; personId: string | null }) {
+    const res = await this.db.rpc("kudos_status_link", { p_kind: input.kind, p_id: input.id, p_token: input.token, p_replace: input.replace, p_person_id: input.personId });
+    if (res.error) throw new Error(`status link: ${res.error.message}`);
+    return (res.data as string | null) ?? null;
+  }
+
+  /** Rows of an order-keyed table for these requests and gifts (two short reads: `in` lists stay in the URL's limit). */
+  private async forOrders<T>(what: string, table: string, columns: string, ids: { redemptionIds: string[]; directGiftIds: string[] }, open?: string): Promise<T[]> {
+    const out: T[] = [];
+    for (const [column, all] of [["redemption_id", ids.redemptionIds], ["direct_gift_id", ids.directGiftIds]] as const) {
+      for (let i = 0; i < all.length; i += 100) {
+        const part = all.slice(i, i + 100);
+        out.push(
+          ...(await allRows<T>(what, () => {
+            const q = this.db.from(table).select(columns).in(column, part).order("id");
+            return open ? q.is(open, null) : q;
+          })),
+        );
+      }
+    }
+    return out;
+  }
+
+  async listStatusLinks(ids: { redemptionIds: string[]; directGiftIds: string[] }) {
+    const rows = await this.forOrders<OrderTargetRow & { token: string }>("list status links", "kudos_status_links", "redemption_id, direct_gift_id, token", ids, "revoked_at");
+    return new Map(rows.map((r) => [(r.redemption_id ?? r.direct_gift_id)!, r.token]));
+  }
+
+  async getPublicStatus(tokenHash: string): Promise<PublicOrderStatus | null> {
+    const res = await this.db.rpc("kudos_status_by_hash", { p_token_hash: tokenHash });
+    if (res.error) throw new Error(`read order status: ${res.error.message}`);
+    const r = res.data as Record<"first_name" | "item" | "ordered_at" | "shipped_at" | "delivered_at" | "tracking_url" | "tracking_number" | "tracking_carrier", string | null> | null;
+    if (!r) return null;
+    return {
+      firstName: r.first_name ?? "",
+      item: r.item ?? "",
+      orderedAt: date(r.ordered_at),
+      shippedAt: date(r.shipped_at),
+      deliveredAt: date(r.delivered_at),
+      trackingUrl: r.tracking_url,
+      trackingNumber: r.tracking_number,
+      trackingCarrier: r.tracking_carrier,
+    };
+  }
+
+  async claimOrderDm(input: OrderRef & { stage: OrderDmStage; retry: boolean }) {
+    const res = await this.db.rpc("kudos_claim_order_dm", { p_kind: input.kind, p_id: input.id, p_stage: input.stage, p_retry: input.retry });
+    if (res.error) throw new Error(`claim order DM: ${res.error.message}`);
+    return (res.data as string | null) ?? null;
+  }
+
+  async finishOrderDm(attempt: string, problem: string | null) {
+    const res = await this.db.rpc("kudos_finish_order_dm", { p_attempt: attempt, p_problem: problem });
+    if (res.error) throw new Error(`finish order DM: ${res.error.message}`);
+  }
+
+  async listOrderDms(ids: { redemptionIds: string[]; directGiftIds: string[] }): Promise<OrderDm[]> {
+    const rows = await this.forOrders<OrderTargetRow & { stage: OrderDmStage; claimed_at: string; sent_at: string | null; problem: string | null }>(
+      "list order DMs", "kudos_order_dms", "redemption_id, direct_gift_id, stage, claimed_at, sent_at, problem", ids,
+    );
+    return rows.map((r) => ({ redemptionId: r.redemption_id, directGiftId: r.direct_gift_id, stage: r.stage, claimedAt: new Date(r.claimed_at), sentAt: date(r.sent_at), problem: r.problem }));
+  }
+
+  // ---------------------------------------------------------------------------
+  // Saved addresses and address reviews
+  // ---------------------------------------------------------------------------
+
+  async getSavedAddress(personId: string) {
+    const rows = check(await this.db.from("kudos_saved_addresses").select("*").eq("person_id", personId).limit(1), "read saved address") as SavedAddressRow[];
+    return rows[0] ? toSavedAddress(rows[0]) : null;
+  }
+
+  async saveMyAddress(input: { personId: string; delivery: ConfirmedDelivery }) {
+    return toSavedAddress(rpcResult<SavedAddressRow>(await this.db.rpc("kudos_save_my_address", { p_person_id: input.personId, p_delivery: deliveryArg(input.delivery) }), "save address"));
+  }
+
+  async startAddressCheck(input: { checkedBy: string; wantsGoogle: boolean; perMinute: number; perDay: number }) {
+    return rpcResult<{ id: string; google: boolean }>(
+      await this.db.rpc("kudos_start_address_check", { p_checked_by: input.checkedBy, p_wants_google: input.wantsGoogle, p_per_minute: input.perMinute, p_per_day: input.perDay }),
+      "start address check",
+    );
+  }
+
+  async finishAddressCheck(input: Pick<AddressCheck, "id" | "enteredHash" | "enteredStatus" | "suggestedHash">) {
+    const res = await this.db
+      .from("kudos_address_checks")
+      .update({ entered_hash: input.enteredHash, entered_status: input.enteredStatus, suggested_hash: input.suggestedHash })
+      .eq("id", input.id);
+    if (res.error) throw new Error(`finish address check: ${res.error.message}`);
+  }
+
+  async getAddressCheck(id: string): Promise<AddressCheck | null> {
+    if (!UUID.test(id)) return null;
+    const rows = check(await this.db.from("kudos_address_checks").select("id, checked_by, entered_hash, entered_status, suggested_hash, created_at").eq("id", id).limit(1), "read address check") as {
+      id: string;
+      checked_by: string;
+      entered_hash: string;
+      entered_status: AddressValidation;
+      suggested_hash: string | null;
+      created_at: string;
+    }[];
+    const r = rows[0];
+    return r ? { id: r.id, checkedBy: r.checked_by, enteredHash: r.entered_hash, enteredStatus: r.entered_status, suggestedHash: r.suggested_hash, createdAt: new Date(r.created_at) } : null;
   }
 
   // ---------------------------------------------------------------------------
   // Direct gifts (RLS: admins read; writes through the service-role functions)
   // ---------------------------------------------------------------------------
 
-  async listDirectGifts(query: { statuses?: DirectGiftStatus[]; ids?: string[] } = {}) {
+  async listDirectGifts(query: { statuses?: DirectGiftStatus[]; ids?: string[]; personId?: string } = {}) {
     const rows = await allRows<DirectGiftRow>("list direct gifts", () => {
       let q = this.db.from("direct_gifts").select("*").order("created_at", { ascending: false }).order("id");
       if (query.statuses) q = q.in("status", query.statuses);
       if (query.ids) q = q.in("id", query.ids);
+      if (query.personId) q = q.eq("person_id", query.personId);
       return q;
     });
     return rows.map(toDirectGift);
@@ -3045,7 +3280,7 @@ export class SupabaseStore implements KudosStore {
       await this.db.rpc("kudos_create_direct_gift", {
         p_person_id: input.personId,
         p_prize_id: input.prizeId,
-        p_shipping: addressArg(input.shipping),
+        p_shipping: deliveryArg(input.shipping),
         p_note: input.note,
         p_actor: input.actor,
         p_actor_person_id: input.actorPersonId,
@@ -3056,39 +3291,17 @@ export class SupabaseStore implements KudosStore {
     return { created: done.created, gift: toDirectGift(done.gift) };
   }
 
-  async confirmDirectGiftAddress(input: { giftId: string; personId: string; shipping: { name: string; line1: string; line2: string | null; city: string; region: string | null; postalCode: string; country: string; phone: string } }) {
-    const done = rpcResult<{ confirmed: boolean; gift: DirectGiftRow }>(
-      await this.db.rpc("kudos_confirm_direct_gift_address", { p_gift_id: input.giftId, p_person_id: input.personId, p_shipping: addressArg(input.shipping) }),
-      "confirm direct gift address",
-    );
-    return { confirmed: done.confirmed, gift: toDirectGift(done.gift) };
-  }
-
-  async recordDirectGiftOrder(input: { giftId: string; orderNumber: string; actualPaidCents: number; actor: string }) {
-    const done = rpcResult<{ ordered: boolean; recorded?: boolean; gift: DirectGiftRow; order: GiftOrderRow }>(
-      await this.db.rpc("kudos_record_direct_gift_order", {
+  async confirmGiftDelivery(input: { giftId: string; personId: string; delivery: ConfirmedDelivery; saveAddress: boolean }) {
+    const done = rpcResult<{ confirmed: boolean; saved: boolean; gift: DirectGiftRow }>(
+      await this.db.rpc("kudos_confirm_gift_delivery", {
         p_gift_id: input.giftId,
-        p_order_number: input.orderNumber,
-        p_actual_paid_cents: input.actualPaidCents,
-        p_actor: input.actor,
+        p_person_id: input.personId,
+        p_delivery: deliveryArg(input.delivery),
+        p_save_address: input.saveAddress,
       }),
-      "record direct gift order",
+      "confirm gift delivery",
     );
-    return { ordered: done.ordered, recorded: done.recorded === true, gift: toDirectGift(done.gift), order: toGiftOrder(done.order) };
-  }
-
-  async shipDirectGift(input: { giftId: string; trackingUrl: string | null; trackingNumber: string | null; trackingCarrier: string | null; actor: string }) {
-    const done = rpcResult<{ shipped: boolean; gift: DirectGiftRow }>(
-      await this.db.rpc("kudos_ship_direct_gift", {
-        p_gift_id: input.giftId,
-        p_tracking_url: input.trackingUrl,
-        p_tracking_number: input.trackingNumber,
-        p_tracking_carrier: input.trackingCarrier,
-        p_actor: input.actor,
-      }),
-      "ship direct gift",
-    );
-    return { shipped: done.shipped, gift: toDirectGift(done.gift) };
+    return { confirmed: done.confirmed, addressSaved: done.saved, gift: toDirectGift(done.gift) };
   }
 
   async finishDirectGift(input: { giftId: string; to: "delivered" | "cancelled"; actor: string }) {

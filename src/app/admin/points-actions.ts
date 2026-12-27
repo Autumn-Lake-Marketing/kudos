@@ -19,7 +19,10 @@ import { amountProblem, denominationProblem, fillRange, groupLabel, isGiftCardPr
 import { normalizeProductId, TREMENDOUS_ID } from "@/lib/fulfillment/tremendous/config";
 import { blockedGroupText, isBlockedGroup, isGiftCardGroupId } from "@/lib/points/blocked-groups";
 import { bulkResultMessage, parseBulkAmount } from "@/lib/points/bulk";
-import { formatDenomination, parseTrackingUrl } from "@/lib/points/catalogue";
+import { formatDenomination } from "@/lib/points/catalogue";
+import { isQueuePrize } from "@/lib/premium/queue";
+import { parseTrackingUrl } from "@/lib/premium/tracking";
+import { orderDmText, sendOrderDm } from "@/lib/redemptions/order-dm";
 import { STORE_PATHS } from "@/lib/shop/storefront";
 import { GIVING_MODE_HELP, GIVING_MODE_LABELS, isAllowancePeriod, isGivingMode, ONLY_SUPER_ADMINS_LIMITS_TEXT } from "@/lib/points/giving";
 import { parsePointOptions } from "@/lib/points/math";
@@ -485,15 +488,22 @@ export async function transitionRedemptionAction(_prev: ActionResult, formData: 
     const id = text(formData, "id");
     const current = await writer.getRedemption(id);
     const before = current?.status ?? null;
-    // A premium gift's second "Mark delivered" (a double click, a stale tab) changes nothing; say so.
-    if (to === "delivered" && before === "delivered" && current && (await writer.getPrize(current.prizeId))?.type === "premium_gift") {
-      return { ok: true, message: "Already delivered. Nothing changed." };
-    }
-    // A premium gift is ordered and shipped from the Order queue, which records the order number,
-    // what we paid and the tracking (kudos_record_gift_order() / kudos_ship_gift()).
+    const shipped = current !== null && isQueuePrize((await writer.getPrize(current.prizeId))?.type);
+    // A second "Mark delivered" on something we ship (a double click, a stale tab) changes nothing; say so.
+    if (shipped && to === "delivered" && before === "delivered") return { ok: true, message: "Already delivered. Nothing changed." };
+    // Premium gifts and apparel are claimed, bought and shipped in the Order queue, which records the
+    // store, the order number, what we paid and the tracking. The database refuses it here too.
     // (Delivered too while it isn't shipped: that would skip the tracking and the member's DM.)
-    if ((to === "ordered" || to === "shipped" || (to === "delivered" && current?.status !== "shipped")) && current && (await writer.getPrize(current.prizeId))?.type === "premium_gift") {
-      return { ok: false, message: "Order and ship premium gifts from Rewards → Order queue (it records the order number, what you paid and the tracking)." };
+    if (shipped && (to === "ordered" || to === "shipped" || (to === "delivered" && before !== "shipped"))) {
+      return { ok: false, message: "Claim, buy and ship this one in Rewards → Order queue (it records the store, the order number, what you paid and the tracking)." };
+    }
+    if (shipped && to === "delivered") {
+      const done = await writer.transitionRedemption({ redemptionId: id, to, actor: admin.email, note });
+      const sent = await sendOrderDm({ store: writer, slack: getNotificationSlack() }, { kind: "request", row: done }, "delivered");
+      refreshAfter(writer, id);
+      revalidateShop();
+      for (const path of [`/redemptions/${id}`, `/admin/redemptions/${id}`, "/admin/rewards/orders"]) revalidatePath(path);
+      return { ok: true, message: `Marked delivered.${orderDmText(sent)}` };
     }
     // A decision on a waiting request (Approve, or the Decline drawn while it was waiting): the same
     // row-locked step as the Slack buttons, so an admin here and one in Slack can't both act (the

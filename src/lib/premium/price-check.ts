@@ -9,10 +9,15 @@
  * A page it can't read (blocked, a robot check, no price) is marked "needs a manual check" and the run
  * goes on; one gift never stops the others. Gifts it hasn't seen for longest go first, a few at a
  * time, and it starts none after its time budget, so what's left is first the next day.
+ *
+ * Gifts bought on Amazon are left out before anything is requested or recorded: their price, points and
+ * stock stay as they are, the shelf says "Update price manually", and an admin records prices by hand.
+ * The backup link is never read either.
  */
 import { PointsRuleError, type BotPriceCheckInput, type KudosStore } from "@/lib/data/store";
 import type { PrizeSourcing } from "@/lib/domain/types";
 import { centsText } from "@/lib/points/premium";
+import { soldOnAmazon } from "./amazon";
 import type { PageResult } from "./fetch-page";
 import { readProductPage } from "./price-page";
 
@@ -91,7 +96,7 @@ export async function runPriceCheck(
   const gifts = new Set(prizes.filter((p) => p.type === "premium_gift" && p.isPublished && !p.isArchived).map((p) => p.id));
   const seen = (s: PrizeSourcing) => s.botCheckedAt?.getTime() ?? 0;
   const due = sourcing
-    .filter((s): s is PrizeSourcing & { buyUrl: string } => Boolean(s.buyUrl) && gifts.has(s.prizeId) && seen(s) <= options.now.getTime() - PRICE_CHECK_EVERY_MS)
+    .filter((s): s is PrizeSourcing & { buyUrl: string } => Boolean(s.buyUrl) && !soldOnAmazon(s) && gifts.has(s.prizeId) && seen(s) <= options.now.getTime() - PRICE_CHECK_EVERY_MS)
     .sort((a, b) => seen(a) - seen(b));
   if (due.length === 0) return { ...result, status: "nothing-due" };
 

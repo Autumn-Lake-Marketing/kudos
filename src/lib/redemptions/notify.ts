@@ -15,7 +15,6 @@
  * Failures are collected, not thrown, so a Slack hiccup never undoes a saved redemption.
  * Gift-card codes appear only in the requester's own DM, never in admin messages or logs.
  */
-import { trackingText } from "@/lib/premium/queue";
 import { isOwner, ownersFrom, type OwnerEmails } from "@/lib/auth/allowlist";
 import { appLink } from "@/lib/config";
 import type { KudosStore } from "@/lib/data/store";
@@ -108,7 +107,10 @@ export interface StatusDmOptions {
   cancellable?: boolean;
 }
 
-/** The DM a requester gets when their redemption moves to `r.status`. */
+/**
+ * The DM a requester gets when their redemption moves to `r.status`. (Something we ship gets its
+ * ordered, shipped and delivered DMs from sendOrderDm(), order-dm.ts, with its status link.)
+ */
 export function statusDm(r: Redemption, giftCardCode: string | null, options: StatusDmOptions = {}): { text: string; blocks: Block[] } {
   const item = itemName(r);
   // A custom prize or donation is marked redeemed in one step (no "ordered" message on the way).
@@ -146,9 +148,6 @@ export function statusDm(r: Redemption, giftCardCode: string | null, options: St
         },
       });
     }
-    const tracking = trackingText(r);
-    if (tracking) blocks.push({ type: "section", text: { type: "mrkdwn", text: sectionText(`*Tracking:* ${escapeMrkdwn(tracking)}`) } });
-    if (r.trackingUrl) blocks.push({ type: "section", text: { type: "mrkdwn", text: `:link: <${r.trackingUrl}|Track your package>` } });
   }
   if (r.status === "declined" && r.adminNote) {
     blocks.push({ type: "section", text: { type: "mrkdwn", text: sectionText(`*Note from the team:* ${escapeMrkdwn(r.adminNote)}`) } });
@@ -351,8 +350,8 @@ export function adminStatusLines(r: Redemption, ctx: Pick<AdminMessageContext, "
 }
 
 /**
- * The admins' message about a request: who asked, for what and how many points, their answers,
- * city and country for shipping only, the gift card balance, and Approve / Decline (return
+ * The admins' message about a request: who asked, for what and how many points, their answers
+ * (never where it ships: that's only on the site), the gift card balance, and Approve / Decline (return
  * points) while it waits (or Mark redeemed once a hand-over prize is approved). Once it's handled,
  * a line says who did it and when.
  */
@@ -369,7 +368,6 @@ export function adminRequestMessage(r: Redemption, ctx: AdminMessageContext): { 
   const details: string[] = [];
   const answers = answersText(r.answers);
   if (answers) details.push(escapeMrkdwn(answers));
-  if (r.shipping) details.push(`Ships to ${escapeMrkdwn(r.shipping.city)}, ${escapeMrkdwn(r.shipping.country)}`);
   if (typeof ctx.balanceUsd === "number" && Number.isFinite(ctx.balanceUsd)) details.push(`Gift card balance: ${formatUsd(ctx.balanceUsd)}`);
   if (details.length > 0) blocks.push({ type: "section", text: { type: "mrkdwn", text: details.join("\n") } });
   if (ctx.note) blocks.push({ type: "section", text: { type: "mrkdwn", text: sectionText(escapeMrkdwn(ctx.note)) } });

@@ -98,12 +98,11 @@ Accent exception: Kudos purple #5B45C9, kept provisionally pending Avi's visual 
   `givingFor()`, so `/kudos-balance`, the form's picker and help agree.
 - Admin > Redemptions: the list's tab and one next step come from `src/lib/redemptions/queue.ts`;
   the row forwards clicks to the prize link except on controls and during text selection. The full actions and history live on
-  `/admin/redemptions/[id]`. For premium gifts, **Order gift** and **Add tracking** on either
-  page link to `/admin/rewards/orders?request=<id>`. Keep both the reads and display scoped to
-  that request. Invalid ids give an empty view. The full queue is still available via **All orders**.
-  Keep the result of an order submission visible on the card and give tracking fields their
-  own React keys. Apparel can switch from order details to tracking while still Ordered.
-  Never carry the private order number or cost into the recipient's tracking.
+  `/admin/redemptions/[id]`. For things we ship (premium gifts and apparel, `isQueuePrize()`), **Order
+  gift** and **Add tracking** on either page link to `/admin/rewards/orders?request=<id>`. Keep both the
+  reads and display scoped to that request. Invalid ids give an empty view. The full queue is still
+  available via **All orders**. Keep the result of an order step visible on the card and give each step's
+  fields their own React keys. Never carry the private order number or cost into the recipient's tracking.
 - Custom prizes and donations are redeemed in one step: "Mark redeemed" calls
   `redeem_redemption()` (approved → ordered → delivered in one transaction, spend once; a repeat
   returns `redeemed: false`). People see "Redeemed": status words go through `statusLabel()` /
@@ -183,7 +182,8 @@ Accent exception: Kudos purple #5B45C9, kept provisionally pending Avi's visual 
   `e2e-…@example.com` teammate (`TEST_USERS`, seeded only by `e2e/seed.ts`, never a migration) a real
   session on the local Supabase, and the Slack client talks to the local fake (`e2e/fake-slack.ts`).
   On only with `KUDOS_TEST_AUTH=1`, a 32+ character `KUDOS_TEST_AUTH_SECRET`, `KUDOS_ENVIRONMENT=test`,
-  no `VERCEL`, and a local site, request host and Supabase URL; otherwise the route is a 404. Never
+  no `VERCEL`, and a local site, request host and Supabase URL (a public address is refused even when
+  `KUDOS_TEST_AUTH_HOSTS` lists it); otherwise the route is a 404. Never
   widen it, and never let it skip the Kudos gate, row level security or the role guards.
 - Points off (Settings) must give exactly the Phase 1 behavior: no shop, balances or pickers,
   and attaching points is refused. `KUDOS_OPEN_ACCESS` staging must keep working, and only works
@@ -236,7 +236,7 @@ Accent exception: Kudos purple #5B45C9, kept provisionally pending Avi's visual 
   `/not-allowed?reason=admin`; admin routes 403. SQL: `auth_email()`
   (`20261213000100_kudos_slack_signin.sql`) is the same rule (it returns the counted row's email),
   because a session can call PostgREST directly. `src/proxy.ts` sends signed-out GET page visits to
-  `/login?next=` except `isPublicPath()` (`/login`, `/auth/*`, `/not-allowed`, `/q/*`, `/api/qr/*`,
+  `/login?next=` except `isPublicPath()` (`/login`, `/auth/*`, `/not-allowed`, `/q/*`, `/api/qr/*`, `/track/*`,
   `/api/slack|cron|cards/*`, static) and `isRouteHandlerPath()` (`/api/*`, the admin downloads,
   which answer 403); the server guards stay the source of truth. `safeNextPath()` refuses control characters,
   whitespace and backslashes. On Vercel sign-in always uses `NEXT_PUBLIC_SITE_URL`.
@@ -283,7 +283,8 @@ Accent exception: Kudos purple #5B45C9, kept provisionally pending Avi's visual 
   `assertFulfilment()` (admins or a counted rewards manager) ONLY on `/admin/overview`,
   `/admin/redemptions`, `/admin/redemptions/[id]`, `/admin/approvals`, `/admin/rewards/orders`,
   their actions (`transitionRedemptionAction`, `checkVendorOrderAction`, `sendGiftCardLinkAction`,
-  `redeemRedemptionAction`, `recordOrderAction`, `shipOrderAction`, `deliveredOrderAction`,
+  `redeemRedemptionAction`, `claimOrderAction`, `releaseOrderAction`, `recordOrderAction`,
+  `shipOrderAction`, `deliveredOrderAction`, `retryOrderDmAction`, `replaceStatusLinkAction`,
   `saveRequestNotificationsAction`) and `GET /admin/export/redemptions`; everything else keeps
   `requireAdminPage()` / `assertAdmin()` (`test/admin-layout/rewards-manager-access.test.ts` walks
   every admin page and action). The admin layout lets them through only on `isFulfilmentPath()`
@@ -401,12 +402,52 @@ Accent exception: Kudos purple #5B45C9, kept provisionally pending Avi's visual 
   round up to 5; markup `settings.premium_markup`, super admins only via `assertSuperAdmin()` and
   `settings_giving_guard`). Price jumps only open a review (`kudos_record_price_check()`); points
   change only by an admin (`setGiftPoints()` / `kudos_set_gift_points()` with a reason when not the suggestion, or accepting a
-  review). Order queue: `kudos_record_gift_order()` (approved → ordered, one spend) and
-  `kudos_ship_gift()` (tracking, shipped DM); `transitionRedemptionAction` refuses ordered/shipped
-  for premium gifts. Direct gifts never touch the ledger. Spend report: `spendReport()`
+  review). Direct gifts never touch the ledger. Spend report: `spendReport()`
   (`src/lib/premium/spend-report.ts`); the old platform's price is `compare_coins` (never name the
   other product in user-facing files). The 30-gift seed migration is generated by
   `npm run seed:premium` from `src/lib/seed/starter-shelf.json`.
+- Order queue and tracking (migration `20261228000100_kudos_order_tracking.sql`; `MemoryStore` mirrors the
+  SQL): requests and direct gifts share one path, `{ kind: "request" | "direct", id }`. Claim
+  (`kudos_claim_order()`, one open claim in `kudos_order_claims`; no expiry; released by the claimant or a
+  full admin who says nothing was bought) → `kudos_record_purchase()` (the claimant only: store, order
+  number, price; one spend; over the points value it saves nothing until acknowledged) →
+  `kudos_ship_order()` (carrier + number and/or link, replaced as a set) → delivered (only from shipped).
+  Every one locks the order's own row first. `transition_redemption()` refuses to skip any of it for things
+  we ship, and to decline a claimed one; the older `kudos_record_gift_order()` / `kudos_ship_gift()` / direct
+  gift versions only refuse. Points value: `src/lib/premium/price-value.ts`, always 10 points = $1 from the
+  order's own points (a direct gift: `activePointCost()` now), whole cents, a warning only.
+- Tracking is by hand: never call or poll a carrier. `src/lib/premium/tracking.ts` (`CARRIERS`,
+  `trackingLink()`, `parseTracking()`): Amazon and Other need a shareable link; private Amazon pages and links
+  with the order number are refused, in SQL too (`kudos_private_amazon_link()`). Only `kudos_ship_order()` sets the
+  tracking of things we ship; it also sets `tracking_confirmed`, and an older link without it stays off the public
+  page until an admin replaces the tracking (shipped orders only).
+- Public status page `/track/<token>` (`src/lib/premium/status-link.ts`): 32 random bytes in
+  `kudos_status_links` (server only), found by SHA-256; `kudos_status_by_hash()` returns only a first name,
+  the item, the stage dates and the tracking (`firstNameOf()` = `kudos_first_name()`: "Levi, Dana" is Dana). Never add a field, the member header, or logging of a
+  token. Ends 90 days after delivery; replacing revokes; every bad link is the same 404. Links are built from
+  `appLink()` only.
+- Stage DMs for things we ship are only `sendOrderDm()` (`src/lib/redemptions/order-dm.ts`): each stage adds
+  its row to `kudos_order_dms` in its own transaction (so one nobody sent still shows), the send claims it, at most one
+  per order and stage, a failure kept for **Send the DM again**, also after the order moved on (`OrderDmStates`). Never the
+  address, instructions, order number, cost or points in one.
+- Delivery details (`src/lib/address`): `checkDelivery()` (US only; the state against the ZIP's first three
+  digits, `zip.ts`, made from public data) runs in the browser and on the server, `kudos_clean_delivery()`
+  again in SQL. Every form is `DeliveryForm` (or the Slack modal): `reviewDelivery()` writes
+  `kudos_address_checks` (who + salted hashes, never the address), and `confirmDelivery()` accepts only
+  exactly what was reviewed, by the same person, within 2 hours (`submittedDelivery()` also needs `addressIsRight` for an
+  unconfirmed one). Google Address Validation only with
+  `KUDOS_GOOGLE_ADDRESS_VALIDATION_KEY` (street, city, state and ZIP; 3 s; no `enableUspsCass`; its answer never stored
+  or logged); anything wrong = `format_only`. Tests use a fake fetch, the browser tests
+  `e2e/fake-google.ts`.
+- Saved addresses: `kudos_saved_addresses`, read by the person and full admins only (never
+  `can_fulfil_rewards()`), written only by service-role functions for the person the server matched. The first
+  shipped order saves it in the checkout's own transaction (`kudos_place_redemption()`); later ones only with
+  "Update my saved address". An admin's direct gift address never reads or writes it. With none saved, forms start from `lastShipping()`. Orders keep their own copy.
+  Addresses, phones and gate codes stay out of logs, Slack messages and CSV exports.
+- Amazon is never requested (`isAmazonHost()`, `src/lib/premium/amazon.ts`): `runPriceCheck()` skips those
+  gifts with no history row and `fetchProductPage()` stops before connecting, on every redirect too. Any new
+  server-side fetch of a buy link needs the same check. Backup links (`prize_sourcing.backup_buy_url`) are
+  never Amazon and never checked.
 - Daily price and shipping check (`runPriceCheck()`, `src/lib/premium/price-check.ts`; daily
   `/api/cron/price-check`): published, unarchived premium gifts with a buy link, longest unseen first,
   5 at a time, none started after `PRICE_CHECK_BUDGET_MS`. `fetchProductPage()` (`fetch-page.ts`:

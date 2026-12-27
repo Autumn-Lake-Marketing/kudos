@@ -1,10 +1,18 @@
 import { describe, expect, it } from "vitest";
-import nextConfig, { SECURITY_HEADERS } from "../next.config";
+import nextConfig, { SECURITY_HEADERS, STATUS_PAGE_HEADERS } from "../next.config";
 
 describe("F25: security headers on every route", () => {
   it("applies the header set to all paths", async () => {
     const rules = await nextConfig.headers!();
-    expect(rules).toEqual([{ source: "/:path*", headers: SECURITY_HEADERS }]);
+    expect(rules).toEqual([
+      { source: "/:path*", headers: SECURITY_HEADERS },
+      { source: "/track/:path*", headers: STATUS_PAGE_HEADERS },
+    ]);
+  });
+
+  it("the public status page is never indexed or cached, and its address never leaves in a Referer", () => {
+    const h = Object.fromEntries(STATUS_PAGE_HEADERS.map((x) => [x.key, x.value]));
+    expect(h).toEqual({ "X-Robots-Tag": "noindex, nofollow, noarchive", "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" });
   });
 
   it("forbids framing, sniffing and plugins, and keeps referrers to the origin", () => {

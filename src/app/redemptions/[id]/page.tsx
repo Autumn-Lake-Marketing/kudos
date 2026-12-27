@@ -1,8 +1,13 @@
 import type { Metadata } from "next";
+import { DeliverySummary } from "@/components/address/DeliverySummary";
+import { StatusLinkTools } from "@/components/admin/OrderTracking";
+import { getPointsWriter } from "@/lib/data";
 import { trackingText } from "@/lib/premium/queue";
+import { orderStatusUrl } from "@/lib/premium/status-link";
+import { trackingLink, trackingLinkLabel } from "@/lib/premium/tracking";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { cancelRedemptionAction } from "@/app/prizes/actions";
+import { cancelRedemptionAction, replaceMyStatusLinkAction } from "@/app/prizes/actions";
 import { ActionForm } from "@/components/ActionForm";
 import { Header } from "@/components/Header";
 import { StatusBadge, StatusTracker } from "@/components/shop/Status";
@@ -51,6 +56,12 @@ export default async function RedemptionPage({
       codeProblem = isAdmin ? error.message : "We can't show this gift card right now. Please ask an admin to check it.";
     }
   }
+  // Something we ship has a status page to share, from ordered on (an older order's link is made here,
+  // and nothing is sent). Only for the requester or an admin, who were checked above.
+  const mine = redemption.personId === me?.id;
+  const physical = redemption.shipping !== null;
+  const link = physical ? await orderStatusUrl(await getPointsWriter(), { kind: "request", id: redemption.id }) : null;
+  const tracking = trackingLink(redemption);
   const placed = (await searchParams).placed === "1";
   const s = redemption.shipping;
 
@@ -118,15 +129,22 @@ export default async function RedemptionPage({
           </section>
         ) : null}
 
-        {redemption.trackingUrl || trackingText(redemption) ? (
+        {tracking || trackingText(redemption) ? (
           <section className="card">
             <h2>Tracking</h2>
             {trackingText(redemption) ? <p>{trackingText(redemption)}</p> : null}
-            {redemption.trackingUrl ? (
-              <a href={redemption.trackingUrl} target="_blank" rel="noopener noreferrer nofollow">
-                Track your package ↗
+            {tracking ? (
+              <a href={tracking} target="_blank" rel="noopener noreferrer nofollow">
+                {trackingLinkLabel(redemption)} ↗
               </a>
             ) : null}
+          </section>
+        ) : null}
+
+        {link ? (
+          <section className="card">
+            <h2>Share where it is</h2>
+            <StatusLinkTools order={{ kind: "request", id: redemption.id }} url={link} action={mine ? replaceMyStatusLinkAction : undefined} />
           </section>
         ) : null}
 
@@ -140,23 +158,7 @@ export default async function RedemptionPage({
         {s ? (
           <section className="card">
             <h2>Shipping to</h2>
-            <address className="address">
-              {s.name}
-              <br />
-              {s.line1}
-              {s.line2 ? (
-                <>
-                  <br />
-                  {s.line2}
-                </>
-              ) : null}
-              <br />
-              {[s.city, s.region, s.postalCode].filter(Boolean).join(", ")}
-              <br />
-              {s.country}
-              <br />
-              <span className="muted">{s.phone}</span>
-            </address>
+            <DeliverySummary address={s} />
           </section>
         ) : null}
       </main>

@@ -1,3 +1,4 @@
+import { DELIVERY, TOKEN } from "../delivery";
 import { beforeEach, describe, expect, it } from "vitest";
 import { MemoryStore } from "@/lib/data/memory-store";
 import { PointsRuleError } from "@/lib/data/store";
@@ -8,7 +9,7 @@ import { buildFakeData } from "@/lib/seed/fake-data";
 // kudos_record_gift_order, kudos_ship_gift and the premium branch of kudos_request_redemption), so
 // the demo and the page tests behave like the database (test/db/premium-gifts.test.ts).
 
-const ADDRESS = { name: "Maya Cohen", line1: "1 Example Street", line2: null, city: "Sampletown", region: null, postalCode: "00001", country: "Example Country", phone: "+1 555 0100" };
+const ADDRESS = DELIVERY;
 const NOW = new Date("2026-11-25T10:00:00Z");
 
 let store: MemoryStore;
@@ -87,14 +88,19 @@ describe("MemoryStore: premium gifts", () => {
   it("order then ship: one spend, tracking saved, details admin-only in gift orders", async () => {
     const gift = await withSourcing(premium());
     const r = await store.requestRedemption({ personId: maya, prizeId: gift.id, denominationId: null, variantId: null, shipping: ADDRESS });
-    await expect(store.recordGiftOrder({ redemptionId: r.id, orderNumber: "A1", actualPaidCents: 3745, actor: "head@example.com" })).rejects.toThrow(PointsRuleError);
+    const order = { kind: "request" as const, id: r.id };
+    const buy = (orderNumber: string, actualPaidCents: number, actor = "head@example.com") =>
+      store.recordPurchase({ ...order, retailer: "Example Shop", orderNumber, actualPaidCents, overPriceOk: false, token: TOKEN(1), actor });
+    await expect(store.claimOrder({ ...order, actor: "head@example.com", actorPersonId: null })).rejects.toThrow(PointsRuleError);
     await store.actOnRedemption({ redemptionId: r.id, action: "approve", actor: "head@example.com" });
-    const ordered = await store.recordGiftOrder({ redemptionId: r.id, orderNumber: " A1 ", actualPaidCents: 3745, actor: "head@example.com" });
+    await expect(buy("A1", 3745)).rejects.toThrow(/Claim it first/);
+    await store.claimOrder({ ...order, actor: "head@example.com", actorPersonId: null });
+    const ordered = await buy(" A1 ", 3745);
     expect(ordered).toMatchObject({ ordered: true, redemption: { status: "ordered" }, order: { orderNumber: "A1", actualPaidCents: 3745 } });
     // A second "Mark ordered" keeps the first order.
-    expect(await store.recordGiftOrder({ redemptionId: r.id, orderNumber: "A2", actualPaidCents: 3800, actor: "other@example.com" })).toMatchObject({ ordered: false, recorded: false, order: { orderNumber: "A1", actualPaidCents: 3745 } });
+    expect(await buy("A2", 3800, "other@example.com")).toMatchObject({ ordered: false, recorded: false, order: { orderNumber: "A1", actualPaidCents: 3745 } });
     expect(store.ledger.filter((e) => e.redemptionId === r.id && e.kind === "spend")).toHaveLength(1);
-    const shipped = await store.shipGift({ redemptionId: r.id, trackingUrl: null, trackingNumber: "1Z999", trackingCarrier: "UPS", actor: "head@example.com" });
+    const shipped = await store.shipOrder({ ...order, carrier: "UPS", trackingUrl: null, trackingNumber: "1Z999", actor: "head@example.com" });
     expect(shipped).toMatchObject({ shipped: true, redemption: { status: "shipped", trackingNumber: "1Z999", trackingCarrier: "UPS" } });
     expect((await store.listGiftOrders({ redemptionIds: [r.id] }))[0]).toMatchObject({ orderNumber: "A1", actualPaidCents: 3745 });
   });

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { RedemptionActions, RedemptionFacts, vendorFor } from "@/components/admin/RedemptionActions";
+import { OrderDmStates, StatusLinkTools } from "@/components/admin/OrderTracking";
 import { StatusBadge, StatusTracker } from "@/components/shop/Status";
 import { isAdminAccess } from "@/lib/auth/authorize";
 import { requireFulfilmentPage } from "@/lib/auth/guards";
@@ -11,6 +12,8 @@ import type { LedgerEntry, Redemption, RedemptionStatus } from "@/lib/domain/typ
 import { formatDateTime } from "@/lib/format";
 import { dollarsFor, formatUsd } from "@/lib/points/math";
 import { isOneStepRedemption, STATUS_TIMESTAMP, statusLabel } from "@/lib/points/redemptions";
+import { isQueuePrize } from "@/lib/premium/queue";
+import { orderStatusUrl } from "@/lib/premium/status-link";
 import { linkDeliveryBlocker } from "@/lib/redemptions/deliver";
 import { QUEUE_FILTER_LABELS, queueStage } from "@/lib/redemptions/queue";
 
@@ -63,6 +66,16 @@ export default async function AdminRedemptionPage({ params }: { params: Promise<
     writer.listLedger({ personId: r.personId }).then((entries) => entries.filter((e) => e.redemptionId === r.id)),
   ]);
   const timeZone = appTimezone();
+  // Something we ship: who is buying it, its status link (made here for an older order; nothing is
+  // sent) and whether its DMs reached them. The link and the DM record: service role, after the check.
+  const service = await getPointsWriter();
+  const placed = isQueuePrize(prize?.type) && (r.status === "ordered" || r.status === "shipped" || r.status === "delivered");
+  const [claims, link, dms] = await Promise.all([
+    isQueuePrize(prize?.type) && !placed ? store.listOrderClaims({ redemptionIds: [r.id], directGiftIds: [] }) : Promise.resolve([]),
+    placed ? orderStatusUrl(service, { kind: "request", id: r.id }) : Promise.resolve(null),
+    placed ? service.listOrderDms({ redemptionIds: [r.id], directGiftIds: [] }) : Promise.resolve([]),
+  ]);
+  const claimant = claims[0]?.claimedByPersonId ? await store.getPerson(claims[0].claimedByPersonId) : null;
   const vendor = vendorFor(r, prize ?? undefined);
   const stage = queueStage(r);
   const items = history(r, ledger);
@@ -103,7 +116,9 @@ export default async function AdminRedemptionPage({ params }: { params: Promise<
             vendor={vendor}
             linkBlocker={linkDeliveryBlocker(getNotificationSlack() !== null, person ?? undefined)}
             admin={isAdminAccess(user.access)}
+            buyer={claims[0] ? (claimant?.realName ?? claimant?.displayName ?? claims[0].claimedBy) : null}
           />
+          <OrderDmStates order={{ kind: "request", id: r.id }} dms={dms} now={new Date()} timeZone={timeZone} />
         </section>
 
         <section className="card" aria-labelledby="details-title">
@@ -120,6 +135,13 @@ export default async function AdminRedemptionPage({ params }: { params: Promise<
             ) : null}
           </p>
         </section>
+
+        {placed ? (
+          <section className="card" aria-labelledby="status-link-title">
+            <h2 id="status-link-title">Status page</h2>
+            {link ? <StatusLinkTools order={{ kind: "request", id: r.id }} url={link} /> : <p className="muted small">The status link ended 90 days after delivery.</p>}
+          </section>
+        ) : null}
 
         <section className="card" aria-labelledby="history-title">
           <h2 id="history-title">History</h2>

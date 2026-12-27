@@ -102,11 +102,13 @@ provider on in [step 5](#5-create-the-slack-app-from-the-manifest). Not ready fo
 [open access](#staging-without-sign-in-open-access) for now.
 
 1. In Supabase go to **Authentication → URL Configuration**:
-   - **Site URL:** your staging address, e.g. `https://kudos-staging.vercel.app`
-   - **Redirect URLs:** add `https://kudos-staging.vercel.app/auth/callback` (your site's address
+   - **Site URL:** your staging address, e.g. `https://kudos-staging.example.com`
+   - **Redirect URLs:** add `https://kudos-staging.example.com/auth/callback` (your site's address
      followed by `/auth/callback`; Supabase ignores any other return address)
 
-   (You'll know the exact Vercel address after step 4; come back and fill it in.)
+   (`kudos-staging.example.com` stands for the real staging address in this file: our own domain
+   isn't written in the repo. Use the custom address set on the Vercel project, never its
+   `vercel.app` one, or status links and sign-in point at the wrong host.)
 2. If no other app uses this Supabase project, turn **off** email sign-ups and any other provider
    (Google and so on) under **Authentication → Sign In / Providers**. Kudos only ever lets in a
    Slack sign-in either way, so leave them alone on a project other apps share.
@@ -119,7 +121,7 @@ provider on in [step 5](#5-create-the-slack-app-from-the-manifest). Not ready fo
 
    | Name | What to paste |
    | --- | --- |
-   | `NEXT_PUBLIC_SITE_URL` | Your staging address, e.g. `https://kudos-staging.vercel.app` |
+   | `NEXT_PUBLIC_SITE_URL` | Your staging address, e.g. `https://kudos-staging.example.com` |
    | `NEXT_PUBLIC_SUPABASE_URL` | Supabase Project URL (step 2) |
    | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon / publishable key (step 2) |
    | `SUPABASE_SERVICE_ROLE_KEY` | Supabase service_role / secret key (step 2) |
@@ -612,14 +614,14 @@ in **Admin → Points**.
   **Order with Tremendous**, **Send the link**, **Mark delivered**…), under the tabs **Needs
   action** (the default, oldest first), **In progress**, **Done** and **All**. Click a request for
   its own page: details, a history of its steps and points, and every action: **Approve**,
-  **Decline (return points)** (with an optional note), mark ordered (with an order reference),
-  shipped (paste the tracking link, or the gift-card code) and delivered, and check or retry a
+  **Decline (return points)** (with an optional note), mark a gift card ordered (with an order reference),
+  send its code, mark something delivered, and check or retry a
   Tremendous order. **Custom prizes and donations** (a team lunch, extra PTO, a donation) have
   one step after approval: **Mark redeemed** (it spends the points once and the request shows
   **Redeemed** everywhere, including their DM), with the reminder "This needs to be done
   manually." underneath, because Kudos doesn't arrange it for you. Gift cards bought by hand
-  show the same reminder under **Mark ordered**. Apparel keeps its steps (ordered, shipped with a
-  tracking link, delivered). With Tremendous on, gift cards are ordered there instead, and
+  show the same reminder under **Mark ordered**. Apparel and premium gifts are claimed, bought and
+  shipped from the [Order queue](#order-tracking-and-delivery-details) (**Order gift**). With Tremendous on, gift cards are ordered there instead, and
   the link is sent and the request marked delivered for you (see
   [Gift cards through Tremendous](#gift-cards-through-tremendous-sandbox)). Every admin also gets
   each new request in Slack with **Approve** and **Decline (return points)** buttons (see
@@ -1229,24 +1231,13 @@ points and no end, or an end that hasn't passed. Members never see how we buy it
   don't show a price to automatic visits, Amazon among them: in a trial over the 30 starter gifts on
   Dec 22, 2026, only the JBL and Dyson store links could be read (4 of 30). The others say **Needs a
   manual check** (there's a tab for them) until you record a price, which counts for 7 days. A link to
-  the maker's own store has a better chance than an Amazon one.
-- **Checkout**: a premium gift asks for a shipping address (filled in from your last request).
-  The server prices it at the sale points or the regular points, whatever the page said; then the
-  usual approval mode.
-- **Admin → Rewards → Order queue**: approved premium gifts (and apparel) to buy by hand: who,
-  the gift, the address, the buy link and today's cost. **Mark ordered** asks for the order number
-  and what you actually paid. Only admins and rewards managers see these details. Points are
-  spent once here. For a premium gift, **Order gift** on Overview opens the selected order directly.
-  **Order gift** and **Add tracking** on Requests and the request page keep that same selection. **All orders** returns to the full queue.
-  If two people record an order, the first entry stays and the second person sees who saved it.
-  The tracking fields start empty, even for apparel already marked ordered.
-  **Mark shipped** shares tracking with the recipient in Slack and on their request. For Amazon,
-  copy the shareable shipment link or enter the tracking number and carrier from **Track package**.
-  Keep account and order links private. Tracking is entered by hand. Then **Mark delivered**.
-- **Admin → Rewards → Direct gifts**: send a premium gift straight to someone, no
-  points needed, with an optional note. Enter the address, or pick **Ask them in Slack**: they get
-  a DM with **Confirm shipping address** (only they can use it) and the gift waits in the Order
-  queue until they do. It's marked "Direct gift" with who sent it.
+  the maker's own store has a better chance.
+- **Amazon is never checked**: Kudos makes no request to Amazon at all (its stores, `amzn.to`, `a.co`, or a
+  link that redirects there). Those gifts say **Update price manually** and keep their price, points and
+  stock until an admin records a price check. The daily check never reads the backup link either.
+- **Checkout, Order queue, tracking and direct gifts**: see
+  [Order tracking and delivery details](#order-tracking-and-delivery-details). The server prices a gift at
+  the sale points or the regular points, whatever the page said; then the usual approval mode.
 - **Admin → Rewards → Reports**: every ordered gift with its points value (points × the point
   value), what we paid, the difference, and the savings against the old rewards platform's price
   (its coins × $0.10) where we know it; totals by month. **Export CSV** (no addresses).
@@ -1443,7 +1434,7 @@ turns off automatic Vercel builds for `feat/kudos-gift-pages`.
 
 1. **The code:** merge this branch into the Phase 1 branch so kudos-staging redeploys.
 2. **The photos:** in the box browser, open
-   `https://kudos-staging-three.vercel.app/admin/rewards/gift-shelf/import` as a super admin, pick
+   `https://kudos-staging.example.com/admin/rewards/gift-shelf/import` as a super admin, pick
    `/workspace/kudos/gift-images`, press **Check folder** (expect 30 gifts, all ready), then
    **Import**. Expect **30 gifts and 118 photos** added. Pressing Import again skips all 30.
 3. **Smoke check** (read-only SQL in the SQL Editor):
@@ -1966,7 +1957,7 @@ for `feat/kudos-types-gifs`. Plan and decisions: `TYPESGIFS-TODOS.md`.
 2. **Then the code:** merge this branch into the Phase 1 branch so staging redeploys.
 3. **Slack app: the Options Load URL.** The points field lists its amounts from Kudos. In
    <https://api.slack.com/apps> → **Kudos** → **Interactivity & Shortcuts** → **Select Menus**,
-   set **Options Load URL** to `https://kudos-staging-three.vercel.app/api/slack/options` and save
+   set **Options Load URL** to `https://kudos-staging.example.com/api/slack/options` and save
    (or paste the updated [`slack/manifest.yml`](slack/manifest.yml), which has it as
    `message_menu_options_url`; see **Update the Slack app (Avi)** below). No new scopes. Until it's
    set, the points field is empty and kudos go without points.
@@ -2170,6 +2161,91 @@ variables and no Slack app change. Two new crons in `vercel.json`: `/api/cron/pr
    they load right away and there's no Panera Bread. As an admin, **Admin → Rewards → Overview** shows
    Food and drink under **Blocked gift card groups**. The next morning the **Gift shelf** says when
    each gift was last checked and which need a manual check.
+
+## Order tracking and delivery details
+
+Premium gifts, apparel and direct gifts are bought by hand from any store, ideally with the Kudos card.
+Kudos doesn't buy anything, talk to Amazon or Ramp, or follow packages: an admin or rewards manager moves
+each order along, and the recipient follows it from there.
+
+### What someone fills in
+
+- **Delivery details:** full name, US phone, address, apartment or unit (or **No apartment, suite, or
+  unit**), city, state, ZIP, home or business (with its hours), where to leave the package, and a gate
+  code if there is one. Gifts ship to United States addresses; older orders from elsewhere still show and
+  can be sent.
+- **Checks:** both the page and the server check the format, and that the ZIP code belongs to the state
+  (`src/lib/address/zip.ts` says where its table comes from). Then a **review** shows exactly what will be used.
+  Points are held only by the last button, and any edit needs a new review: the server accepts only the
+  details it showed that person.
+- **With Google set up**, the review offers Google's version of the address (with ZIP+4 when it has one),
+  and an address Google can't confirm needs "This address is right". Kudos sends Google the street, city,
+  state and ZIP only, once per review, and keeps none of its answer: only the address the person
+  confirms. **Without it** (no key, or Google is slow, down or over its quota) the same format checks run and the address is
+  marked **Format checked only; deliverability not verified**.
+- **Saved address:** the first shipped order saves it (the review says so), and later ones are filled in
+  from it. A change at checkout is for that order only, unless they tick **Update my saved address with
+  these details**. **My settings** (`/me/settings`) shows and changes it any time; orders already placed
+  keep theirs. Only that person and full admins can read it. Rewards managers see just what's on an order.
+- **Direct gifts:** an admin types the address (which never shows or changes the recipient's saved one), or
+  the recipient gets a Slack DM with **Confirm shipping address**: the same fields, review and saved address.
+
+### The Order queue
+
+1. **Claim it to buy it.** One person at a time; anyone else sees who has it and since when. A claim never
+   runs out. **Release** (the claimant, or a full admin) asks them to say nothing was bought. While it's
+   claimed, the order can't be declined, cancelled or sent to another address.
+2. **Buy it.** Every delivery detail has a copy button, plus **Copy full address** and **Copy delivery
+   instructions**. The main buy link is there with an optional **backup link** (another store, never
+   Amazon; set on the Gift shelf). **Check checkout price** compares what you're about to pay, with tax
+   and shipping, with what the points are worth at 10 points = $1: the points that order cost, or for a
+   direct gift the gift's points today.
+3. **Mark ordered** with the store, the order number and what you paid. Paying more than the points are
+   worth only asks you to say you know: nobody is charged more points. Points are spent once, here.
+4. **Mark shipped** with the carrier and a tracking number (USPS, UPS and FedEx get their link by
+   themselves) or a link. Amazon and other carriers need a link anyone can open; private Amazon pages, and
+   links with the store's order number in them, are refused. **Correct the tracking** replaces all of it
+   and sends nothing.
+5. **Mark delivered** when it's there.
+
+A request's own page and the Slack buttons can't skip any of this; the database refuses it too.
+
+### What the recipient sees
+
+- One Slack DM each when it's ordered, shipped and delivered, with a **status link** they can forward. If
+  Slack fails, the order stays as it is, the card says so, and **Send the DM again** retries it,
+  also after the order has moved on.
+- **The status page** (`/track/<token>`) opens without signing in and shows only a first name, the item, the
+  dates of Ordered → Shipped → Delivered and the carrier's link. It's never indexed or cached. The link ends 90 days
+  after delivery. The recipient (on the request, or under **Gifts sent to you** on My redemptions) or an
+  admin can **replace** it, which ends the old one at once.
+- Orders from before this get a link when someone opens them; nobody is told about old steps again. A tracking link
+  saved back then was never checked, so the page leaves it out, unless an admin uses **Correct the tracking** while it's on its way.
+
+## Turning on order tracking for staging (Avi)
+
+One migration, `20261228000100_kudos_order_tracking.sql`, and one optional environment variable. No Slack
+app change and no new cron. `vercel.json` turns off automatic Vercel builds for
+`feat/order-tracking-delivery`. Plan and decisions: `ORDER-TRACKING-TODOS.md`.
+
+1. **The database first.** In the staging Supabase **SQL Editor**, run
+   `20261228000100_kudos_order_tracking.sql` (after `20261221000100_kudos_v1_launch_hardening.sql`). It adds
+   columns, five Kudos tables and functions; no existing row changes. Safe to run twice. From then until
+   the code is deployed, the old pages can't take an order for something we ship or move one along (they
+   say to reload), so do step 2 right after.
+2. **Then the code:** merge this branch into the Phase 1 branch so staging redeploys.
+3. **The address:** `NEXT_PUBLIC_SITE_URL` in Vercel must be staging's own address (never the `vercel.app`
+   one): the status links in Slack DMs are made from it.
+4. **Google (when you have the key):** in Google's developer console, in a project with billing on, turn on the **Address
+   Validation API** and make an API key limited to that one API. Set
+   `KUDOS_GOOGLE_ADDRESS_VALIDATION_KEY` in Vercel and redeploy. Address Validation Pro had 5,000 free
+   requests a month, then $17 per 1,000, on Dec 27, 2026 (Google's
+   [pricing](https://developers.google.com/maps/billing-and-pricing/pricing)); Kudos allows each person 6 a
+   minute and 40 a day. Until it's set, addresses are marked "Format checked only".
+5. **Smoke test:** redeem a premium gift as yourself and check the review and **My settings**. In the
+   **Order queue** claim it, mark it ordered (any made-up store and order number), then shipped with UPS and a
+   number. Open the link from the Slack DM in a private window: a first name, the gift and the dates, and
+   nothing else. On the **Gift shelf**, Amazon gifts say **Update price manually**.
 
 ## Update the Slack app (Avi)
 

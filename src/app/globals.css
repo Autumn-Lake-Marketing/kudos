@@ -3094,8 +3094,239 @@ tbody tr:hover {
 
 @media (max-width: 760px) {
   .order-card-body {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* The Order queue: delivery details to copy, the buyer's form, the status link. */
+.order-facts > * + *,
+.order-step > * + *,
+.order-delivery > * + * {
+  margin-top: 0.6rem;
+}
+
+.order-facts p,
+.order-step p,
+.order-delivery p {
+  margin-bottom: 0;
+}
+
+.order-step > div:empty {
+  display: none;
+}
+
+.buy-links,
+.copy-all {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.order-more summary {
+  cursor: pointer;
+  color: var(--ink-muted);
+  padding: 0.35rem 0;
+}
+
+.address-flag {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin-left: 0;
+  padding: 0.25rem 0.6rem;
+  white-space: normal;
+  border-radius: var(--radius-lg);
+}
+
+/* One line per detail in the queue: its name, its text, its copy button. */
+.order-delivery .delivery-facts {
+  gap: 0.15rem;
+}
+
+.order-delivery .delivery-facts > div {
+  grid-template-columns: 6.5rem minmax(0, 1fr);
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 30px;
+}
+
+.order-facts > a,
+.order-facts > .status-link {
+  display: block;
+}
+
+.delivery-facts .copy {
+  flex-shrink: 0;
+}
+
+.button.copy-button {
+  white-space: nowrap;
+  min-height: 28px;
+  padding: 0.1rem 0.55rem;
+  font-weight: 600;
+}
+
+.price-check {
+  margin-bottom: 0.75rem;
+}
+
+.price-over {
+  color: var(--warning);
+  font-weight: 600;
+}
+
+.price-warning p,
+.order-dm p {
+  margin: 0 0 0.5rem;
+}
+
+.copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.delivery-facts {
+  margin: 0.6rem 0 0;
+  display: grid;
+  gap: 0.45rem;
+}
+
+.delivery-facts > div {
+  display: grid;
+  gap: 0.05rem;
+}
+
+.delivery-facts dt {
+  color: var(--ink-muted);
+  font-size: 0.75rem;
+}
+
+.delivery-facts dd {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.status-link > * + * {
+  margin-top: 0.4rem;
+}
+
+.gift-row + .gift-row {
+  border-top: 1px solid var(--line);
+}
+
+.gift-row .status-link {
+  padding-bottom: 0.9rem;
+}
+
+/* Delivery details: the form and its review step. A field or heading that takes the focus stays clear of
+   the sticky header. */
+.delivery-form :is(input, select, h2) {
+  scroll-margin-top: 6.5rem;
+}
+
+.delivery-form .address-grid .field {
+  align-content: start;
+}
+
+.delivery-form .field > label {
+  color: inherit;
+}
+
+.field-error {
+  color: var(--danger);
+  font-size: 0.8125rem;
+}
+
+.field-fixed {
+  margin: 0;
+  padding: 0.55rem 0;
+  color: var(--ink);
+}
+
+.unit-row {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.delivery-heading {
+  margin: 1.1rem 0 0;
+  font-size: 0.95rem;
+}
+
+.delivery-review {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.delivery-review > *,
+.delivery-review .notice p {
+  margin: 0;
+}
+
+.delivery-review .notice p + .check {
+  margin-top: 0.5rem;
+}
+
+.delivery-review h2:focus {
+  outline: none;
+}
+
+.review-choices {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.75rem;
+}
+
+.review-choices legend {
+  padding: 0;
+  margin-bottom: 0.5rem;
+  font-weight: 600;
+}
+
+.review-choices .check {
+  align-items: flex-start;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  padding: 0.75rem;
+}
+
+.review-choices .check:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+/* Google's attribution: its words unchanged, in a plain weight. */
+.google-attribution {
+  color: var(--ink-muted);
+  font-size: 0.75rem;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+/* The public order status page: no member header or menu. */
+.status-page {
+  max-width: 34rem;
+  margin: 0 auto;
+  padding: 2rem 1rem;
+}
+
+.status-page-brand {
+  color: var(--accent-text);
+  font-weight: 700;
+}
+
+.status-page h1 {
+  margin: 0 0 1.25rem;
+  overflow-wrap: anywhere;
 }
 
 /* Round 1: kudos cards and the kudos type editor */

@@ -10,9 +10,7 @@ import {
   isInStock,
   minCost,
   NO_FILTERS,
-  parseShipping,
   parseShopFilters,
-  parseTrackingUrl,
   prizeOptions,
   giftCardOrder,
 } from "./catalogue";
@@ -151,25 +149,6 @@ describe("shop filters", () => {
     expect(filterPrizes(hidden, NO_FILTERS).map((p) => p.name)).not.toContain("Extra PTO half-day");
     const soldOut = prizes.map((p) => (p.type === "apparel" ? { ...p, variants: p.variants.map((v) => ({ ...v, stock: 0 })) } : p));
     expect(filterPrizes(soldOut, { ...NO_FILTERS, inStockOnly: true }).map((p) => p.type)).not.toContain("apparel");
-  });
-});
-
-describe("checkout input", () => {
-  const address = { name: "Ana Example", line1: "1 Example St", line2: "", city: "Sampletown", region: "", postalCode: "00001", country: "Example Country", phone: "+1 555 0100" };
-
-  it("needs name, line 1, city, postal code, country and phone", () => {
-    expect(parseShipping(address)).toEqual({ ok: true, address: { ...address, line2: null, region: null } });
-    expect(parseShipping({ ...address, city: "  " })).toEqual({ ok: false, message: "City is required for shipping." });
-    expect(parseShipping({ ...address, phone: "" })).toMatchObject({ ok: false, message: "Phone is required for shipping." });
-    expect(parseShipping({ ...address, phone: "call me" })).toMatchObject({ ok: false });
-    expect(parseShipping({ ...address, name: "x".repeat(201) })).toMatchObject({ ok: false, message: "Full name is too long." });
-  });
-
-  it("only accepts https tracking links", () => {
-    expect(parseTrackingUrl("")).toEqual({ ok: true, url: null });
-    expect(parseTrackingUrl(" https://tracking.example.com/abc ")).toEqual({ ok: true, url: "https://tracking.example.com/abc" });
-    expect(parseTrackingUrl("http://tracking.example.com/abc")).toMatchObject({ ok: false });
-    expect(parseTrackingUrl("javascript:alert(1)")).toMatchObject({ ok: false });
   });
 });
 

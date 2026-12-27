@@ -3,7 +3,7 @@
 import { useActionState, useRef, useState } from "react";
 import { amountHint, amountInputValue, amountLabel, amountOverBalance, maxClaim, maxClaimHint, parseAmount, pointsForAmount, rangeDollars, shortOfMinText } from "@/lib/points/amounts";
 
-export type CheckoutResult = { ok: false; message: string } | null;
+export type CheckoutResult = { ok: boolean; message: string } | null;
 
 const NOT_SENT = Symbol("not sent");
 

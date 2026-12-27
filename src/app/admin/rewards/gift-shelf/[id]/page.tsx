@@ -8,6 +8,7 @@ import { appTimezone } from "@/lib/config";
 import { getUserStore } from "@/lib/data";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { adminTitleFrom } from "@/lib/meta/page-titles";
+import { AMAZON_PRICE_DETAIL, AMAZON_PRICE_NOTE, soldOnAmazon } from "@/lib/premium/amazon";
 import { centsText, isSaleActive, markupText, needsManualCheck, premiumPoints, shippingText, STOCK_LABELS, STOCK_STATUSES, toLocalInput } from "@/lib/points/premium";
 import { photoCountText } from "@/lib/points/prize-photos";
 import { ackShippingChangeAction, decidePriceReviewAction, recordPriceCheckAction, saveGiftPointsAction, saveSaleAction, saveSourcingAction } from "../../actions";
@@ -89,7 +90,15 @@ export default async function GiftShelfItemPage({ params }: { params: Promise<{ 
         </section>
       ) : null}
 
-      {sourcing?.botCheckedAt && needsManualCheck(sourcing, new Date()) ? (
+      {soldOnAmazon(sourcing) ? (
+        <section className="card notice">
+          <h2>{AMAZON_PRICE_NOTE}</h2>
+          <p>
+            {AMAZON_PRICE_DETAIL} The points, price and stock stay as they are until you do. Last price recorded:{" "}
+            {sourcing?.lastCheckedAt ? formatDate(sourcing.lastCheckedAt, timeZone) : "never"}.
+          </p>
+        </section>
+      ) : sourcing?.botCheckedAt && needsManualCheck(sourcing, new Date()) ? (
         <section className="card notice">
           <h2>Needs a manual check</h2>
           <p>
@@ -178,6 +187,14 @@ export default async function GiftShelfItemPage({ params }: { params: Promise<{ 
           <label className="field">
             <span>Store</span>
             <input name="supplier" maxLength={120} defaultValue={sourcing?.supplier ?? ""} />
+          </label>
+          <label className="field full">
+            <span>Backup link (optional; another store, not Amazon)</span>
+            <input name="backupBuyUrl" type="url" maxLength={1000} defaultValue={sourcing?.backupBuyUrl ?? ""} placeholder="https://" />
+          </label>
+          <label className="field">
+            <span>Backup store</span>
+            <input name="backupSupplier" maxLength={120} defaultValue={sourcing?.backupSupplier ?? ""} />
           </label>
           <label className="field">
             <span>What to buy (model, color)</span>

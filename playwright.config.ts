@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { defineConfig, devices } from "@playwright/test";
-import { APP_PORT, BASE_URL, E2E_SLACK_BOT_TOKEN, E2E_TEAM_ID, FAKE_SLACK_URL, SLACK_PORT } from "./e2e/constants";
+import { APP_PORT, BASE_URL, E2E_SLACK_BOT_TOKEN, E2E_TEAM_ID, FAKE_GOOGLE_URL, FAKE_SLACK_URL, GOOGLE_PORT, SLACK_PORT } from "./e2e/constants";
 
 /**
  * Browser tests (Playwright, Chromium only) against `next start` on a throwaway local Supabase, in
@@ -24,6 +24,9 @@ const appEnv: Record<string, string> = {
   NEXT_PUBLIC_SITE_URL: BASE_URL,
   KUDOS_TEST_SLACK_API_URL: `${FAKE_SLACK_URL}/api`,
   SLACK_BOT_TOKEN: E2E_SLACK_BOT_TOKEN,
+  // Address checks go to the local fake with a made-up key, whatever the shell has.
+  KUDOS_GOOGLE_ADDRESS_VALIDATION_KEY: "e2e-not-a-real-key",
+  KUDOS_TEST_GOOGLE_ADDRESS_URL: `${FAKE_GOOGLE_URL}/validate`,
   SLACK_SIGNING_SECRET: process.env.E2E_SLACK_SIGNING_SECRET,
   CRON_SECRET: process.env.E2E_CRON_SECRET,
   KUDOS_SLACK_TEAM_ID: E2E_TEAM_ID,
@@ -90,6 +93,13 @@ export default defineConfig({
       url: `${FAKE_SLACK_URL}/__health`,
       reuseExistingServer: !CI,
       env: { E2E_SLACK_PORT: String(SLACK_PORT) },
+      stdout: "pipe",
+    },
+    {
+      command: "npx tsx e2e/fake-google.ts",
+      url: `${FAKE_GOOGLE_URL}/__health`,
+      reuseExistingServer: !CI,
+      env: { E2E_GOOGLE_PORT: String(GOOGLE_PORT) },
       stdout: "pipe",
     },
     {

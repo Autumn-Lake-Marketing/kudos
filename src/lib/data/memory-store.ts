@@ -1,4 +1,11 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { checkDelivery, deliveryInput, firstDeliveryError } from "@/lib/address/delivery";
+import { isAmazonUrl } from "@/lib/premium/amazon";
+import { overPriceCents, pointsValueCents } from "@/lib/premium/price-value";
+import { isPrivateAmazonLink } from "@/lib/premium/amazon";
+import { firstNameOf } from "@/lib/premium/first-name";
+import { isQueuePrize } from "@/lib/premium/queue";
+import { CARRIERS } from "@/lib/premium/tracking";
 import { isOwner, ownerEmailSet } from "@/lib/auth/allowlist";
 import { DEFAULT_DOLLARS_PER_POINT, DEFAULT_MONTHLY_ALLOWANCE, DEFAULT_POINT_OPTIONS } from "@/lib/config";
 import { builtinKudosTypes } from "@/lib/kudos/types";
@@ -16,6 +23,7 @@ import type {
   PrizeImage,
   Redemption,
   Settings,
+  ConfirmedDelivery,
   DirectGift,
   DirectGiftStatus,
   KudosType,
@@ -26,7 +34,13 @@ import type {
   PriceCheck,
   PriceReview,
   PriceReviewStatus,
+  OrderClaim,
+  OrderDm,
+  OrderDmStage,
   PrizeSourcing,
+  PublicOrderStatus,
+  SavedAddress,
+  ShippingAddress,
   Survey,
   SurveyAnswers,
   SurveyCompletion,
@@ -124,13 +138,16 @@ import {
   type SavePrizeOptions,
   type SavedKudos,
   type SlackPersonInput,
-  type GiftOrderInput,
+  type AddressCheck,
+  type OrderRef,
+  type PurchaseInput,
+  type PurchaseResult,
+  type ShipOrderInput,
   type BotPriceCheckInput,
   type BotPriceCheckResult,
   type PriceCheckInput,
   type PriceCheckResult,
   type PrizeSourcingInput,
-  type ShipGiftInput,
   type DirectGiftInput,
   type KudosTypeSave,
   type GifOwner,
@@ -275,6 +292,14 @@ export class MemoryStore implements KudosStore {
   gifSettings: GifSettings = defaultGifSettings();
   /** Gifts admins sent with no points (direct_gifts). */
   directGifts: (DirectGift & { requestKey?: string })[] = [];
+  // Order queue, status links, stage DMs, saved addresses and address reviews (20261228000100).
+  orderClaims: (OrderClaim & { releasedAt: Date | null; releasedBy: string | null })[] = [];
+  statusLinks: { redemptionId: string | null; directGiftId: string | null; token: string; revokedAt: Date | null }[] = [];
+  orderDms: (OrderDm & { attempt: string | null })[] = [];
+  /** Orders whose tracking went through shipOrder() (tracking_confirmed). */
+  private trackingConfirmed = new Set<string>();
+  savedAddresses = new Map<string, SavedAddress>();
+  addressChecks: (AddressCheck & { askedGoogle: boolean })[] = [];
   /** Surveys with their questions and audience (kudos_surveys, kudos_survey_questions, kudos_survey_audience). */
   surveys: Survey[] = [];
   surveyRounds: SurveyRound[] = [];
@@ -1250,8 +1275,11 @@ export class MemoryStore implements KudosStore {
   async placeRedemption(input: NewRedemption & { requestKey: string }) {
     const seen = this.requestKeys.get(`${input.personId}:${input.requestKey}`);
     const existing = seen ? this.redemptions.find((r) => r.id === seen) : undefined;
-    if (existing) return { redemption: clone(existing), created: false };
-    return { redemption: await this.requestRedemption(input), created: true };
+    if (existing) return { redemption: clone(existing), created: false, addressSaved: false };
+    const redemption = await this.requestRedemption(input);
+    // Mirrors kudos_place_redemption(): the address and the order together, or neither.
+    const addressSaved = redemption.shipping ? this.storeAddress(input.personId, redemption.shipping as ConfirmedDelivery, input.saveAddress ?? false) : false;
+    return { redemption, created: true, addressSaved };
   }
 
   async requestRedemption(input: NewRedemption) {
@@ -1270,7 +1298,7 @@ export class MemoryStore implements KudosStore {
     let snapshot: Pick<Redemption, "tremendousProductId" | "valueCents" | "currency"> = { tremendousProductId: null, valueCents: null, currency: null };
     const amount = input.amount ?? null;
     let reserve: (() => void) | null = null;
-    let shipping = null;
+    let shipping: ConfirmedDelivery | null = null;
     if (prize.type === "gift_card") {
       if (input.variantId) throw new PointsRuleError("Gift cards have amounts, not sizes");
       if (isAnyAmount(prize)) {
@@ -1302,21 +1330,7 @@ export class MemoryStore implements KudosStore {
       } else if (input.denominationId || input.variantId || amount !== null) {
         throw new PointsRuleError("This gift has no options to pick");
       }
-      const s = input.shipping;
-      const clean = (v: string | null | undefined) => v?.trim() || null;
-      shipping = s && {
-        name: clean(s.name),
-        line1: clean(s.line1),
-        line2: clean(s.line2),
-        city: clean(s.city),
-        region: clean(s.region),
-        postalCode: clean(s.postalCode),
-        country: clean(s.country),
-        phone: clean(s.phone),
-      };
-      if (!shipping?.name || !shipping.line1 || !shipping.city || !shipping.postalCode || !shipping.country || !shipping.phone) {
-        throw new PointsRuleError("A shipping address is required for physical items");
-      }
+      shipping = cleanDelivery(input.shipping);
       if (variant) {
         cost = prize.pointCost!;
         label = variantLabel(variant);
@@ -1368,7 +1382,7 @@ export class MemoryStore implements KudosStore {
       points: cost,
       stockReserved: reserve !== null,
       status: "requested",
-      shipping: shipping as Redemption["shipping"],
+      shipping,
       trackingUrl: null,
       adminNote: null,
       provider: "manual",
@@ -1422,6 +1436,14 @@ export class MemoryStore implements KudosStore {
     const prize = this.prizes.find((p) => p.id === r.prizeId);
     const code = input.giftCardCode?.trim() || null;
     if (code && prize?.type !== "gift_card") throw new PointsRuleError("Only gift cards have a code");
+    if (isQueuePrize(prize?.type)) {
+      const bought = this.giftOrders.find((o) => o.redemptionId === r.id);
+      const claimed = this.openClaim({ kind: "request", id: r.id });
+      if (input.to === "declined" && claimed) throw new PointsRuleError("Someone is buying it (it's claimed in the Order queue), so it can't be declined until they release it");
+      if (input.to === "ordered" && !(bought?.retailer && claimed)) throw new PointsRuleError("Claim it in the Order queue, then record the purchase there");
+      if (input.to === "shipped" && !(bought && r.trackingCarrier && (r.trackingUrl || r.trackingNumber))) throw new PointsRuleError("Mark it shipped in the Order queue, with the carrier and the tracking");
+      if (input.to === "delivered" && r.status !== "shipped") throw new PointsRuleError("Mark it shipped (with the tracking) first");
+    }
 
     if (plan.ledger) this.addLedger({ kind: plan.ledger, personId: r.personId, amount: r.points, redemptionId: r.id, createdBy: input.actor });
     if (plan.restock && prize && r.stockReserved) {
@@ -1432,7 +1454,9 @@ export class MemoryStore implements KudosStore {
     if (code) this.giftCardCodes.set(r.id, sealGiftCode(code));
     r.status = input.to;
     r[STATUS_TIMESTAMP[input.to]] = this.now();
-    r.trackingUrl = input.trackingUrl?.trim() || r.trackingUrl;
+    // Tracking for things we ship comes only from shipOrder(), which checks it.
+    if (!isQueuePrize(prize?.type)) r.trackingUrl = input.trackingUrl?.trim() || r.trackingUrl;
+    else if (input.to === "ordered" || input.to === "shipped" || input.to === "delivered") this.orderDmDue({ kind: "request", id: r.id }, input.to);
     r.adminNote = input.note?.trim() || r.adminNote;
     r.providerRef = input.providerRef?.trim() || r.providerRef;
     return clone(r);
@@ -1570,6 +1594,7 @@ export class MemoryStore implements KudosStore {
 
   async savePrizeSourcing(input: PrizeSourcingInput) {
     if (!this.prizes.some((p) => p.id === input.prizeId)) throw new Error("Prize not found");
+    if (input.backupBuyUrl && (!/^https:\/\/\S+$/.test(input.backupBuyUrl) || isAmazonUrl(input.backupBuyUrl))) throw new Error('new row for relation "prize_sourcing" violates check constraint "prize_sourcing_backup_check"');
     if (input.buyUrl !== null && !/^https:\/\/\S+$/.test(input.buyUrl)) throw new Error('new row for relation "prize_sourcing" violates check constraint (buy_url)');
     const existing = this.sourcing.get(input.prizeId);
     const row: PrizeSourcing = {
@@ -1579,6 +1604,7 @@ export class MemoryStore implements KudosStore {
       seedKey: existing?.seedKey ?? null,
       buyUrl: input.buyUrl,
       supplier: input.supplier,
+      ...(input.backupBuyUrl === undefined ? {} : { backupBuyUrl: input.backupBuyUrl, backupSupplier: input.backupSupplier ?? null }),
       buyNote: input.buyNote,
       tier: input.tier,
       regularCostCents: existing?.regularCostCents ?? null,
@@ -1819,63 +1845,296 @@ export class MemoryStore implements KudosStore {
       .map(clone);
   }
 
-  async recordGiftOrder(input: GiftOrderInput) {
-    const actor = input.actor?.trim();
+  // ---------------------------------------------------------------------------
+  // The Order queue (mirrors kudos_claim_order / kudos_release_order / kudos_record_purchase /
+  // kudos_ship_order; each checks and writes with no await in between, like the order's row lock)
+  // ---------------------------------------------------------------------------
+
+  private openClaim(ref: OrderRef) {
+    return this.orderClaims.find((c) => c.releasedAt === null && (ref.kind === "request" ? c.redemptionId : c.directGiftId) === ref.id);
+  }
+
+  private purchaseOf(ref: OrderRef) {
+    return this.giftOrders.find((o) => (ref.kind === "request" ? o.redemptionId : o.directGiftId) === ref.id);
+  }
+
+  /** The order's own row, or the error the database gives. */
+  private orderTarget(ref: OrderRef): { r: Redemption; g: null } | { r: null; g: DirectGift & { requestKey?: string } } {
+    if (ref.kind === "request") {
+      const r = this.redemptions.find((x) => x.id === ref.id);
+      if (!r) throw new PointsRuleError("Redemption not found");
+      if (!isQueuePrize(this.prizes.find((p) => p.id === r.prizeId)?.type)) throw new PointsRuleError("Only premium gifts and apparel are ordered from the Order queue");
+      return { r, g: null };
+    }
+    const g = this.directGifts.find((x) => x.id === ref.id);
+    if (!g) throw new PointsRuleError("That direct gift doesn't exist");
+    return { r: null, g };
+  }
+
+  private orderResult(t: { r: Redemption | null; g: (DirectGift & { requestKey?: string }) | null }) {
+    return { redemption: t.r ? clone(t.r) : null, gift: t.g ? publicGift(t.g) : null };
+  }
+
+  async claimOrder(input: OrderRef & { actor: string; actorPersonId: string | null }) {
+    const actor = input.actor?.trim().toLowerCase();
+    if (!actor) throw new PointsRuleError("Who is claiming it is required");
+    const { r, g } = this.orderTarget(input);
+    if (this.purchaseOf(input)) throw new PointsRuleError("It has already been bought, so there's nothing to claim");
+    if (r && r.status !== "approved" && r.status !== "ordered") throw new PointsRuleError(`Only approved requests can be claimed (this one is ${r.status})`);
+    if (g && g.status !== "to_order" && g.status !== "ordered") throw new PointsRuleError(`It can't be claimed yet (it's ${g.status.replace(/_/g, " ")})`);
+    const first = this.openClaim(input);
+    if (first) return { claimed: first.claimedBy === actor, claim: publicClaim(first) };
+    const claim = {
+      id: newId(),
+      redemptionId: r?.id ?? null,
+      directGiftId: g?.id ?? null,
+      claimedBy: actor.slice(0, 320),
+      claimedByPersonId: input.actorPersonId,
+      claimedAt: this.now(),
+      releasedAt: null,
+      releasedBy: null,
+    };
+    this.orderClaims.push(claim);
+    return { claimed: true, claim: publicClaim(claim) };
+  }
+
+  async releaseOrder(input: OrderRef & { actor: string; actorIsAdmin: boolean; nothingBought: boolean }) {
+    const actor = input.actor?.trim().toLowerCase();
+    if (!actor) throw new PointsRuleError("Who is releasing it is required");
+    if (!input.nothingBought) throw new PointsRuleError("Confirm that nothing was bought first");
+    this.orderTarget(input);
+    if (this.purchaseOf(input)) throw new PointsRuleError("It has already been bought, so it can't be released");
+    const claim = this.openClaim(input);
+    if (!claim) return { released: false };
+    if (claim.claimedBy !== actor && !input.actorIsAdmin) throw new PointsRuleError(`Only ${claim.claimedBy} or an admin can release it`);
+    claim.releasedAt = this.now();
+    claim.releasedBy = actor.slice(0, 320);
+    return { released: true };
+  }
+
+  async listOrderClaims(ids: { redemptionIds: string[]; directGiftIds: string[] }) {
+    return this.orderClaims
+      .filter((c) => c.releasedAt === null)
+      .filter((c) => (c.redemptionId ? ids.redemptionIds.includes(c.redemptionId) : ids.directGiftIds.includes(c.directGiftId!)))
+      .map(publicClaim);
+  }
+
+  async recordPurchase(input: PurchaseInput): Promise<PurchaseResult> {
+    const actor = input.actor?.trim().toLowerCase();
     if (!actor) throw new PointsRuleError("Who placed the order is required");
+    const retailer = input.retailer?.trim();
+    if (!retailer || retailer.length > 120) throw new PointsRuleError("Enter the store you bought it from (up to 120 characters)");
     const number = input.orderNumber?.trim();
     if (!number || number.length > 120) throw new PointsRuleError("Enter the order number (up to 120 characters)");
     if (!Number.isInteger(input.actualPaidCents) || input.actualPaidCents < 0 || input.actualPaidCents > 100_000_000) throw new PointsRuleError("Enter what you paid, like 37.45");
-    const r = this.redemptions.find((x) => x.id === input.redemptionId);
-    if (!r) throw new PointsRuleError("Redemption not found");
-    const type = this.prizes.find((p) => p.id === r.prizeId)?.type;
-    if (type !== "premium_gift" && type !== "apparel") throw new PointsRuleError("Only premium gifts and apparel are ordered from the Order queue");
-    if (!["approved", "ordered", "shipped", "delivered"].includes(r.status)) throw new PointsRuleError(`Only approved requests can be ordered (this one is ${r.status})`);
-    // One order per request: a second "Mark ordered" never replaces it.
-    const first = this.giftOrders.find((o) => o.redemptionId === r.id);
-    if (first) return { ordered: false, recorded: false, redemption: clone(r), order: clone(first) };
-    const order: GiftOrder = { id: newId(), redemptionId: r.id, directGiftId: null, orderNumber: number, actualPaidCents: input.actualPaidCents, orderedBy: actor.slice(0, 320), orderedAt: this.now() };
+    const target = this.orderTarget(input);
+    const { r, g } = target;
+    const first = this.purchaseOf(input);
+    if (first) return { ordered: false, recorded: false, order: clone(first), overCents: null, ...this.orderResult(target) };
+    if (r && r.status !== "approved" && r.status !== "ordered") throw new PointsRuleError(`Only approved requests can be ordered (this one is ${r.status})`);
+    if (g && g.status !== "to_order" && g.status !== "ordered") throw new PointsRuleError(`It can't be ordered yet (it's ${g.status.replace(/_/g, " ")})`);
+    const claim = this.openClaim(input);
+    if (!claim) throw new PointsRuleError("Claim it first, so nobody else buys it too");
+    if (claim.claimedBy !== actor) throw new PointsRuleError(`${claim.claimedBy} claimed it, so only they can record the purchase`);
+    const prize = g ? this.prizes.find((p) => p.id === g.prizeId) : null;
+    const value = r ? pointsValueCents(r.points) : pointsValueCents(prize ? activePointCost(prize, this.now()) : null);
+    const over = overPriceCents(input.actualPaidCents, value);
+    if (over > 0 && !input.overPriceOk) return { ordered: false, recorded: false, order: null, overCents: over, ...this.orderResult(target) };
+    const order: GiftOrder = {
+      id: newId(),
+      redemptionId: r?.id ?? null,
+      directGiftId: g?.id ?? null,
+      retailer,
+      orderNumber: number,
+      actualPaidCents: input.actualPaidCents,
+      pointsValueCents: value,
+      overPriceAckBy: over > 0 ? actor.slice(0, 320) : null,
+      orderedBy: actor.slice(0, 320),
+      orderedAt: this.now(),
+    };
     this.giftOrders.push(order);
     let ordered = false;
-    if (r.status === "approved") {
+    if (r?.status === "approved") {
       this.transition({ redemptionId: r.id, to: "ordered", actor, note: null, trackingUrl: null, giftCardCode: null, providerRef: null });
       ordered = true;
+    } else if (g?.status === "to_order") {
+      g.status = "ordered";
+      g.orderedAt = this.now();
+      this.orderDmDue({ kind: "direct", id: g.id }, "ordered");
+      ordered = true;
     }
-    return { ordered, recorded: true, redemption: clone(r), order: clone(order) };
+    this.linkFor({ kind: input.kind, id: input.id, token: input.token, replace: false, personId: null });
+    return { ordered, recorded: true, order: clone(order), overCents: null, ...this.orderResult(target) };
   }
 
-  async shipGift(input: ShipGiftInput) {
+  async shipOrder(input: ShipOrderInput) {
     const actor = input.actor?.trim();
     if (!actor) throw new PointsRuleError("Who shipped it is required");
+    if (!CARRIERS.includes(input.carrier)) throw new PointsRuleError("Pick the carrier");
     const url = input.trackingUrl?.trim() || null;
     const num = input.trackingNumber?.trim() || null;
-    const carrier = input.trackingCarrier?.trim() || null;
-    if (!url && !num) throw new PointsRuleError("Add a tracking link or a tracking number");
+    if ((input.carrier === "Amazon" || input.carrier === "Other") && !url) throw new PointsRuleError("Add a tracking link anyone can open");
+    if (!url && !num) throw new PointsRuleError("Add a tracking number or a tracking link");
     if (url && (url.length > 1000 || !/^https:\/\/\S+$/.test(url))) throw new PointsRuleError("The tracking link must start with https://");
-    if ((num?.length ?? 0) > 120 || (carrier?.length ?? 0) > 60) throw new PointsRuleError("Keep the tracking number under 120 characters and the carrier under 60");
-    const r = this.redemptions.find((x) => x.id === input.redemptionId);
-    if (!r) throw new PointsRuleError("Redemption not found");
-    if (!this.giftOrders.some((o) => o.redemptionId === r.id)) throw new PointsRuleError("Record the order first (order number and what you paid)");
-    let shipped = false;
-    if (r.status === "ordered") {
-      this.transition({ redemptionId: r.id, to: "shipped", actor, note: null, trackingUrl: url, giftCardCode: null, providerRef: null });
-      shipped = true;
-    } else if (r.status !== "shipped") {
-      throw new PointsRuleError(`Only ordered requests can be marked shipped (this one is ${r.status})`);
+    if (url && isPrivateAmazonLink(url)) throw new PointsRuleError("That's a private Amazon page only the buyer can open. Use Amazon's “Share tracking” link");
+    if (num && !/^[A-Za-z0-9 -]{4,60}$/.test(num)) throw new PointsRuleError("A tracking number has only letters, digits, spaces and dashes (4 to 60)");
+    const target = this.orderTarget(input);
+    const row = (target.r ?? target.g)!;
+    const bought = this.purchaseOf(input);
+    if (!bought && row.status === "ordered") throw new PointsRuleError("Record the purchase first (the store, the order number and what you paid)");
+    if (row.status !== "ordered" && row.status !== "shipped") throw new PointsRuleError(`Only ordered gifts can be marked shipped (this one is ${row.status.replace(/_/g, " ")})`);
+    const number = bought?.orderNumber.trim().toLowerCase();
+    if (number && ((number.length >= 5 && url?.toLowerCase().includes(number)) || num?.toLowerCase() === number)) {
+      throw new PointsRuleError("That has the store's order number in it. Use the shipment's own tracking, which anyone can open");
     }
-    r.trackingUrl = url ?? r.trackingUrl;
-    r.trackingNumber = num ?? r.trackingNumber ?? null;
-    r.trackingCarrier = carrier ?? r.trackingCarrier ?? null;
-    return { shipped, redemption: clone(r) };
+    row.trackingCarrier = input.carrier;
+    row.trackingNumber = num;
+    row.trackingUrl = url;
+    this.trackingConfirmed.add(row.id);
+    const shipped = row.status === "ordered";
+    if (shipped && target.r) this.transition({ redemptionId: target.r.id, to: "shipped", actor, note: null, trackingUrl: null, giftCardCode: null, providerRef: null });
+    else if (shipped && target.g) {
+      target.g.status = "shipped";
+      target.g.shippedAt ??= this.now();
+      this.orderDmDue({ kind: "direct", id: target.g.id }, "shipped");
+    }
+    return { shipped, ...this.orderResult(target) };
   }
 
+  // Status links and the stage DMs (mirror kudos_status_link / kudos_status_by_hash / kudos_claim_order_dm).
+
+  private linkFor(input: OrderRef & { token: string; replace: boolean; personId: string | null }): string | null {
+    if (!/^[A-Za-z0-9_-]{43}$/.test(input.token)) throw new PointsRuleError("That status link can't be used");
+    const row = input.kind === "request" ? this.redemptions.find((x) => x.id === input.id) : this.directGifts.find((x) => x.id === input.id);
+    if (!row || (input.kind === "request" && !isQueuePrize(this.prizes.find((p) => p.id === row.prizeId)?.type))) return null;
+    if (!this.linkable(row) || (input.personId !== null && row.personId !== input.personId)) return null;
+    const open = this.statusLinks.find((l) => l.revokedAt === null && (input.kind === "request" ? l.redemptionId : l.directGiftId) === input.id);
+    if (open && !input.replace) return open.token;
+    if (open) open.revokedAt = this.now();
+    this.statusLinks.push({ redemptionId: input.kind === "request" ? input.id : null, directGiftId: input.kind === "direct" ? input.id : null, token: input.token, revokedAt: null });
+    return input.token;
+  }
+
+  /** Ordered or further, and not delivered more than 90 days ago. */
+  private linkable(row: Pick<Redemption, "deliveredAt"> & { status: string }): boolean {
+    if (!["ordered", "shipped", "delivered"].includes(row.status)) return false;
+    return row.status !== "delivered" || !row.deliveredAt || row.deliveredAt.getTime() >= this.now().getTime() - 90 * 86_400_000;
+  }
+
+  async statusLink(input: OrderRef & { token: string; replace: boolean; personId: string | null }) {
+    return this.linkFor(input);
+  }
+
+  async listStatusLinks(ids: { redemptionIds: string[]; directGiftIds: string[] }) {
+    const wanted = new Set([...ids.redemptionIds, ...ids.directGiftIds]);
+    return new Map(this.statusLinks.filter((l) => l.revokedAt === null && wanted.has((l.redemptionId ?? l.directGiftId)!)).map((l) => [(l.redemptionId ?? l.directGiftId)!, l.token]));
+  }
+
+  async getPublicStatus(tokenHash: string): Promise<PublicOrderStatus | null> {
+    const link = this.statusLinks.find((l) => l.revokedAt === null && createHash("sha256").update(l.token, "utf8").digest("hex") === tokenHash);
+    const row = link && (this.redemptions.find((x) => x.id === link.redemptionId) ?? this.directGifts.find((x) => x.id === link.directGiftId));
+    if (!row || !this.linkable(row)) return null;
+    const person = this.people.find((p) => p.id === row.personId);
+    if (!person) return null;
+    return {
+      firstName: firstNameOf(person.realName?.trim() || person.displayName),
+      item: row.prizeName,
+      orderedAt: row.orderedAt,
+      shippedAt: row.shippedAt,
+      deliveredAt: row.deliveredAt,
+      trackingUrl: this.trackingConfirmed.has(row.id) ? row.trackingUrl : null,
+      trackingNumber: row.trackingNumber ?? null,
+      trackingCarrier: row.trackingCarrier ?? null,
+    };
+  }
+
+  async claimOrderDm(input: OrderRef & { stage: OrderDmStage; retry: boolean }) {
+    const row = this.orderDms.find((d) => d.stage === input.stage && (input.kind === "request" ? d.redemptionId : d.directGiftId) === input.id);
+    if (!row || row.sentAt) return null;
+    const free = input.retry ? row.problem !== null || row.claimedAt.getTime() < this.now().getTime() - 5 * 60_000 : row.attempt === null;
+    if (!free) return null;
+    row.attempt = newId();
+    row.claimedAt = this.now();
+    row.problem = null;
+    return row.attempt;
+  }
+
+  /** The stage just happened, so its DM is due (once). */
+  private orderDmDue(ref: OrderRef, stage: OrderDmStage) {
+    if (this.orderDms.some((d) => d.stage === stage && (ref.kind === "request" ? d.redemptionId : d.directGiftId) === ref.id)) return;
+    this.orderDms.push({
+      redemptionId: ref.kind === "request" ? ref.id : null,
+      directGiftId: ref.kind === "direct" ? ref.id : null,
+      stage,
+      claimedAt: this.now(),
+      sentAt: null,
+      problem: null,
+      attempt: null,
+    });
+  }
+
+  async finishOrderDm(attempt: string, problem: string | null) {
+    const row = this.orderDms.find((d) => d.attempt === attempt && !d.sentAt);
+    if (!row) return;
+    row.sentAt = problem === null ? this.now() : null;
+    row.problem = problem?.slice(0, 300) ?? null;
+  }
+
+  async listOrderDms(ids: { redemptionIds: string[]; directGiftIds: string[] }): Promise<OrderDm[]> {
+    const wanted = new Set([...ids.redemptionIds, ...ids.directGiftIds]);
+    return this.orderDms.filter((d) => wanted.has((d.redemptionId ?? d.directGiftId)!)).map(({ attempt: _attempt, ...dm }) => clone(dm));
+  }
+
+  // Saved addresses and address reviews (mirror kudos_store_address / kudos_start_address_check).
+
+  /** False = they had one and it stays. */
+  private storeAddress(personId: string, delivery: ConfirmedDelivery, replace: boolean): boolean {
+    if (this.savedAddresses.has(personId) && !replace) return false;
+    this.savedAddresses.set(personId, { personId, delivery: clone(delivery), updatedAt: this.now() });
+    return true;
+  }
+
+  async getSavedAddress(personId: string) {
+    const saved = this.savedAddresses.get(personId);
+    return saved ? clone(saved) : null;
+  }
+
+  async saveMyAddress(input: { personId: string; delivery: ConfirmedDelivery }) {
+    const delivery = cleanDelivery(input.delivery);
+    if (!this.people.some((p) => p.id === input.personId && p.isActive && !p.isBot && !p.isGuest)) throw new PointsRuleError("Only active teammates can save an address");
+    this.storeAddress(input.personId, delivery, true);
+    return clone(this.savedAddresses.get(input.personId)!);
+  }
+
+  async startAddressCheck(input: { checkedBy: string; wantsGoogle: boolean; perMinute: number; perDay: number }) {
+    const now = this.now().getTime();
+    this.addressChecks = this.addressChecks.filter((c) => c.createdAt.getTime() >= now - 86_400_000);
+    const asked = this.addressChecks.filter((c) => c.checkedBy === input.checkedBy && c.askedGoogle);
+    const google = input.wantsGoogle && asked.length < input.perDay && asked.filter((c) => c.createdAt.getTime() > now - 60_000).length < input.perMinute;
+    const id = newId();
+    this.addressChecks.push({ id, checkedBy: input.checkedBy, enteredHash: "0".repeat(64), enteredStatus: "format_only", suggestedHash: null, createdAt: this.now(), askedGoogle: google });
+    return { id, google };
+  }
+
+  async finishAddressCheck(input: Pick<AddressCheck, "id" | "enteredHash" | "enteredStatus" | "suggestedHash">) {
+    const row = this.addressChecks.find((c) => c.id === input.id);
+    if (row) Object.assign(row, input);
+  }
+
+  async getAddressCheck(id: string): Promise<AddressCheck | null> {
+    const row = this.addressChecks.find((c) => c.id === id);
+    if (!row) return null;
+    const { askedGoogle: _asked, ...check } = clone(row);
+    return check;
+  }
 
   // ---------------------------------------------------------------------------
-  // Direct gifts (mirror kudos_create_direct_gift / kudos_confirm_direct_gift_address /
-  // kudos_record_direct_gift_order / kudos_ship_direct_gift / kudos_finish_direct_gift)
+  // Direct gifts (mirror kudos_create_direct_gift / kudos_confirm_gift_delivery / kudos_finish_direct_gift)
   // ---------------------------------------------------------------------------
 
-  async listDirectGifts(query: { statuses?: DirectGiftStatus[]; ids?: string[] } = {}) {
+  async listDirectGifts(query: { statuses?: DirectGiftStatus[]; ids?: string[]; personId?: string } = {}) {
     return this.directGifts
+      .filter((g) => !query.personId || g.personId === query.personId)
       .filter((g) => !query.statuses || query.statuses.includes(g.status))
       .filter((g) => !query.ids || query.ids.includes(g.id))
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
@@ -1891,15 +2150,15 @@ export class MemoryStore implements KudosStore {
     const actor = input.actor?.trim();
     if (!actor) throw new PointsRuleError("Who is sending it is required");
     if (!POINTS_REQUEST_KEY.test(input.requestKey ?? "")) throw new PointsRuleError("This form is out of date. Reload the page and try again");
-    const ship = input.shipping ? cleanAddress(input.shipping) : null;
-    if (input.shipping && !ship) throw new PointsRuleError("Fill in the whole address (name, street, city, postal code, country and phone), or ask them in Slack");
     const person = this.people.find((p) => p.id === input.personId && p.isActive && !p.isBot && !p.isGuest);
     if (!person) throw new PointsRuleError("Gifts go to active teammates only");
     const repeat = this.directGifts.find((g) => g.requestKey === input.requestKey);
     if (repeat) return { created: false, gift: clone(repeat) };
+    const ship = input.shipping ? cleanDelivery(input.shipping) : null;
     const prize = this.prizes.find((p) => p.id === input.prizeId);
     if (!prize || prize.isArchived) throw new PointsRuleError("That gift doesn't exist anymore");
     if (prize.type !== "premium_gift") throw new PointsRuleError("Direct gifts are premium gifts");
+    const now = this.now();
     const gift: DirectGift & { requestKey: string } = {
       id: newId(),
       personId: person.id,
@@ -1913,8 +2172,8 @@ export class MemoryStore implements KudosStore {
       trackingUrl: null,
       trackingNumber: null,
       trackingCarrier: null,
-      createdAt: this.now(),
-      addressConfirmedAt: ship ? this.now() : null,
+      createdAt: now,
+      addressConfirmedAt: ship ? now : null,
       orderedAt: null,
       shippedAt: null,
       deliveredAt: null,
@@ -1925,58 +2184,15 @@ export class MemoryStore implements KudosStore {
     return { created: true, gift: publicGift(gift) };
   }
 
-  async confirmDirectGiftAddress(input: { giftId: string; personId: string; shipping: DirectGift["shipping"] & object }) {
+  async confirmGiftDelivery(input: { giftId: string; personId: string; delivery: ConfirmedDelivery; saveAddress: boolean }) {
     const g = this.directGifts.find((x) => x.id === input.giftId);
     if (!g || g.personId !== input.personId) throw new PointsRuleError("Only the person it's for can confirm the address");
-    if (g.status !== "awaiting_address" && g.status !== "to_order") return { confirmed: false, gift: publicGift(g) };
-    const ship = cleanAddress(input.shipping);
-    if (!ship) throw new PointsRuleError("Fill in the whole address (name, street, city, postal code, country and phone)");
+    if ((g.status !== "awaiting_address" && g.status !== "to_order") || this.openClaim({ kind: "direct", id: g.id })) return { confirmed: false, addressSaved: false, gift: publicGift(g) };
+    const ship = cleanDelivery(input.delivery);
     g.shipping = ship;
     g.status = "to_order";
     g.addressConfirmedAt = this.now();
-    return { confirmed: true, gift: publicGift(g) };
-  }
-
-  async recordDirectGiftOrder(input: { giftId: string; orderNumber: string; actualPaidCents: number; actor: string }) {
-    const actor = input.actor?.trim();
-    if (!actor) throw new PointsRuleError("Who placed the order is required");
-    const number = input.orderNumber?.trim();
-    if (!number || number.length > 120) throw new PointsRuleError("Enter the order number (up to 120 characters)");
-    if (!Number.isInteger(input.actualPaidCents) || input.actualPaidCents < 0 || input.actualPaidCents > 100_000_000) throw new PointsRuleError("Enter what you paid, like 37.45");
-    const g = this.directGifts.find((x) => x.id === input.giftId);
-    if (!g) throw new PointsRuleError("That direct gift doesn't exist");
-    if (!["to_order", "ordered", "shipped", "delivered"].includes(g.status)) throw new PointsRuleError(`It can't be ordered yet (it's ${g.status.replace(/_/g, " ")})`);
-    const first = this.giftOrders.find((o) => o.directGiftId === g.id);
-    if (first) return { ordered: false, recorded: false, gift: publicGift(g), order: clone(first) };
-    const order: GiftOrder = { id: newId(), redemptionId: null, directGiftId: g.id, orderNumber: number, actualPaidCents: input.actualPaidCents, orderedBy: actor.slice(0, 320), orderedAt: this.now() };
-    this.giftOrders.push(order);
-    let ordered = false;
-    if (g.status === "to_order") {
-      g.status = "ordered";
-      g.orderedAt = this.now();
-      ordered = true;
-    }
-    return { ordered, recorded: true, gift: publicGift(g), order: clone(order) };
-  }
-
-  async shipDirectGift(input: { giftId: string; trackingUrl: string | null; trackingNumber: string | null; trackingCarrier: string | null; actor: string }) {
-    if (!input.actor?.trim()) throw new PointsRuleError("Who shipped it is required");
-    const url = input.trackingUrl?.trim() || null;
-    const num = input.trackingNumber?.trim() || null;
-    const carrier = input.trackingCarrier?.trim() || null;
-    if (!url && !num) throw new PointsRuleError("Add a tracking link or a tracking number");
-    if (url && (url.length > 1000 || !/^https:\/\/\S+$/.test(url))) throw new PointsRuleError("The tracking link must start with https://");
-    if ((num?.length ?? 0) > 120 || (carrier?.length ?? 0) > 60) throw new PointsRuleError("Keep the tracking number under 120 characters and the carrier under 60");
-    const g = this.directGifts.find((x) => x.id === input.giftId);
-    if (!g) throw new PointsRuleError("That direct gift doesn't exist");
-    if (g.status !== "ordered" && g.status !== "shipped") throw new PointsRuleError(`Only ordered gifts can be marked shipped (this one is ${g.status.replace(/_/g, " ")})`);
-    const shipped = g.status === "ordered";
-    g.status = "shipped";
-    g.shippedAt ??= this.now();
-    g.trackingUrl = url ?? g.trackingUrl;
-    g.trackingNumber = num ?? g.trackingNumber;
-    g.trackingCarrier = carrier ?? g.trackingCarrier;
-    return { shipped, gift: publicGift(g) };
+    return { confirmed: true, addressSaved: this.storeAddress(g.personId, ship, input.saveAddress), gift: publicGift(g) };
   }
 
   async finishDirectGift(input: { giftId: string; to: "delivered" | "cancelled"; actor: string }) {
@@ -1985,11 +2201,15 @@ export class MemoryStore implements KudosStore {
     const g = this.directGifts.find((x) => x.id === input.giftId);
     if (!g) throw new PointsRuleError("That direct gift doesn't exist");
     if (g.status === input.to) return { changed: false, gift: publicGift(g) };
-    if (input.to === "delivered" && g.status !== "ordered" && g.status !== "shipped") throw new PointsRuleError(`Only ordered or shipped gifts can be marked delivered (this one is ${g.status.replace(/_/g, " ")})`);
+    if (input.to === "delivered" && g.status !== "shipped") throw new PointsRuleError("Mark it shipped (with the tracking) first");
     if (input.to === "cancelled" && g.status !== "awaiting_address" && g.status !== "to_order") throw new PointsRuleError("It's already ordered, so it can't be cancelled here");
+    const claim = this.openClaim({ kind: "direct", id: g.id });
+    if (input.to === "cancelled" && claim) throw new PointsRuleError(`${claim.claimedBy} is buying it (it's claimed), so it can't be cancelled until they release it`);
     g.status = input.to;
-    if (input.to === "delivered") g.deliveredAt = this.now();
-    else g.cancelledAt = this.now();
+    if (input.to === "delivered") {
+      g.deliveredAt = this.now();
+      this.orderDmDue({ kind: "direct", id: g.id }, "delivered");
+    } else g.cancelledAt = this.now();
     return { changed: true, gift: publicGift(g) };
   }
 
@@ -3724,12 +3944,18 @@ function publicGift(g: DirectGift & { requestKey?: string }): DirectGift {
   return rest;
 }
 
-/** Mirrors kudos_clean_address(): trimmed, or null when it isn't complete. */
-function cleanAddress(s: NonNullable<DirectGift["shipping"]>): DirectGift["shipping"] {
-  const t = (v: string | null | undefined) => v?.trim() || null;
-  const a = { name: t(s.name), line1: t(s.line1), line2: t(s.line2), city: t(s.city), region: t(s.region), postalCode: t(s.postalCode), country: t(s.country), phone: t(s.phone) };
-  if (!a.name || !a.line1 || !a.city || !a.postalCode || !a.country || !a.phone) return null;
-  return a as NonNullable<DirectGift["shipping"]>;
+/** An order's claim without who released it. */
+function publicClaim({ releasedAt: _at, releasedBy: _by, ...claim }: OrderClaim & { releasedAt: Date | null; releasedBy: string | null }): OrderClaim {
+  return clone(claim);
+}
+
+/** Mirrors kudos_clean_delivery(): the whole delivery details of a new order, or why not. */
+function cleanDelivery(s: ShippingAddress | null): ConfirmedDelivery {
+  if (!s) throw new PointsRuleError("A shipping address is required for physical items");
+  const checked = checkDelivery(deliveryInput(s));
+  if (!checked.ok) throw new PointsRuleError(firstDeliveryError(checked.errors)!.message.replace(/\.$/, ""));
+  if (!s.validation) throw new PointsRuleError("Review the address before you confirm it");
+  return { ...checked.delivery, validation: s.validation };
 }
 
 /** Mirrors the redemptions_vendor_guard trigger: no decline or hand-placed order while a vendor order is open. */

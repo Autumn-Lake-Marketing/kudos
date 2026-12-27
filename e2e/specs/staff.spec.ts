@@ -18,6 +18,7 @@ import { createClient } from "@supabase/supabase-js";
 import { E2E_KUDOS_CHANNEL, E2E_PRIZES, E2E_REDEMPTIONS, PERSON_IDS, SEED_PRIZES } from "../constants";
 import { query } from "../db";
 import { balanceOf, expect, redemptionsFor, signIn, slackCalls, test } from "../fixtures";
+import { fillDelivery, review } from "../delivery";
 import { LAUNCH, LOAD_REWARDS, seedMemberExtras, seedStagingSize } from "../launch-data";
 import { kudosFormSubmission, postSignedCommand, postSignedInteraction } from "../slack";
 
@@ -186,12 +187,6 @@ test("no food and drink gift card (Panera Bread) in the shop, by search, by link
   expect(text).not.toContain("Panera");
 });
 
-/** Fills a checkout's shipping address. */
-async function fillAddress(page: Page) {
-  const fields = { "Full name": "E2E Member", "Address line 1": "1 Example Street", City: "Sampletown", "Postal code": "00001", Country: "Example Country", "Phone (for the courier)": "+1 555 0100" };
-  for (const [label, value] of Object.entries(fields)) await page.getByLabel(label, { exact: true }).fill(value);
-}
-
 /** The "In progress" row of a request on My redemptions, with its status. */
 const waitingRow = (page: Page, name: string) => page.locator("section.card").filter({ has: page.getByRole("heading", { level: 2, name: "In progress" }) }).locator(".redemption-row", { hasText: name });
 
@@ -228,17 +223,18 @@ test("an any-amount gift card: the amount typed is priced, confirmed and request
   expect(await redemptionsFor("member", LAUNCH.visa.id)).toEqual([expect.objectContaining({ status: "requested", points: 200 })]);
 });
 
-test("a premium gift request: the shipping address, then waiting in My redemptions; a double click makes one", async ({ page }) => {
+test("a premium gift request: the delivery details, their review, then waiting in My redemptions; a double click makes one", async ({ page }) => {
   await signIn(page, "member");
   const problems = watchProblems(page);
   const before = await balanceOf("member");
   await page.goto("/rewards/premium-gifts");
   await page.getByRole("link", { name: new RegExp(LAUNCH.tumbler.name) }).click();
   await page.getByRole("button", { name: "Redeem", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Shipping address" })).toBeVisible();
-  await fillAddress(page);
+  await expect(page.getByRole("heading", { name: "Delivery details" })).toBeVisible();
+  await fillDelivery(page);
   await shot(page, "staff-premium-gift-address", true);
-  await page.getByRole("button", { name: `Request it for ${LAUNCH.tumbler.points} points` }).dblclick();
+  await review(page);
+  await page.getByRole("button", { name: `Confirm and request it for ${LAUNCH.tumbler.points} points` }).dblclick();
   await expect(page).toHaveURL(/\/redemptions\/[0-9a-f-]{36}\?placed=1$/);
   await expect(page.locator("address")).toContainText("1 Example Street");
   await shot(page, "staff-premium-gift-placed", true);
