@@ -15,7 +15,6 @@
  * Failures are collected, not thrown, so a Slack hiccup never undoes a saved redemption.
  * Gift-card codes appear only in the requester's own DM, never in admin messages or logs.
  */
-import { trackingText } from "@/lib/premium/queue";
 import { isOwner, ownersFrom, type OwnerEmails } from "@/lib/auth/allowlist";
 import { appLink } from "@/lib/config";
 import type { KudosStore } from "@/lib/data/store";
@@ -108,7 +107,10 @@ export interface StatusDmOptions {
   cancellable?: boolean;
 }
 
-/** The DM a requester gets when their redemption moves to `r.status`. */
+/**
+ * The DM a requester gets when their redemption moves to `r.status`. (Something we ship gets its
+ * ordered, shipped and delivered DMs from sendOrderDm(), order-dm.ts, with its status link.)
+ */
 export function statusDm(r: Redemption, giftCardCode: string | null, options: StatusDmOptions = {}): { text: string; blocks: Block[] } {
   const item = itemName(r);
   // A custom prize or donation is marked redeemed in one step (no "ordered" message on the way).
@@ -146,9 +148,6 @@ export function statusDm(r: Redemption, giftCardCode: string | null, options: St
         },
       });
     }
-    const tracking = trackingText(r);
-    if (tracking) blocks.push({ type: "section", text: { type: "mrkdwn", text: sectionText(`*Tracking:* ${escapeMrkdwn(tracking)}`) } });
-    if (r.trackingUrl) blocks.push({ type: "section", text: { type: "mrkdwn", text: `:link: <${r.trackingUrl}|Track your package>` } });
   }
   if (r.status === "declined" && r.adminNote) {
     blocks.push({ type: "section", text: { type: "mrkdwn", text: sectionText(`*Note from the team:* ${escapeMrkdwn(r.adminNote)}`) } });

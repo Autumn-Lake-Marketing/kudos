@@ -19,6 +19,8 @@ import type {
   RedemptionAnswer,
   RedemptionStatus,
   AmountMode,
+  AddressValidation,
+  ConfirmedDelivery,
   DirectGift,
   DirectGiftStatus,
   KudosType,
@@ -30,7 +32,13 @@ import type {
   PriceReview,
   PriceReviewStatus,
   PrizeQuestion,
+  OrderClaim,
+  OrderDm,
+  OrderDmStage,
+  OrderKind,
   PrizeSourcing,
+  PublicOrderStatus,
+  SavedAddress,
   Settings,
   ShippingAddress,
   StockStatus,
@@ -74,6 +82,7 @@ import type {
   SpecialDate,
   BuiltinDateKey,
 } from "@/lib/domain/types";
+import type { Carrier } from "@/lib/premium/tracking";
 import type { AwardInput } from "@/lib/awards/rules";
 import type { QrCodeInput } from "@/lib/qr/codes";
 import type { RateKind, RateRule } from "@/lib/qr/limits";
@@ -371,12 +380,60 @@ export interface NewRedemption {
   amount?: number | null;
   /** Answers to the prize's questions. */
   answers?: RedemptionAnswer[] | null;
+  /** "Update my saved address with these details" (a first address is saved without it). */
+  saveAddress?: boolean;
 }
 
 /** What a checkout made: the redemption, and whether this call created it (false = a repeat). */
 export interface PlacedRedemption {
   redemption: Redemption;
   created: boolean;
+  /** This order saved or updated their address. */
+  addressSaved: boolean;
+}
+
+/** Which order: a request or a direct gift. */
+export interface OrderRef {
+  kind: OrderKind;
+  id: string;
+}
+
+/** The claimant's purchase (kudos_record_purchase()). */
+export interface PurchaseInput extends OrderRef {
+  /** The store actually used. */
+  retailer: string;
+  orderNumber: string;
+  /** What we paid, in cents (tax and shipping included). */
+  actualPaidCents: number;
+  /** They saw that it costs more than its points are worth. */
+  overPriceOk: boolean;
+  /** For the order's status link, if it has none yet (newStatusToken()). */
+  token: string;
+  /** The claimant's email. */
+  actor: string;
+}
+
+export interface PurchaseResult {
+  /** This call moved it to ordered. */
+  ordered: boolean;
+  /** This call saved the purchase. */
+  recorded: boolean;
+  /** The saved purchase (an earlier one when it was already bought); null while a warning waits. */
+  order: GiftOrder | null;
+  /** Not saved: it costs this much more than its points are worth, and nobody acknowledged it. */
+  overCents: number | null;
+  redemption: Redemption | null;
+  gift: DirectGift | null;
+}
+
+/** A review step's record (kudos_address_checks): hashes, never the address. */
+export interface AddressCheck {
+  id: string;
+  checkedBy: string;
+  enteredHash: string;
+  enteredStatus: AddressValidation;
+  suggestedHash: string | null;
+  createdAt: Date;
 }
 
 /** Same prize and option again within this long (another tab) is refused. */
@@ -455,6 +512,9 @@ export interface PrizeSourcingInput {
   prizeId: string;
   buyUrl: string | null;
   supplier: string | null;
+  /** Another store (https, never Amazon); left out = keep it as it is. */
+  backupBuyUrl?: string | null;
+  backupSupplier?: string | null;
   buyNote: string | null;
   tier: string | null;
   compareCoins: number | null;
@@ -509,22 +569,11 @@ export interface BotPriceCheckResult extends PriceCheckResult {
   shippingChanged: boolean;
 }
 
-/** The order for an approved premium gift or apparel request (kudos_record_gift_order()). */
-export interface GiftOrderInput {
-  redemptionId: string;
-  orderNumber: string;
-  /** What we paid, in cents (tax and shipping included). */
-  actualPaidCents: number;
-  /** Admin email. */
-  actor: string;
-}
-
-/** Shipped, with tracking (kudos_ship_gift()): a link and/or a number with its carrier. */
-export interface ShipGiftInput {
-  redemptionId: string;
-  trackingUrl: string | null;
+/** Shipped, or the tracking corrected (kudos_ship_order()): the three replace what was there, as a set. */
+export interface ShipOrderInput extends OrderRef {
+  carrier: Carrier;
   trackingNumber: string | null;
-  trackingCarrier: string | null;
+  trackingUrl: string | null;
   actor: string;
 }
 
@@ -556,7 +605,7 @@ export interface DirectGiftInput {
   personId: string;
   prizeId: string;
   /** Null: DM them to confirm their address. */
-  shipping: ShippingAddress | null;
+  shipping: ConfirmedDelivery | null;
   note: string | null;
   /** Admin email. */
   actor: string;
@@ -1184,22 +1233,54 @@ export interface KudosStore {
   decidePriceReview(input: { reviewId: string; accept: boolean; actor: string }): Promise<{ decided: boolean; review: PriceReview }>;
   /** Order details (admins). */
   listGiftOrders(query?: { redemptionIds?: string[]; directGiftIds?: string[] }): Promise<GiftOrder[]>;
-  /** Saves the order number and what we paid; an approved request becomes ordered (its one spend). */
-  recordGiftOrder(input: GiftOrderInput): Promise<{ ordered: boolean; recorded: boolean; redemption: Redemption; order: GiftOrder }>;
-  /** Saves tracking; an ordered request becomes shipped (shipped = true only for that move). */
-  shipGift(input: ShipGiftInput): Promise<{ shipped: boolean; redemption: Redemption }>;
+
+  // The Order queue, for requests and direct gifts alike. Service role, after assertFulfilment().
+  /** Claims an order to buy it. claimed = false: someone else has it (`claim` says who and when). */
+  claimOrder(input: OrderRef & { actor: string; actorPersonId: string | null }): Promise<{ claimed: boolean; claim: OrderClaim }>;
+  /** Gives a claim back: the claimant, or a full admin (the caller checked), once nothing was bought. */
+  releaseOrder(input: OrderRef & { actor: string; actorIsAdmin: boolean; nothingBought: boolean }): Promise<{ released: boolean }>;
+  /** Open claims (admins and rewards managers). */
+  listOrderClaims(query?: { redemptionIds?: string[]; directGiftIds?: string[] }): Promise<OrderClaim[]>;
+  /** The claimant's purchase; the order becomes ordered (a request's one spend) and gets its status link. */
+  recordPurchase(input: PurchaseInput): Promise<PurchaseResult>;
+  /** Shipped with its tracking, or the tracking corrected (shipped = true only for the move). */
+  shipOrder(input: ShipOrderInput): Promise<{ shipped: boolean; redemption: Redemption | null; gift: DirectGift | null }>;
+  /**
+   * The order's status link token (service role): the one it has, or `token` as a new one. replace:
+   * the old one stops working. Null while it isn't ordered, 90 days after delivery, or when it isn't `personId`'s.
+   */
+  statusLink(input: OrderRef & { token: string; replace: boolean; personId: string | null }): Promise<string | null>;
+  /** Open status link tokens of these orders (service role), by order id. */
+  listStatusLinks(ids: { redemptionIds: string[]; directGiftIds: string[] }): Promise<Map<string, string>>;
+  /** What the public page may show for a token's SHA-256, or null (unknown, replaced, expired). */
+  getPublicStatus(tokenHash: string): Promise<PublicOrderStatus | null>;
+  /** Takes a stage's DM to send it, once per order and stage; retry: again after a failure. Null = not yours to send. */
+  claimOrderDm(input: OrderRef & { stage: OrderDmStage; retry: boolean }): Promise<string | null>;
+  /** How an attempt ended (problem null = sent). */
+  finishOrderDm(attempt: string, problem: string | null): Promise<void>;
+  listOrderDms(ids: { redemptionIds: string[]; directGiftIds: string[] }): Promise<OrderDm[]>;
+
+  // Saved addresses and the address review. The person's own address, or any for full admins (RLS);
+  // writes and checks through the service role for the person the server matched.
+  getSavedAddress(personId: string): Promise<SavedAddress | null>;
+  saveMyAddress(input: { personId: string; delivery: ConfirmedDelivery }): Promise<SavedAddress>;
+  /** Starts a review; google = this person may ask Google now (within the limits). */
+  startAddressCheck(input: { checkedBy: string; wantsGoogle: boolean; perMinute: number; perDay: number }): Promise<{ id: string; google: boolean }>;
+  finishAddressCheck(input: Pick<AddressCheck, "id" | "enteredHash" | "enteredStatus" | "suggestedHash">): Promise<void>;
+  getAddressCheck(id: string): Promise<AddressCheck | null>;
 
   // Direct gifts (admins only; no points, never a ledger entry). Writes go through the service-role
   // functions after assertAdmin(), or (the address) after Slack's signature check for the recipient.
   /** Newest first. */
-  listDirectGifts(query?: { statuses?: DirectGiftStatus[]; ids?: string[] }): Promise<DirectGift[]>;
+  listDirectGifts(query?: { statuses?: DirectGiftStatus[]; ids?: string[]; personId?: string }): Promise<DirectGift[]>;
   getDirectGift(id: string): Promise<DirectGift | null>;
   createDirectGift(input: DirectGiftInput): Promise<{ created: boolean; gift: DirectGift }>;
-  /** The recipient's address; confirmed = false once it's past waiting to be ordered. */
-  confirmDirectGiftAddress(input: { giftId: string; personId: string; shipping: ShippingAddress }): Promise<{ confirmed: boolean; gift: DirectGift }>;
-  recordDirectGiftOrder(input: { giftId: string; orderNumber: string; actualPaidCents: number; actor: string }): Promise<{ ordered: boolean; recorded: boolean; gift: DirectGift; order: GiftOrder }>;
-  shipDirectGift(input: { giftId: string; trackingUrl: string | null; trackingNumber: string | null; trackingCarrier: string | null; actor: string }): Promise<{ shipped: boolean; gift: DirectGift }>;
-  /** Delivered (from ordered or shipped) or cancelled (before it's ordered). */
+  /**
+   * The recipient's address, and their saved one with it (kept when they have none yet, replaced
+   * only with saveAddress); confirmed = false once someone is buying it or it's ordered.
+   */
+  confirmGiftDelivery(input: { giftId: string; personId: string; delivery: ConfirmedDelivery; saveAddress: boolean }): Promise<{ confirmed: boolean; addressSaved: boolean; gift: DirectGift }>;
+  /** Delivered (once shipped) or cancelled (before it's ordered, and not while it's claimed). */
   finishDirectGift(input: { giftId: string; to: "delivered" | "cancelled"; actor: string }): Promise<{ changed: boolean; gift: DirectGift }>;
 
   // Kudos types (cards). Everyone signed in reads them; admins write (RLS); the type on a kudos is

@@ -8,8 +8,8 @@ import { curatedCandidates } from "@/lib/gifs/curated";
 import { chosenService, gifEnv, providerEnabled } from "@/lib/gifs/provider";
 import { selectGifs } from "@/lib/gifs/select";
 import type { FetchLike } from "@/lib/gifs/types";
-import { openDirectGiftAddress, submitDirectGiftAddress, type AddressView } from "./direct-gift";
-import { DIRECT_GIFT_ADDRESS_ACTION_ID, DIRECT_GIFT_ADDRESS_CALLBACK_ID, SURVEY_MODAL_CALLBACK_ID, SURVEY_START_ACTION_ID } from "./ids";
+import { confirmDirectGiftAddress, openDirectGiftAddress, submitDirectGiftAddress, type AddressView, type ReviewView } from "./direct-gift";
+import { DIRECT_GIFT_ADDRESS_ACTION_ID, DIRECT_GIFT_ADDRESS_CALLBACK_ID, DIRECT_GIFT_REVIEW_CALLBACK_ID, SURVEY_MODAL_CALLBACK_ID, SURVEY_START_ACTION_ID } from "./ids";
 import { openSurveyModal, submitSurveyModal, type SurveyModalView } from "./surveys";
 import { openAwardModal, submitAwardModal, type AwardModalView } from "./awards";
 import { AWARD_MODAL_CALLBACK_ID, CHALLENGE_CLAIM_ACTION_ID, CHALLENGE_CLAIM_CALLBACK_ID, CLAIM_REJECT_CALLBACK_ID, GIVE_AWARD_ACTION_ID } from "./ids";
@@ -682,6 +682,9 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
   }
   if (payload.type === "view_submission" && payload.view?.callback_id === DIRECT_GIFT_ADDRESS_CALLBACK_ID && userId) {
     return submitDirectGiftAddress(deps, userId, payload.view as AddressView);
+  }
+  if (payload.type === "view_submission" && payload.view?.callback_id === DIRECT_GIFT_REVIEW_CALLBACK_ID && userId) {
+    return confirmDirectGiftAddress(deps, userId, payload.view as ReviewView);
   }
 
   // Approve / Decline / Mark redeemed on the admins' DMs, Cancel request on the requester's.

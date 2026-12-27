@@ -3,13 +3,15 @@
  * limit, a size cap and a few redirects at most. Buy links are typed by admins, so every address
  * (each redirect too) must be a public https site: never an IP address, a local name, or a name that
  * points inside a private network. That last check is the connection's own DNS lookup, so the address
- * checked is the address connected to. A store that refuses isn't tried again or worked around.
+ * checked is the address connected to. A store that refuses isn't tried again or worked around, and
+ * Amazon is never requested at all.
  */
 import "server-only";
 import { lookup } from "node:dns/promises";
 import { request } from "node:https";
 import { isIP, type LookupFunction } from "node:net";
 import { Readable } from "node:stream";
+import { AMAZON_REDIRECT_REASON, isAmazonHost } from "./amazon";
 
 export const PAGE_TIMEOUT_MS = 8_000;
 /** Enough for any store's <head> and product data; the rest of a bigger page is left. */
@@ -136,6 +138,8 @@ export async function fetchProductPage(link: string, deps: FetchPageDeps = {}): 
     let url = new URL(link);
     for (let hop = 0; hop <= PAGE_MAX_REDIRECTS; hop++) {
       if (!isPublicUrl(url)) return { ok: false, reason: NOT_PUBLIC };
+      // Never Amazon, on the link itself or any redirect: checked before connecting.
+      if (isAmazonHost(url.hostname)) return { ok: false, reason: AMAZON_REDIRECT_REASON };
       const res = await get(url, {
         signal,
         headers: { "User-Agent": PRICE_CHECK_USER_AGENT, Accept: "text/html,application/xhtml+xml", "Accept-Language": "en-US,en;q=0.9" },

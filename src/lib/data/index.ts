@@ -68,6 +68,15 @@ export function getCoachStore(): KudosStore {
 }
 
 /**
+ * For the public order status page only (/track/<token>): the service role, because its visitors have no
+ * session. The one read is getPublicStatus() by the token's hash, which returns only what the page shows.
+ */
+export function getStatusReader(): Pick<KudosStore, "getPublicStatus"> {
+  if (isDemoMode()) return demoDeps().store;
+  return new SupabaseStore(createServiceSupabase());
+}
+
+/**
  * For the owner list only (admin_allowlist, read by getOwnerEmails() in src/lib/auth/owners.ts): the
  * service role, because row level security shows the table only to admins and the owner check
  * runs before anyone is known to be one. Nothing else is read through it.

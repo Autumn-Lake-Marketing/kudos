@@ -1,5 +1,5 @@
 /** Pure helpers for the prize catalogue: labels, options, stock, filters and checkout input. */
-import type { Prize, PrizeCategory, PrizeDenomination, PrizeType, PrizeVariant, ShippingAddress } from "@/lib/domain/types";
+import type { Prize, PrizeCategory, PrizeDenomination, PrizeType, PrizeVariant } from "@/lib/domain/types";
 import { amountLabel, amountRange, pointsForAmount } from "./amounts";
 import { groupLabel } from "@/lib/fulfillment/tremendous/catalog-items";
 import { activePointCost } from "./premium";
@@ -335,47 +335,4 @@ export function shopHref(basePath: string, filters: ShopFilters, patch: Partial<
   if (f.byBrand) params.set("view", "brand");
   const query = params.toString();
   return query ? `${basePath}?${query}` : basePath;
-}
-
-// ---------------------------------------------------------------------------
-// Checkout input
-// ---------------------------------------------------------------------------
-
-export const SHIPPING_FIELDS = [
-  { key: "name", label: "Full name", required: true, max: 200, autoComplete: "name" },
-  { key: "line1", label: "Address line 1", required: true, max: 200, autoComplete: "address-line1" },
-  { key: "line2", label: "Address line 2 (optional)", required: false, max: 200, autoComplete: "address-line2" },
-  { key: "city", label: "City", required: true, max: 120, autoComplete: "address-level2" },
-  { key: "region", label: "State / region (optional)", required: false, max: 120, autoComplete: "address-level1" },
-  { key: "postalCode", label: "Postal code", required: true, max: 40, autoComplete: "postal-code" },
-  { key: "country", label: "Country", required: true, max: 120, autoComplete: "country-name" },
-  { key: "phone", label: "Phone (for the courier)", required: true, max: 40, autoComplete: "tel" },
-] as const satisfies readonly { key: keyof ShippingAddress; label: string; required: boolean; max: number; autoComplete: string }[];
-
-export type ShippingInput = Partial<Record<keyof ShippingAddress, string>>;
-
-export function parseShipping(input: ShippingInput): { ok: true; address: ShippingAddress } | { ok: false; message: string } {
-  const out: Record<string, string | null> = {};
-  for (const f of SHIPPING_FIELDS) {
-    const value = (input[f.key] ?? "").trim();
-    if (f.required && !value) return { ok: false, message: `${f.label.replace(/ \(.*\)$/, "")} is required for shipping.` };
-    if (value.length > f.max) return { ok: false, message: `${f.label.replace(/ \(.*\)$/, "")} is too long.` };
-    out[f.key] = value || null;
-  }
-  if (out.phone && !/^[+()\d\s.-]{5,40}$/.test(out.phone)) return { ok: false, message: "Use digits, spaces and + ( ) - for the phone number." };
-  return { ok: true, address: out as unknown as ShippingAddress };
-}
-
-/** Tracking links must be https so they're safe to show as links. */
-export function parseTrackingUrl(text: string): { ok: true; url: string | null } | { ok: false; message: string } {
-  const value = text.trim();
-  if (!value) return { ok: true, url: null };
-  try {
-    const url = new URL(value);
-    if (url.protocol !== "https:" || /\s/.test(value)) throw new Error("not https");
-    // "|" ends a link's address in Slack's <url|label> (and URL() keeps it), so it's encoded.
-    return { ok: true, url: url.toString().replace(/\|/g, "%7C") };
-  } catch {
-    return { ok: false, message: "Tracking links must start with https://" };
-  }
 }

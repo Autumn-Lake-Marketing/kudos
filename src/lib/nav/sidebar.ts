@@ -1,6 +1,7 @@
 /**
  * The left sidebar's items (pure; Header renders them and the tests check them). Members get
- * Home, Rewards (while points are on), Feedback, Challenges and Celebrations. Admins also get
+ * Home, Rewards (while points are on), Feedback, Challenges, Celebrations and My settings (their saved
+ * address; while points are on). Admins also get
  * Requests (with the needs-action badge) and the Admin section: Overview, then five plain groups
  * (People, Recognition, Rewards & points, Reports, Settings) that each collapse and stay collapsed
  * (sidebar-memory.ts). Items marked superOnly are left out for regular admins (and the pages and
@@ -59,6 +60,8 @@ export function memberNav(points: Pick<PointsConfig, "pointsEnabled"> | null): N
     { href: "/challenges", label: "Challenges" },
     // Their own birthday and "post my birthday / work anniversary" switches.
     { href: "/me/celebrations", label: "Celebrations" },
+    // Their saved delivery address (only useful while there's a rewards shop).
+    ...(points?.pointsEnabled ? [{ href: "/me/settings", label: "My settings" }] : []),
   ];
 }
 

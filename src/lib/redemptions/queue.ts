@@ -10,11 +10,12 @@
  */
 import type { Prize, Redemption, RedemptionStatus } from "@/lib/domain/types";
 import { MANUAL_NOTE, REDEEM_LABEL, REDEMPTION_STATUSES, redeemsInOneStep } from "@/lib/points/redemptions";
+import { isQueuePrize } from "@/lib/premium/queue";
 import { awaitsLinkDelivery } from "./deliver";
 
 export const QUEUE_FILTERS = ["needs-action", "in-progress", "done", "all"] as const;
 
-/** A premium gift's next step lives in Admin > Rewards > Order queue. */
+/** The next step for a premium gift or apparel lives in Admin > Rewards > Order queue. */
 export const ORDER_IN_QUEUE_TEXT = "Order gift";
 export const SHIP_IN_QUEUE_TEXT = "Add tracking";
 export type QueueFilter = (typeof QUEUE_FILTERS)[number];
@@ -80,9 +81,9 @@ type ActionRow = QueueRedemption & Pick<Redemption, "providerRef" | "tremendousP
 
 export function primaryAction(r: ActionRow, ctx: QueueContext): PrimaryAction | null {
   const giftCard = ctx.prize?.type === "gift_card";
-  // A premium gift is ordered and shipped from the Order queue (order number, what we paid,
-  // tracking), so the list has no one-click order or ship step for it.
-  if (ctx.prize?.type === "premium_gift" && (r.status === "approved" || r.status === "ordered")) return null;
+  // Something we ship is claimed, bought and shipped from the Order queue (the store, the order number,
+  // what we paid, the tracking), so the list has no one-click order or ship step for it.
+  if (isQueuePrize(ctx.prize?.type) && (r.status === "approved" || r.status === "ordered")) return null;
   const oneStep = redeemsInOneStep(ctx.prize?.type);
   // A custom prize or donation is handed over by an admin: one step, from approved (or from an
   // older request that was marked ordered before this step existed).
@@ -103,13 +104,13 @@ export function primaryAction(r: ActionRow, ctx: QueueContext): PrimaryAction | 
       }
       // Tremendous was turned off with its order still open: settle it there, never buy it again by hand.
       if (vendorOrderOpen(r)) return null;
-      // A gift card bought by hand (Tremendous off) gets the same reminder; apparel is unchanged.
-      return giftCard ? { kind: "transition", to: "ordered", label: "Mark ordered", note: MANUAL_NOTE } : { kind: "transition", to: "ordered", label: "Mark ordered" };
+      // A gift card bought by hand (Tremendous off) gets the same reminder.
+      return { kind: "transition", to: "ordered", label: "Mark ordered", ...(giftCard ? { note: MANUAL_NOTE } : {}) };
     }
     case "ordered":
       if (ctx.vendor) return { kind: "transition", to: "shipped", label: "Send the link" };
-      // A pasted gift card code, or a parcel's tracking link, is typed in on the redemption's page.
-      return giftCard || ctx.prize?.type === "apparel" ? null : { kind: "transition", to: "shipped", label: "Mark shipped" };
+      // A pasted gift card code is typed in on the redemption's page.
+      return giftCard ? null : { kind: "transition", to: "shipped", label: "Mark shipped" };
     case "shipped":
       return awaitsLinkDelivery(r) ? { kind: "send-link", label: "Send the link" } : { kind: "transition", to: "delivered", label: "Mark delivered" };
     default:
@@ -120,15 +121,15 @@ export function primaryAction(r: ActionRow, ctx: QueueContext): PrimaryAction | 
 /** Why the list has no button for this one (shown in the row, with a link to its page). */
 export function needsAttention(r: ActionRow, ctx: QueueContext): string | null {
   if (primaryAction(r, ctx) !== null || queueStage(r) === "done") return null;
-  if (ctx.prize?.type === "premium_gift" && r.status === "approved") return ORDER_IN_QUEUE_TEXT;
-  if (ctx.prize?.type === "premium_gift" && r.status === "ordered") return SHIP_IN_QUEUE_TEXT;
+  if (isQueuePrize(ctx.prize?.type) && r.status === "approved") return ORDER_IN_QUEUE_TEXT;
+  if (isQueuePrize(ctx.prize?.type) && r.status === "ordered") return SHIP_IN_QUEUE_TEXT;
   if (r.status === "approved" && r.providerStatus === "failed") return `${ctx.vendor ?? "The vendor"} order didn't go through`;
   if (r.status === "approved" && vendorOrderOpen(r)) {
     const name = r.provider.charAt(0).toUpperCase() + r.provider.slice(1);
     return `Has a ${name} order: turn ${name} back on and check it (don't buy it by hand)`;
   }
   if (r.status === "approved") return "Needs its gift card picked before ordering";
-  if (r.status === "ordered") return ctx.prize?.type === "apparel" ? "Add the tracking link" : "Add the gift card code";
+  if (r.status === "ordered") return "Add the gift card code";
   return null;
 }
 

@@ -5,12 +5,15 @@ import { randomUUID } from "node:crypto";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Header } from "@/components/Header";
+import { DeliveryForm } from "@/components/address/DeliveryForm";
 import { CheckoutForm } from "@/components/shop/CheckoutForm";
 import { PrizeImage } from "@/components/shop/PrizeImage";
+import { emptyDelivery } from "@/lib/address/delivery";
+import { deliveryPrefill, PREFILL_TEXT } from "@/lib/address/mine";
 import { amountRange, questionsOf } from "@/lib/points/amounts";
-import { findOption, isVisibleInShop, requiresShipping, SHIPPING_FIELDS } from "@/lib/points/catalogue";
+import { findOption, isVisibleInShop, requiresShipping } from "@/lib/points/catalogue";
 import { getShopPage } from "@/lib/shop/context";
-import { requestRedemptionAction } from "../../actions";
+import { requestRedemptionAction, reviewDeliveryAction } from "../../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -37,18 +40,65 @@ export default async function CheckoutPage({
   if (!range && !option) redirect(`/rewards/${prize.id}`);
   const questions = questionsOf(prize);
 
-  const [urls, mine] = await Promise.all([
+  const [urls, prefill] = await Promise.all([
     store.prizeImageUrls(prize.images.slice(0, 1)),
-    me && requiresShipping(prize) ? store.listRedemptions({ personId: me.id, limit: 20 }) : Promise.resolve([]),
+    // Their saved address (or their last order's), so they don't type it again.
+    me && requiresShipping(prize) ? deliveryPrefill(store, me) : Promise.resolve(null),
   ]);
-  // Their last address (their own requests only), so they don't type it again.
-  const lastAddress = mine.find((r) => r.shipping)?.shipping ?? null;
   const available = points ?? 0;
   const cost = option?.pointCost ?? 0;
   const after = available - cost;
   const physical = requiresShipping(prize);
   const outOfStock = option !== null && option.stock !== null && option.stock <= 0;
   const blocked = !me || (option !== null && after < 0) || outOfStock;
+
+  const fields = (
+    <>
+      <input type="hidden" name="prizeId" value={prize.id} />
+      {/* One key per checkout page: sending this form twice makes one redemption. */}
+      <input type="hidden" name="requestKey" value={randomUUID()} />
+      {option?.id ? <input type="hidden" name="optionId" value={option.id} /> : null}
+      {questions.length > 0 ? (
+        <fieldset className="question-fields">
+          <legend>
+            <h2>A few details</h2>
+          </legend>
+          {questions.map((q, i) => (
+            <label key={q.label} className="field">
+              <span>
+                {q.label}
+                {q.required ? "" : " (optional)"}
+              </span>
+              {q.choices.length > 0 ? (
+                <select name={`answer.${i}`} required={q.required} defaultValue="">
+                  <option value="" disabled={q.required}>
+                    {q.required ? "Pick one" : "No preference"}
+                  </option>
+                  {q.choices.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input name={`answer.${i}`} required={q.required} maxLength={200} />
+              )}
+            </label>
+          ))}
+        </fieldset>
+      ) : null}
+    </>
+  );
+  const nextSteps = (
+    <div className="next-steps">
+      <h3>What happens next</h3>
+      <ol>
+        <li>We hold {range ? "the points" : `${cost.toLocaleString("en-US")} points`} from your balance right away.</li>
+        <li>An admin approves and orders it. You get a Slack DM at every step{physical ? ", with a link that shows where it is" : ""}.</li>
+        <li>If it&apos;s declined, the held points go straight back to your balance.</li>
+      </ol>
+    </div>
+  );
 
   return (
     <>
@@ -63,70 +113,28 @@ export default async function CheckoutPage({
 
         <div className="checkout">
           <section className="card checkout-main">
-            <CheckoutForm
-              action={requestRedemptionAction}
-              submitLabel={`Request it for ${cost.toLocaleString("en-US")} points`}
-              disabled={blocked}
-              amount={range ? { ...range, dollarsPerPoint: config.dollarsPerPoint, available } : undefined}
-            >
-              <input type="hidden" name="prizeId" value={prize.id} />
-              {/* One key per checkout page: sending this form twice makes one redemption. */}
-              <input type="hidden" name="requestKey" value={randomUUID()} />
-              {option?.id ? <input type="hidden" name="optionId" value={option.id} /> : null}
-              {questions.length > 0 ? (
-                <fieldset className="question-fields">
-                  <legend>
-                    <h2>A few details</h2>
-                  </legend>
-                  {questions.map((q, i) => (
-                    <label key={q.label} className="field">
-                      <span>
-                        {q.label}
-                        {q.required ? "" : " (optional)"}
-                      </span>
-                      {q.choices.length > 0 ? (
-                        <select name={`answer.${i}`} required={q.required} defaultValue="">
-                          <option value="" disabled={q.required}>
-                            {q.required ? "Pick one" : "No preference"}
-                          </option>
-                          {q.choices.map((c) => (
-                            <option key={c} value={c}>
-                              {c}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <input name={`answer.${i}`} required={q.required} maxLength={200} />
-                      )}
-                    </label>
-                  ))}
-                </fieldset>
-              ) : null}
-              {physical ? (
-                <fieldset className="address-fields">
-                  <legend>
-                    <h2>Shipping address</h2>
-                  </legend>
-                  <p className="muted small">
-                    Only you and the admins who send it can see this.{lastAddress ? " We filled in the address you used last time; change it if it's moved." : ""}
-                  </p>
-                  <div className="address-grid">
-                    {SHIPPING_FIELDS.map((f) => (
-                      <label key={f.key} className={`field ${f.key === "line1" || f.key === "line2" || f.key === "name" ? "full" : ""}`}>
-                        <span>{f.label}</span>
-                        <input
-                          name={f.key}
-                          required={f.required}
-                          maxLength={f.max}
-                          autoComplete={f.autoComplete}
-                          type={f.key === "phone" ? "tel" : "text"}
-                          defaultValue={lastAddress ? (lastAddress[f.key] ?? "") : f.key === "name" ? (me?.realName ?? me?.displayName ?? "") : ""}
-                        />
-                      </label>
-                    ))}
-                  </div>
-                </fieldset>
-              ) : (
+            {physical ? (
+              <DeliveryForm
+                action={requestRedemptionAction}
+                review={reviewDeliveryAction}
+                initial={prefill?.initial ?? emptyDelivery()}
+                prefilled={`Only you and the people who send it can see this. ${PREFILL_TEXT[prefill?.source ?? "none"] ?? ""}`.trim()}
+                savedChoice={{ saved: prefill?.saved ?? null }}
+                confirmLabel={`Confirm and request it for ${cost.toLocaleString("en-US")} points`}
+                busyLabel="Placing your request…"
+                disabled={blocked}
+                footer={nextSteps}
+              >
+                {fields}
+              </DeliveryForm>
+            ) : (
+              <CheckoutForm
+                action={requestRedemptionAction}
+                submitLabel={`Request it for ${cost.toLocaleString("en-US")} points`}
+                disabled={blocked}
+                amount={range ? { ...range, dollarsPerPoint: config.dollarsPerPoint, available } : undefined}
+              >
+                {fields}
                 <div>
                   <h2>Delivery</h2>
                   <p className="muted">
@@ -137,16 +145,9 @@ export default async function CheckoutPage({
                         : "An admin will reach out to set it up with you."}
                   </p>
                 </div>
-              )}
-              <div className="next-steps">
-                <h3>What happens next</h3>
-                <ol>
-                  <li>We hold {range ? "the points" : `${cost.toLocaleString("en-US")} points`} from your balance right away.</li>
-                  <li>An admin approves and orders it. You get a Slack DM at every step{physical ? ", including the tracking link" : ""}.</li>
-                  <li>If it&apos;s declined, the held points go straight back to your balance.</li>
-                </ol>
-              </div>
-            </CheckoutForm>
+                {nextSteps}
+              </CheckoutForm>
+            )}
           </section>
 
           <aside className="card order-summary" aria-label="Order summary">

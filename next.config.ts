@@ -14,6 +14,16 @@ export const SECURITY_HEADERS = [
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()" },
 ];
 
+/**
+ * The public order status page: its address is a secret, so it's never indexed, kept by a cache or sent
+ * on to the carrier's site when they follow the tracking link.
+ */
+export const STATUS_PAGE_HEADERS = [
+  { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
+  { key: "Cache-Control", value: "private, no-store" },
+  { key: "Referrer-Policy", value: "no-referrer" },
+];
+
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   // Don't let `next dev` write AGENTS.md into the repo; CLAUDE.md covers our conventions.
@@ -28,7 +38,11 @@ const nextConfig: NextConfig = {
     serverActions: { bodySizeLimit: "4mb" },
   },
   async headers() {
-    return [{ source: "/:path*", headers: SECURITY_HEADERS }];
+    // Of two values for one header the later rule wins.
+    return [
+      { source: "/:path*", headers: SECURITY_HEADERS },
+      { source: "/track/:path*", headers: STATUS_PAGE_HEADERS },
+    ];
   },
 };
 

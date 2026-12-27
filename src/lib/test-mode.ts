@@ -22,8 +22,9 @@ import { createHash, timingSafeEqual } from "node:crypto";
  *      says; our staging is a production deploy, so VERCEL_ENV can't tell environments apart, and
  *      CI runs `next start`, where NODE_ENV=production is normal, so NODE_ENV can't either)
  *   f. NEXT_PUBLIC_SITE_URL's host and (per request) the request's host are local (localhost,
- *      127.0.0.1) or listed in KUDOS_TEST_AUTH_HOSTS (local use only), and never a production host
- *      (KUDOS_PRODUCTION_HOSTS), the staging site or any *.vercel.app host
+ *      127.0.0.1) or a private network name listed in KUDOS_TEST_AUTH_HOSTS (PRIVATE_NAME), and never
+ *      a production host (KUDOS_PRODUCTION_HOSTS), a *.vercel.app host or any other public address:
+ *      the staging site is one, so it's refused without being named here
  *   g. NEXT_PUBLIC_SUPABASE_URL is a local Supabase (localhost / 127.0.0.1): never the shared project
  *
  * Demo mode, staging open access and the Slack gate for real sessions are untouched.
@@ -44,8 +45,12 @@ export const TEST_SECRET_HEADER = "x-kudos-test-secret";
 export const TEST_SECRET_MIN_LENGTH = 32;
 export const TEST_ENVIRONMENT = "test";
 
-/** The staging site: test mode never runs there, whatever its settings say. */
-export const STAGING_HOST = "kudos-staging-three.vercel.app";
+/**
+ * Names only a private network can use: one label ("devbox"), or a suffix nobody can register
+ * (RFC 2606 / 6761 / 6762, and .internal). KUDOS_TEST_AUTH_HOSTS may list only these, so no real site
+ * (staging or production, whatever its address is or becomes) can ever run test mode.
+ */
+const PRIVATE_NAME = /^(?:[a-z0-9-]+|(?:[a-z0-9-]+\.)+(?:localhost|local|test|internal|home\.arpa))$/;
 
 const LOCAL_HOSTS: ReadonlySet<string> = new Set(["localhost", "127.0.0.1"]);
 
@@ -157,11 +162,27 @@ export function testSlackApiUrl(env: Env = testModeEnv()): string | null {
   return url.toString().replace(/\/+$/, "");
 }
 
+/**
+ * The local fake of Google's Address Validation API while test mode is on (its `url` null = don't ask
+ * at all, so a test run never sends an address to Google). Test mode off: `testMode` false, and
+ * KUDOS_TEST_GOOGLE_ADDRESS_URL is ignored, so it can't point a real site anywhere else.
+ */
+export function testGoogleAddressUrl(env: Env = testModeEnv()): { testMode: boolean; url: string | null } {
+  if (!isTestMode(env)) return { testMode: false, url: null };
+  try {
+    const url = new URL(env.KUDOS_TEST_GOOGLE_ADDRESS_URL?.trim() ?? "");
+    return { testMode: true, url: url.protocol === "http:" && LOCAL_HOSTS.has(url.hostname) ? url.toString() : null };
+  } catch {
+    return { testMode: true, url: null };
+  }
+}
+
 /** Why `host` may not run test mode, or null when it may. */
 function hostProblem(env: Env, host: string): string | null {
-  if (host === STAGING_HOST || host.endsWith(".vercel.app")) return `${host} is a Vercel host`;
+  if (host.endsWith(".vercel.app")) return `${host} is a Vercel host`;
   if (listed(env.KUDOS_PRODUCTION_HOSTS).includes(host)) return `${host} is a production host (KUDOS_PRODUCTION_HOSTS)`;
-  if (LOCAL_HOSTS.has(host) || listed(env.KUDOS_TEST_AUTH_HOSTS).includes(host)) return null;
+  if (LOCAL_HOSTS.has(host)) return null;
+  if (listed(env.KUDOS_TEST_AUTH_HOSTS).includes(host)) return PRIVATE_NAME.test(host) ? null : `${host} is a public address, so it can't be a test host`;
   return `${host} isn't local (localhost, 127.0.0.1 or KUDOS_TEST_AUTH_HOSTS)`;
 }
 

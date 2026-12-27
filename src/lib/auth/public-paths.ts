@@ -6,6 +6,8 @@
  * - sign-in itself: /login, /auth/* (callback, sign-out, refused), /not-allowed
  * - QR recognition for visitors: /q/<token> and its picker /api/qr/<token>/people (Turnstile, a
  *   signed form token and rate limits; internal codes still ask for a teammate's sign-in)
+ * - an order's status page, /track/<token>: the unguessable token is the only way in, and it shows a
+ *   first name, the item, the stage dates and the carrier's link (src/lib/premium/status-link.ts)
  * - machine-to-machine: /api/slack/* (Slack's signature), /api/cron/* (CRON_SECRET), /api/cards/*
  *   (the card pictures Slack fetches, by an unguessable token), /api/mcp (the Kudos Coach bot's
  *   own bearer token)
@@ -18,6 +20,7 @@ const PUBLIC_PREFIXES = [
   "/not-allowed",
   "/q",
   "/api/qr",
+  "/track",
   "/api/slack",
   "/api/cron",
   "/api/cards",

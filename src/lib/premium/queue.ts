@@ -1,9 +1,13 @@
 /**
  * Admin > Rewards > Order queue: which requests are bought by hand and shipped (premium gifts and
  * apparel, once approved), what stage each is at, and how its tracking reads. Pure (the page, the
- * DMs and the tests share it). The writes go through kudos_record_gift_order() and kudos_ship_gift().
+ * DMs and the tests share it). The writes go through kudos_claim_order(), kudos_record_purchase() and
+ * kudos_ship_order().
  */
-import type { DirectGift, GiftOrder, PrizeSourcing, PrizeType, Redemption, ShippingAddress } from "@/lib/domain/types";
+import type { DirectGift, GiftOrder, OrderClaim, OrderDm, Prize, PrizeSourcing, PrizeType, Redemption, ShippingAddress } from "@/lib/domain/types";
+import { activePointCost } from "@/lib/points/premium";
+import { pointsValueCents } from "./price-value";
+import { carrierOf } from "./tracking";
 
 /** awaiting_address: a direct gift whose recipient hasn't confirmed where to ship it yet. */
 export type OrderStage = "awaiting_address" | "to_order" | "ordered" | "shipped" | "delivered";
@@ -51,7 +55,8 @@ export function parseOrderStage(value: string | undefined): OrderStage | "all" {
 export function trackingText(r: Pick<Redemption, "trackingNumber" | "trackingCarrier">): string | null {
   const number = r.trackingNumber?.trim();
   if (!number) return null;
-  const carrier = r.trackingCarrier?.trim();
+  // "Other" says nothing about the number.
+  const carrier = carrierOf(r.trackingCarrier) === "Other" ? null : r.trackingCarrier?.trim();
   return carrier ? `${carrier} ${number}` : number;
 }
 
@@ -80,22 +85,44 @@ export interface OrderQueueRow {
   trackingCarrier: string | null;
   sourcing: PrizeSourcing | null;
   order: GiftOrder | null;
+  /** Who is buying it, while it isn't bought. */
+  claim: OrderClaim | null;
+  /** What its points are worth at 10 points = $1: the request's own points, or (a direct gift) the gift's today. */
+  valueCents: number | null;
+  /** The recipient's DM for the stage it's in: sent, or why not. Null = none was ever due (an older order). */
+  dm: OrderDm | null;
+}
+
+/** Whether an order still has to be claimed and bought (a shirt marked ordered before claims existed too). */
+export function needsPurchase(row: Pick<OrderQueueRow, "stage" | "order">): boolean {
+  return !row.order && (row.stage === "to_order" || row.stage === "ordered");
+}
+
+/** An admin may send a stage's DM again when it failed, or when its attempt never finished. */
+export function canRetryDm(dm: OrderDm, now: Date): boolean {
+  return dm.sentAt === null && (dm.problem !== null || dm.claimedAt.getTime() < now.getTime() - 5 * 60_000);
 }
 
 /** The queue's rows (oldest first, so the longest wait is on top). */
 export function orderQueueRows(input: {
   redemptions: readonly Redemption[];
   directGifts: readonly DirectGift[];
-  prizeTypes: ReadonlyMap<string, PrizeType>;
+  prizes: ReadonlyMap<string, Pick<Prize, "type" | "pointCost" | "salePointCost" | "saleEndsAt">>;
   sourcing: ReadonlyMap<string, PrizeSourcing>;
   orders: readonly GiftOrder[];
+  claims?: readonly OrderClaim[];
+  dms?: readonly OrderDm[];
+  now?: Date;
 }): OrderQueueRow[] {
   const byRedemption = new Map(input.orders.flatMap((o) => (o.redemptionId ? [[o.redemptionId, o] as const] : [])));
   const byGift = new Map(input.orders.flatMap((o) => (o.directGiftId ? [[o.directGiftId, o] as const] : [])));
+  const claims = new Map((input.claims ?? []).map((c) => [c.redemptionId ?? c.directGiftId, c] as const));
+  const dms = new Map<string, OrderDm>((input.dms ?? []).map((d) => [`${d.redemptionId ?? d.directGiftId}:${d.stage}`, d] as const));
+  const dmOf = (id: string, stage: OrderStage) => dms.get(`${id}:${stage}`) ?? null;
   const rows: OrderQueueRow[] = [];
   for (const r of input.redemptions) {
     const stage = orderStage(r);
-    if (!stage || !isQueuePrize(input.prizeTypes.get(r.prizeId))) continue;
+    if (!stage || !isQueuePrize(input.prizes.get(r.prizeId)?.type)) continue;
     rows.push({
       kind: "request",
       id: r.id,
@@ -113,11 +140,15 @@ export function orderQueueRows(input: {
       trackingCarrier: r.trackingCarrier ?? null,
       sourcing: input.sourcing.get(r.prizeId) ?? null,
       order: byRedemption.get(r.id) ?? null,
+      claim: claims.get(r.id) ?? null,
+      valueCents: pointsValueCents(r.points),
+      dm: dmOf(r.id, stage),
     });
   }
   for (const g of input.directGifts) {
     const stage = directGiftStage(g);
     if (!stage) continue;
+    const prize = input.prizes.get(g.prizeId);
     rows.push({
       kind: "direct",
       id: g.id,
@@ -135,6 +166,9 @@ export function orderQueueRows(input: {
       trackingCarrier: g.trackingCarrier,
       sourcing: input.sourcing.get(g.prizeId) ?? null,
       order: byGift.get(g.id) ?? null,
+      claim: claims.get(g.id) ?? null,
+      valueCents: pointsValueCents(prize ? activePointCost(prize, input.now) : null),
+      dm: dmOf(g.id, stage),
     });
   }
   return rows.sort((a, b) => a.since.getTime() - b.since.getTime());

@@ -9,6 +9,7 @@ import { getUserStore } from "@/lib/data";
 import type { Prize, PrizeSourcing } from "@/lib/domain/types";
 import { formatDate } from "@/lib/format";
 import { rateRuleText } from "@/lib/points/amounts";
+import { AMAZON_PRICE_DETAIL, AMAZON_PRICE_NOTE, soldOnAmazon } from "@/lib/premium/amazon";
 import { centsText, isSaleActive, MANUAL_CHECK_DAYS, markupText, needsManualCheck, premiumPoints, shippingText, STOCK_LABELS } from "@/lib/points/premium";
 import { photoCountText } from "@/lib/points/prize-photos";
 import { ackShippingChangeAction, decidePriceReviewAction, saveMarkupAction } from "../actions";
@@ -228,8 +229,12 @@ export default async function GiftShelfPage({ searchParams }: { searchParams: Pr
                     <td className="small">{s ? STOCK_LABELS[s.stockStatus] : <span className="muted">No details</span>}</td>
                     <td className="small muted">
                       {s?.lastCheckedAt ? formatDate(s.lastCheckedAt, timeZone) : "Never"}
-                      <span className="block">{s?.botCheckedAt ? `Daily check: ${formatDate(s.botCheckedAt, timeZone)}` : s?.buyUrl ? "Daily check: not yet" : "No buy link"}</span>
-                      {needsManualCheck(s, now) ? (
+                      <span className="block">{soldOnAmazon(s) ? "Not checked daily (Amazon)" : s?.botCheckedAt ? `Daily check: ${formatDate(s.botCheckedAt, timeZone)}` : s?.buyUrl ? "Daily check: not yet" : "No buy link"}</span>
+                      {soldOnAmazon(s) ? (
+                        <span className="pill warn block" title={AMAZON_PRICE_DETAIL}>
+                          {AMAZON_PRICE_NOTE}
+                        </span>
+                      ) : needsManualCheck(s, now) ? (
                         <span className="pill warn block" title={s?.botNote ?? undefined}>
                           Needs a manual check
                         </span>

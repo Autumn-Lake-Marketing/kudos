@@ -1,4 +1,6 @@
-import { trackingText } from "@/lib/premium/queue";
+import { DeliverySummary } from "@/components/address/DeliverySummary";
+import { isQueuePrize, trackingText } from "@/lib/premium/queue";
+import { trackingLink, trackingLinkLabel } from "@/lib/premium/tracking";
 import Link from "next/link";
 import { LinkProgress } from "@/components/LinkProgress";
 import { ActionForm } from "@/components/ActionForm";
@@ -63,15 +65,17 @@ export function RedemptionActions({
   vendor,
   linkBlocker,
   admin = true,
+  buyer = null,
 }: {
   r: Redemption;
   prize: Prize | undefined;
   vendor: Vendor;
   linkBlocker: string | null;
   admin?: boolean;
+  /** Who claimed it in the Order queue and is buying it now: until they release it, it can't be declined. */
+  buyer?: string | null;
 }) {
   const giftCard = prize?.type === "gift_card";
-  const physical = prize?.type === "apparel";
   // A gift card is delivered by sending its code ("shipped"), so it can't skip that step.
   const steps = NEXT_STATUSES[r.status].filter((to) => !(giftCard && to === "delivered" && !r.shippedAt));
   // An open vendor order has to be checked before anything else (no decline, no second order).
@@ -191,6 +195,13 @@ export function RedemptionActions({
             </ActionForm>
           );
         }
+        if (to === "declined" && buyer) {
+          return (
+            <p key={to} className="notice small">
+              <strong>{buyer}</strong> claimed it in the Order queue and is buying it, so it can&apos;t be declined until it&apos;s released there.
+            </p>
+          );
+        }
         if (to === "declined") {
           return (
             <ActionForm key={to} action={transitionRedemptionAction} submitLabel="Decline (return points)" variant="secondary" className="inline-form">
@@ -203,14 +214,14 @@ export function RedemptionActions({
           );
         }
         // Not delivered before it's shipped (the queue's "Add the tracking" link above covers it).
-        if (to === "delivered" && r.status !== "shipped" && prize?.type === "premium_gift") return null;
-        if ((to === "ordered" || to === "shipped") && prize?.type === "premium_gift") {
-          // Ordered and shipped from the Order queue (order number, what we paid, tracking).
+        if (to === "delivered" && r.status !== "shipped" && isQueuePrize(prize?.type)) return null;
+        if ((to === "ordered" || to === "shipped") && isQueuePrize(prize?.type)) {
+          // Claimed, bought and shipped from the Order queue (the store, order number, what we paid, tracking).
           return (
             <div key={to} className="request-order">
               <OrderButton request={r} />
               <p className="muted small">
-                {to === "ordered" ? "Open this gift’s order form to buy it and record the cost." : "Share the shipment link or tracking number with the recipient."}
+                {to === "ordered" ? "Claim it there, buy it, then record the store, order number and cost." : "Share the shipment link or tracking number with the recipient."}
               </p>
             </div>
           );
@@ -251,7 +262,7 @@ export function RedemptionActions({
                   <input name="providerRef" maxLength={200} placeholder="Receipt or order number" />
                 </label>
               </ActionForm>
-              {/* A gift card bought by hand (Tremendous off) gets the reminder; apparel is unchanged. */}
+              {/* A gift card bought by hand (Tremendous off) gets the reminder. */}
               {giftCard ? <p className="manual-note">{MANUAL_NOTE}</p> : null}
             </div>
           );
@@ -267,7 +278,7 @@ export function RedemptionActions({
                 </label>
               ) : (
                 <label className="field">
-                  <span>Tracking link{physical ? "" : " (optional)"}</span>
+                  <span>Tracking link (optional)</span>
                   <input name="trackingUrl" type="url" placeholder="https://…" />
                 </label>
               )}
@@ -293,6 +304,7 @@ export function RedemptionActions({
 /** What's known about one redemption: address, tracking, codes sent, vendor order, note. */
 export function RedemptionFacts({ r, prize, timeZone }: { r: Redemption; prize: Prize | undefined; timeZone: string }) {
   const s = r.shipping;
+  const tracking = trackingLink(r);
   const approval = r.decidedBy === AUTO_APPROVER ? "Auto-approved when requested" : `Approved by ${r.decidedBy}`;
   return (
     <div className="fulfil-body">
@@ -313,19 +325,17 @@ export function RedemptionFacts({ r, prize, timeZone }: { r: Redemption; prize: 
         </p>
       ) : null}
       {s ? (
-        <address className="address small">
+        <div className="small">
           <strong>Ship to</strong>
-          <br />
-          {s.name}, {s.line1}
-          {s.line2 ? `, ${s.line2}` : ""}, {[s.city, s.region, s.postalCode].filter(Boolean).join(" ")}, {s.country} · {s.phone}
-        </address>
+          <DeliverySummary address={s} />
+        </div>
       ) : null}
-      {r.trackingUrl || trackingText(r) ? (
+      {tracking || trackingText(r) ? (
         <p className="small">
           Tracking: {trackingText(r) ? `${trackingText(r)} ` : null}
-          {r.trackingUrl ? (
-            <a href={r.trackingUrl} target="_blank" rel="noopener noreferrer nofollow">
-              {r.trackingUrl}
+          {tracking ? (
+            <a href={tracking} target="_blank" rel="noopener noreferrer nofollow">
+              {trackingLinkLabel(r)} ↗
             </a>
           ) : null}
         </p>

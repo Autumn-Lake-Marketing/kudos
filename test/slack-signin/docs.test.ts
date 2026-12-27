@@ -27,7 +27,8 @@ describe("no Google sign-in left", () => {
 
   it(".env.example has no Google keys; the local CLI's Slack (OIDC) keys instead", () => {
     const env = read(".env.example");
-    expect(env).not.toMatch(/GOOGLE/);
+    // The one Google key is for checking delivery addresses, nothing to do with signing in.
+    expect(env.replace(/KUDOS(_TEST)?_GOOGLE_ADDRESS\w*/g, "")).not.toMatch(/GOOGLE/);
     expect(env).not.toMatch(/Google/);
     expect(env).toMatch(/^SUPABASE_AUTH_EXTERNAL_SLACK_OIDC_CLIENT_ID=$/m);
     expect(env).toMatch(/^SUPABASE_AUTH_EXTERNAL_SLACK_OIDC_SECRET=$/m);

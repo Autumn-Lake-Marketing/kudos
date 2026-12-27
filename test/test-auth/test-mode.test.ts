@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   isTestEmail,
   secretMatches,
-  STAGING_HOST,
   TEST_SECRET_MIN_LENGTH,
   TEST_USERS,
   testModeDecision,
@@ -27,6 +26,9 @@ const LOCAL_REQUEST = { host: "localhost:3000", forwardedHost: null, secret: SEC
 afterEach(() => {
   vi.restoreAllMocks();
 });
+
+/** A real site's public address (the staging site has one like it; the repo doesn't name it). */
+const REAL_SITE = "kudos-staging.company.example";
 
 describe("test mode (testModeDecision)", () => {
   it("is off by default, with nothing to warn about", () => {
@@ -62,18 +64,24 @@ describe("test mode (testModeDecision)", () => {
   });
 
   it("f: refuses a site that isn't local, the staging site, any *.vercel.app and production hosts", () => {
-    for (const site of [undefined, "", "not a url", "https://kudos.example.com", `https://${STAGING_HOST}`, "https://kudos-git-feat-x.vercel.app"]) {
+    for (const site of [undefined, "", "not a url", "https://kudos.example.com", `https://${REAL_SITE}`, "https://kudos-git-feat-x.vercel.app"]) {
       expect(testModeDecision({ ...ON, NEXT_PUBLIC_SITE_URL: site }).on, String(site)).toBe(false);
     }
     expect(testModeDecision({ ...ON, KUDOS_PRODUCTION_HOSTS: "localhost" }).on).toBe(false);
   });
 
-  it("f: KUDOS_TEST_AUTH_HOSTS adds local host names, never production or Vercel hosts", () => {
+  it("f: KUDOS_TEST_AUTH_HOSTS adds private host names, never a public address, production or a Vercel host", () => {
     const site = { ...ON, NEXT_PUBLIC_SITE_URL: "http://kudos.test:3000" };
     expect(testModeDecision(site).on).toBe(false);
     expect(testModeDecision({ ...site, KUDOS_TEST_AUTH_HOSTS: "kudos.test" }).on).toBe(true);
     expect(testModeDecision({ ...site, KUDOS_TEST_AUTH_HOSTS: "kudos.test", KUDOS_PRODUCTION_HOSTS: "kudos.test" }).on).toBe(false);
-    expect(testModeDecision({ ...ON, NEXT_PUBLIC_SITE_URL: `https://${STAGING_HOST}`, KUDOS_TEST_AUTH_HOSTS: STAGING_HOST }).on).toBe(false);
+    // Listing a public address doesn't make it a test host: the staging site, or any real site, never runs test mode.
+    for (const host of [REAL_SITE, "kudos-staging.vercel.app", "kudos.company.com", "localhost.company.com", "kudos.company.com."]) {
+      expect(testModeDecision({ ...ON, NEXT_PUBLIC_SITE_URL: `https://${host}`, KUDOS_TEST_AUTH_HOSTS: `${host},kudos.test` }).on, host).toBe(false);
+    }
+    for (const host of ["devbox", "kudos.internal", "box.local", "kudos.localhost"]) {
+      expect(testModeDecision({ ...ON, NEXT_PUBLIC_SITE_URL: `http://${host}:3000`, KUDOS_TEST_AUTH_HOSTS: host }).on, host).toBe(true);
+    }
   });
 
   it("g: refuses any Supabase that isn't local (never the shared project)", () => {
@@ -116,7 +124,7 @@ describe("test sign-in for one request (testSignInAllowed)", () => {
   });
 
   it("f: refuses the staging site, production hosts and anything not local as the request host", () => {
-    for (const host of [null, "", STAGING_HOST, "kudos.example.com", "localhost.evil.com", "evil.com#localhost", "user@localhost", "localhost/x", "a, localhost"]) {
+    for (const host of [null, "", REAL_SITE, "kudos.example.com", "localhost.evil.com", "evil.com#localhost", "user@localhost", "localhost/x", "a, localhost"]) {
       expect(testSignInAllowed(ON, { ...LOCAL_REQUEST, host }), String(host)).toEqual({ ok: false, reason: "host" });
     }
     expect(testSignInAllowed({ ...ON, KUDOS_PRODUCTION_HOSTS: "kudos.example.com" }, { ...LOCAL_REQUEST, host: "kudos.example.com" })).toEqual({ ok: false, reason: "host" });
@@ -124,7 +132,7 @@ describe("test sign-in for one request (testSignInAllowed)", () => {
 
   it("f: a proxy's X-Forwarded-Host has to be local too", () => {
     expect(testSignInAllowed(ON, { ...LOCAL_REQUEST, forwardedHost: "localhost:3000" })).toEqual({ ok: true });
-    for (const forwardedHost of ["", STAGING_HOST, "kudos.example.com", "localhost, kudos.example.com"]) {
+    for (const forwardedHost of ["", REAL_SITE, "kudos.example.com", "localhost, kudos.example.com"]) {
       expect(testSignInAllowed(ON, { ...LOCAL_REQUEST, forwardedHost }), forwardedHost).toEqual({ ok: false, reason: "host" });
     }
   });

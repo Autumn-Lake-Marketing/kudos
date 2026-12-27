@@ -3,28 +3,39 @@
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { redirect } from "next/navigation";
-import type { CheckoutResult } from "@/components/shop/CheckoutForm";
+import type { DeliveryResult, ReviewResult } from "@/components/address/DeliveryForm";
+import type { DeliveryInput } from "@/lib/address/delivery";
+import { reviewMine, signedInTeammate, submittedDelivery } from "@/lib/address/mine";
+import { personReviewer } from "@/lib/address/review";
 import { getSessionUser } from "@/lib/auth/session";
 import type { ActionResult } from "@/app/admin/actions";
 import { cancelOwnRedemption, getNotificationSlack, getPointsWriter, getUserStore } from "@/lib/data";
 import { PointsRuleError } from "@/lib/data/store";
-import type { ShippingAddress } from "@/lib/domain/types";
+import type { ConfirmedDelivery } from "@/lib/domain/types";
 import { amountOverBalance, amountProblem, amountRange, checkAnswers, isAnyAmount, parseAmount, pointsForAmount, questionsOf } from "@/lib/points/amounts";
-import { findOption, isVisibleInShop, parseShipping, requiresShipping, SHIPPING_FIELDS } from "@/lib/points/catalogue";
+import { findOption, isVisibleInShop, requiresShipping } from "@/lib/points/catalogue";
 import { balanceOf, checkRedeem } from "@/lib/points/math";
+import { orderStatusUrl } from "@/lib/premium/status-link";
 import { afterCancel, CANCEL_NOT_YOURS_TEXT, handleNewRequest, notCancelledText } from "@/lib/redemptions/approvals";
 
 const text = (formData: FormData, name: string) => formData.get(name)?.toString() ?? "";
 
 /** The checkout page's one-time key (a UUID; the database accepts 16-64 letters, digits, dashes). */
 const REQUEST_KEY = /^[A-Za-z0-9-]{16,64}$/;
+/** An order's id (a uuid; "mem-…" in demo mode). */
+const ORDER_ID = /^(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|mem-[\w-]+)$/i;
+
+/** The review step of a checkout: checks the address (nothing is ordered, held or saved). */
+export async function reviewDeliveryAction(input: DeliveryInput): Promise<ReviewResult> {
+  return reviewMine(input);
+}
 
 /**
  * Checkout: the signed-in teammate asks for a prize. Who is redeeming always comes from the
  * session, never from the form. The Postgres function re-checks everything (balance, option,
  * stock) in one transaction; this only gives friendlier errors first.
  */
-export async function requestRedemptionAction(_prev: CheckoutResult, formData: FormData): Promise<CheckoutResult> {
+export async function requestRedemptionAction(_prev: DeliveryResult, formData: FormData): Promise<DeliveryResult> {
   const user = await getSessionUser();
   if (!user?.email || !user.emailVerified) return { ok: false, message: "Please sign in to redeem prizes." };
   // One checkout page, one redemption: a repeat of this key returns the first one (the database
@@ -42,7 +53,7 @@ export async function requestRedemptionAction(_prev: CheckoutResult, formData: F
   const previous = await placedAlready();
   if (previous) redirect(`/redemptions/${previous.id}?placed=1`);
   /** A refusal from the checks below, unless the same checkout went through meanwhile (two submits at once). */
-  const refuse = async (message: string): Promise<CheckoutResult> => {
+  const refuse = async (message: string): Promise<DeliveryResult> => {
     const placed = await placedAlready();
     if (placed) redirect(`/redemptions/${placed.id}?placed=1`);
     return { ok: false, message };
@@ -73,11 +84,13 @@ export async function requestRedemptionAction(_prev: CheckoutResult, formData: F
   );
   if (!answers.ok) return { ok: false, message: `${answers.message}.` };
 
-  let shipping: ShippingAddress | null = null;
+  const writer = await getPointsWriter();
+  let shipping: ConfirmedDelivery | null = null;
   if (requiresShipping(prize)) {
-    const parsed = parseShipping(Object.fromEntries(SHIPPING_FIELDS.map((f) => [f.key, text(formData, f.key)])));
-    if (!parsed.ok) return { ok: false, message: parsed.message };
-    shipping = parsed.address;
+    // Exactly the details they reviewed, checked again; nothing is held or saved otherwise.
+    const reviewed = await submittedDelivery(writer, personReviewer(me.id), formData);
+    if (!reviewed.ok) return reviewed.result;
+    shipping = reviewed.delivery;
   }
 
   const balance = balanceOf(await store.listLedger({ personId: me.id }), me.id);
@@ -89,7 +102,6 @@ export async function requestRedemptionAction(_prev: CheckoutResult, formData: F
   const check = checkRedeem({ pointsEnabled: config.pointsEnabled, available: balance.available, cost });
   if (!check.ok) return refuse(check.message);
 
-  const writer = await getPointsWriter();
   let redemptionId: string;
   let repeat = false;
   try {
@@ -100,6 +112,7 @@ export async function requestRedemptionAction(_prev: CheckoutResult, formData: F
       variantId: option?.kind === "variant" ? option.id : null,
       shipping,
       requestKey,
+      saveAddress: text(formData, "saveAddress") === "on",
       amount: amountCents === null ? null : amountCents / 100,
       answers: answers.answers,
     });
@@ -171,4 +184,27 @@ export async function cancelRedemptionAction(_prev: ActionResult, formData: Form
     });
   }
   return { ok: true, message: `Cancelled. ${result.redemption.points.toLocaleString("en-US")} points are back in your balance.` };
+}
+
+/**
+ * A new status link for the signed-in teammate's own order (their request, or a gift sent to them):
+ * the old one stops working. The database checks that the order is theirs.
+ */
+export async function replaceMyStatusLinkAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  const who = await signedInTeammate();
+  if (!who.ok) return who;
+  const kind = text(formData, "kind") === "direct" ? "direct" : "request";
+  const id = text(formData, "id");
+  if (!ORDER_ID.test(id)) return { ok: false, message: "That order doesn't exist." };
+  try {
+    const url = await orderStatusUrl(await getPointsWriter(), { kind, id }, { replace: true, personId: who.me.id });
+    if (!url) return { ok: false, message: "This order has no status link to replace." };
+  } catch (error) {
+    console.error("status link replace failed", id, error instanceof Error ? error.name : typeof error);
+    return { ok: false, message: "Something went wrong. Please try again." };
+  }
+  revalidatePath("/redemptions");
+  revalidatePath("/rewards/history");
+  revalidatePath(`/redemptions/${id}`);
+  return { ok: true, message: "Done. The old link doesn't work anymore." };
 }

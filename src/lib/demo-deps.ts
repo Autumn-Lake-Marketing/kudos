@@ -1,6 +1,7 @@
 import "server-only";
 import { siteUrl } from "@/lib/config";
 import { randomBytes } from "node:crypto";
+import type { ConfirmedDelivery } from "@/lib/domain/types";
 import { MemoryStore } from "@/lib/data/memory-store";
 import { builtinKudosTypes } from "@/lib/kudos/types";
 import { buildFakeData } from "@/lib/seed/fake-data";
@@ -52,7 +53,22 @@ function showRound1(store: MemoryStore) {
   for (const person of [maya, omar]) {
     store.ledger.push({ id: `demo-r1-${person.id}`, kind: "adjust", personId: person.id, amount: 3000, giverId: null, kudosId: null, redemptionId: null, reason: "Demo: points for the gift shelf", createdBy: "demo", createdAt: now });
   }
-  const address = (name: string, n: number) => ({ name, line1: `${n} Example Street`, line2: null, city: "Sampletown", region: null, postalCode: `0000${n}`, country: "Example Country", phone: `+1 555 010${n}` });
+  const address = (name: string, n: number): ConfirmedDelivery => ({
+    name,
+    line1: `${n} Example Street`,
+    line2: null,
+    noUnit: true,
+    city: "New York",
+    region: "NY",
+    postalCode: `1000${n}`,
+    country: "United States",
+    phone: `+1212555010${n}`,
+    addressType: "residential",
+    businessHours: null,
+    leaveAt: "By the front door",
+    gateCode: null,
+    validation: "format_only",
+  });
   const ignore = () => {};
   void store
     .requestRedemption({ personId: maya.id, prizeId: "premium-jbl-charge-6", denominationId: null, variantId: null, shipping: address("Maya Cohen", 1), requestKey: "demo-round1-request-0001" })
@@ -62,8 +78,10 @@ function showRound1(store: MemoryStore) {
     .requestRedemption({ personId: omar.id, prizeId: "premium-yeti-rambler-20-oz-tumbler", denominationId: null, variantId: null, shipping: address("Omar Haddad", 4), requestKey: "demo-round1-request-0002" })
     .then(async (r) => {
       await store.actOnRedemption({ redemptionId: r.id, action: "approve", actor: "demo-admin@example.com" });
-      await store.recordGiftOrder({ redemptionId: r.id, orderNumber: "DEMO-ORDER-0001", actualPaidCents: 3_500, actor: "demo-admin@example.com" });
-      await store.shipGift({ redemptionId: r.id, trackingUrl: "https://tracking.example.com/DEMO1", trackingNumber: "DEMO1", trackingCarrier: "Example Post", actor: "demo-admin@example.com" });
+      const order = { kind: "request" as const, id: r.id, actor: "demo-admin@example.com" };
+      await store.claimOrder({ ...order, actorPersonId: null });
+      await store.recordPurchase({ ...order, retailer: "Example Store", orderNumber: "DEMO-ORDER-0001", actualPaidCents: 3_500, overPriceOk: true, token: randomBytes(32).toString("base64url") });
+      await store.shipOrder({ ...order, carrier: "Other", trackingNumber: "DEMO1", trackingUrl: "https://tracking.example.com/shipment" });
     })
     .catch(ignore);
   void store
