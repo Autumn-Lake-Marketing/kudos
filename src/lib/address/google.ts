@@ -65,14 +65,19 @@ function suggestionOf(entered: DeliveryDetails, result: GoogleResult): DeliveryD
   let line1 = lines[0] ?? entered.line1;
   let line2 = lines.length > 1 ? lines.slice(1).join(", ") : null;
   if (!line2 && entered.line2) {
-    // One line with the unit at its end: split it, or keep the street as they typed it.
     const unit = result.address?.addressComponents?.find((c) => c.componentType === "subpremise")?.componentName?.text?.trim();
+    // The unit as they typed it, without its word: "4B" of "Apt 4B".
+    const number = entered.line2.toLowerCase().match(/[a-z0-9]+/g)?.at(-1);
     if (unit && line1.length > unit.length && line1.toLowerCase().endsWith(unit.toLowerCase())) {
+      // One line with the unit at its end: split it.
       line2 = line1.slice(-unit.length);
       line1 = line1.slice(0, -unit.length).replace(/[\s,]+$/, "");
-    } else {
-      line1 = entered.line1;
+    } else if (number && !new RegExp(`\\b${number}\\b`, "i").test(line1.replace(/^\S+/, ""))) {
+      // Just the street: their unit stays beside it.
       line2 = entered.line2;
+    } else {
+      // The unit is somewhere in that line and we can't tell where it starts: nothing to suggest.
+      return null;
     }
   }
   const usps = result.uspsData?.standardizedAddress;

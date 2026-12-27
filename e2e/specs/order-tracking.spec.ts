@@ -359,8 +359,8 @@ test("D6 A8 Q6: a direct gift by the admin's address or the recipient's own, com
   await signIn(page, "admin");
   await page.goto("/admin/rewards/direct-gifts");
   const pickGift = async () => {
-    await page.getByLabel("To", { exact: true }).selectOption({ label: "E2E Receiver" });
-    await page.getByLabel("Gift", { exact: true }).selectOption({ label: headphones.name });
+    await page.locator('select[name="personId"]').selectOption({ label: "E2E Receiver" });
+    await page.locator('select[name="prizeId"]').selectOption({ label: headphones.name });
   };
   await pickGift();
   await page.getByLabel(/I'll enter it now/).check();
@@ -475,7 +475,7 @@ test("Q1 Q8: a backup store beside the main link, never Amazon; Amazon gifts are
 
   const run = await page.request.get("/api/cron/price-check", { headers: { authorization: `Bearer ${process.env.E2E_CRON_SECRET}` } });
   expect(await run.json()).toMatchObject({ status: "checked", manual: 1, errors: [] });
-  expect((await query<{ prize_id: string }>("select prize_id from public.prize_price_checks")).map((r) => r.prize_id)).toEqual([headphones.id]);
+  expect((await query<{ prize_id: string }>("select prize_id from public.prize_price_checks where checked_by = 'bot'")).map((r) => r.prize_id)).toEqual([headphones.id]);
   expect((await query("select current_cost_cents, stock_status, bot_checked_at from public.prize_sourcing where prize_id = $1", [tumbler.id]))[0]).toEqual({ current_cost_cents: 1450, stock_status: "in_stock", bot_checked_at: null });
   await page.goto("/admin/rewards/gift-shelf");
   await expect(page.locator(".shelf-table tr", { hasText: tumbler.name })).toContainText("Update price manually");

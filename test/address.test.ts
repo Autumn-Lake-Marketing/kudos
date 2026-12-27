@@ -142,7 +142,16 @@ describe("Google Address Validation", () => {
     const flat = { ...ENTERED, line2: "apt 4b", noUnit: false };
     const result = { verdict: { ...OK, validationGranularity: "SUB_PREMISE" }, address: { postalAddress: postal({ addressLines: ["9 Example Street APT 4B"], postalCode: "10001" }), addressComponents: [{ componentType: "subpremise", componentName: { text: "APT 4B" } }] } };
     expect(readGoogleResult(flat, result)).toEqual({ kind: "confirmed", entered: true, suggested: null });
-    expect(readGoogleResult(flat, { ...result, address: { postalAddress: postal({ addressLines: ["9 Example Street APT 4B"] }) } })).toMatchObject({ suggested: { line1: "9 Example Street", line2: "apt 4b", postalCode: "10001-2345" } });
+    expect(readGoogleResult(flat, { ...result, address: { postalAddress: postal({ addressLines: ["9 Example Street APT 4B"] }), addressComponents: result.address.addressComponents } })).toMatchObject({ suggested: { line1: "9 Example Street", line2: "APT 4B", postalCode: "10001-2345" } });
+  });
+
+  it("a corrected street without the unit keeps theirs beside it; one we can't split is never offered as Google's (CI, Dec 27)", () => {
+    const flat = { ...ENTERED, line1: "7 Mispelled Street", line2: "Apt 4B", noUnit: false };
+    const corrected = (line: string) => ({ verdict: { ...OK, hasSpellCorrectedComponents: true }, address: { postalAddress: postal({ addressLines: [line], postalCode: "10001-4321" }) } });
+    expect(readGoogleResult(flat, corrected("100 Suggested Avenue"))).toMatchObject({ kind: "confirmed", entered: false, suggested: { line1: "100 Suggested Avenue", line2: "Apt 4B", noUnit: false, postalCode: "10001-4321" } });
+    expect(readGoogleResult(flat, corrected("100 Suggested Avenue Unit 4B"))).toEqual({ kind: "unconfirmed", missingUnit: false });
+    // The house number isn't the unit.
+    expect(readGoogleResult({ ...flat, line2: "Unit 100" }, corrected("100 Suggested Avenue"))).toMatchObject({ suggested: { line1: "100 Suggested Avenue", line2: "Unit 100" } });
   });
 
   it.each([
