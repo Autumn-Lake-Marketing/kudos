@@ -14,7 +14,7 @@ import type { OrderClaim, Person, ShippingAddress } from "@/lib/domain/types";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { centsText } from "@/lib/points/premium";
 import { knownCost, overPriceCents, overPriceText } from "@/lib/premium/price-value";
-import { needsPurchase, ORDER_STAGE_LABELS, ORDER_STAGES, orderQueueRows, parseOrderStage, trackingText, type OrderQueueRow } from "@/lib/premium/queue";
+import { canRetryDm, needsPurchase, ORDER_STAGE_LABELS, ORDER_STAGES, orderQueueRows, parseOrderStage, trackingText, type OrderQueueRow } from "@/lib/premium/queue";
 import { orderStatusUrl, statusUrl } from "@/lib/premium/status-link";
 import { trackingLink, trackingLinkLabel } from "@/lib/premium/tracking";
 import { cancelDirectGiftAction, claimOrderAction, deliveredOrderAction, recordOrderAction, releaseOrderAction, shipOrderAction } from "../actions";
@@ -331,6 +331,8 @@ export default async function OrderQueuePage({ searchParams }: { searchParams: P
     return p?.realName ?? p?.displayName ?? claim.claimedBy;
   };
   const timeZone = appTimezone();
+  // An order leaves its tab as it moves on, so a DM that failed is said here too, on every tab.
+  const unsent = focused ? [] : all.filter((r) => r.dm !== null && canRetryDm(r.dm, now));
 
   return (
     <main className="orders-page">
@@ -357,6 +359,19 @@ export default async function OrderQueuePage({ searchParams }: { searchParams: P
           </nav>
         </>
       )}
+      {unsent.length > 0 ? (
+        <div className="notice small" role="status">
+          <strong>{unsent.length === 1 ? "A Slack DM didn't go out." : `${unsent.length} Slack DMs didn't go out.`}</strong> Open the order to send it again:{" "}
+          {unsent.map((r, i) => (
+            <span key={r.id}>
+              {i > 0 ? ", " : ""}
+              <Link prefetch={false} href={r.kind === "request" ? `/admin/rewards/orders?request=${r.id}` : `/admin/rewards/orders?stage=${r.stage}`}>
+                {r.giftName} ({ORDER_STAGE_LABELS[r.stage].toLowerCase()})
+              </Link>
+            </span>
+          ))}
+        </div>
+      ) : null}
       {shown.length === 0 ? (
         <p className="card muted empty">{focused ? "No order found for this request." : filter === "to_order" ? "Nothing here. Nothing waiting to be ordered. 🎉" : "Nothing here."}</p>
       ) : (

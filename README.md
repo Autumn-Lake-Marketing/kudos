@@ -2234,7 +2234,7 @@ app change and no new cron. `vercel.json` turns off automatic Vercel builds for
 2. **Then the code:** merge this branch into the Phase 1 branch so staging redeploys.
 3. **The address:** `NEXT_PUBLIC_SITE_URL` in Vercel must be staging's own address (never the `vercel.app`
    one): the status links in Slack DMs are made from it.
-4. **Google (when you have the key):** in a Google Cloud project with billing on, turn on the **Address
+4. **Google (when you have the key):** in Google's developer console, in a project with billing on, turn on the **Address
    Validation API** and make an API key limited to that one API. Set
    `KUDOS_GOOGLE_ADDRESS_VALIDATION_KEY` in Vercel and redeploy. Address Validation Pro had 5,000 free
    requests a month, then $17 per 1,000, on Dec 27, 2026 (Google's

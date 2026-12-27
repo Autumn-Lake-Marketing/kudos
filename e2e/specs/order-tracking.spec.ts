@@ -260,7 +260,10 @@ test("T6: a refused DM leaves the order saved, shows, and goes out once when it'
   await expect(page.locator(".order-step")).toContainText("The Slack DM didn't go out: Slack refused it (channel_not_found).");
   expect((await query("select status from public.redemptions where id = $1", [id]))[0]).toEqual({ status: "ordered" });
   expect(await stageDms("member", "has been ordered")).toHaveLength(0);
-  await page.reload();
+  // The full queue says so on every tab, since the order has left "To order".
+  await page.goto("/admin/rewards/orders");
+  await page.getByRole("link", { name: `${tumbler.name} (ordered)` }).click();
+  await expect(page).toHaveURL(queuePath(id));
   const problem = page.locator(".order-dm");
   await expect(problem).toContainText("didn't go out");
   await orderProof(page, "t6-dm-failed");
