@@ -609,8 +609,8 @@ declare
   v text := btrim(regexp_replace(coalesce(p_name, ''), '\s+', ' ', 'g'));
   rest text := btrim(split_part(v, ',', 2));
 begin
-  -- "Levi, Dana", but not "Dana Levi, RN".
-  if rest <> '' and lower(replace(rest, '.', '')) !~ '^(jr|sr|ii|iii|iv|esq|phd|md|do|np|pa|rn|lpn|cna|cpa|mba|msw|lcsw|lnha)$' then
+  -- "Levi, Dana" (and "Nguyen, Do"), but not "Dana Levi, RN".
+  if rest <> '' and not (btrim(split_part(v, ',', 1)) ~ ' ' and lower(replace(rest, '.', '')) ~ '^(jr|sr|ii|iii|iv|esq|phd|md|do|np|pa|rn|lpn|cna|cpa|mba|msw|lcsw|lnha)$') then
     v := rest;
   else
     v := btrim(split_part(v, ',', 1));
@@ -681,6 +681,8 @@ create table if not exists public.kudos_order_dms (
   unique (redemption_id, stage),
   unique (direct_gift_id, stage)
 );
+-- (A test database that ran an earlier draft of this file.)
+alter table public.kudos_order_dms alter column attempt drop not null, alter column attempt drop default;
 comment on table public.kudos_order_dms is
   'The recipient''s Slack DM for each stage of a physical order: at most one per order and stage. Added with the stage itself, claimed for 5 minutes, then sent_at or a problem an admin can retry. Service role only.';
 

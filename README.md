@@ -2220,7 +2220,7 @@ A request's own page and the Slack buttons can't skip any of this; the database 
   after delivery. The recipient (on the request, or under **Gifts sent to you** on My redemptions) or an
   admin can **replace** it, which ends the old one at once.
 - Orders from before this get a link when someone opens them; nobody is told about old steps again. A tracking link
-  saved back then was never checked, so the page leaves it out until an admin uses **Correct the tracking**.
+  saved back then was never checked, so the page leaves it out, unless an admin uses **Correct the tracking** while it's on its way.
 
 ## Turning on order tracking for staging (Avi)
 

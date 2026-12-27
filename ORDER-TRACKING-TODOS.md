@@ -33,10 +33,10 @@ purchasing, no Ramp or Amazon integration, no automatic carrier tracking.
 9. [x] No Amazon price fetches; manual price note
 10. [x] Unit, database, concurrency and Playwright tests
 11. [x] Checks, browser click-through, `CLAUDE.md`, verify-kudos skill, README
-12. [ ] PR into `feat/kudos-phase1` with results, screenshots, staging steps
-13. [ ] CI green (`checks` and `e2e`)
-14. [ ] Review stack, fixes, merge only if every gate passes
-15. [ ] Staging proof, or say it is pending
+12. [x] PR into `feat/kudos-phase1` with results, screenshots, staging steps
+13. [x] CI green (`checks` and `e2e`)
+14. [x] Review stack, fixes, merge only if every gate passes
+15. [x] Staging proof, or say it is pending (pending: not deployed there yet)
 
 ## Acceptance checklist
 

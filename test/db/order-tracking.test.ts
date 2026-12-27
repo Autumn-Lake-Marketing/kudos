@@ -44,7 +44,7 @@ const AMAZON_LINKS = [
 ];
 const FIRST_NAMES = [
   ["Dana Levi", "Dana"], ["Levi, Dana", "Dana"], ["Van Dyke, Dana Lee", "Dana"], ["Dana Levi, R.N.", "Dana"], ["Levi, Dana, RN", "Dana"], ["dana.levi", "dana"], ["dana_levi@example.com", "dana"],
-  ["  Dana   Levi ", "Dana"], ["Dana", "Dana"], ["J. Levi", "J."], ["חנה כהן", "חנה"], ["Levi,", "Levi"],
+  ["  Dana   Levi ", "Dana"], ["Dana", "Dana"], ["J. Levi", "J."], ["חנה כהן", "חנה"], ["Levi,", "Levi"], ["Nguyen, Do", "Do"], ["Kim, Pa", "Pa"],
 ] as const;
 
 const FUNCTIONS = [

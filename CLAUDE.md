@@ -420,7 +420,7 @@ Accent exception: Kudos purple #5B45C9, kept provisionally pending Avi's visual 
   `trackingLink()`, `parseTracking()`): Amazon and Other need a shareable link; private Amazon pages and links
   with the order number are refused, in SQL too (`kudos_private_amazon_link()`). Only `kudos_ship_order()` sets the
   tracking of things we ship; it also sets `tracking_confirmed`, and an older link without it stays off the public
-  page until an admin replaces the tracking.
+  page until an admin replaces the tracking (shipped orders only).
 - Public status page `/track/<token>` (`src/lib/premium/status-link.ts`): 32 random bytes in
   `kudos_status_links` (server only), found by SHA-256; `kudos_status_by_hash()` returns only a first name,
   the item, the stage dates and the tracking (`firstNameOf()` = `kudos_first_name()`: "Levi, Dana" is Dana). Never add a field, the member header, or logging of a
