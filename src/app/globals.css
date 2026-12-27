@@ -3155,7 +3155,12 @@ tbody tr:hover {
   display: block;
 }
 
+.delivery-facts .copy {
+  flex-shrink: 0;
+}
+
 .button.copy-button {
+  white-space: nowrap;
   min-height: 28px;
   padding: 0.1rem 0.55rem;
   font-weight: 600;
