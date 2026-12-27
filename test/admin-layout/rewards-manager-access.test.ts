@@ -1,3 +1,4 @@
+import { DELIVERY } from "../delivery";
 import { readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -203,10 +204,10 @@ describe("a rewards manager gets the request pages and the Order queue", () => {
     // The Order queue: a premium gift they order and ship.
     const jbl = ctx.store.prizes.find((p) => p.type === "premium_gift" && p.isPublished && !p.isArchived)!;
     await ctx.store.adjustPoints({ personId: member.id, amount: (jbl.pointCost ?? 1000) * 2, reason: "test balance", actor: "test" });
-    const shipping = { name: "Mo", line1: "1 Example St", line2: null, city: "Sampletown", region: null, postalCode: "00001", country: "Example Country", phone: "+1 555 0100" };
-    const gift = await ctx.store.requestRedemption({ personId: member.id, prizeId: jbl.id, denominationId: null, variantId: null, shipping });
+    const gift = await ctx.store.requestRedemption({ personId: member.id, prizeId: jbl.id, denominationId: null, variantId: null, shipping: DELIVERY });
     await ctx.store.actOnRedemption({ redemptionId: gift.id, action: "approve", actor: "hd.head@example.com" });
-    expect(await rewardsActions.recordOrderAction(null, form({ id: gift.id, orderNumber: "ORD-77", actualPaid: "41.50" }))).toMatchObject({ ok: true });
+    expect(await rewardsActions.claimOrderAction(null, form({ id: gift.id }))).toMatchObject({ ok: true });
+    expect(await rewardsActions.recordOrderAction(null, form({ id: gift.id, retailer: "Example Shop", orderNumber: "ORD-77", actualPaid: "41.50" }))).toMatchObject({ ok: true });
     expect((await ctx.store.getRedemption(gift.id))!.status).toBe("ordered");
     expect(await rewardsActions.shipOrderAction(null, form({ id: gift.id, trackingNumber: "1Z999", trackingCarrier: "UPS" }))).toMatchObject({ ok: true });
     expect((await ctx.store.getRedemption(gift.id))!.status).toBe("shipped");
@@ -256,9 +257,13 @@ describe("…and is refused everywhere else in admin", () => {
       "checkVendorOrderAction",
       "sendGiftCardLinkAction",
       "redeemRedemptionAction",
+      "claimOrderAction",
+      "releaseOrderAction",
       "recordOrderAction",
       "shipOrderAction",
       "deliveredOrderAction",
+      "retryOrderDmAction",
+      "replaceStatusLinkAction",
       "saveRequestNotificationsAction",
     ]);
     const files = [
@@ -357,7 +362,7 @@ describe("the sidebar for a rewards manager", () => {
     ctx.path = "/feedback";
     const sidebar = await html(Header({ email: manager.email, isAdmin: false, points: { pointsEnabled: true, leaderboardEnabled: true } }));
     const links = [...sidebar.slice(sidebar.indexOf('id="app-sidebar"')).matchAll(/<a [^>]*>(.*?)<\/a>/g)].map((m) => m[1]!.replace(/<span[^>]*>[^<]*<\/span>/g, "").trim());
-    expect(links).toEqual(["Home", "Rewards", "Feedback", "Challenges", "Celebrations", "Requests", "Order queue", "Overview"]);
+    expect(links).toEqual(["Home", "Rewards", "Feedback", "Challenges", "Celebrations", "My settings", "Requests", "Order queue", "Overview"]);
     expect(sidebar).not.toContain('aria-label="Admin"');
     expect(sidebar).toMatch(/<span class="nav-badge" aria-hidden="true">\d+<\/span>/);
     // On a request page, their Requests is lit (they have no Admin section).

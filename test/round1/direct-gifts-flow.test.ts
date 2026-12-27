@@ -3,11 +3,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import type { SessionUser } from "@/lib/auth/authorize";
 import type { MemoryStore } from "@/lib/data/memory-store";
-import type { Prize } from "@/lib/domain/types";
+import type { ConfirmedDelivery, Prize } from "@/lib/domain/types";
 import { spendReport, spendReportCsv, SPEND_COLUMNS } from "@/lib/premium/spend-report";
 import type { FakeSlackClient } from "@/lib/slack/fake-client";
 import { handleInteraction } from "@/lib/slack/handlers";
-import { DIRECT_GIFT_ADDRESS_ACTION_ID, DIRECT_GIFT_ADDRESS_CALLBACK_ID } from "@/lib/slack/ids";
+import { DIRECT_GIFT_ADDRESS_ACTION_ID, DIRECT_GIFT_ADDRESS_CALLBACK_ID, DIRECT_GIFT_REVIEW_CALLBACK_ID } from "@/lib/slack/ids";
+import { delivery, deliveryForm, reviewedForm } from "../delivery";
 import { setup } from "../slack/fixtures";
 
 // Round 1 step 6: direct gifts (no points; address entered by the admin or confirmed by the
@@ -53,7 +54,23 @@ const form = (fields: Record<string, string>) => {
   for (const [k, v] of Object.entries(fields)) f.set(k, v);
   return f;
 };
-const ADDRESS = { name: "Alice Adams", line1: "9 Example Lane", city: "Sampletown", postalCode: "00009", country: "Example Country", phone: "+1 555 0109" };
+const ADDRESS = { name: "Alice Adams", line1: "9 Example Lane", postalCode: "10009", phone: "+12125550109" };
+/** The modal's state as Slack sends it (selects and checkboxes included). */
+const slackValues = (patch: Partial<ConfirmedDelivery> = {}) => {
+  const d = deliveryForm({ ...ADDRESS, ...patch });
+  const pick = (v: string) => ({ value: { selected_option: v ? { value: v } : null } });
+  return {
+    ...Object.fromEntries(["name", "phone", "line1", "line2", "city", "postalCode", "businessHours", "leaveAt", "gateCode"].map((k) => [`address_${k}`, { value: { value: d[k] || null } }])),
+    address_region: pick(d.region!),
+    address_addressType: pick(d.addressType!),
+    address_noUnit: { value: { selected_options: d.noUnit ? [{ value: "on" }] : [] } },
+  };
+};
+/** Submits a modal; the answer's JSON. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- Slack views
+const submitView = async (user: string, view: Record<string, unknown>): Promise<any> =>
+  (await handleInteraction(deps, { type: "view_submission", user: { id: user }, view } as never)).json();
+const addressView = (giftId: string, values: unknown) => ({ callback_id: DIRECT_GIFT_ADDRESS_CALLBACK_ID, private_metadata: JSON.stringify({ giftId }), state: { values } });
 const html = async (page: Promise<React.ReactNode>) => renderToStaticMarkup(await page);
 const run = async () => {
   while (ctx.deferred.length) await ctx.deferred.shift()!();
@@ -117,21 +134,31 @@ describe("direct gifts", () => {
     await handleInteraction(deps, { type: "block_actions", user: { id: "U0BOB" }, trigger_id: "t-bob", actions: [{ action_id: DIRECT_GIFT_ADDRESS_ACTION_ID, value: gift.id }] } as never);
     expect(JSON.stringify(ctx.slack.openedViews.at(-1)!.view)).toContain("for someone else");
     // Bob submits a forged modal for Alice's gift: refused, nothing changes.
-    const values = Object.fromEntries(Object.entries({ name: "Bob", line1: "Elsewhere 1", city: "X", postalCode: "1", country: "Y", phone: "+1 555 0000" }).map(([k, v]) => [`address_${k}`, { value: { value: v } }]));
-    const forged = await handleInteraction(deps, { type: "view_submission", user: { id: "U0BOB" }, view: { callback_id: DIRECT_GIFT_ADDRESS_CALLBACK_ID, private_metadata: JSON.stringify({ giftId: gift.id }), state: { values } } } as never);
-    expect(JSON.stringify(await forged.json())).toMatch(/Only the person it's for can confirm the address/);
+    const values = slackValues({ line1: "1 Elsewhere Road" });
+    expect(JSON.stringify(await submitView("U0BOB", addressView(gift.id, values)))).toMatch(/for someone else/);
     expect(ctx.store.directGifts[0]!.status).toBe("awaiting_address");
 
     // Alice opens it and submits.
     await handleInteraction(deps, { type: "block_actions", user: { id: "U0ALICE" }, trigger_id: "t-alice", actions: [{ action_id: DIRECT_GIFT_ADDRESS_ACTION_ID, value: gift.id }] } as never);
     const modal = ctx.slack.openedViews.at(-1)!.view as { callback_id: string };
     expect(modal.callback_id).toBe(DIRECT_GIFT_ADDRESS_CALLBACK_ID);
-    const missing = await handleInteraction(deps, { type: "view_submission", user: { id: "U0ALICE" }, view: { callback_id: DIRECT_GIFT_ADDRESS_CALLBACK_ID, private_metadata: JSON.stringify({ giftId: gift.id }), state: { values: {} } } } as never);
-    expect(await missing.json()).toMatchObject({ response_action: "errors" });
-    const ok = await handleInteraction(deps, { type: "view_submission", user: { id: "U0ALICE" }, view: { callback_id: DIRECT_GIFT_ADDRESS_CALLBACK_ID, private_metadata: JSON.stringify({ giftId: gift.id }), state: { values } } } as never);
-    expect(JSON.stringify(await ok.json())).toContain("Thanks! We'll order it");
+    expect(await submitView("U0ALICE", addressView(gift.id, {}))).toMatchObject({ response_action: "errors" });
+    // The address step only opens the review; nothing is saved until she confirms that.
+    const pushed = await submitView("U0ALICE", addressView(gift.id, values));
+    expect(pushed).toMatchObject({ response_action: "push", view: { callback_id: DIRECT_GIFT_REVIEW_CALLBACK_ID } });
+    const shown = JSON.stringify(pushed.view.blocks);
+    for (const text of ["1 Elsewhere Road", "By the front door", "deliverability not verified", "save these details to your Kudos account"]) expect(shown).toContain(text);
+    expect(ctx.store.directGifts[0]!.status).toBe("awaiting_address");
+    // Bob can't confirm what Alice reviewed, and details changed after the review are refused.
+    expect(JSON.stringify(await submitView("U0BOB", pushed.view))).toMatch(/Review it again/);
+    const meta = JSON.parse(pushed.view.private_metadata) as { entered: Record<string, string> };
+    const changed = { ...pushed.view, private_metadata: JSON.stringify({ ...meta, entered: { ...meta.entered, line1: "2 Changed Road" } }) };
+    expect(JSON.stringify(await submitView("U0ALICE", changed))).toMatch(/Review it again/);
+    expect(ctx.store.directGifts[0]!.status).toBe("awaiting_address");
+    expect(JSON.stringify(await submitView("U0ALICE", pushed.view))).toContain("Thanks! We'll order it");
+    expect((await ctx.store.getSavedAddress(alice))!.delivery.line1).toBe("1 Elsewhere Road");
     await flush();
-    expect(ctx.store.directGifts[0]).toMatchObject({ status: "to_order", shipping: { line1: "Elsewhere 1" } });
+    expect(ctx.store.directGifts[0]).toMatchObject({ status: "to_order", shipping: { line1: "1 Elsewhere Road", validation: "format_only" } });
     const queue = await html(OrderQueuePage({ searchParams: Promise.resolve({}) }));
     expect(queue).toContain("Direct gift");
     expect(queue).toContain("Thanks for the launch!");
@@ -141,17 +168,25 @@ describe("direct gifts", () => {
   it("address entered by the admin: ready to order at once; order → ship (DM with tracking) → delivered; no points or ledger entries", async () => {
     const ledger = ctx.store.ledger.length;
     expect(await send({ addressMode: "enter", name: "Alice" })).toMatchObject({ ok: false });
-    expect(await send({ addressMode: "enter", ...ADDRESS })).toMatchObject({ ok: true });
+    // Alice has a saved address of her own: the admin's entry neither shows nor changes it.
+    await ctx.store.saveMyAddress({ personId: alice, delivery: delivery({ line1: "77 Private Road" }) });
+    expect(await html(DirectGiftsPage())).not.toContain("77 Private Road");
+    expect(await send({ addressMode: "enter", ...deliveryForm(ADDRESS) })).toMatchObject({ ok: false, reviewAgain: true });
+    expect(await send({ addressMode: "enter", ...(await reviewedForm(actions.reviewGiftAddressAction, ADDRESS)) })).toMatchObject({ ok: true });
+    await run();
+    expect((await ctx.store.getSavedAddress(alice))!.delivery.line1).toBe("77 Private Road");
     const gift = ctx.store.directGifts[0]!;
     expect(gift.status).toBe("to_order");
-    expect(await actions.recordOrderAction({ ok: false, message: "" }, form({ id: gift.id, kind: "direct", orderNumber: "A-77", actualPaid: "129.00" }))).toMatchObject({ ok: true });
+    expect(await actions.claimOrderAction(null, form({ id: gift.id, kind: "direct" }))).toMatchObject({ ok: true });
+    expect(await html(OrderQueuePage({ searchParams: Promise.resolve({}) }))).toContain("a direct gift costs none");
+    expect(await actions.recordOrderAction({ ok: false, message: "" }, form({ id: gift.id, kind: "direct", retailer: "Example Shop", orderNumber: "A-77", actualPaid: "129.00" }))).toMatchObject({ ok: true });
     expect(await actions.shipOrderAction({ ok: false, message: "" }, form({ id: gift.id, kind: "direct", trackingNumber: "9400 1000", trackingCarrier: "USPS" }))).toMatchObject({ ok: true });
     await run();
     const dms = ctx.slack.posted.filter((m) => m.channel === "U0ALICE");
     expect(dms.map((m) => m.text)).toEqual([
       "The team is sending you Portable speaker",
-      ":package: Your gift *Portable speaker* has been ordered.",
-      ":truck: Your gift *Portable speaker* is on its way!",
+      ":package: Your *Portable speaker* has been ordered.",
+      ":truck: Your *Portable speaker* is on its way!",
     ]);
     const dm = dms.at(-1)!;
     expect(JSON.stringify(dm.blocks)).toContain("USPS 9400 1000");
@@ -175,9 +210,8 @@ describe("direct gifts", () => {
   it("a phone in the wrong format is an error on the phone box", async () => {
     await send({ addressMode: "slack" });
     const gift = ctx.store.directGifts[0]!;
-    const values = Object.fromEntries(Object.entries({ ...ADDRESS, phone: "call me maybe" }).map(([k, v]) => [`address_${k}`, { value: { value: v } }]));
-    const res = await handleInteraction(deps, { type: "view_submission", user: { id: "U0ALICE" }, view: { callback_id: DIRECT_GIFT_ADDRESS_CALLBACK_ID, private_metadata: JSON.stringify({ giftId: gift.id }), state: { values } } } as never);
-    expect(Object.keys(((await res.json()) as { errors: Record<string, string> }).errors)).toEqual(["address_phone"]);
+    const res = await submitView("U0ALICE", addressView(gift.id, { ...slackValues(), address_phone: { value: { value: "call me maybe" } } }));
+    expect(Object.keys(res.errors)).toEqual(["address_phone"]);
   });
 
   it("a double submit makes one gift; members can't send", async () => {
@@ -198,9 +232,9 @@ describe("the spend report", () => {
   it("points value, actual paid, difference and old-platform savings per order and by month", () => {
     const report = spendReport({
       orders: [
-        { id: "o1", redemptionId: "r1", directGiftId: null, orderNumber: "A1", actualPaidCents: 13_995, orderedBy: "a", orderedAt: T0 },
-        { id: "o2", redemptionId: null, directGiftId: "g1", orderNumber: "A2", actualPaidCents: 3_500, orderedBy: "a", orderedAt: T1 },
-        { id: "o3", redemptionId: "r-missing", directGiftId: null, orderNumber: "A3", actualPaidCents: 1, orderedBy: "a", orderedAt: T1 },
+        { id: "o1", redemptionId: "r1", directGiftId: null, orderNumber: "A1", actualPaidCents: 13_995, retailer: null, pointsValueCents: null, overPriceAckBy: null, orderedBy: "a", orderedAt: T0 },
+        { id: "o2", redemptionId: null, directGiftId: "g1", orderNumber: "A2", actualPaidCents: 3_500, retailer: null, pointsValueCents: null, overPriceAckBy: null, orderedBy: "a", orderedAt: T1 },
+        { id: "o3", redemptionId: "r-missing", directGiftId: null, orderNumber: "A3", actualPaidCents: 1, retailer: null, pointsValueCents: null, overPriceAckBy: null, orderedBy: "a", orderedAt: T1 },
       ],
       redemptions: [{ id: "r1", personId: "p1", prizeId: "jbl", prizeName: "JBL Charge 6", points: 1500 } as never],
       directGifts: [{ id: "g1", personId: "p2", prizeId: "yeti", prizeName: "YETI Rambler", sentBy: "head@example.com", status: "ordered" } as never],
@@ -227,9 +261,10 @@ describe("the spend report", () => {
   });
 
   it("the page and the CSV come from the store, with no addresses; members get 403", async () => {
-    await send({ addressMode: "enter", ...ADDRESS });
+    await send({ addressMode: "enter", ...(await reviewedForm(actions.reviewGiftAddressAction, ADDRESS)) });
     const gift = ctx.store.directGifts[0]!;
-    await actions.recordOrderAction({ ok: false, message: "" }, form({ id: gift.id, kind: "direct", orderNumber: "A-77", actualPaid: "129.00" }));
+    await actions.claimOrderAction(null, form({ id: gift.id, kind: "direct" }));
+    await actions.recordOrderAction({ ok: false, message: "" }, form({ id: gift.id, kind: "direct", retailer: "Example Shop", orderNumber: "A-77", actualPaid: "129.00" }));
     const page = await html(ReportsPage());
     expect(page).toContain("Spend report");
     expect(page).toContain("Portable speaker");
@@ -239,7 +274,7 @@ describe("the spend report", () => {
     const csv = await res.text();
     expect(res.headers.get("content-type")).toContain("text/csv");
     expect(csv).toContain("Portable speaker");
-    for (const secret of ["9 Example Lane", "00009", "555 0109"]) expect(csv).not.toContain(secret);
+    for (const secret of ["9 Example Lane", "10009", "5550109"]) expect(csv).not.toContain(secret);
     ctx.user = { id: "u-alice", email: ALICE_EMAIL, emailVerified: true };
     expect((await exportSpend()).status).toBe(403);
   });

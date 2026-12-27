@@ -147,6 +147,21 @@ describe("order tracking (PGlite)", () => {
       expect(await svc("select 1 from public.kudos_saved_addresses")).toHaveLength(0);
     });
 
+    it("is priced at the sale while it's on; a decline or a cancel gives the points and the size back", async () => {
+      const left = async () => (await svc<{ a: number }>("select public.points_available($1) as a", [SAM]))[0]!.a;
+      const stock = async () => (await svc<{ stock: number }>("select stock from public.prize_variants where id = $1", [SHIRT_M]))[0]!.stock;
+      const start = [await left(), await stock()];
+      const { redemption } = await place(SAM, SALE);
+      expect(redemption.points).toBe(400);
+      expect(await left()).toBe(start[0]! - 400);
+      await approve(redemption.id);
+      await svc("select * from public.transition_redemption($1, 'declined', 'x', null, null, null, null)", [redemption.id]);
+      const tee = (await place(SAM, SHIRT, {}, { variant: SHIRT_M })).redemption;
+      expect(await stock()).toBe(start[1]! - 1);
+      expect((await call("public.kudos_cancel_redemption_for($1, $2)", [tee.id, SAM])).cancelled).toBe(true);
+      expect([await left(), await stock()]).toEqual(start);
+    });
+
     it("a prize we don't ship needs none; the older checkout functions can't order something we ship", async () => {
       const { redemption, address_saved } = await call("public.kudos_place_redemption($1, $2, null, null, null, $3, null, null, true)", [PAT, LUNCH, key()]);
       expect([redemption.status, address_saved]).toEqual(["requested", false]);

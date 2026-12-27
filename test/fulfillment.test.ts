@@ -1,3 +1,4 @@
+import { TOKEN } from "./delivery";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -72,8 +73,12 @@ describe("with every provider flag off (the default)", () => {
 
     const shirt = store.redemptions.find((r) => r.status === "requested" && r.variantId)!;
     await fulfil(store, step(shirt.id, "approved"));
-    await fulfil(store, step(shirt.id, "ordered"));
-    await fulfil(store, step(shirt.id, "shipped", { trackingUrl: "https://tracking.example.com/Z" }));
+    // A shirt is bought and shipped from the Order queue, by hand.
+    await expect(fulfil(store, step(shirt.id, "ordered"))).rejects.toThrow(/Claim it in the Order queue/);
+    const order = { kind: "request" as const, id: shirt.id, actor: "admin@example.com" };
+    await store.claimOrder({ ...order, actorPersonId: null });
+    await store.recordPurchase({ ...order, retailer: "Shirt Shop", orderNumber: "S-1", actualPaidCents: 100, overPriceOk: false, token: TOKEN(1) });
+    await store.shipOrder({ ...order, carrier: "Other", trackingNumber: null, trackingUrl: "https://tracking.example.com/Z" });
 
     for (const spy of spies) expect(spy).not.toHaveBeenCalled();
     expect(fetchSpy).not.toHaveBeenCalled();
@@ -150,14 +155,14 @@ describe("with a flag turned on", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it("F24: with KUDOS_PRINTFUL_ENABLED=1 an apparel order is marked ordered by hand (one spend), not stuck on the stub", async () => {
+  it("F24: with KUDOS_PRINTFUL_ENABLED=1 an apparel order still goes through the Order queue, never the stub", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const shirt = store.redemptions.find((r) => r.status === "requested" && r.variantId)!;
     await fulfil(store, step(shirt.id, "approved"), { KUDOS_PRINTFUL_ENABLED: "1" });
     const spends = store.ledger.filter((e) => e.kind === "spend").length;
-    await fulfil(store, step(shirt.id, "ordered", { providerRef: "PRINT-SHOP-1" }), { KUDOS_PRINTFUL_ENABLED: "1" });
-    expect(store.redemptions.find((r) => r.id === shirt.id)).toMatchObject({ status: "ordered", provider: "manual", providerStatus: null, providerRef: "PRINT-SHOP-1" });
-    expect(store.ledger.filter((e) => e.kind === "spend")).toHaveLength(spends + 1);
+    await expect(fulfil(store, step(shirt.id, "ordered", { providerRef: "PRINT-SHOP-1" }), { KUDOS_PRINTFUL_ENABLED: "1" })).rejects.toThrow(/Claim it in the Order queue/);
+    expect(store.redemptions.find((r) => r.id === shirt.id)).toMatchObject({ status: "approved", provider: "manual", providerStatus: null });
+    expect(store.ledger.filter((e) => e.kind === "spend")).toHaveLength(spends);
     expect(fetchSpy).not.toHaveBeenCalled();
     warn.mockRestore();
   });

@@ -23,6 +23,9 @@ then read its report (below). Lint, typecheck, `npm test` and the build are fine
 | `e2e/specs/give-kudos.spec.ts` | `npm run e2e` | a signed Slack form submit not saving or showing a kudos; points moved twice or not at all; the giver's "left to give" not counting it; a resent form (same view id) making a second kudos; the channel card not posted; an unsigned request accepted |
 | `e2e/specs/redeem.spec.ts` | | balance or stock not moving (or moving twice); the request missing from My redemptions; a double click, the same checkout form sent again (twice at once), or two tabs of one teammate making more than one request; two teammates both getting the last item |
 | `e2e/specs/avi-feedback.spec.ts` | | member and admin click-to-display timings in the Playwright report (CI only), missing navigation feedback, late premium previews, extra gallery reads, private cover reuse and recovery after a failed signature (an admin uploads placeholder art to local Storage, a member views it, the admin removes it), mobile overflow, approval mode vs. recorded decisions, row and keyboard navigation, mobile Send the link through fake Slack, rewards manager ordering via Overview and Requests, single-order isolation, one spend, private order details and member tracking. Verify that recording an already-ordered shirt clears all tracking fields, a link-only shipment keeps amount and reference out of the member page and fake Slack, and a stale order tab still shows the first buyer’s warning. Review the member, admin and rewards manager screenshots in `test-results/avi-proof/` |
+| `e2e/specs/delivery-details.spec.ts` | | a bad address accepted, or points held before the last button; typed text lost on a refusal; an edit getting past the review; Google sent more than the address (a local fake answers); the saved address changed without the tick, or shown to someone else; an older order's address not filling the form. Pictures in `test-results/order-proof/` |
+| `e2e/specs/order-tracking.spec.ts` | | two people claiming one gift; a purchase without a claim, or points spent twice; the price warning a cent off; a second DM for a stage, or a failed one that can't be sent again; anything private on the public status page or in a DM; an old, expired or made-up link telling more than the 404; a direct gift touching the wrong saved address; Amazon looked at by the daily check; the three approval modes; members, visitors and rewards managers reaching what they shouldn't. Pictures in `test-results/order-proof/` |
+| `test/db-pg/order-tracking.test.ts` | with `KUDOS_TEST_DATABASE_URL` | the same races on real connections: claims, purchases, releases, declines, address changes, first saved addresses, DMs |
 | `e2e/specs/admin-overview.spec.ts` | | an overview count that doesn't match the seeded requests, or doesn't move after Approve; a rewards manager seeing admin-only queues or reaching other admin pages; a member reaching admin |
 | `e2e/specs/admin-redemptions.spec.ts` | | Approve / Mark redeemed not changing the status; points spent twice (a resent "Mark redeemed"); a rewards manager losing what the request pages allow |
 | `e2e/specs/sign-in.spec.ts` | | a page opening signed out; a forged session cookie getting in; test sign-in working without its secret or for someone who isn't a seeded test teammate |
@@ -152,8 +155,8 @@ It's off (the route is a 404, everyone signs in with Slack) unless **all** of th
    and CI runs `next start` (where `NODE_ENV=production` is normal), so `NODE_ENV` can't either.
    Refusing all of Vercel is the only rule that can't be fooled by a mislabelled deploy.
 5. the site (`NEXT_PUBLIC_SITE_URL`) and the request's host are `localhost` / `127.0.0.1` (or a host in
-   `KUDOS_TEST_AUTH_HOSTS`, local use only), never a `KUDOS_PRODUCTION_HOSTS` host, the staging site
-   or any `*.vercel.app`
+   `KUDOS_TEST_AUTH_HOSTS`, private network names only), never a `KUDOS_PRODUCTION_HOSTS` host, the staging
+   site or any other public address
 6. `NEXT_PUBLIC_SUPABASE_URL` is a local Supabase (so it can never sign anyone in to the shared project)
 
 When `KUDOS_TEST_AUTH=1` is set but refused, the server logs one warning (never the secret).
@@ -248,6 +251,16 @@ select public.kudos_record_bot_check('<gift id>', 'ok', 6000, null, 'in_stock', 
 The shelf shows **Price reviews waiting** (the points are still the old ones until **Accept new
 points**) and **Shipping changed** (**Got it** clears it). Record a price on a gift that needs a
 manual check: the mark goes for 7 days.
+
+**An order from checkout to delivery.** As **member**, add a premium gift (`seedStagingSize()`), Redeem it
+and fill in the details with a 555-01xx phone. The fake Google (`npx tsx e2e/fake-google.ts`, port 4011;
+run the app with `KUDOS_GOOGLE_ADDRESS_VALIDATION_KEY=e2e-not-a-real-key` and
+`KUDOS_TEST_GOOGLE_ADDRESS_URL=http://127.0.0.1:4011/validate`) confirms any street, except ones with
+*Mispelled* (a suggestion), *Unknown* (not confirmed), *Quota* or *Slow* (format checked only). Approve it as
+**admin**; in the **Order queue** claim it, record the purchase, ship it with UPS and a number. Open the
+status link from `GET 127.0.0.1:4010/__calls` in a private window. `POST 127.0.0.1:4010/__fail`
+`{"channel":"UE2EMEMBER"}` makes the member's next DM fail, to see **Send the DM again**. Without Docker, demo
+mode shows the pages (not RLS or races): `KUDOS_DEMO_MODE=1 npm run dev`.
 
 ## Read a failure
 

@@ -1,5 +1,5 @@
 import type { ConfirmedDelivery } from "@/lib/domain/types";
-import { deliveryInput } from "@/lib/address/delivery";
+import { deliveryInput, type DeliveryInput } from "@/lib/address/delivery";
 
 /** Reviewed delivery details for tests (fake: a 555-01xx phone, "Example Street"). */
 export const DELIVERY: ConfirmedDelivery = {
@@ -43,3 +43,14 @@ export const deliveryForm = (patch: Partial<ConfirmedDelivery> = {}): Record<str
 
 /** A status token's shape: 43 base64url characters. */
 export const TOKEN = (n: number) => `${String(n).padStart(4, "0")}${"t".repeat(39)}`;
+
+/** The fields of a form that went through its review step (`review`: the form's review action). */
+export async function reviewedForm(
+  review: (input: DeliveryInput) => Promise<{ ok: true; review: { checkId: string } } | { ok: false; message: string }>,
+  patch: Partial<ConfirmedDelivery> = {},
+): Promise<Record<string, string>> {
+  const fields = deliveryForm(patch);
+  const result = await review(fields as DeliveryInput);
+  if (!result.ok) throw new Error(`review refused: ${result.message}`);
+  return { ...fields, addressCheckId: result.review.checkId };
+}

@@ -1,3 +1,4 @@
+import { delivery, deliveryForm, reviewedForm } from "../delivery";
 import { renderHtml } from "../render";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionUser } from "@/lib/auth/authorize";
@@ -41,7 +42,7 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
-const { requestRedemptionAction } = await import("@/app/prizes/actions");
+const { requestRedemptionAction, reviewDeliveryAction } = await import("@/app/prizes/actions");
 const { default: PrizesPage } = await import("@/app/prizes/page");
 const { default: PrizePage } = await import("@/app/rewards/[id]/page");
 const { default: CheckoutPage } = await import("@/app/prizes/[id]/checkout/page");
@@ -61,16 +62,14 @@ const form = (fields: Record<string, string>) => {
   for (const [k, v] of Object.entries(fields)) f.set(k, v);
   return f;
 };
-const ADDRESS = { name: "Maya Cohen", line1: "1 Example Street", city: "Sampletown", postalCode: "00001", country: "Example Country", phone: "+1 555 0100" };
+const ADDRESS = { name: "Maya Cohen", line1: "1 Example Street" };
 const person = (email: string) => ctx.store.people.find((p) => p.email === email)!;
 const gift = (key: string) => ctx.store.prizes.find((p) => p.id === `premium-${key}`)!;
-const run = async () => {
-  while (ctx.deferred.length) await ctx.deferred.shift()!();
-};
 
 /** Places Maya's request for a gift through the real checkout action. */
-async function checkout(prize: Prize, fields: Record<string, string> = ADDRESS) {
+async function checkout(prize: Prize, given?: Record<string, string>) {
   ctx.user = MAYA;
+  const fields = given ?? (await reviewedForm(reviewDeliveryAction, ADDRESS));
   try {
     return await requestRedemptionAction({ ok: false, message: "" }, form({ prizeId: prize.id, requestKey: crypto.randomUUID(), ...fields }));
   } catch (error) {
@@ -79,6 +78,9 @@ async function checkout(prize: Prize, fields: Record<string, string> = ADDRESS) 
     throw error;
   }
 }
+
+/** The signed-in admin claims a request in the Order queue. */
+const claim = async (id: string) => expect(await actions.claimOrderAction(null, form({ id }))).toMatchObject({ ok: true });
 
 beforeEach(() => {
   ctx.store = MemoryStore.fromFakeData(buildFakeData(), NOW, { kudosChannelId: "C0KUDOS" });
@@ -123,19 +125,23 @@ describe("the member's shop: premium gifts", () => {
     expect(result).toMatchObject({ ok: false, message: "That gift is out of stock right now." });
   });
 
-  it("checkout needs an address, is priced by the server at the sale, and prefills the last address next time", async () => {
+  it("checkout needs an address, is priced by the server at the sale, and prefills the saved address next time", async () => {
     const noAddress = await checkout(gift("jbl-charge-6"), {});
     expect(noAddress).toMatchObject({ ok: false });
-    expect((noAddress as { message: string }).message).toMatch(/required for shipping/);
+    expect((noAddress as { message: string }).message).toMatch(/^Full name: Enter a full name/);
+    // A whole address that skipped the review step is refused too, and nothing is held.
+    const held = ctx.store.ledger.length;
+    expect(await checkout(gift("jbl-charge-6"), deliveryForm(ADDRESS))).toMatchObject({ ok: false, reviewAgain: true });
+    expect(ctx.store.ledger).toHaveLength(held);
     // A forged cost in the form is ignored (the server prices it).
-    const placed = (await checkout(gift("jbl-charge-6"), { ...ADDRESS, cost: "1", points: "1" })) as { ok: true; id: string };
+    const placed = (await checkout(gift("jbl-charge-6"), { ...(await reviewedForm(reviewDeliveryAction, ADDRESS)), cost: "1", points: "1" })) as { ok: true; id: string };
     expect(placed.ok).toBe(true);
     const r = ctx.store.redemptions.find((x) => x.id === placed.id)!;
     expect(r.points).toBe(1500);
     expect(r.shipping?.line1).toBe("1 Example Street");
     const page = await html(CheckoutPage({ params: Promise.resolve({ id: gift("yeti-rambler-20-oz-tumbler").id }), searchParams: Promise.resolve({}) }));
     expect(page).toContain('value="1 Example Street"');
-    expect(page).toContain("address you used last time");
+    expect(page).toContain("Filled in from your saved address");
   });
 });
 
@@ -234,17 +240,18 @@ describe("Admin > Rewards > Order queue", () => {
     // The general transition can't skip the queue.
     expect((await transitionRedemptionAction({ ok: false, message: "" }, form({ id: placed.id, to: "ordered" })))!.message).toMatch(/Order queue/);
 
-    expect(await actions.recordOrderAction({ ok: false, message: "" }, form({ id: placed.id, orderNumber: "", actualPaid: "140" }))).toMatchObject({ ok: false });
-    const ordered = await actions.recordOrderAction({ ok: false, message: "" }, form({ id: placed.id, orderNumber: "112-0000000-0000001", actualPaid: "139.95" }));
+    expect(await actions.recordOrderAction({ ok: false, message: "" }, form({ id: placed.id, retailer: "Amazon", orderNumber: "A-1", actualPaid: "140" }))).toMatchObject({ ok: false, message: "Claim it first, so nobody else buys it too." });
+    await claim(placed.id);
+    expect(await actions.recordOrderAction({ ok: false, message: "" }, form({ id: placed.id, retailer: "Amazon", orderNumber: "", actualPaid: "140" }))).toMatchObject({ ok: false });
+    expect(await actions.recordOrderAction({ ok: false, message: "" }, form({ id: placed.id, orderNumber: "A-1", actualPaid: "140" }))).toMatchObject({ ok: false });
+    const ordered = await actions.recordOrderAction({ ok: false, message: "" }, form({ id: placed.id, retailer: "Amazon", orderNumber: "112-0000000-0000001", actualPaid: "139.95" }));
     expect(ordered).toMatchObject({ ok: true });
     expect(ctx.store.giftOrders[0]).toMatchObject({ orderNumber: "112-0000000-0000001", actualPaidCents: 13_995, orderedBy: HEAD.email });
     expect(ctx.store.redemptions.find((r) => r.id === placed.id)!.status).toBe("ordered");
-    await run();
+    ctx.slack.posted.length = 0;
 
     expect(await actions.shipOrderAction({ ok: false, message: "" }, form({ id: placed.id }))).toMatchObject({ ok: false });
-    expect(await actions.shipOrderAction({ ok: false, message: "" }, form({ id: placed.id, trackingNumber: "1Z999AA10123456784", trackingCarrier: "UPS", trackingUrl: "https://track.example.com/1Z999" }))).toMatchObject({ ok: true });
-    ctx.slack.posted.length = 0;
-    await run();
+    expect(await actions.shipOrderAction({ ok: false, message: "" }, form({ id: placed.id, trackingNumber: "1Z999AA10123456784", trackingCarrier: "UPS", trackingUrl: "https://track.example.com/1Z999", shareable: "on" }))).toMatchObject({ ok: true });
     const maya = person(MAYA.email!);
     const dm = ctx.slack.posted.find((m) => m.channel === maya.slackUserId)!;
     expect(dm.text).toContain("*JBL Charge 6* is on its way");
@@ -310,8 +317,9 @@ describe("review round 1 fixes", () => {
 
   it("a second Mark ordered keeps the first order and says who placed it", async () => {
     const id = await approvedJbl();
-    await actions.recordOrderAction({ ok: false, message: "" }, form({ id, orderNumber: "FIRST-1", actualPaid: "139.95" }));
-    const second = await actions.recordOrderAction({ ok: false, message: "" }, form({ id, orderNumber: "SECOND-2", actualPaid: "140" }));
+    await claim(id);
+    await actions.recordOrderAction({ ok: false, message: "" }, form({ id, retailer: "Example Shop", orderNumber: "FIRST-1", actualPaid: "139.95" }));
+    const second = await actions.recordOrderAction({ ok: false, message: "" }, form({ id, retailer: "Example Shop", orderNumber: "SECOND-2", actualPaid: "140" }));
     expect(second!.message).toBe(`Already ordered by ${HEAD.email} (order FIRST-1, paid $139.95). Nothing changed.`);
     expect(ctx.store.giftOrders).toHaveLength(1);
   });
@@ -319,30 +327,35 @@ describe("review round 1 fixes", () => {
   it("a premium gift can't be marked delivered before it's shipped from the queue", async () => {
     const { transitionRedemptionAction } = await import("@/app/admin/points-actions");
     const id = await approvedJbl();
-    await actions.recordOrderAction({ ok: false, message: "" }, form({ id, orderNumber: "A-1", actualPaid: "139.95" }));
+    await claim(id);
+    await actions.recordOrderAction({ ok: false, message: "" }, form({ id, retailer: "Example Shop", orderNumber: "A-1", actualPaid: "139.95" }));
     expect((await transitionRedemptionAction({ ok: false, message: "" }, form({ id, to: "delivered" })))!.message).toMatch(/Order queue/);
     expect(ctx.store.redemptions.find((r) => r.id === id)!.status).toBe("ordered");
   });
 
-  it("apparel ordered on its own page shows the order form in the queue", async () => {
+  it("a shirt marked ordered before claims existed is claimed and recorded in the queue", async () => {
     const tee = ctx.store.prizes.find((p) => p.type === "apparel" && p.isPublished)!;
     const variant = tee.variants.find((v) => v.isActive && v.stock > 0)!;
     ctx.user = MAYA;
-    const r = await ctx.store.requestRedemption({ personId: person(MAYA.email!).id, prizeId: tee.id, denominationId: null, variantId: variant.id, shipping: { ...ADDRESS, line2: null, region: null } });
+    const r = await ctx.store.requestRedemption({ personId: person(MAYA.email!).id, prizeId: tee.id, denominationId: null, variantId: variant.id, shipping: delivery(ADDRESS) });
     await ctx.store.actOnRedemption({ redemptionId: r.id, action: "approve", actor: "x@example.com" });
-    await ctx.store.transitionRedemption({ redemptionId: r.id, to: "ordered", actor: "x@example.com" });
+    // As it was left by the older page: ordered, its points spent, nothing recorded.
+    Object.assign(ctx.store.redemptions.find((x) => x.id === r.id)!, { status: "ordered", orderedAt: NOW });
     ctx.user = HEAD;
+    expect(await html(OrderQueuePage({ searchParams: Promise.resolve({ stage: "ordered" }) }))).toContain("Claim it to buy it");
+    await claim(r.id);
     const page = await html(OrderQueuePage({ searchParams: Promise.resolve({ stage: "ordered" }) }));
     const card = page.slice(page.indexOf(tee.name));
     expect(card.slice(0, card.indexOf("</li>"))).toContain('name="orderNumber"');
-    expect(await actions.recordOrderAction({ ok: false, message: "" }, form({ id: r.id, orderNumber: "TEE-9", actualPaid: "15" }))).toMatchObject({ ok: true, message: "Order details saved." });
-    expect(await actions.shipOrderAction({ ok: false, message: "" }, form({ id: r.id, trackingNumber: "T9", trackingCarrier: "Example Post" }))).toMatchObject({ ok: true });
+    expect(await actions.recordOrderAction({ ok: false, message: "" }, form({ id: r.id, retailer: "Shirt Shop", orderNumber: "TEE-9", actualPaid: "15" }))).toMatchObject({ ok: true, message: "Order details saved." });
+    expect(await actions.shipOrderAction({ ok: false, message: "" }, form({ id: r.id, trackingNumber: "T999", trackingCarrier: "USPS" }))).toMatchObject({ ok: true });
   });
 
   it("the member's request page and the admin's show a tracking number without a link", async () => {
     const { default: RedemptionPage } = await import("@/app/redemptions/[id]/page");
     const id = await approvedJbl();
-    await actions.recordOrderAction({ ok: false, message: "" }, form({ id, orderNumber: "A-1", actualPaid: "139.95" }));
+    await claim(id);
+    await actions.recordOrderAction({ ok: false, message: "" }, form({ id, retailer: "Example Shop", orderNumber: "A-1", actualPaid: "139.95" }));
     await actions.shipOrderAction({ ok: false, message: "" }, form({ id, trackingNumber: "1Z999", trackingCarrier: "UPS" }));
     ctx.user = MAYA;
     expect(await html(RedemptionPage({ params: Promise.resolve({ id }), searchParams: Promise.resolve({}) } as never))).toContain("UPS 1Z999");
@@ -350,8 +363,9 @@ describe("review round 1 fixes", () => {
 
   it("a repeat Mark ordered with the same number but another amount says nothing changed; Mark delivered from the queue needs shipped", async () => {
     const id = await approvedJbl();
-    await actions.recordOrderAction({ ok: false, message: "" }, form({ id, orderNumber: "SAME-1", actualPaid: "139.95" }));
-    expect((await actions.recordOrderAction({ ok: false, message: "" }, form({ id, orderNumber: "SAME-1", actualPaid: "100" })))!.message).toMatch(/Already ordered.*Nothing changed/);
+    await claim(id);
+    await actions.recordOrderAction({ ok: false, message: "" }, form({ id, retailer: "Example Shop", orderNumber: "SAME-1", actualPaid: "139.95" }));
+    expect((await actions.recordOrderAction({ ok: false, message: "" }, form({ id, retailer: "Example Shop", orderNumber: "SAME-1", actualPaid: "100" })))!.message).toMatch(/Already ordered.*Nothing changed/);
     expect(ctx.store.giftOrders[0]!.actualPaidCents).toBe(13_995);
     expect(await actions.deliveredOrderAction({ ok: false, message: "" }, form({ id }))).toMatchObject({ ok: false, message: "Mark it shipped (with the tracking) first." });
     expect(ctx.store.redemptions.find((r) => r.id === id)!.status).toBe("ordered");
@@ -382,14 +396,15 @@ describe("review round 1 fixes", () => {
   it("a second Mark delivered on the request page says it's already delivered", async () => {
     const { transitionRedemptionAction } = await import("@/app/admin/points-actions");
     const id = await approvedJbl();
-    await actions.recordOrderAction({ ok: false, message: "" }, form({ id, orderNumber: "A-1", actualPaid: "139.95" }));
-    await actions.shipOrderAction({ ok: false, message: "" }, form({ id, trackingNumber: "1Z", trackingCarrier: "UPS" }));
+    await claim(id);
+    await actions.recordOrderAction({ ok: false, message: "" }, form({ id, retailer: "Example Shop", orderNumber: "A-1", actualPaid: "139.95" }));
+    await actions.shipOrderAction({ ok: false, message: "" }, form({ id, trackingNumber: "1Z999", trackingCarrier: "UPS" }));
     expect(await transitionRedemptionAction({ ok: false, message: "" }, form({ id, to: "delivered" }))).toMatchObject({ ok: true });
     expect(await transitionRedemptionAction({ ok: false, message: "" }, form({ id, to: "delivered" }))).toMatchObject({ ok: true, message: "Already delivered. Nothing changed." });
   });
 
   it("tracking links can't break Slack's link format", async () => {
-    const { parseTrackingUrl } = await import("@/lib/points/catalogue");
+    const { parseTrackingUrl } = await import("@/lib/premium/tracking");
     expect(parseTrackingUrl("https://track.example.com/a|b")).toEqual({ ok: true, url: "https://track.example.com/a%7Cb" });
   });
 
@@ -441,8 +456,14 @@ describe("ordering a single premium gift from Requests", () => {
     expect(page).toContain("JBL Charge 6");
     expect(page).not.toContain(other.id);
     expect(page).toContain("All orders");
-    expect(page).toContain("Only admins and rewards managers see the order number and cost");
-    expect(page).toMatch(/required=""[^>]*name="orderNumber"/);
+    expect(page).toContain("Claim it to buy it");
+    expect(page).not.toContain('name="orderNumber"');
+    await claim(first.id);
+    const mine = await focused(first.id);
+    expect(mine).toContain("Only admins and rewards managers see the store, order number and cost");
+    for (const field of ["retailer", "orderNumber", "actualPaid"]) expect(mine, field).toMatch(new RegExp(`<input(?=[^>]*required)[^>]*name="${field}"`));
+    all.mockClear();
+    direct.mockClear();
     for (const bad of ["", "invalid", [first.id, other.id], "00000000-0000-0000-0000-000000000000"]) {
       const missing = await focused(bad);
       expect(missing).toContain("No order found");
@@ -450,13 +471,13 @@ describe("ordering a single premium gift from Requests", () => {
     }
     expect(all).not.toHaveBeenCalled();
     expect(direct).not.toHaveBeenCalled();
-    expect(await actions.recordOrderAction(null, form({ id: first.id, orderNumber: "E2E-123", actualPaid: "139.95" }))).toMatchObject({ ok: true });
+    expect(await actions.recordOrderAction(null, form({ id: first.id, retailer: "Amazon", orderNumber: "E2E-123", actualPaid: "139.95" }))).toMatchObject({ ok: true });
     expect(await detail()).toContain(`href="/admin/rewards/orders?request=${first.id}">Add tracking`);
     const ordered = await focused(first.id);
     expect(ordered).toContain("For Amazon");
     expect(ordered).toContain('name="trackingNumber"');
     expect(ordered).not.toContain(other.id);
-    expect(await actions.shipOrderAction(null, form({ id: first.id, trackingCarrier: "Amazon", trackingNumber: "TBA0001" }))).toMatchObject({ ok: true });
+    expect(await actions.shipOrderAction(null, form({ id: first.id, trackingCarrier: "Amazon", trackingNumber: "TBA0001", trackingUrl: "https://track.amazon.com/tracking/TBA0001", shareable: "on" }))).toMatchObject({ ok: true });
     expect(await focused(first.id)).toContain("Amazon TBA0001");
     expect((await ctx.store.getRedemption(other.id))!.status).toBe("approved");
   });

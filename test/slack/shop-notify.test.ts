@@ -1,3 +1,4 @@
+import { DELIVERY } from "../delivery";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import type { Redemption, RedemptionStatus } from "@/lib/domain/types";
@@ -92,7 +93,7 @@ describe("redemption status DMs", () => {
       variantId: prize.variants[0]?.id ?? null,
       shipping:
         prize.type === "apparel"
-          ? { name: "Alice Adams", line1: "1 Example St", line2: null, city: "Sampletown", region: null, postalCode: "00001", country: "Example Country", phone: "+1 555 0100" }
+          ? DELIVERY
           : null,
     });
     const dms: string[] = [];
@@ -106,17 +107,11 @@ describe("redemption status DMs", () => {
     return { ...ctx, dms, redemption: current };
   }
 
-  it("DMs on approve, ordered, shipped (with tracking) and delivered", async () => {
-    const { dms } = await walk(3, ["approved", "ordered", "shipped", "delivered"], {
-      shipped: { trackingUrl: "https://tracking.example.com/T-1" },
-    });
-    expect(dms).toHaveLength(4);
+  it("DMs an approval; what we ship gets its later DMs from sendOrderDm() (order-dm.test.ts)", async () => {
+    const { dms } = await walk(3, ["approved"]);
+    expect(dms).toHaveLength(1);
     for (const dm of dms) expect(dm.startsWith("U0ALICE|")).toBe(true);
     expect(dms[0]).toContain(":white_check_mark: Your request for *Team T-shirt* (S · Navy) was approved.");
-    expect(dms[1]).toContain(":package: *Team T-shirt* (S · Navy) has been ordered. 200 points are now spent.");
-    expect(dms[2]).toContain(":truck: *Team T-shirt* (S · Navy) is on its way!");
-    expect(dms[2]).toContain("<https://tracking.example.com/T-1|Track your package>");
-    expect(dms[3]).toContain(":tada: *Team T-shirt* (S · Navy) was delivered. Enjoy!");
     expect(dms[0]).toContain(`<${SITE}/redemptions/`);
   });
 
@@ -168,7 +163,7 @@ describe("admin notice on new requests", () => {
       prizeId: shirt.id,
       denominationId: null,
       variantId: shirt.variants[1]!.id,
-      shipping: { name: "Alice Adams", line1: "1 Example St", line2: null, city: "Sampletown", region: null, postalCode: "00001", country: "Example Country", phone: "+1 555 0100" },
+      shipping: DELIVERY,
     });
     return { ...ctx, r };
   }
@@ -181,16 +176,14 @@ describe("admin notice on new requests", () => {
     const dm = slack.postsTo("U0ADMIN")[0]!;
     expect(dm.text).toBe(":inbox_tray: New prize request from <@U0ALICE>: Team T-shirt (M · Navy) for 200 points.");
     const blocks = JSON.stringify(dm.blocks);
-    expect(blocks).toContain("Ships to Sampletown, Example Country");
     // "Open the request" is a link button (since the admin layout build).
     expect(blocks).toContain(`{"type":"button","text":{"type":"plain_text","text":"Open the request","emoji":true},"action_id":"kudos_home_link_request","url":"${SITE}/admin/redemptions/${r.id}"}`);
     // Approve / Decline (return points) while it waits, and the message is remembered for updates.
     expect(blocks).toContain('"action_id":"kudos_redemption_approve"');
     expect(blocks).toContain('"action_id":"kudos_redemption_decline"');
     expect(await store.listAdminMessages(r.id)).toEqual([{ redemptionId: r.id, channel: "U0ADMIN", ts: dm.ts }]);
-    // No street address or phone in Slack.
-    expect(blocks).not.toContain("1 Example St");
-    expect(blocks).not.toContain("555");
+    // Nothing about where it ships in Slack.
+    for (const secret of ["Example Street", "New York", "10001", "555", "front door"]) expect(blocks, secret).not.toContain(secret);
   });
 
   it("posts to the fulfillment channel too when one is set (same buttons), and the admins still get their DMs", async () => {

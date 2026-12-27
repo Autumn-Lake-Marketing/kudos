@@ -9,6 +9,12 @@ export const SLACK_PORT = Number(process.env.E2E_SLACK_PORT || 4010);
 export const BASE_URL = `http://localhost:${APP_PORT}`;
 export const FAKE_SLACK_URL = `http://127.0.0.1:${SLACK_PORT}`;
 
+/** The local fake of Google's Address Validation API (e2e/fake-google.ts). */
+export const GOOGLE_PORT = Number(process.env.E2E_GOOGLE_PORT || 4011);
+export const FAKE_GOOGLE_URL = `http://127.0.0.1:${GOOGLE_PORT}`;
+/** A word in the street picks the fake's answer; any other street is confirmed as it's written. */
+export const STREETS = { misspelled: "Mispelled", unknown: "Unknown", quota: "Quota", slow: "Slow" } as const;
+
 /** The workspace every test teammate signs in to (KUDOS_SLACK_TEAM_ID for the app). */
 export const E2E_TEAM_ID = "TE2E00000";
 /** The kudos channel in Settings (only the fake Slack API ever sees it). */

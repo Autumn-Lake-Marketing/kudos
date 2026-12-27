@@ -1,3 +1,4 @@
+import { DELIVERY } from "./delivery";
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ledgerToCsv, redemptionsToCsv } from "@/lib/analytics/points-export";
@@ -193,7 +194,7 @@ describe("add prize wizard and catalogue", () => {
         prizeId: shirt.id,
         denominationId: null,
         variantId: variant.id,
-        shipping: { name: "A", line1: "1 Example St", line2: null, city: "Sampletown", region: null, postalCode: "1", country: "Example Country", phone: "+1 555 0100" },
+        shipping: DELIVERY,
       });
     }
     expect(prize("Team T-shirt").variants[0]!.stock).toBe(loaded - 2);

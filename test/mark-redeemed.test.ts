@@ -1,3 +1,4 @@
+import { DELIVERY } from "./delivery";
 import { renderHtml } from "./render";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionUser } from "@/lib/auth/authorize";
@@ -73,7 +74,7 @@ async function approvedRequest(type: Prize["type"]): Promise<Redemption> {
     denominationId: p.denominations[0]?.id ?? null,
     variantId: p.variants.find((v) => v.stock > 0)?.id ?? null,
     shipping:
-      type === "apparel" ? { name: "Test Person", line1: "1 Example St", line2: null, city: "Sampletown", region: null, postalCode: "00001", country: "Example", phone: "+1 555 0100" } : null,
+      type === "apparel" ? DELIVERY : null,
   });
   return ctx.store.transitionRedemption({ redemptionId: r.id, to: "approved", actor: ADMIN.email! });
 }
@@ -238,7 +239,7 @@ describe("the same words everywhere", () => {
     expect(page).toMatch(/tracker-label">Redeemed</);
   });
 
-  it("gift cards and apparel keep their words: Delivered, Mark ordered, Send the code, tracking", async () => {
+  it("gift cards and apparel keep their words: Delivered, Order gift, no one-step Redeemed", async () => {
     const delivered = ctx.store.redemptions.filter((r) => r.status === "delivered");
     const page = await html(AdminList({ searchParams: Promise.resolve({ status: "done" }) }));
     for (const r of delivered) {
@@ -246,10 +247,11 @@ describe("the same words everywhere", () => {
     }
     const shirt = await approvedRequest("apparel");
     const shirtRow = rowOf(await html(AdminList({ searchParams: Promise.resolve({ status: "all" }) })), shirt.id);
-    expect(shirtRow).toContain(">Mark ordered</button>");
+    expect(shirtRow).toContain("Order gift");
+    expect(shirtRow).not.toContain("Mark ordered");
     expect(shirtRow).not.toContain("manual-note");
     const shirtPage = await html(AdminDetail({ params: Promise.resolve({ id: shirt.id }) }));
-    expect(shirtPage).toContain(`Mark ordered (spends ${shirt.points} pts)`);
+    expect(shirtPage).toContain(`href="/admin/rewards/orders?request=${shirt.id}">Order gift`);
     expect(shirtPage).not.toContain(MANUAL_NOTE);
   });
 

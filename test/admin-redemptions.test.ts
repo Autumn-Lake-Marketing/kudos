@@ -93,12 +93,13 @@ describe("queue stages and the one next step (pure)", () => {
     const SHIRT = { type: "apparel", denominations: [] } as unknown as Prize;
     const shirt = { vendor: null, prize: SHIRT, denominationId: null };
     expect(primaryAction(R({ status: "ordered" }), shirt)).toBeNull();
-    expect(needsAttention(R({ status: "ordered" }), shirt)).toBe("Add the tracking link");
     const premium = { ...shirt, prize: { ...shirt.prize, type: "premium_gift" as const } };
-    expect(needsAttention(R({ status: "approved" }), premium)).toBe("Order gift");
-    expect(needsAttention(R({ status: "ordered" }), premium)).toBe("Add tracking");
-    // Apparel is unchanged: Mark ordered (no manual note), then shipped with tracking, then delivered.
-    expect(primaryAction(R({ status: "approved" }), shirt)).toEqual({ kind: "transition", to: "ordered", label: "Mark ordered" });
+    // Premium gifts and apparel are claimed, bought and shipped in the Order queue: no one-click step.
+    for (const shipped of [premium, shirt]) {
+      for (const status of ["approved", "ordered"] as const) expect(primaryAction(R({ status }), shipped)).toBeNull();
+      expect(needsAttention(R({ status: "approved" }), shipped)).toBe("Order gift");
+      expect(needsAttention(R({ status: "ordered" }), shipped)).toBe("Add tracking");
+    }
     expect(primaryAction(R({ status: "shipped" }), shirt)).toEqual({ kind: "transition", to: "delivered", label: "Mark delivered" });
     // A gift card bought by hand (Tremendous off) keeps Mark ordered, with the manual note.
     expect(primaryAction(R({ status: "approved", denominationId: "d1" }), cardManual)).toEqual({

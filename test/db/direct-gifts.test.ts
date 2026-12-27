@@ -66,7 +66,8 @@ describe("direct gifts (PGlite)", () => {
   const ledgerCount = async () => (await db.query<{ n: number }>("select count(*)::int as n from public.points_ledger")).rows[0]!.n;
 
   beforeAll(async () => {
-    db = await createDatabase({ seed: true });
+    // As it was before 20261228000100 replaced these steps (that one's rules: order-tracking.test.ts).
+    db = await createDatabase({ seed: true, before: "20261228000100_kudos_order_tracking.sql" });
     await db.query(
       `insert into public.people (id, email, display_name, is_active, is_bot) values
         ($1, $4, 'Pat', true, false), ($2, 'dg.sam@example.com', 'Sam', true, false), ($3, null, 'Robot', true, true)`,

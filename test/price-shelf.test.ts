@@ -67,7 +67,8 @@ beforeEach(() => {
   ctx.store = MemoryStore.fromFakeData(buildFakeData(), NOW);
   const rows = premiumShelfRows({ now: NOW, published: ["jbl-charge-6", "yeti-rambler-20-oz-tumbler"] });
   ctx.store.prizes.push(...rows.prizes);
-  for (const s of rows.sourcing) ctx.store.sourcing.set(s.prizeId, { ...s, lastCheckedAt: new Date(NOW.getTime() - 26 * DAY) });
+  // From stores Kudos may look at (the starter shelf links to Amazon, which it never does).
+  for (const s of rows.sourcing) ctx.store.sourcing.set(s.prizeId, { ...s, buyUrl: `https://shop.example.com/${s.prizeId}`, lastCheckedAt: new Date(NOW.getTime() - 26 * DAY) });
   ctx.user = OWNER;
   ctx.page = (url) => (url === ctx.store.sourcing.get(JBL)!.buyUrl ? product(ctx.store.sourcing.get(JBL)!.regularCostCents! / 100, 0) : { ok: false, reason: "The store blocked the check (HTTP 403)." });
 });

@@ -1,3 +1,4 @@
+import { DELIVERY_JSON } from "../delivery";
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
@@ -397,26 +398,35 @@ describe("points and prizes in Postgres (PGlite)", () => {
     });
 
     it("apparel needs a variant and a full shipping address, and reserves per-variant stock", async () => {
+      // The checkout the app uses; the first version can't order something we ship any more.
+      let keys = 0;
+      const order = async (person: string, variant: string | null, ship: unknown) => {
+        await asService();
+        return (await one<{ r: { redemption: { id: string; points: number; option_label: string } } }>("select public.kudos_request_redemption($1, $2, null, $3, $4::jsonb, $5) as r", [
+          person, PRIZE(3), variant, ship === null ? null : JSON.stringify(ship), `apparel-checkout-${(keys += 1)}`,
+        ])).r.redemption;
+      };
       await credit(BOB, 400);
-      await expect(request(BOB, PRIZE(3), { ship: ADDRESS })).rejects.toThrow(/Pick one of the sizes and colors/);
-      await expect(request(BOB, PRIZE(3), { variant: OPT(11) })).rejects.toThrow(/shipping address is required/);
-      await expect(request(BOB, PRIZE(3), { variant: OPT(11), ship: { ...ADDRESS, phone: " " } })).rejects.toThrow(/shipping address/);
+      await expect(request(BOB, PRIZE(3), { variant: OPT(11), ship: ADDRESS })).rejects.toThrow(/shipping address is required/);
+      await expect(order(BOB, null, DELIVERY_JSON)).rejects.toThrow(/Pick one of the sizes and colors/);
+      await expect(order(BOB, OPT(11), null)).rejects.toThrow(/shipping address is required/);
+      await expect(order(BOB, OPT(11), { ...DELIVERY_JSON, phone: " " })).rejects.toThrow(/phone number/);
       // A failed request leaves the stock alone.
       expect(await stock(OPT(11))).toBe(1);
-      await expect(request(BOB, PRIZE(3), { variant: OPT(12), ship: ADDRESS })).rejects.toThrow(/out of stock/);
+      await expect(order(BOB, OPT(12), DELIVERY_JSON)).rejects.toThrow(/out of stock/);
 
-      const r = await request(BOB, PRIZE(3), { variant: OPT(11), ship: ADDRESS });
+      const r = await order(BOB, OPT(11), DELIVERY_JSON);
       expect(r).toMatchObject({ points: 150, option_label: "M · Navy" });
       expect(await stock(OPT(11))).toBe(0);
       await actAsSuperuser(db);
       expect(await one("select ship_name, ship_line2, ship_country from public.redemptions where id = $1", [r.id])).toEqual({
         ship_name: "Alice Adams",
         ship_line2: null,
-        ship_country: "Testland",
+        ship_country: "United States",
       });
       // Sold out: the next person can't get it, and stock never goes negative.
       await credit(CARA, 150);
-      await expect(request(CARA, PRIZE(3), { variant: OPT(11), ship: ADDRESS })).rejects.toThrow(/out of stock/);
+      await expect(order(CARA, OPT(11), DELIVERY_JSON)).rejects.toThrow(/out of stock/);
       expect(await stock(OPT(11))).toBe(0);
       await expect(db.query("update public.prize_variants set stock = -1 where id = $1", [OPT(11)])).rejects.toThrow(/check/);
       // Declining returns the unit.

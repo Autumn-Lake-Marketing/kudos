@@ -4,7 +4,7 @@
  */
 import { test as base, expect, type Cookie, type Page } from "@playwright/test";
 import { TEST_SECRET_HEADER } from "../src/lib/test-mode";
-import { FAKE_SLACK_URL, PERSON_IDS, TEST_USERS, type TestUserKey } from "./constants";
+import { FAKE_GOOGLE_URL, FAKE_SLACK_URL, PERSON_IDS, TEST_USERS, type TestUserKey } from "./constants";
 import { query, resetDatabase } from "./db";
 import type { FakeSlackCall } from "./fake-slack";
 
@@ -40,6 +40,7 @@ export const test = base.extend<{ fresh: void }>({
     async ({}, use) => {
       await resetDatabase();
       await fetch(`${FAKE_SLACK_URL}/__reset`, { method: "POST" });
+      await fetch(`${FAKE_GOOGLE_URL}/__reset`, { method: "POST" });
       await use();
     },
     { auto: true },
@@ -52,6 +53,11 @@ export { expect };
 export async function slackCalls(method?: string): Promise<FakeSlackCall[]> {
   const all = (await (await fetch(`${FAKE_SLACK_URL}/__calls`)).json()) as FakeSlackCall[];
   return method ? all.filter((c) => c.method === method) : all;
+}
+
+/** The next Slack message to this teammate is refused. */
+export async function failNextDm(who: TestUserKey): Promise<void> {
+  await fetch(`${FAKE_SLACK_URL}/__fail`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ channel: TEST_USERS[who].slackUserId }) });
 }
 
 /** A person's points as the database derives them from the ledger (points_balances()). */

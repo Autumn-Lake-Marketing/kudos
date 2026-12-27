@@ -1,3 +1,4 @@
+import { delivery } from "../delivery";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import type { KudosRole, Person, Redemption } from "@/lib/domain/types";
@@ -180,15 +181,15 @@ describe("who hears about a request", () => {
       optionLabel: null,
       points: 300,
       answers: [{ id: "q1", label: "Size", value: "M & L" }],
-      shipping: { name: "A", line1: "1 Secret St", line2: null, city: "Sampletown", region: null, postalCode: "99999", country: "Example Country", phone: "+1 555 0100" },
+      shipping: delivery({ line1: "1 Secret St", city: "Sampletown" }),
     } as unknown as Redemption;
     const mail = requestEmail(r, { requester: { displayName: "Alice", realName: null } });
     for (const part of [mail.html, mail.text, mail.subject]) {
-      expect(part).not.toMatch(/1 Secret St|99999|555 0100|https:\/\/shop|cost|\$|gift card code/i);
+      expect(part).not.toMatch(/1 Secret St|10001|555|front door|https:\/\/shop|cost|\$|gift card code/i);
     }
     expect(mail.html).toContain("Mug &lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;");
     expect(mail.html).toContain("Size: M &amp; L");
-    expect(mail.text).toContain("Ships to Sampletown, Example Country");
+    expect(mail.text).toContain("Ships to Sampletown, United States");
     expect(mail.subject).not.toMatch(/[\r\n]/);
     const reminder = requestEmail(r, { requester: { displayName: "Alice", realName: "Alice Adams" }, reminderHours: 24 });
     expect(reminder.subject).toContain("Reminder: Alice Adams's request for");

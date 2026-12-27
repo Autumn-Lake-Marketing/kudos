@@ -350,8 +350,8 @@ export function adminStatusLines(r: Redemption, ctx: Pick<AdminMessageContext, "
 }
 
 /**
- * The admins' message about a request: who asked, for what and how many points, their answers,
- * city and country for shipping only, the gift card balance, and Approve / Decline (return
+ * The admins' message about a request: who asked, for what and how many points, their answers
+ * (never where it ships: that's only on the site), the gift card balance, and Approve / Decline (return
  * points) while it waits (or Mark redeemed once a hand-over prize is approved). Once it's handled,
  * a line says who did it and when.
  */
@@ -368,7 +368,6 @@ export function adminRequestMessage(r: Redemption, ctx: AdminMessageContext): { 
   const details: string[] = [];
   const answers = answersText(r.answers);
   if (answers) details.push(escapeMrkdwn(answers));
-  if (r.shipping) details.push(`Ships to ${escapeMrkdwn(r.shipping.city)}, ${escapeMrkdwn(r.shipping.country)}`);
   if (typeof ctx.balanceUsd === "number" && Number.isFinite(ctx.balanceUsd)) details.push(`Gift card balance: ${formatUsd(ctx.balanceUsd)}`);
   if (details.length > 0) blocks.push({ type: "section", text: { type: "mrkdwn", text: details.join("\n") } });
   if (ctx.note) blocks.push({ type: "section", text: { type: "mrkdwn", text: sectionText(escapeMrkdwn(ctx.note)) } });

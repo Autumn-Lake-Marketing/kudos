@@ -1,6 +1,7 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
+import { DELIVERY_JSON } from "../delivery";
 import { readMigrations, stripComments } from "./migrations";
 import { actAs, actAsAnon, actAsSuperuser, createDatabase } from "./pglite";
 import { ALL_TABLES } from "./tables";
@@ -160,6 +161,8 @@ describe("Slack approvals, cancel, custom amounts, approval modes, low balance (
     db = await createDatabase();
     // Every new migration must be safe to apply a second time.
     for (const m of NEW) await db.exec(m.sql);
+    // Then the newest one again: it replaces two of their functions.
+    await db.exec(readMigrations().at(-1)!.sql);
     await db.query(
       `insert into public.people (id, email, display_name, slack_user_id) values
         ($1, $5, 'Alice', 'U0ALICE'), ($2, $6, 'Bob', 'U0BOB'), ($3, $7, 'Head', 'U0HEAD'), ($4, $8, 'Boss', 'U0BOSS')`,
@@ -317,8 +320,8 @@ describe("Slack approvals, cancel, custom amounts, approval modes, low balance (
       const { redemption } = await (async () => {
         await asService();
         return (await one<{ r: { redemption: Row } }>(
-          `select public.kudos_request_redemption($1, $2, null, $3, '{"name":"A","line1":"1 Main","city":"Town","postal_code":"1","country":"X","phone":"123456"}', $4) as r`,
-          [ALICE, HOODIE, OPT(2), KEY(900)],
+          "select public.kudos_request_redemption($1, $2, null, $3, $5::jsonb, $4) as r",
+          [ALICE, HOODIE, OPT(2), KEY(900), JSON.stringify(DELIVERY_JSON)],
         )).r;
       })();
       await actAsSuperuser(db);

@@ -9,6 +9,7 @@ import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryStore } from "@/lib/data/memory-store";
+import { AMAZON_REDIRECT_REASON } from "@/lib/premium/amazon";
 import { fetchProductPage, getWith, isPrivateAddress, PRICE_CHECK_USER_AGENT, publicLookup, type PageResult } from "@/lib/premium/fetch-page";
 import { priceToCents, readProductPage } from "@/lib/premium/price-page";
 import { botCheckOf, runPriceCheck, shippingNote } from "@/lib/premium/price-check";
@@ -497,5 +498,59 @@ describe("which gifts need a manual check", () => {
     expect(needsManualCheck({ botResult: "ok", lastCheckedAt: days(27) }, now)).toBe(false);
     expect(needsManualCheck({ lastCheckedAt: null }, now)).toBe(false);
     expect(needsManualCheck(null, now)).toBe(false);
+  });
+});
+
+describe("Amazon is never requested", () => {
+  const never = () => vi.fn<(url: URL) => Promise<Response>>(async () => new Response("<html></html>", { headers: { "content-type": "text/html" } }));
+
+  it.each(["https://www.amazon.com/dp/B0", "https://AMAZON.co.uk/x", "https://amazon.com./x", "https://amzn.to/abc", "https://a.co/d/1", "https://amzn.com/B0"])("%s: refused before connecting", async (link) => {
+    const fetchImpl = never();
+    expect(await fetchProductPage(link, { fetchImpl })).toEqual({ ok: false, reason: AMAZON_REDIRECT_REASON });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("a redirect there stops at the redirect", async () => {
+    const asked: string[] = [];
+    const fetchImpl = vi.fn(async (url: URL) => {
+      asked.push(url.hostname);
+      return new Response(null, { status: 302, headers: { location: url.hostname === "short.example.com" ? "https://hop.example.com/2" : "https://www.amazon.com/dp/B0" } });
+    });
+    expect(await fetchProductPage("https://short.example.com/1", { fetchImpl })).toEqual({ ok: false, reason: AMAZON_REDIRECT_REASON });
+    expect(asked).toEqual(["short.example.com", "hop.example.com"]);
+  });
+
+  it("other stores with Amazon in their address are read as before", async () => {
+    const fetchImpl = never();
+    expect((await fetchProductPage("https://amazonia-books.example.com/amazon.com", { fetchImpl })).ok).toBe(true);
+    expect(fetchImpl).toHaveBeenCalledOnce();
+  });
+
+  it("the daily run skips those gifts: no request, no history row, nothing changed; the rest are checked", async () => {
+    const store = new MemoryStore();
+    const gift = (id: string, buyUrl: string, backupBuyUrl: string | null = null) => {
+      store.prizes.push({ id, type: "premium_gift", category: "premium_gifts", name: id, description: "", brand: null, pointCost: 300, stock: null, isPublished: true, isArchived: false, isExample: false, sortOrder: 1, denominations: [], variants: [], images: [], createdAt: new Date() });
+      return store.savePrizeSourcing({ prizeId: id, buyUrl, supplier: null, backupBuyUrl, buyNote: null, tier: null, compareCoins: null, notes: null, actor: "a" });
+    };
+    await gift("direct", "https://www.amazon.com/dp/B0", "https://backup.example.com/x");
+    await gift("short", "https://amzn.to/x");
+    await gift("hidden", "https://links.example.com/x");
+    await gift("other", URL_);
+    const asked: string[] = [];
+    const fetchPage = async (url: string): Promise<PageResult> => {
+      asked.push(url);
+      return url === URL_ ? { ok: true, html: page("jsonld-product"), url } : { ok: false, reason: AMAZON_REDIRECT_REASON };
+    };
+    const now = new Date();
+    expect(await runPriceCheck({ store, fetchPage }, { now })).toMatchObject({ status: "checked", read: 1, manual: 1, left: 0, errors: [] });
+    expect(asked.sort()).toEqual(["https://links.example.com/x", URL_]);
+    expect(store.priceChecks.map((c) => c.prizeId).sort()).toEqual(["hidden", "other"]);
+    for (const id of ["direct", "short"]) expect(store.sourcing.get(id)).toMatchObject({ stockStatus: "unknown", currentCostCents: null });
+    expect(store.prizes.map((p) => p.pointCost)).toEqual([300, 300, 300, 300]);
+    // The next day: the link that led to Amazon isn't asked for again, and gets no new row.
+    asked.length = 0;
+    await runPriceCheck({ store, fetchPage }, { now: new Date(now.getTime() + 86_400_000) });
+    expect(asked).toEqual([URL_]);
+    expect(store.priceChecks.filter((c) => c.prizeId === "hidden")).toHaveLength(1);
   });
 });

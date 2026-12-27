@@ -1,3 +1,4 @@
+import { deliveryForm, reviewedForm } from "./delivery";
 import { randomUUID } from "node:crypto";
 import { renderHtml } from "./render";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -35,7 +36,7 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
-const { requestRedemptionAction } = await import("@/app/prizes/actions");
+const { requestRedemptionAction, reviewDeliveryAction } = await import("@/app/prizes/actions");
 const { default: HomePage } = await import("@/app/page");
 const { default: PrizesPage } = await import("@/app/prizes/page");
 const { default: PrizePage } = await import("@/app/rewards/[id]/page");
@@ -50,14 +51,7 @@ const prize = (name: string) => ctx.store.prizes.find((p) => p.name === name)!;
 const personByEmail = (email: string) => ctx.store.people.find((p) => p.email === email)!;
 const html = async (page: Promise<React.ReactNode>) => await renderHtml(page);
 const sp = (q: Record<string, string> = {}) => Promise.resolve(q);
-const ADDRESS = {
-  name: "Maya Cohen",
-  line1: "1 Example Street",
-  city: "Sampletown",
-  postalCode: "00001",
-  country: "Example Country",
-  phone: "+1 555 0100",
-};
+const ADDRESS = deliveryForm({ name: "Maya Cohen", city: "Sampletown" });
 
 const topUp = (amount: number) =>
   ctx.store.adjustPoints({ personId: personByEmail(MAYA).id, amount, reason: "test top-up", actor: "test" });
@@ -118,12 +112,14 @@ describe("redeeming a prize (checkout action)", () => {
     await topUp(500);
     const shirt = prize("Team T-shirt");
     const variant = shirt.variants.find((v) => v.size === "S" && v.color === "Navy")!;
-    expect((await redeem({ prizeId: shirt.id, optionId: variant.id, ...ADDRESS, city: "" })).result).toEqual({
+    expect((await redeem({ prizeId: shirt.id, optionId: variant.id, ...ADDRESS, city: "" })).result).toMatchObject({
       ok: false,
-      message: "City is required for shipping.",
+      message: "City: Enter the city.",
+      errors: { city: "Enter the city." },
     });
     const stock = variant.stock;
-    const { redirect } = await redeem({ prizeId: shirt.id, optionId: variant.id, ...ADDRESS });
+    const reviewed = await reviewedForm(reviewDeliveryAction, { name: "Maya Cohen", city: "Sampletown" });
+    const { redirect } = await redeem({ prizeId: shirt.id, optionId: variant.id, ...reviewed });
     expect(redirect).toMatch(/^\/redemptions\//);
     expect(prize("Team T-shirt").variants.find((v) => v.id === variant.id)!.stock).toBe(stock - 1);
     expect(ctx.store.redemptions.at(-1)!.shipping).toMatchObject({ city: "Sampletown", line2: null });
@@ -208,12 +204,14 @@ describe("shop pages", () => {
     const physical = await html(
       CheckoutPage({ params: Promise.resolve({ id: shirt.id }), searchParams: sp({ option: shirt.variants[0]!.id }) }),
     );
-    expect(physical).toContain("Shipping address");
-    for (const name of ["name", "line1", "line2", "city", "region", "postalCode", "country", "phone"]) expect(physical).toContain(`name="${name}"`);
+    expect(physical).toContain("Delivery details");
+    for (const name of ["name", "phone", "line1", "line2", "noUnit", "city", "region", "postalCode", "addressType", "leaveAt", "gateCode"]) expect(physical).toContain(`name="${name}"`);
+    expect(physical).toContain("United States");
+    expect(physical).toContain("Review delivery details");
     expect(physical).toContain("Order summary");
     const card = prize("Coffee gift card");
     const digital = await html(CheckoutPage({ params: Promise.resolve({ id: card.id }), searchParams: sp({ option: card.denominations[0]!.id }) }));
-    expect(digital).not.toContain("Shipping address");
+    expect(digital).not.toContain("Delivery details");
     expect(digital).toContain("gift card code shows up in a Slack DM");
     await expect(CheckoutPage({ params: Promise.resolve({ id: card.id }), searchParams: sp() })).rejects.toThrow(`REDIRECT:/rewards/${card.id}`);
   });

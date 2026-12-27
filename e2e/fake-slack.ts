@@ -4,6 +4,7 @@
  * src/lib/test-mode.ts), so a test run never reaches a real workspace. It answers like Slack for the
  * methods Kudos calls and remembers each call (method and arguments, never the token) so a test can
  * check what would have been posted: GET /__calls lists them, POST /__reset forgets them. Replies
+ * POST /__fail {channel} makes the next message to that channel fail, as when Slack refuses one. Replies
  * to a response_url arrive as POST /api/response_url (the URL they were meant for in the body).
  */
 import { createServer, type IncomingMessage } from "node:http";
@@ -15,6 +16,8 @@ export interface FakeSlackCall {
 }
 
 const calls: FakeSlackCall[] = [];
+/** Channels whose next message is refused. */
+const failing = new Set<string>();
 let sequence = 0;
 
 const nextTs = () => `1800000000.${String((sequence += 1)).padStart(6, "0")}`;
@@ -90,12 +93,19 @@ const server = createServer(async (request, response) => {
   if (request.method === "GET" && url.pathname === "/__calls") return send(200, calls);
   if (request.method === "POST" && url.pathname === "/__reset") {
     calls.length = 0;
+    failing.clear();
+    return send(200, { ok: true });
+  }
+  if (request.method === "POST" && url.pathname === "/__fail") {
+    failing.add(String((await readArgs(request)).channel));
     return send(200, { ok: true });
   }
   const match = /^\/api\/([a-zA-Z._]+)$/.exec(url.pathname);
   if (request.method !== "POST" || !match) return send(404, { ok: false, error: "unknown_method" });
   const method = match[1]!;
   const args = await readArgs(request);
+  // A refused message isn't one that was posted.
+  if (method === "chat.postMessage" && failing.delete(String(args.channel))) return send(200, { ok: false, error: "channel_not_found" });
   calls.push({ method, args });
   return send(200, answer(method, args));
 });
