@@ -1,5 +1,8 @@
 /** The recipient's DM for each stage of something we ship: once, private, and safe when Slack fails. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { OrderDmStates } from "@/components/admin/OrderTracking";
 import { MemoryStore } from "@/lib/data/memory-store";
 import type { Redemption } from "@/lib/domain/types";
 import { orderDm, orderDmText, sendOrderDm } from "@/lib/redemptions/order-dm";
@@ -63,6 +66,36 @@ describe("sending", () => {
     expect(await send("ordered", { retry: true })).toEqual({ status: "sent" });
     expect(await send("ordered", { retry: true })).toEqual({ status: "skipped" });
     expect(post).toHaveBeenCalledTimes(2);
+  });
+
+  it("a failed DM can still be sent once the order has moved on; one that isn't due never goes", async () => {
+    vi.spyOn(slack, "postMessage").mockRejectedValueOnce(new SlackApiError("chat.postMessage", "channel_not_found"));
+    await send("ordered");
+    expect(await send("shipped")).toEqual({ status: "skipped" });
+    expect(await send("shipped", { retry: true })).toEqual({ status: "skipped" });
+    row = (await store.shipOrder({ kind: "request", id: row.id, carrier: "UPS", trackingNumber: "1Z999", trackingUrl: null, actor: "a" })).redemption!;
+    expect(await send("shipped")).toEqual({ status: "sent" });
+    const order = { kind: "request" as const, id: row.id };
+    const html = async () => renderToStaticMarkup(createElement(OrderDmStates, { order, dms: await store.listOrderDms({ redemptionIds: [row.id], directGiftIds: [] }), now: new Date(), timeZone: "Asia/Hebron" }));
+    expect(await html()).toMatch(/“Ordered” Slack DM didn.*t go out.*Send the DM again.*“On its way” Slack DM sent/);
+    expect(await send("ordered", { retry: true })).toEqual({ status: "sent" });
+    expect(await html()).not.toContain("Ordered");
+  });
+
+  it("a DM nobody sent (the server stopped) can be sent 5 minutes later", async () => {
+    expect(await send("ordered", { retry: true })).toEqual({ status: "skipped" });
+    store.orderDms[0]!.claimedAt = new Date(Date.now() - 6 * 60_000);
+    expect(await send("ordered", { retry: true })).toEqual({ status: "sent" });
+  });
+
+  it("our own error after taking it is saved as a failure; after Slack took it, it's never called one", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(store, "getPerson").mockRejectedValueOnce(new Error("db"));
+    expect(await send("ordered")).toEqual({ status: "failed", problem: "Kudos couldn't send it." });
+    vi.spyOn(store, "finishOrderDm").mockRejectedValueOnce(new Error("db"));
+    expect(await send("ordered", { retry: true })).toEqual({ status: "sent" });
+    expect(await send("ordered", { retry: true })).toEqual({ status: "skipped" });
+    expect(slack.postsTo("U0MAYA")).toHaveLength(1);
   });
 
   it("Slack not answering, not connected, or no Slack account: said plainly", async () => {

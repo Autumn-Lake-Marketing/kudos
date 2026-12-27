@@ -418,27 +418,31 @@ Accent exception: Kudos purple #5B45C9, kept provisionally pending Avi's visual 
   order's own points (a direct gift: `activePointCost()` now), whole cents, a warning only.
 - Tracking is by hand: never call or poll a carrier. `src/lib/premium/tracking.ts` (`CARRIERS`,
   `trackingLink()`, `parseTracking()`): Amazon and Other need a shareable link; private Amazon pages and links
-  with the order number are refused.
+  with the order number are refused, in SQL too (`kudos_private_amazon_link()`). Only `kudos_ship_order()` sets the
+  tracking of things we ship; it also sets `tracking_confirmed`, and an older link without it stays off the public
+  page until an admin replaces the tracking.
 - Public status page `/track/<token>` (`src/lib/premium/status-link.ts`): 32 random bytes in
   `kudos_status_links` (server only), found by SHA-256; `kudos_status_by_hash()` returns only a first name,
-  the item, the stage dates and the tracking. Never add a field, the member header, or logging of a
+  the item, the stage dates and the tracking (`firstNameOf()` = `kudos_first_name()`: "Levi, Dana" is Dana). Never add a field, the member header, or logging of a
   token. Ends 90 days after delivery; replacing revokes; every bad link is the same 404. Links are built from
   `appLink()` only.
-- Stage DMs for things we ship are only `sendOrderDm()` (`src/lib/redemptions/order-dm.ts`): claimed in
-  `kudos_order_dms`, at most one per order and stage, a failure kept for **Send the DM again**. Never the
+- Stage DMs for things we ship are only `sendOrderDm()` (`src/lib/redemptions/order-dm.ts`): each stage adds
+  its row to `kudos_order_dms` in its own transaction (so one nobody sent still shows), the send claims it, at most one
+  per order and stage, a failure kept for **Send the DM again**, also after the order moved on (`OrderDmStates`). Never the
   address, instructions, order number, cost or points in one.
 - Delivery details (`src/lib/address`): `checkDelivery()` (US only; the state against the ZIP's first three
   digits, `zip.ts`, made from public data) runs in the browser and on the server, `kudos_clean_delivery()`
   again in SQL. Every form is `DeliveryForm` (or the Slack modal): `reviewDelivery()` writes
   `kudos_address_checks` (who + salted hashes, never the address), and `confirmDelivery()` accepts only
-  exactly what was reviewed, by the same person, within 2 hours. Google Address Validation only with
+  exactly what was reviewed, by the same person, within 2 hours (`submittedDelivery()` also needs `addressIsRight` for an
+  unconfirmed one). Google Address Validation only with
   `KUDOS_GOOGLE_ADDRESS_VALIDATION_KEY` (street, city, state and ZIP; 3 s; no `enableUspsCass`; its answer never stored
   or logged); anything wrong = `format_only`. Tests use a fake fetch, the browser tests
   `e2e/fake-google.ts`.
 - Saved addresses: `kudos_saved_addresses`, read by the person and full admins only (never
   `can_fulfil_rewards()`), written only by service-role functions for the person the server matched. The first
   shipped order saves it in the checkout's own transaction (`kudos_place_redemption()`); later ones only with
-  "Update my saved address". An admin's direct gift address never reads or writes it. Orders keep their own copy.
+  "Update my saved address". An admin's direct gift address never reads or writes it. With none saved, forms start from `lastShipping()`. Orders keep their own copy.
   Addresses, phones and gate codes stay out of logs, Slack messages and CSV exports.
 - Amazon is never requested (`isAmazonHost()`, `src/lib/premium/amazon.ts`): `runPriceCheck()` skips those
   gifts with no history row and `fetchProductPage()` stops before connecting, on every redirect too. Any new

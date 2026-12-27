@@ -65,6 +65,12 @@ describe("the public page's data", () => {
     expect(statusPageOf({ ...base, shippedAt: at }).tracking).toEqual({ url: "https://www.ups.com/track?tracknum=1Z999", label: "Track with UPS" });
   });
 
+  it("a private Amazon page is left out whatever was saved; the carrier's own link stays", () => {
+    const trackingUrl = "https://www.amazon.com/gp/your-account/order-details?orderID=111-2223334-5556667";
+    expect(statusPageOf({ ...base, shippedAt: at, trackingUrl }).tracking?.url).toBe("https://www.ups.com/track?tracknum=1Z999");
+    expect(statusPageOf({ ...base, shippedAt: at, trackingUrl, trackingCarrier: "Amazon" }).tracking).toBeNull();
+  });
+
   it("tokens are 32 random bytes, looked up by hash; malformed ones never reach the database", async () => {
     const [a, b] = [newStatusToken(), newStatusToken()];
     expect(a).toMatch(/^[A-Za-z0-9_-]{43}$/);

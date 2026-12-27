@@ -1,9 +1,10 @@
 /**
  * The recipient's Slack DM when something we ship moves: ordered, shipped (with the tracking) and
  * delivered, each with the order's status link, which they can forward. For requests and direct gifts
- * alike. At most one per order and stage: claimOrderDm() takes it before sending, so a double click, a
- * stale tab or a second admin sends nothing. A failure is saved with the order (which stays as it is)
- * and an admin can send that DM again.
+ * alike. At most one per order and stage: the stage itself makes it due (in the same transaction) and
+ * claimOrderDm() takes it before sending, so a double click, a stale tab or a second admin sends nothing.
+ * A failure is saved with the order (which stays as it is), and an admin can send that DM again, also
+ * after the order moved on.
  *
  * Never in a DM: the address or delivery instructions, the store's order number, what it cost, points.
  */
@@ -83,6 +84,7 @@ export async function sendOrderDm(
   const { store, slack } = deps;
   const { kind, row } = order;
   let attempt: string | null = null;
+  let posted = false;
   try {
     attempt = await store.claimOrderDm({ kind, id: row.id, stage, retry: options.retry ?? false });
     if (!attempt) return { status: "skipped" };
@@ -100,12 +102,16 @@ export async function sendOrderDm(
     } catch (error) {
       return await fail(problemOf(error));
     }
+    posted = true;
     await store.finishOrderDm(attempt, null);
     return { status: "sent" };
   } catch (error) {
     // The database, not Slack. The error's name only: its text could hold a link.
     console.error("order DM failed", row.id, stage, error instanceof Error ? error.name : typeof error);
-    return { status: "failed", problem: "Kudos couldn't send it. Reload the page to see where it stands." };
+    // It went out and only the record failed: it's never called failed, or someone would send it twice.
+    const problem = "Kudos couldn't send it.";
+    if (attempt) await store.finishOrderDm(attempt, posted ? null : problem).catch(() => {});
+    return posted ? { status: "sent" } : { status: "failed", problem };
   }
 }
 

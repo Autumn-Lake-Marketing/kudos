@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ActionForm } from "@/components/ActionForm";
 import { CopyButton } from "@/components/CopyButton";
-import { OrderDmState, OrderIds, StatusLinkTools, TrackingFields } from "@/components/admin/OrderTracking";
+import { OrderDmStates, OrderIds, StatusLinkTools, TrackingFields } from "@/components/admin/OrderTracking";
 import { PurchaseFields } from "@/components/admin/PurchaseFields";
 import { formatPhone, fullAddressText, instructionRows, instructionsText, needsAddressCare, NOT_PROVIDED, unitText, VALIDATION_LABELS } from "@/lib/address/delivery";
 import { isAdminAccess } from "@/lib/auth/authorize";
@@ -258,26 +258,28 @@ interface QueueData {
 
 /** `writer`: the service role, after the page's check (the links and DM records aren't readable any other way). */
 async function fullQueue(store: KudosStore, writer: KudosStore, now: Date): Promise<QueueData> {
-  const [redemptions, directGifts, prizes, people, sourcing, orders, claims] = await Promise.all([
+  const [redemptions, directGifts, prizes, people, sourcing, orders] = await Promise.all([
     store.listRedemptions({ statuses: ["approved", "ordered", "shipped", "delivered"] }),
     store.listDirectGifts(),
     store.listPrizes({ includeHidden: true }),
     store.listPeople(),
     store.listPrizeSourcing(),
     store.listGiftOrders(),
-    store.listOrderClaims(),
   ]);
-  const queue = { redemptions, directGifts, orders, claims, now, prizes: new Map(prizes.map((p) => [p.id, p])), sourcing: new Map(sourcing.map((s) => [s.prizeId, s])) };
-  const ids = idsOf(orderQueueRows(queue));
-  const [dms, tokens] = await Promise.all([writer.listOrderDms(ids), writer.listStatusLinks(ids)]);
-  return { all: orderQueueRows({ ...queue, dms }), people, links: new Map([...tokens].map(([id, token]) => [id, statusUrl(token)])) };
+  const queue = { redemptions, directGifts, orders, now, prizes: new Map(prizes.map((p) => [p.id, p])), sourcing: new Map(sourcing.map((s) => [s.prizeId, s])) };
+  const rows = orderQueueRows(queue);
+  const ids = idsOf(rows.filter(isPlaced));
+  const [claims, dms, tokens] = await Promise.all([store.listOrderClaims(idsOf(rows.filter(needsPurchase))), writer.listOrderDms(ids), writer.listStatusLinks(ids)]);
+  return { all: orderQueueRows({ ...queue, claims, dms }), people, links: new Map([...tokens].map(([id, token]) => [id, statusUrl(token)])) };
 }
 
-/** The orders that can have a status link and DMs: ordered or further. */
-function idsOf(rows: readonly OrderQueueRow[]) {
-  const placed = rows.filter((r) => r.stage === "ordered" || r.stage === "shipped" || r.stage === "delivered");
-  return { redemptionIds: placed.filter((r) => r.kind === "request").map((r) => r.id), directGiftIds: placed.filter((r) => r.kind === "direct").map((r) => r.id) };
-}
+/** Ordered or further: it can have a status link and DMs. */
+const isPlaced = (r: OrderQueueRow) => r.stage === "ordered" || r.stage === "shipped" || r.stage === "delivered";
+
+const idsOf = (rows: readonly OrderQueueRow[]) => ({
+  redemptionIds: rows.filter((r) => r.kind === "request").map((r) => r.id),
+  directGiftIds: rows.filter((r) => r.kind === "direct").map((r) => r.id),
+});
 
 /** Scope the read as well as the display. A missing or malformed request never opens other orders. */
 async function oneRequest(store: KudosStore, writer: KudosStore, id: string | string[], now: Date): Promise<QueueData> {
@@ -290,7 +292,7 @@ async function oneRequest(store: KudosStore, writer: KudosStore, id: string | st
     store.getPrize(r.prizeId),
     store.getPrizeSourcing(r.prizeId),
     store.listGiftOrders({ redemptionIds: [r.id] }),
-    store.listOrderClaims({ redemptionIds: [r.id] }),
+    store.listOrderClaims({ redemptionIds: [r.id], directGiftIds: [] }),
     writer.listOrderDms({ redemptionIds: [r.id], directGiftIds: [] }),
   ]);
   if (!prize) return empty;
@@ -301,7 +303,7 @@ async function oneRequest(store: KudosStore, writer: KudosStore, id: string | st
   });
   const claimant = claims[0]?.claimedByPersonId ? await store.getPerson(claims[0].claimedByPersonId) : null;
   // Opening an order from before status links makes its link (and sends nothing).
-  const link = idsOf(all).redemptionIds.length > 0 ? await orderStatusUrl(writer, { kind: "request", id: r.id }) : null;
+  const link = all.some(isPlaced) ? await orderStatusUrl(writer, { kind: "request", id: r.id }) : null;
   return { all, people: [person, claimant].filter((p): p is Person => p !== null), links: new Map([[r.id, link]]) };
 }
 
@@ -332,7 +334,7 @@ export default async function OrderQueuePage({ searchParams }: { searchParams: P
   };
   const timeZone = appTimezone();
   // An order leaves its tab as it moves on, so a DM that failed is said here too, on every tab.
-  const unsent = focused ? [] : all.filter((r) => r.dm !== null && canRetryDm(r.dm, now));
+  const unsent = focused ? [] : all.flatMap((r) => r.dms.filter((dm) => canRetryDm(dm, now)).map((dm) => ({ ...r, dmStage: dm.stage })));
 
   return (
     <main className="orders-page">
@@ -363,10 +365,10 @@ export default async function OrderQueuePage({ searchParams }: { searchParams: P
         <div className="notice small" role="status">
           <strong>{unsent.length === 1 ? "A Slack DM didn't go out." : `${unsent.length} Slack DMs didn't go out.`}</strong> Open the order to send it again:{" "}
           {unsent.map((r, i) => (
-            <span key={r.id}>
+            <span key={`${r.id}-${r.dmStage}`}>
               {i > 0 ? ", " : ""}
               <Link prefetch={false} href={r.kind === "request" ? `/admin/rewards/orders?request=${r.id}` : `/admin/rewards/orders?stage=${r.stage}`}>
-                {r.giftName} ({ORDER_STAGE_LABELS[r.stage].toLowerCase()})
+                {r.giftName} ({ORDER_STAGE_LABELS[r.dmStage].toLowerCase()})
               </Link>
             </span>
           ))}
@@ -382,7 +384,10 @@ export default async function OrderQueuePage({ searchParams }: { searchParams: P
               <li key={`${row.kind}-${row.id}`} className="card order-card">
                 <div className="order-card-head">
                   <div>
-                    <h2>{row.giftName}</h2>
+                    <h2>
+                      {row.giftName}
+                      {row.optionLabel ? <span className="muted"> · {row.optionLabel}</span> : null}
+                    </h2>
                     <p className="muted small">
                       For <strong>{person?.realName ?? person?.displayName ?? "Unknown"}</strong> ·{" "}
                       {row.kind === "direct" ? (
@@ -403,8 +408,8 @@ export default async function OrderQueuePage({ searchParams }: { searchParams: P
                   <div className="small order-facts">
                     <Buying row={row} />
                     <OrderDetails row={row} />
-                    <OrderDmState order={row} dm={row.dm} now={now} timeZone={timeZone} />
-                    {row.stage === "ordered" || row.stage === "shipped" || row.stage === "delivered" ? <StatusLinkTools order={row} url={links.get(row.id) ?? null} /> : null}
+                    <OrderDmStates order={row} dms={row.dms} now={now} timeZone={timeZone} />
+                    {isPlaced(row) ? <StatusLinkTools order={row} url={links.get(row.id) ?? null} /> : null}
                     {row.kind === "request" ? (
                       <Link href={`/admin/redemptions/${row.id}`} prefetch={false}>View request →</Link>
                     ) : viewer.admin ? (

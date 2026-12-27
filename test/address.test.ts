@@ -14,6 +14,8 @@ import {
   type DeliveryInput,
 } from "@/lib/address/delivery";
 import { askGoogle, googleConfig, GOOGLE_ADDRESS_URL, readGoogleResult } from "@/lib/address/google";
+import { lastShipping } from "@/lib/address/last-order";
+import { submittedDelivery } from "@/lib/address/mine";
 import { confirmDelivery, GOOGLE_PER_MINUTE, personReviewer, REVIEW_AGAIN_TEXT, reviewDelivery } from "@/lib/address/review";
 import { US_STATES, zipFitsState, type StateCode } from "@/lib/address/zip";
 import { MemoryStore } from "@/lib/data/memory-store";
@@ -112,6 +114,17 @@ const CONFIG = { key: "test-key", url: GOOGLE_ADDRESS_URL };
 const OK = { validationGranularity: "PREMISE", addressComplete: true, possibleNextAction: "ACCEPT" };
 const postal = (patch = {}) => ({ regionCode: "US", addressLines: ["9 Example Street"], locality: "New York", administrativeArea: "NY", postalCode: "10001-2345", ...patch });
 const answers = (result: unknown, status = 200) => vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ result }), { status }));
+
+it("the last order's address: their newest request, or a gift whose address they confirmed, never one an admin typed", async () => {
+  const at = (day: number) => new Date(Date.UTC(2026, 10, day));
+  const to = (line1: string) => delivery({ line1 });
+  const store = (gifts: object[]) =>
+    ({ listRedemptions: async () => [{ requestedAt: at(3), shipping: to("3 Request St") }, { requestedAt: at(9), shipping: null }], listDirectGifts: async () => gifts }) as unknown as Parameters<typeof lastShipping>[0];
+  const admins = { createdAt: at(8), addressConfirmedAt: at(8), shipping: to("8 Admin St") };
+  expect((await lastShipping(store([admins]), "p"))!.line1).toBe("3 Request St");
+  expect((await lastShipping(store([admins, { createdAt: at(4), addressConfirmedAt: at(5), shipping: to("5 Gift St") }]), "p"))!.line1).toBe("5 Gift St");
+  expect((await lastShipping(store([{ createdAt: at(1), addressConfirmedAt: at(2), shipping: to("2 Gift St") }]), "p"))!.line1).toBe("3 Request St");
+});
 
 describe("Google Address Validation", () => {
   beforeEach(() => void vi.spyOn(console, "error").mockImplementation(() => {}));
@@ -248,6 +261,19 @@ describe("the review step", () => {
     expect(r).toMatchObject({ enteredStatus: "unconfirmed", suggested: { line1: "9 Sample Street", postalCode: "10001-2345" } });
     expect(await confirmDelivery(store, ME, r.checkId, typed({ line1: "9 Sample Street", postalCode: "10001-2345" }))).toMatchObject({ ok: true, delivery: { validation: "confirmed" } });
     expect(await confirmDelivery(store, ME, r.checkId, typed())).toMatchObject({ ok: true, delivery: { validation: "unconfirmed" } });
+  });
+
+  it("an address Google couldn't confirm needs their say-so on the server too", async () => {
+    const r = await review(typed(), google(answers({ verdict: { ...OK, hasReplacedComponents: true }, address: { postalAddress: postal({ addressLines: ["9 Sample Street"] }) } })));
+    const submit = (extra: Record<string, string>) => {
+      const form = new FormData();
+      for (const [k, v] of Object.entries({ ...typed(), addressCheckId: r.checkId, ...extra })) form.set(k, v);
+      return submittedDelivery(store, ME, form);
+    };
+    expect(await submit({})).toMatchObject({ ok: false, result: { ok: false, message: expect.stringContaining("Tick that it's right") } });
+    expect(await submit({ addressIsRight: "on" })).toMatchObject({ ok: true, delivery: { validation: "unconfirmed" } });
+    // Google's own version needs no tick.
+    expect((await submit({ line1: "9 Sample Street", postalCode: "10001-2345" })).ok).toBe(true);
   });
 
   it("asks Google once per review, never for a bad format, and not past the limit", async () => {

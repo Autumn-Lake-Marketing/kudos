@@ -70,6 +70,8 @@ export interface OrderQueueRow {
   kind: "request" | "direct";
   id: string;
   giftName: string;
+  /** What to buy exactly: the size and colour (apparel). */
+  optionLabel: string | null;
   prizeId: string;
   personId: string;
   /** Points it cost (0 for a direct gift). */
@@ -89,8 +91,8 @@ export interface OrderQueueRow {
   claim: OrderClaim | null;
   /** What its points are worth at 10 points = $1: the request's own points, or (a direct gift) the gift's today. */
   valueCents: number | null;
-  /** The recipient's DM for the stage it's in: sent, or why not. Null = none was ever due (an older order). */
-  dm: OrderDm | null;
+  /** The recipient's DMs so far, one per stage it reached here, in order (none for an older order). */
+  dms: OrderDm[];
 }
 
 /** Whether an order still has to be claimed and bought (a shirt marked ordered before claims existed too). */
@@ -98,10 +100,12 @@ export function needsPurchase(row: Pick<OrderQueueRow, "stage" | "order">): bool
   return !row.order && (row.stage === "to_order" || row.stage === "ordered");
 }
 
-/** An admin may send a stage's DM again when it failed, or when its attempt never finished. */
+/** An admin may send a stage's DM again when it failed, or when nothing finished it. */
 export function canRetryDm(dm: OrderDm, now: Date): boolean {
   return dm.sentAt === null && (dm.problem !== null || dm.claimedAt.getTime() < now.getTime() - 5 * 60_000);
 }
+
+export const inStageOrder = (dms: readonly OrderDm[]) => [...dms].sort((a, b) => ORDER_STAGES.indexOf(a.stage) - ORDER_STAGES.indexOf(b.stage));
 
 /** The queue's rows (oldest first, so the longest wait is on top). */
 export function orderQueueRows(input: {
@@ -117,8 +121,8 @@ export function orderQueueRows(input: {
   const byRedemption = new Map(input.orders.flatMap((o) => (o.redemptionId ? [[o.redemptionId, o] as const] : [])));
   const byGift = new Map(input.orders.flatMap((o) => (o.directGiftId ? [[o.directGiftId, o] as const] : [])));
   const claims = new Map((input.claims ?? []).map((c) => [c.redemptionId ?? c.directGiftId, c] as const));
-  const dms = new Map<string, OrderDm>((input.dms ?? []).map((d) => [`${d.redemptionId ?? d.directGiftId}:${d.stage}`, d] as const));
-  const dmOf = (id: string, stage: OrderStage) => dms.get(`${id}:${stage}`) ?? null;
+  const dms = new Map<string | null, OrderDm[]>();
+  for (const d of inStageOrder(input.dms ?? [])) dms.set(d.redemptionId ?? d.directGiftId, [...(dms.get(d.redemptionId ?? d.directGiftId) ?? []), d]);
   const rows: OrderQueueRow[] = [];
   for (const r of input.redemptions) {
     const stage = orderStage(r);
@@ -127,6 +131,7 @@ export function orderQueueRows(input: {
       kind: "request",
       id: r.id,
       giftName: r.prizeName,
+      optionLabel: r.optionLabel ?? null,
       prizeId: r.prizeId,
       personId: r.personId,
       points: r.points,
@@ -142,7 +147,7 @@ export function orderQueueRows(input: {
       order: byRedemption.get(r.id) ?? null,
       claim: claims.get(r.id) ?? null,
       valueCents: pointsValueCents(r.points),
-      dm: dmOf(r.id, stage),
+      dms: dms.get(r.id) ?? [],
     });
   }
   for (const g of input.directGifts) {
@@ -153,6 +158,7 @@ export function orderQueueRows(input: {
       kind: "direct",
       id: g.id,
       giftName: g.prizeName,
+      optionLabel: null,
       prizeId: g.prizeId,
       personId: g.personId,
       points: 0,
@@ -168,7 +174,7 @@ export function orderQueueRows(input: {
       order: byGift.get(g.id) ?? null,
       claim: claims.get(g.id) ?? null,
       valueCents: pointsValueCents(prize ? activePointCost(prize, input.now) : null),
-      dm: dmOf(g.id, stage),
+      dms: dms.get(g.id) ?? [],
     });
   }
   return rows.sort((a, b) => a.since.getTime() - b.since.getTime());

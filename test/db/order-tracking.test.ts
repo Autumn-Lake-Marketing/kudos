@@ -1,6 +1,8 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { isPrivateAmazonLink } from "@/lib/premium/amazon";
+import { firstNameOf } from "@/lib/premium/first-name";
 import { DELIVERY_JSON, TOKEN } from "../delivery";
 import { readMigrations, stripComments } from "./migrations";
 import { actAs, actAsAnon, actAsSuperuser, createDatabase } from "./pglite";
@@ -25,9 +27,29 @@ const SHIRT = id(13);
 const SHIRT_M = id(14);
 const LUNCH = id(15);
 
+const AMAZON_LINKS = [
+  "https://www.amazon.com/gp/your-account/order-details?orderID=111-2223334-5556667",
+  "https://www.amazon.com/your-orders",
+  "https://www.amazon.co.uk/progress-tracker/package?orderId=1",
+  "https://AMAZON.com./gp/css/order-history",
+  "https://www.amazon.com/share/x?o=111%2D2223334%2D5556667",
+  "https://track.amazon.com/t/111-2223334-5556667",
+  "https://amzn.to/x?order_id=1",
+  "https://someone@www.amazon.com/your-orders",
+  "https://www.amazon.com/progress-tracker/package/share?x=1",
+  "https://track.amazon.com/tracking/TBA1",
+  "https://a.co/d/abc",
+  "https://t.example.com/your-orders",
+  "https://amazonia.example/111-2223334-5556667",
+];
+const FIRST_NAMES = [
+  ["Dana Levi", "Dana"], ["Levi, Dana", "Dana"], ["Van Dyke, Dana Lee", "Dana"], ["Dana Levi, R.N.", "Dana"], ["Levi, Dana, RN", "Dana"], ["dana.levi", "dana"], ["dana_levi@example.com", "dana"],
+  ["  Dana   Levi ", "Dana"], ["Dana", "Dana"], ["J. Levi", "J."], ["חנה כהן", "חנה"], ["Levi,", "Levi"],
+] as const;
+
 const FUNCTIONS = [
   "kudos_clean_delivery", "kudos_store_address", "kudos_save_my_address", "kudos_start_address_check", "kudos_open_claim", "kudos_claim_order", "kudos_release_order",
-  "kudos_status_link", "kudos_status_by_hash", "kudos_claim_order_dm", "kudos_finish_order_dm", "transition_redemption", "kudos_record_purchase", "kudos_ship_order",
+  "kudos_status_link", "kudos_first_name", "kudos_status_by_hash", "kudos_private_amazon_link", "kudos_claim_order_dm", "kudos_finish_order_dm", "transition_redemption", "kudos_record_purchase", "kudos_ship_order",
   "kudos_record_gift_order", "kudos_record_direct_gift_order", "kudos_ship_gift", "kudos_ship_direct_gift", "kudos_redemption_delivery_guard", "kudos_create_direct_gift",
   "kudos_confirm_gift_delivery", "kudos_confirm_direct_gift_address", "kudos_finish_direct_gift", "kudos_request_redemption", "kudos_place_redemption",
 ];
@@ -372,6 +394,32 @@ describe("order tracking (PGlite)", () => {
       expect(fixed.row).toMatchObject({ status: "shipped", tracking_carrier: "USPS", tracking_number: "9400 1000", tracking_url: null });
     });
 
+    it("an older, never checked link stays off the public page until the tracking is replaced", async () => {
+      const { order, token } = await bought();
+      await db.query("update public.redemptions set status = 'shipped', shipped_at = now(), tracking_url = 'https://www.amazon.com/gp/your-account/order-details?orderID=111-2223334-5556667', tracking_carrier = 'ups', tracking_number = '1Z999' where id = $1", [order]);
+      expect(await status(token)).toMatchObject({ tracking_url: null, tracking_number: "1Z999" });
+      await ship("request", order, "Other", null, "https://t.example.com/ok");
+      expect(await status(token)).toMatchObject({ tracking_url: "https://t.example.com/ok" });
+    });
+
+    it("a status change never sets the tracking of something we ship; the queue ships nothing else", async () => {
+      const { order } = await bought();
+      await ship("request", order, "UPS", "1Z999", null);
+      const [row] = await svc<{ tracking_url: string | null }>("select * from public.transition_redemption($1, 'delivered', 'x', null, 'https://www.amazon.com/your-orders', null, null)", [order]);
+      expect(row!.tracking_url).toBeNull();
+      const lunch = (await call("public.kudos_place_redemption($1, $2, null, null, null, $3, null, null, true)", [PAT, LUNCH, key()])).redemption.id;
+      await db.query("update public.redemptions set status = 'ordered', ordered_at = now() where id = $1", [lunch]);
+      await expect(ship("request", lunch, "UPS", "1Z999", null)).rejects.toThrow(/Only premium gifts and apparel/);
+    });
+
+    it("private Amazon pages and first names: the same answers as the app's", async () => {
+      for (const url of AMAZON_LINKS) expect(await call("public.kudos_private_amazon_link($1)", [url]), url).toBe(isPrivateAmazonLink(url));
+      expect(AMAZON_LINKS.filter(isPrivateAmazonLink).length).toBeGreaterThan(5);
+      const { order } = await bought();
+      await expect(ship("request", order, "Amazon", null, AMAZON_LINKS[0]!)).rejects.toThrow(/private Amazon page/);
+      for (const [name, first] of FIRST_NAMES) expect([await call("public.kudos_first_name($1)", [name]), firstNameOf(name)], name).toEqual([first, first]);
+    });
+
     it("one link for the whole order; replacing it ends the old one; only the recipient's own id works", async () => {
       const { order, token } = await bought();
       const next = TOKEN((n += 1));
@@ -414,6 +462,26 @@ describe("order tracking (PGlite)", () => {
       expect(await take(true)).toBeNull();
     });
 
+    it("a DM is due from the moment of its stage, so one nobody sent can be sent later; never for a stage it didn't reach", async () => {
+      const { order } = await bought();
+      const take = (stage: string, retry: boolean) => call("public.kudos_claim_order_dm('request', $1, $2, $3)", [order, stage, retry]);
+      expect(await svc("select stage, attempt, sent_at from public.kudos_order_dms where redemption_id = $1", [order])).toEqual([{ stage: "ordered", attempt: null, sent_at: null }]);
+      for (const retry of [false, true]) expect(await take("shipped", retry)).toBeNull();
+      // The server that marked it ordered died before sending: the order moves on, and 5 minutes later it can be sent.
+      await ship("request", order, "UPS", "1Z999", null);
+      expect(await take("ordered", true)).toBeNull();
+      await db.query("update public.kudos_order_dms set claimed_at = now() - interval '6 minutes' where redemption_id = $1", [order]);
+      expect(await take("ordered", true)).toEqual(expect.any(String));
+      expect(await take("shipped", false)).toEqual(expect.any(String));
+
+      const present = await gift();
+      await claim("direct", present);
+      await buy("direct", present, 2500);
+      await ship("direct", present, "UPS", "1Z999", null);
+      await call("public.kudos_finish_direct_gift($1, 'delivered', 'x')", [present]);
+      expect((await svc<{ stage: string }>("select stage from public.kudos_order_dms where direct_gift_id = $1 order by stage", [present])).map((d) => d.stage)).toEqual(["delivered", "ordered", "shipped"]);
+    });
+
     it("links, DM records and address checks are for the server only", async () => {
       await bought();
       for (const who of [PAT, RITA, HAL]) {
@@ -452,8 +520,10 @@ describe("on a database with older orders", () => {
       // Its tracking can be corrected, and it gets a status link on demand, with no purchase on file.
       await db.query("select public.kudos_ship_order('request', $1, 'USPS', '9400 1000', null, 'x')", [old.id]);
       expect((await db.query<{ t: string }>("select public.kudos_status_link('request', $1, $2, false) as t", [old.id, TOKEN(1)])).rows[0]!.t).toBe(TOKEN(1));
-      await db.query("select * from public.transition_redemption($1, 'delivered', 'x', null, null, null, null)", [old.id]);
+      // No DM is owed for the stages it reached before this; delivering it now owes one.
       expect((await db.query("select 1 from public.kudos_order_dms")).rows).toHaveLength(0);
+      await db.query("select * from public.transition_redemption($1, 'delivered', 'x', null, null, null, null)", [old.id]);
+      expect((await db.query("select stage from public.kudos_order_dms")).rows).toEqual([{ stage: "delivered" }]);
     }
     expect(old).toBeDefined();
     await db.close();

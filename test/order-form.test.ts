@@ -15,7 +15,7 @@ vi.mock("@/lib/auth/guards", () => ({ requireFulfilmentPage: async () => ({ acce
 vi.mock("@/lib/data", () => ({
   getUserStore: async () => ({
     getRedemption: async () => ({
-      id: "shirt", prizeId: "tee", personId: "member", prizeName: "T-shirt", points: 200,
+      id: "shirt", prizeId: "tee", personId: "member", prizeName: "T-shirt", optionLabel: "Medium / Navy", points: 200,
       requestedAt: new Date(), status: ctx.status,
     }),
     getPerson: async () => ({ id: "member", realName: "E2E Member" }),
@@ -53,6 +53,7 @@ it.each(["ordered", "approved"])("keeps the result but never copies private %s f
     await refresh();
     // The store isn't assumed; over the shirt's $20.00 the form asks them to say they know.
     expect(field("retailer").value).toBe("");
+    expect(host.querySelector("h2")?.textContent).toBe("T-shirt · Medium / Navy");
     await act(async () => {
       type(field("retailer"), "Shirt Shop");
       type(field("orderNumber"), "FAKE-SHIRT-123");

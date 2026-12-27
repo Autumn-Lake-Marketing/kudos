@@ -2,6 +2,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { checkDelivery, deliveryInput, firstDeliveryError } from "@/lib/address/delivery";
 import { isAmazonUrl } from "@/lib/premium/amazon";
 import { overPriceCents, pointsValueCents } from "@/lib/premium/price-value";
+import { isPrivateAmazonLink } from "@/lib/premium/amazon";
+import { firstNameOf } from "@/lib/premium/first-name";
 import { isQueuePrize } from "@/lib/premium/queue";
 import { CARRIERS } from "@/lib/premium/tracking";
 import { isOwner, ownerEmailSet } from "@/lib/auth/allowlist";
@@ -293,7 +295,9 @@ export class MemoryStore implements KudosStore {
   // Order queue, status links, stage DMs, saved addresses and address reviews (20261228000100).
   orderClaims: (OrderClaim & { releasedAt: Date | null; releasedBy: string | null })[] = [];
   statusLinks: { redemptionId: string | null; directGiftId: string | null; token: string; revokedAt: Date | null }[] = [];
-  orderDms: (OrderDm & { attempt: string })[] = [];
+  orderDms: (OrderDm & { attempt: string | null })[] = [];
+  /** Orders whose tracking went through shipOrder() (tracking_confirmed). */
+  private trackingConfirmed = new Set<string>();
   savedAddresses = new Map<string, SavedAddress>();
   addressChecks: (AddressCheck & { askedGoogle: boolean })[] = [];
   /** Surveys with their questions and audience (kudos_surveys, kudos_survey_questions, kudos_survey_audience). */
@@ -1450,7 +1454,9 @@ export class MemoryStore implements KudosStore {
     if (code) this.giftCardCodes.set(r.id, sealGiftCode(code));
     r.status = input.to;
     r[STATUS_TIMESTAMP[input.to]] = this.now();
-    r.trackingUrl = input.trackingUrl?.trim() || r.trackingUrl;
+    // Tracking for things we ship comes only from shipOrder(), which checks it.
+    if (!isQueuePrize(prize?.type)) r.trackingUrl = input.trackingUrl?.trim() || r.trackingUrl;
+    else if (input.to === "ordered" || input.to === "shipped" || input.to === "delivered") this.orderDmDue({ kind: "request", id: r.id }, input.to);
     r.adminNote = input.note?.trim() || r.adminNote;
     r.providerRef = input.providerRef?.trim() || r.providerRef;
     return clone(r);
@@ -1906,11 +1912,10 @@ export class MemoryStore implements KudosStore {
     return { released: true };
   }
 
-  async listOrderClaims(query: { redemptionIds?: string[]; directGiftIds?: string[] } = {}) {
+  async listOrderClaims(ids: { redemptionIds: string[]; directGiftIds: string[] }) {
     return this.orderClaims
       .filter((c) => c.releasedAt === null)
-      .filter((c) => !query.redemptionIds || (c.redemptionId !== null && query.redemptionIds.includes(c.redemptionId)))
-      .filter((c) => !query.directGiftIds || (c.directGiftId !== null && query.directGiftIds.includes(c.directGiftId)))
+      .filter((c) => (c.redemptionId ? ids.redemptionIds.includes(c.redemptionId) : ids.directGiftIds.includes(c.directGiftId!)))
       .map(publicClaim);
   }
 
@@ -1955,6 +1960,7 @@ export class MemoryStore implements KudosStore {
     } else if (g?.status === "to_order") {
       g.status = "ordered";
       g.orderedAt = this.now();
+      this.orderDmDue({ kind: "direct", id: g.id }, "ordered");
       ordered = true;
     }
     this.linkFor({ kind: input.kind, id: input.id, token: input.token, replace: false, personId: null });
@@ -1970,6 +1976,7 @@ export class MemoryStore implements KudosStore {
     if ((input.carrier === "Amazon" || input.carrier === "Other") && !url) throw new PointsRuleError("Add a tracking link anyone can open");
     if (!url && !num) throw new PointsRuleError("Add a tracking number or a tracking link");
     if (url && (url.length > 1000 || !/^https:\/\/\S+$/.test(url))) throw new PointsRuleError("The tracking link must start with https://");
+    if (url && isPrivateAmazonLink(url)) throw new PointsRuleError("That's a private Amazon page only the buyer can open. Use Amazon's “Share tracking” link");
     if (num && !/^[A-Za-z0-9 -]{4,60}$/.test(num)) throw new PointsRuleError("A tracking number has only letters, digits, spaces and dashes (4 to 60)");
     const target = this.orderTarget(input);
     const row = (target.r ?? target.g)!;
@@ -1983,11 +1990,13 @@ export class MemoryStore implements KudosStore {
     row.trackingCarrier = input.carrier;
     row.trackingNumber = num;
     row.trackingUrl = url;
+    this.trackingConfirmed.add(row.id);
     const shipped = row.status === "ordered";
     if (shipped && target.r) this.transition({ redemptionId: target.r.id, to: "shipped", actor, note: null, trackingUrl: null, giftCardCode: null, providerRef: null });
     else if (shipped && target.g) {
       target.g.status = "shipped";
       target.g.shippedAt ??= this.now();
+      this.orderDmDue({ kind: "direct", id: target.g.id }, "shipped");
     }
     return { shipped, ...this.orderResult(target) };
   }
@@ -2028,12 +2037,12 @@ export class MemoryStore implements KudosStore {
     const person = this.people.find((p) => p.id === row.personId);
     if (!person) return null;
     return {
-      firstName: (person.realName?.trim() || person.displayName).trim().split(" ")[0]!,
+      firstName: firstNameOf(person.realName?.trim() || person.displayName),
       item: row.prizeName,
       orderedAt: row.orderedAt,
       shippedAt: row.shippedAt,
       deliveredAt: row.deliveredAt,
-      trackingUrl: row.trackingUrl,
+      trackingUrl: this.trackingConfirmed.has(row.id) ? row.trackingUrl : null,
       trackingNumber: row.trackingNumber ?? null,
       trackingCarrier: row.trackingCarrier ?? null,
     };
@@ -2041,23 +2050,27 @@ export class MemoryStore implements KudosStore {
 
   async claimOrderDm(input: OrderRef & { stage: OrderDmStage; retry: boolean }) {
     const row = this.orderDms.find((d) => d.stage === input.stage && (input.kind === "request" ? d.redemptionId : d.directGiftId) === input.id);
-    if (input.retry) {
-      if (!row || row.sentAt || (row.problem === null && row.claimedAt.getTime() >= this.now().getTime() - 5 * 60_000)) return null;
-      Object.assign(row, { attempt: newId(), claimedAt: this.now(), problem: null });
-      return row.attempt;
-    }
-    if (row) return null;
-    const attempt = newId();
+    if (!row || row.sentAt) return null;
+    const free = input.retry ? row.problem !== null || row.claimedAt.getTime() < this.now().getTime() - 5 * 60_000 : row.attempt === null;
+    if (!free) return null;
+    row.attempt = newId();
+    row.claimedAt = this.now();
+    row.problem = null;
+    return row.attempt;
+  }
+
+  /** The stage just happened, so its DM is due (once). */
+  private orderDmDue(ref: OrderRef, stage: OrderDmStage) {
+    if (this.orderDms.some((d) => d.stage === stage && (ref.kind === "request" ? d.redemptionId : d.directGiftId) === ref.id)) return;
     this.orderDms.push({
-      redemptionId: input.kind === "request" ? input.id : null,
-      directGiftId: input.kind === "direct" ? input.id : null,
-      stage: input.stage,
+      redemptionId: ref.kind === "request" ? ref.id : null,
+      directGiftId: ref.kind === "direct" ? ref.id : null,
+      stage,
       claimedAt: this.now(),
       sentAt: null,
       problem: null,
-      attempt,
+      attempt: null,
     });
-    return attempt;
   }
 
   async finishOrderDm(attempt: string, problem: string | null) {
@@ -2145,6 +2158,7 @@ export class MemoryStore implements KudosStore {
     const prize = this.prizes.find((p) => p.id === input.prizeId);
     if (!prize || prize.isArchived) throw new PointsRuleError("That gift doesn't exist anymore");
     if (prize.type !== "premium_gift") throw new PointsRuleError("Direct gifts are premium gifts");
+    const now = this.now();
     const gift: DirectGift & { requestKey: string } = {
       id: newId(),
       personId: person.id,
@@ -2158,8 +2172,8 @@ export class MemoryStore implements KudosStore {
       trackingUrl: null,
       trackingNumber: null,
       trackingCarrier: null,
-      createdAt: this.now(),
-      addressConfirmedAt: ship ? this.now() : null,
+      createdAt: now,
+      addressConfirmedAt: ship ? now : null,
       orderedAt: null,
       shippedAt: null,
       deliveredAt: null,
@@ -2192,8 +2206,10 @@ export class MemoryStore implements KudosStore {
     const claim = this.openClaim({ kind: "direct", id: g.id });
     if (input.to === "cancelled" && claim) throw new PointsRuleError(`${claim.claimedBy} is buying it (it's claimed), so it can't be cancelled until they release it`);
     g.status = input.to;
-    if (input.to === "delivered") g.deliveredAt = this.now();
-    else g.cancelledAt = this.now();
+    if (input.to === "delivered") {
+      g.deliveredAt = this.now();
+      this.orderDmDue({ kind: "direct", id: g.id }, "delivered");
+    } else g.cancelledAt = this.now();
     return { changed: true, gift: publicGift(g) };
   }
 

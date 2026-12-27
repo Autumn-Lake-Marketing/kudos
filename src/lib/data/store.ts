@@ -1239,8 +1239,8 @@ export interface KudosStore {
   claimOrder(input: OrderRef & { actor: string; actorPersonId: string | null }): Promise<{ claimed: boolean; claim: OrderClaim }>;
   /** Gives a claim back: the claimant, or a full admin (the caller checked), once nothing was bought. */
   releaseOrder(input: OrderRef & { actor: string; actorIsAdmin: boolean; nothingBought: boolean }): Promise<{ released: boolean }>;
-  /** Open claims (admins and rewards managers). */
-  listOrderClaims(query?: { redemptionIds?: string[]; directGiftIds?: string[] }): Promise<OrderClaim[]>;
+  /** Open claims on these orders (admins and rewards managers). */
+  listOrderClaims(ids: { redemptionIds: string[]; directGiftIds: string[] }): Promise<OrderClaim[]>;
   /** The claimant's purchase; the order becomes ordered (a request's one spend) and gets its status link. */
   recordPurchase(input: PurchaseInput): Promise<PurchaseResult>;
   /** Shipped with its tracking, or the tracking corrected (shipped = true only for the move). */
@@ -1254,7 +1254,7 @@ export interface KudosStore {
   listStatusLinks(ids: { redemptionIds: string[]; directGiftIds: string[] }): Promise<Map<string, string>>;
   /** What the public page may show for a token's SHA-256, or null (unknown, replaced, expired). */
   getPublicStatus(tokenHash: string): Promise<PublicOrderStatus | null>;
-  /** Takes a stage's DM to send it, once per order and stage; retry: again after a failure. Null = not yours to send. */
+  /** Takes a stage's DM to send it, once per order and stage; retry: again after a failure. Null = not due (the order never reached that stage here), sent, or being sent. */
   claimOrderDm(input: OrderRef & { stage: OrderDmStage; retry: boolean }): Promise<string | null>;
   /** How an attempt ended (problem null = sent). */
   finishOrderDm(attempt: string, problem: string | null): Promise<void>;

@@ -3112,14 +3112,8 @@ export class SupabaseStore implements KudosStore {
     );
   }
 
-  async listOrderClaims(query: { redemptionIds?: string[]; directGiftIds?: string[] } = {}) {
-    if (query.redemptionIds?.length === 0 || query.directGiftIds?.length === 0) return [];
-    const rows = await allRows<OrderClaimRow>("list order claims", () => {
-      let q = this.db.from("kudos_order_claims").select("id, redemption_id, direct_gift_id, claimed_by, claimed_by_person_id, claimed_at").is("released_at", null).order("id");
-      if (query.redemptionIds) q = q.in("redemption_id", query.redemptionIds);
-      if (query.directGiftIds) q = q.in("direct_gift_id", query.directGiftIds);
-      return q;
-    });
+  async listOrderClaims(ids: { redemptionIds: string[]; directGiftIds: string[] }) {
+    const rows = await this.forOrders<OrderClaimRow>("list order claims", "kudos_order_claims", "id, redemption_id, direct_gift_id, claimed_by, claimed_by_person_id, claimed_at", ids, "released_at");
     return rows.map(toOrderClaim);
   }
 

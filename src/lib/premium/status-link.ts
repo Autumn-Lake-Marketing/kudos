@@ -8,6 +8,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { appLink } from "@/lib/config";
 import type { KudosStore } from "@/lib/data/store";
 import type { OrderKind, PublicOrderStatus } from "@/lib/domain/types";
+import { isPrivateAmazonLink } from "./amazon";
 import { trackingLink, trackingLinkLabel } from "./tracking";
 
 export const STATUS_LINK_DAYS = 90;
@@ -38,7 +39,9 @@ export interface StatusPage {
 
 export function statusPageOf(s: PublicOrderStatus): StatusPage {
   const shipped = s.shippedAt !== null || s.deliveredAt !== null;
-  const url = shipped ? trackingLink(s) : null;
+  // Anyone can open this page, so a private order page never gets on it, whatever was saved.
+  const saved = s.trackingUrl && !isPrivateAmazonLink(s.trackingUrl) ? s.trackingUrl : null;
+  const url = shipped ? trackingLink({ ...s, trackingUrl: saved }) : null;
   return {
     firstName: s.firstName,
     item: s.item,

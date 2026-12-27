@@ -425,7 +425,7 @@ export async function deliveredOrderAction(_prev: ActionResult, formData: FormDa
   }
 }
 
-/** Sends a stage's DM again after it failed (never one that went out). */
+/** Sends a stage's DM again after it failed (never one that went out), also once the order has moved on. */
 export async function retryOrderDmAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
   await assertFulfilment();
   const kind = kindOf(formData);
@@ -435,10 +435,11 @@ export async function retryOrderDmAction(_prev: ActionResult, formData: FormData
   try {
     const writer = await getPointsWriter();
     const row = kind === "direct" ? await writer.getDirectGift(id) : await writer.getRedemption(id);
-    if (!row || row.status !== stage) return { ok: false, message: "The order has moved on since. Reload the page." };
+    if (!row) return { ok: false, message: "That order doesn't exist." };
+    // claimOrderDm() takes only a DM that's due: a stage the order reached, that never went out.
     const dm = await sendOrderDm({ store: writer, slack: getNotificationSlack() }, { kind, row }, stage, { retry: true });
     afterOrderStep(writer, kind, id);
-    if (dm.status === "skipped") return { ok: true, message: "That DM already went out, or is being sent. Nothing sent now." };
+    if (dm.status === "skipped") return { ok: true, message: "There's nothing to send: that DM already went out, or it's being sent now." };
     return dm.status === "sent" ? { ok: true, message: "Sent." } : { ok: false, message: `It didn't go out: ${dm.problem}` };
   } catch (error) {
     return { ok: false, message: errorMessage(error) };

@@ -3,7 +3,7 @@ import { ActionForm } from "@/components/ActionForm";
 import { CopyButton } from "@/components/CopyButton";
 import type { OrderDm, OrderKind } from "@/lib/domain/types";
 import { formatDateTime } from "@/lib/format";
-import { canRetryDm } from "@/lib/premium/queue";
+import { canRetryDm, inStageOrder } from "@/lib/premium/queue";
 import { CARRIERS } from "@/lib/premium/tracking";
 
 type OrderRef = { kind: OrderKind; id: string };
@@ -19,9 +19,15 @@ export function OrderIds({ order }: { order: OrderRef }) {
 
 const STAGE_WORDS = { ordered: "“Ordered”", shipped: "“On its way”", delivered: "“Delivered”" } as const;
 
-/** Whether the recipient's DM for this stage went out, and "Send it again" when it didn't. */
-export function OrderDmState({ order, dm, now, timeZone }: { order: OrderRef; dm: OrderDm | null; now: Date; timeZone: string }) {
-  if (!dm) return null;
+/**
+ * Whether the recipient's DMs went out: the last one, and every earlier one that didn't, each with "Send
+ * the DM again" (an order can move on before anyone sees that its DM failed).
+ */
+export function OrderDmStates({ order, dms, now, timeZone }: { order: OrderRef; dms: readonly OrderDm[]; now: Date; timeZone: string }) {
+  return inStageOrder(dms).filter((dm, i) => !dm.sentAt || i === dms.length - 1).map((dm) => <OrderDmState key={dm.stage} order={order} dm={dm} now={now} timeZone={timeZone} />);
+}
+
+function OrderDmState({ order, dm, now, timeZone }: { order: OrderRef; dm: OrderDm; now: Date; timeZone: string }) {
   if (dm.sentAt) {
     return (
       <p className="small muted">

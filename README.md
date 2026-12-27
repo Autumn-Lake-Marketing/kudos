@@ -2213,12 +2213,14 @@ A request's own page and the Slack buttons can't skip any of this; the database 
 ### What the recipient sees
 
 - One Slack DM each when it's ordered, shipped and delivered, with a **status link** they can forward. If
-  Slack fails, the order stays as it is, the card says so, and **Send the DM again** retries it.
+  Slack fails, the order stays as it is, the card says so, and **Send the DM again** retries it,
+  also after the order has moved on.
 - **The status page** (`/track/<token>`) opens without signing in and shows only a first name, the item, the
   dates of Ordered → Shipped → Delivered and the carrier's link. It's never indexed or cached. The link ends 90 days
   after delivery. The recipient (on the request, or under **Gifts sent to you** on My redemptions) or an
   admin can **replace** it, which ends the old one at once.
-- Orders from before this get a link when someone opens them; nobody is told about old steps again.
+- Orders from before this get a link when someone opens them; nobody is told about old steps again. A tracking link
+  saved back then was never checked, so the page leaves it out until an admin uses **Correct the tracking**.
 
 ## Turning on order tracking for staging (Avi)
 

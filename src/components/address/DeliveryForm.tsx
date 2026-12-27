@@ -209,7 +209,7 @@ export function DeliveryForm({
                   : "This address couldn't be confirmed. Go back and fix it, or confirm that it's right."}
               </p>
               <label className="check">
-                <input type="checkbox" checked={mineIsRight} onChange={(event) => setMineIsRight(event.target.checked)} /> This address is right. Use it as it is.
+                <input type="checkbox" name="addressIsRight" value="on" checked={mineIsRight} onChange={(event) => setMineIsRight(event.target.checked)} /> This address is right. Use it as it is.
               </label>
             </div>
           ) : null}

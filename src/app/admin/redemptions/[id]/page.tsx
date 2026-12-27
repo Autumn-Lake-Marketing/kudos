@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { RedemptionActions, RedemptionFacts, vendorFor } from "@/components/admin/RedemptionActions";
-import { OrderDmState, StatusLinkTools } from "@/components/admin/OrderTracking";
+import { OrderDmStates, StatusLinkTools } from "@/components/admin/OrderTracking";
 import { StatusBadge, StatusTracker } from "@/components/shop/Status";
 import { isAdminAccess } from "@/lib/auth/authorize";
 import { requireFulfilmentPage } from "@/lib/auth/guards";
@@ -67,11 +67,11 @@ export default async function AdminRedemptionPage({ params }: { params: Promise<
   ]);
   const timeZone = appTimezone();
   // Something we ship: who is buying it, its status link (made here for an older order; nothing is
-  // sent) and whether this stage's DM reached them. The link and the DM record: service role, after the check.
+  // sent) and whether its DMs reached them. The link and the DM record: service role, after the check.
   const service = await getPointsWriter();
   const placed = isQueuePrize(prize?.type) && (r.status === "ordered" || r.status === "shipped" || r.status === "delivered");
   const [claims, link, dms] = await Promise.all([
-    isQueuePrize(prize?.type) && !placed ? store.listOrderClaims({ redemptionIds: [r.id] }) : Promise.resolve([]),
+    isQueuePrize(prize?.type) && !placed ? store.listOrderClaims({ redemptionIds: [r.id], directGiftIds: [] }) : Promise.resolve([]),
     placed ? orderStatusUrl(service, { kind: "request", id: r.id }) : Promise.resolve(null),
     placed ? service.listOrderDms({ redemptionIds: [r.id], directGiftIds: [] }) : Promise.resolve([]),
   ]);
@@ -118,7 +118,7 @@ export default async function AdminRedemptionPage({ params }: { params: Promise<
             admin={isAdminAccess(user.access)}
             buyer={claims[0] ? (claimant?.realName ?? claimant?.displayName ?? claims[0].claimedBy) : null}
           />
-          <OrderDmState order={{ kind: "request", id: r.id }} dm={dms.find((d) => d.stage === r.status) ?? null} now={new Date()} timeZone={timeZone} />
+          <OrderDmStates order={{ kind: "request", id: r.id }} dms={dms} now={new Date()} timeZone={timeZone} />
         </section>
 
         <section className="card" aria-labelledby="details-title">

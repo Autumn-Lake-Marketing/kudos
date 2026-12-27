@@ -10,6 +10,7 @@ import { getPointsWriter, getUserStore } from "@/lib/data";
 import type { KudosStore } from "@/lib/data/store";
 import type { ConfirmedDelivery, DeliveryDetails, Person } from "@/lib/domain/types";
 import { deliveryInput, detailsOf, emptyDelivery, firstDeliveryError, readDeliveryInput, type DeliveryInput } from "./delivery";
+import { lastShipping } from "./last-order";
 import { confirmDelivery, personReviewer, reviewDelivery } from "./review";
 
 export interface DeliveryPrefill {
@@ -21,12 +22,13 @@ export interface DeliveryPrefill {
 
 /**
  * Their saved address; else their last shipped order's (from before addresses were saved: the fields it
- * never had stay empty and are asked for); else just their name. `store` reads as them (RLS).
+ * never had stay empty and are asked for); else just their name. `store` reads as them (RLS); `me` is the
+ * teammate the server matched to the sign-in.
  */
 export async function deliveryPrefill(store: KudosStore, me: Pick<Person, "id" | "realName" | "displayName">): Promise<DeliveryPrefill> {
   const saved = await store.getSavedAddress(me.id);
   if (saved) return { initial: deliveryInput(saved.delivery), saved: detailsOf(saved.delivery), source: "saved" };
-  const last = (await store.listRedemptions({ personId: me.id })).find((r) => r.shipping)?.shipping;
+  const last = await lastShipping(await getPointsWriter(), me.id);
   if (last) return { initial: deliveryInput(last), saved: null, source: "last-order" };
   return { initial: emptyDelivery(me.realName ?? me.displayName), saved: null, source: "none" };
 }
@@ -70,6 +72,10 @@ export async function reviewMine(input: unknown): Promise<ReviewResult> {
 export async function submittedDelivery(writer: KudosStore, checkedBy: string, formData: FormData): Promise<{ ok: true; delivery: ConfirmedDelivery } | { ok: false; result: NonNullable<DeliveryResult> }> {
   const get = (name: string) => formData.get(name)?.toString() ?? "";
   const confirmed = await confirmDelivery(writer, checkedBy, get("addressCheckId"), readDeliveryInput(get));
-  if (confirmed.ok) return confirmed;
+  if (confirmed.ok) {
+    // Google couldn't confirm it, so it goes through only when they said it's right.
+    if (confirmed.delivery.validation !== "unconfirmed" || get("addressIsRight") === "on") return confirmed;
+    return { ok: false, result: { ok: false, message: "This address couldn't be confirmed. Tick that it's right, or go back and change it." } };
+  }
   return { ok: false, result: { ok: false, message: confirmed.message, reviewAgain: true, ...(confirmed.errors ? { errors: confirmed.errors } : {}) } };
 }

@@ -267,10 +267,6 @@ test("T6: a refused DM leaves the order saved, shows, and goes out once when it'
   const problem = page.locator(".order-dm");
   await expect(problem).toContainText("didn't go out");
   await orderProof(page, "t6-dm-failed");
-  await problem.getByRole("button", { name: "Send the DM again" }).dblclick();
-  await expect(page.locator(".order-facts")).toContainText("Slack DM sent");
-  expect(await stageDms("member", "has been ordered")).toHaveLength(1);
-
   // Two tabs marking it shipped: one move, one DM.
   const second = await page.context().newPage();
   await Promise.all([page.goto(queuePath(id)), second.goto(queuePath(id))]);
@@ -279,6 +275,15 @@ test("T6: a refused DM leaves the order saved, shows, and goes out once when it'
   await expect(second.getByRole("button", { name: "Mark delivered" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Mark delivered" })).toBeVisible();
   expect(await stageDms("member", "is on its way")).toHaveLength(1);
+
+  // The order moved on, and the first DM can still be seen to have failed and be sent, once.
+  await page.goto("/admin/rewards/orders");
+  await expect(page.getByRole("link", { name: `${tumbler.name} (ordered)` })).toBeVisible();
+  await page.goto(queuePath(id));
+  await expect(page.locator(".order-facts")).toContainText("“On its way” Slack DM sent");
+  await problem.getByRole("button", { name: "Send the DM again" }).dblclick();
+  await expect(problem).toHaveCount(0);
+  expect(await stageDms("member", "has been ordered")).toHaveLength(1);
 });
 
 test("T7: a replaced, expired or made-up link is the same not-found page; the recipient can replace it", async ({ page, browser }) => {

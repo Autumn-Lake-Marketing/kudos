@@ -23,6 +23,7 @@ import {
   type DeliveryField,
   type DeliveryInput,
 } from "@/lib/address/delivery";
+import { lastShipping } from "@/lib/address/last-order";
 import { confirmDelivery, personReviewer, reviewDelivery, type DeliveryReview } from "@/lib/address/review";
 import { US_STATES } from "@/lib/address/zip";
 import type { AddressType, DeliveryDetails, DirectGift, Person } from "@/lib/domain/types";
@@ -174,13 +175,16 @@ function readMeta(view: AddressView): ReviewMeta {
 /** "Confirm shipping address": opens the modal now (the trigger id lasts 3 seconds). */
 export async function openDirectGiftAddress(deps: SlackHandlerDeps, input: { slackUserId: string; triggerId: string; giftId: string }): Promise<unknown> {
   if (!input.triggerId) return;
-  const [me, gift] = await Promise.all([ensurePeople(deps, [input.slackUserId]).then((m) => m.get(input.slackUserId)), deps.store.getDirectGift(input.giftId)]);
+  const [me, gift, claims] = await Promise.all([
+    ensurePeople(deps, [input.slackUserId]).then((m) => m.get(input.slackUserId)),
+    deps.store.getDirectGift(input.giftId),
+    deps.store.listOrderClaims({ redemptionIds: [], directGiftIds: [input.giftId] }),
+  ]);
   if (!gift || !me?.id || gift.personId !== me.id) return deps.slack.openView(input.triggerId, notice(NOT_YOUR_GIFT_TEXT));
-  if (gift.status !== "awaiting_address" && gift.status !== "to_order") return deps.slack.openView(input.triggerId, notice(ADDRESS_ALREADY_SET_TEXT));
-  const [claims, saved] = await Promise.all([deps.store.listOrderClaims({ directGiftIds: [gift.id] }), deps.store.getSavedAddress(me.id)]);
-  if (claims.length > 0) return deps.slack.openView(input.triggerId, notice(ADDRESS_ALREADY_SET_TEXT));
+  if ((gift.status !== "awaiting_address" && gift.status !== "to_order") || claims.length > 0) return deps.slack.openView(input.triggerId, notice(ADDRESS_ALREADY_SET_TEXT));
   // What this gift has, else their own saved address, else their last order's.
-  const known = gift.shipping ?? saved?.delivery ?? (await deps.store.listRedemptions({ personId: me.id })).find((r) => r.shipping)?.shipping ?? null;
+  const [saved, last] = gift.shipping ? [null, null] : await Promise.all([deps.store.getSavedAddress(me.id), lastShipping(deps.store, me.id)]);
+  const known = gift.shipping ?? saved?.delivery ?? last;
   return deps.slack.openView(input.triggerId, addressModal(gift.id, gift.prizeName, known ? deliveryInput(known) : emptyDelivery(me.realName ?? me.displayName)));
 }
 
@@ -260,11 +264,13 @@ export async function submitDirectGiftAddress(deps: SlackHandlerDeps, slackUserI
   const [me, gift] = await Promise.all([ensurePeople(deps, [slackUserId]).then((m) => m.get(slackUserId)), giftId ? deps.store.getDirectGift(giftId) : Promise.resolve(null)]);
   if (!giftId || !me?.id || gift?.personId !== me.id) return slackJson({ response_action: "update", view: notice(NOT_YOUR_GIFT_TEXT) });
   // Slack waits 3 seconds for the whole answer, so Google gets less time here than on the site.
-  const reviewed = await reviewDelivery(deps.store, personReviewer(me.id), input, { timeoutMs: SLACK_GOOGLE_TIMEOUT_MS });
+  const [reviewed, saved] = await Promise.all([
+    reviewDelivery(deps.store, personReviewer(me.id), input, { timeoutMs: SLACK_GOOGLE_TIMEOUT_MS }),
+    deps.store.getSavedAddress(me.id),
+  ]);
   if (!reviewed.ok) {
     return Response.json({ response_action: "errors", errors: Object.fromEntries(Object.entries(reviewed.errors).map(([f, message]) => [block(f), message])) });
   }
-  const saved = await deps.store.getSavedAddress(me.id);
   const next = reviewModal(giftId, reviewed.review, saved ? detailsOf(saved.delivery) : null);
   if ((next.private_metadata as string).length > 3000) return Response.json({ response_action: "errors", errors: { [block("leaveAt")]: "These details are too long for Slack. Shorten them a little." } });
   return slackJson({ response_action: "push", view: next });

@@ -19,8 +19,8 @@
 --   5. gift_orders: the store actually used and an acknowledged over-price warning.
 --      prize_sourcing: a backup buy link (never Amazon).
 --   6. kudos_status_links: the private token behind the public status page. Service role only.
---   7. kudos_order_dms: one row per order and stage, so each stage's DM goes out at most once.
---      Service role only.
+--   7. kudos_order_dms: one row per order and stage, made in the same transaction as the stage, so each
+--      stage's DM goes out at most once and one that never went out is always seen. Service role only.
 --   8. The older ways to order or ship (kudos_record_gift_order(), kudos_ship_gift(),
 --      kudos_record_direct_gift_order(), kudos_ship_direct_gift(), request_redemption() for things we
 --      ship) now refuse, and transition_redemption() checks the purchase and the tracking itself.
@@ -35,7 +35,8 @@ alter table public.redemptions
   add column if not exists ship_business_hours text,
   add column if not exists ship_leave_at text,
   add column if not exists ship_gate_code text,
-  add column if not exists ship_validation text;
+  add column if not exists ship_validation text,
+  add column if not exists tracking_confirmed boolean not null default false;
 
 alter table public.direct_gifts
   add column if not exists ship_no_unit boolean,
@@ -43,7 +44,8 @@ alter table public.direct_gifts
   add column if not exists ship_business_hours text,
   add column if not exists ship_leave_at text,
   add column if not exists ship_gate_code text,
-  add column if not exists ship_validation text;
+  add column if not exists ship_validation text,
+  add column if not exists tracking_confirmed boolean not null default false;
 
 alter table public.redemptions drop constraint if exists redemptions_delivery_details_check;
 alter table public.redemptions add constraint redemptions_delivery_details_check check (
@@ -62,6 +64,10 @@ alter table public.direct_gifts add constraint direct_gifts_delivery_details_che
   and (ship_validation is null or ship_validation in ('confirmed', 'format_only', 'unconfirmed'))
 );
 
+comment on column public.redemptions.tracking_confirmed is
+  'The tracking was entered through kudos_ship_order(), which checks it. Older links never were (one can be a private order page), so the public status page leaves them out until an admin replaces the tracking.';
+comment on column public.direct_gifts.tracking_confirmed is
+  'The tracking was entered through kudos_ship_order(), which checks it. Older links stay off the public status page.';
 comment on column public.redemptions.ship_validation is
   'How the address was checked: confirmed (Google confirmed it), format_only (format, state and ZIP only), unconfirmed (Google couldn''t confirm it and the person confirmed it themselves). Null = an older order.';
 comment on column public.direct_gifts.ship_validation is
@@ -69,7 +75,8 @@ comment on column public.direct_gifts.ship_validation is
 
 -- The delivery details of a new order, checked and cleaned: US addresses only, phone as +1 and ten
 -- digits, every field the forms ask for. Raises with the field's name when something is missing or
--- wrong. The app checks the same (and the state against the ZIP) in src/lib/address before this.
+-- wrong. The app checks the same in src/lib/address before this, on the server, and the state against
+-- the ZIP too: that table stays in one place (zip.ts), so the two can't disagree about a valid address.
 create or replace function public.kudos_clean_delivery(p jsonb)
 returns jsonb
 language plpgsql
@@ -589,8 +596,37 @@ $$;
 revoke execute on function public.kudos_status_link(text, uuid, text, boolean, uuid) from public, anon, authenticated;
 grant execute on function public.kudos_status_link(text, uuid, text, boolean, uuid) to service_role;
 
+-- The first name for the public page, however the name was saved: "Dana Levi", "Levi, Dana",
+-- "dana.levi", "dana.levi@…". Never the last name. (firstNameOf() in src/lib/premium/first-name.ts.)
+create or replace function public.kudos_first_name(p_name text)
+returns text
+language plpgsql
+immutable
+security definer
+set search_path = ''
+as $$
+declare
+  v text := btrim(regexp_replace(coalesce(p_name, ''), '\s+', ' ', 'g'));
+  rest text := btrim(split_part(v, ',', 2));
+begin
+  -- "Levi, Dana", but not "Dana Levi, RN".
+  if rest <> '' and lower(replace(rest, '.', '')) !~ '^(jr|sr|ii|iii|iv|esq|phd|md|do|np|pa|rn|lpn|cna|cpa|mba|msw|lcsw|lnha)$' then
+    v := rest;
+  else
+    v := btrim(split_part(v, ',', 1));
+  end if;
+  if position(' ' in v) = 0 then
+    v := coalesce(substring(split_part(v, '@', 1) from '[^._]+'), v);
+  end if;
+  return split_part(v, ' ', 1);
+end;
+$$;
+revoke execute on function public.kudos_first_name(text) from public, anon, authenticated;
+grant execute on function public.kudos_first_name(text) to service_role;
+
 -- What the public page may show for a token's hash, and nothing else: first name, item, the stage
--- dates and the tracking. Null for an unknown, revoked or expired link alike.
+-- dates and the tracking (a saved link only when kudos_ship_order() checked it). Null for an unknown,
+-- revoked or expired link alike.
 create or replace function public.kudos_status_by_hash(p_token_hash text)
 returns jsonb
 language sql
@@ -599,21 +635,21 @@ security definer
 set search_path = ''
 as $$
   select jsonb_build_object(
-    'first_name', split_part(btrim(coalesce(nullif(btrim(p.real_name), ''), p.display_name)), ' ', 1),
+    'first_name', public.kudos_first_name(coalesce(nullif(btrim(p.real_name), ''), p.display_name)),
     'item', o.prize_name,
     'ordered_at', o.ordered_at,
     'shipped_at', o.shipped_at,
     'delivered_at', o.delivered_at,
-    'tracking_url', o.tracking_url,
+    'tracking_url', case when o.tracking_confirmed then o.tracking_url end,
     'tracking_number', o.tracking_number,
     'tracking_carrier', o.tracking_carrier
   )
   from public.kudos_status_links l
   join lateral (
-    select r.person_id, r.prize_name, r.status, r.ordered_at, r.shipped_at, r.delivered_at, r.tracking_url, r.tracking_number, r.tracking_carrier
+    select r.person_id, r.prize_name, r.status, r.ordered_at, r.shipped_at, r.delivered_at, r.tracking_url, r.tracking_number, r.tracking_carrier, r.tracking_confirmed
     from public.redemptions r where r.id = l.redemption_id
     union all
-    select d.person_id, d.prize_name, d.status, d.ordered_at, d.shipped_at, d.delivered_at, d.tracking_url, d.tracking_number, d.tracking_carrier
+    select d.person_id, d.prize_name, d.status, d.ordered_at, d.shipped_at, d.delivered_at, d.tracking_url, d.tracking_number, d.tracking_carrier, d.tracking_confirmed
     from public.direct_gifts d where d.id = l.direct_gift_id
   ) o on true
   join public.people p on p.id = o.person_id
@@ -634,8 +670,9 @@ create table if not exists public.kudos_order_dms (
   redemption_id uuid references public.redemptions (id) on delete cascade,
   direct_gift_id uuid references public.direct_gifts (id) on delete cascade,
   stage text not null check (stage in ('ordered', 'shipped', 'delivered')),
-  -- The attempt that holds it now; only that one may finish it.
-  attempt uuid not null default gen_random_uuid(),
+  -- The attempt that holds it now (null = due, nobody has taken it yet); only that one may finish it.
+  attempt uuid,
+  -- When it was last taken, or became due.
   claimed_at timestamptz not null default now(),
   sent_at timestamptz,
   -- Why the last attempt failed, in words safe to show an admin.
@@ -645,7 +682,7 @@ create table if not exists public.kudos_order_dms (
   unique (direct_gift_id, stage)
 );
 comment on table public.kudos_order_dms is
-  'The recipient''s Slack DM for each stage of a physical order: at most one per order and stage. Claimed for 5 minutes, then sent_at or a problem an admin can retry. Service role only.';
+  'The recipient''s Slack DM for each stage of a physical order: at most one per order and stage. Added with the stage itself, claimed for 5 minutes, then sent_at or a problem an admin can retry. Service role only.';
 
 alter table public.kudos_order_dms enable row level security;
 revoke all on table public.kudos_order_dms from public, anon, authenticated;
@@ -654,9 +691,9 @@ drop policy if exists kudos_order_dms_no_access on public.kudos_order_dms;
 create policy kudos_order_dms_no_access on public.kudos_order_dms
   for select to authenticated using (false);
 
--- Takes a stage's DM to send it: an attempt id, or null when it was sent, is being sent, or (with
--- p_retry false) failed before. p_retry: an admin's "Send the DM again", only after a failure or an
--- attempt that never finished.
+-- Takes a stage's DM to send it: an attempt id, or null when the order never reached that stage here,
+-- or it was sent, is being sent, or (with p_retry false) failed before. p_retry: an admin's "Send the
+-- DM again", only after a failure or when nothing finished it within 5 minutes.
 create or replace function public.kudos_claim_order_dm(p_kind text, p_id uuid, p_stage text, p_retry boolean)
 returns uuid
 language plpgsql
@@ -669,18 +706,11 @@ begin
   if p_kind not in ('request', 'direct') then
     raise exception 'Unknown kind of order';
   end if;
-  if p_retry then
-    update public.kudos_order_dms d set attempt = gen_random_uuid(), claimed_at = now(), problem = null
-    where d.stage = p_stage and d.sent_at is null
-      and case p_kind when 'request' then d.redemption_id = p_id else d.direct_gift_id = p_id end
-      and (d.problem is not null or d.claimed_at < now() - interval '5 minutes')
-    returning d.attempt into v_attempt;
-    return v_attempt;
-  end if;
-  insert into public.kudos_order_dms (redemption_id, direct_gift_id, stage)
-  values (case when p_kind = 'request' then p_id end, case when p_kind = 'direct' then p_id end, p_stage)
-  on conflict do nothing
-  returning attempt into v_attempt;
+  update public.kudos_order_dms d set attempt = gen_random_uuid(), claimed_at = now(), problem = null
+  where d.stage = p_stage and d.sent_at is null
+    and case p_kind when 'request' then d.redemption_id = p_id else d.direct_gift_id = p_id end
+    and case when p_retry then d.problem is not null or d.claimed_at < now() - interval '5 minutes' else d.attempt is null end
+  returning d.attempt into v_attempt;
   return v_attempt;
 end;
 $$;
@@ -712,7 +742,7 @@ grant execute on function public.kudos_finish_order_dm(uuid, text) to service_ro
 -- As in 20261110000200, and for premium gifts and apparel: ordered needs the claimed purchase
 -- (gift_orders with its store), shipped needs that and the carrier with a number or link, delivered comes
 -- only after shipped, and nothing claimed can be declined. So no other page, button or function can
--- skip a step.
+-- skip a step. Each of those stages adds its DM (kudos_order_dms) in the same transaction.
 create or replace function public.transition_redemption(
   p_redemption_id uuid,
   p_to text,
@@ -805,12 +835,19 @@ begin
     shipped_at = case when p_to = 'shipped' then now() else x.shipped_at end,
     delivered_at = case when p_to = 'delivered' then now() else x.delivered_at end,
     declined_at = case when p_to = 'declined' then now() else x.declined_at end,
-    tracking_url = coalesce(nullif(btrim(coalesce(p_tracking_url, '')), ''), x.tracking_url),
+    -- (Tracking for things we ship comes only from kudos_ship_order(), which checks it.)
+    tracking_url = case when prize_type in ('premium_gift', 'apparel') then x.tracking_url
+      else coalesce(nullif(btrim(coalesce(p_tracking_url, '')), ''), x.tracking_url) end,
     admin_note = coalesce(nullif(btrim(coalesce(p_note, '')), ''), x.admin_note),
     provider_ref = coalesce(nullif(btrim(coalesce(p_provider_ref, '')), ''), x.provider_ref),
     updated_at = now()
   where x.id = r.id
   returning * into r;
+
+  -- Its DM is due from this moment, whatever happens to the server that sends it.
+  if prize_type in ('premium_gift', 'apparel') and p_to in ('ordered', 'shipped', 'delivered') then
+    insert into public.kudos_order_dms (redemption_id, stage) values (r.id, p_to) on conflict do nothing;
+  end if;
 
   return r;
 end;
@@ -930,6 +967,7 @@ begin
     placed := true;
   elsif p_kind = 'direct' and g.status = 'to_order' then
     update public.direct_gifts d set status = 'ordered', ordered_at = now() where d.id = g.id returning * into g;
+    insert into public.kudos_order_dms (direct_gift_id, stage) values (g.id, 'ordered') on conflict do nothing;
     placed := true;
   end if;
   perform public.kudos_status_link(p_kind, p_id, p_token, false);
@@ -940,10 +978,35 @@ $$;
 revoke execute on function public.kudos_record_purchase(text, uuid, text, text, integer, boolean, text, text) from public, anon, authenticated;
 grant execute on function public.kudos_record_purchase(text, uuid, text, text, integer, boolean, text, text) to service_role;
 
+-- Whether a link is an Amazon page only its buyer can open, or has an Amazon order number in it: the
+-- same rule as isPrivateAmazonLink() in src/lib/premium/amazon.ts.
+create or replace function public.kudos_private_amazon_link(p_url text)
+returns boolean
+language plpgsql
+immutable
+security definer
+set search_path = ''
+as $$
+declare
+  host text := rtrim(lower(coalesce(substring(p_url from '^https?://(?:[^/?#\\]*@)?([^/?#:\\]+)'), '')), '.');
+  rest text := replace(replace(regexp_replace(coalesce(p_url, ''), '#.*$', ''), '%2D', '-'), '%2d', '-');
+begin
+  rest := regexp_replace(rest, '^https?://[^/?\\]*', '');
+  if host ~ '^(.+\.)?(amzn\.[a-z]+|a\.co)$' or host = 'track.amazon.com' then
+    return rest ~ '\d{3}-\d{7}-\d{7}' or rest ~* '[?&]order_?id=';
+  end if;
+  return host ~ '^(.+\.)?amazon\.(com|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$'
+    and (rest ~ '\d{3}-\d{7}-\d{7}' or rest ~* '[?&]order_?id=' or rest !~* 'share');
+end;
+$$;
+revoke execute on function public.kudos_private_amazon_link(text) from public, anon, authenticated;
+grant execute on function public.kudos_private_amazon_link(text) to service_role;
+
 -- Shipped, or the tracking corrected on a shipped order. The carrier, number and link are saved as
 -- one set: what was there before is replaced, never mixed. USPS, UPS and FedEx need a number or a
 -- link; Amazon and Other a link anyone can open. A link with the store's order number in it is
--- refused (the status page is public). {"shipped": true when this call moved it}.
+-- refused, and so is a private Amazon page (the status page is public). {"shipped": true when this
+-- call moved it}.
 create or replace function public.kudos_ship_order(p_kind text, p_id uuid, p_carrier text, p_tracking_number text, p_tracking_url text, p_actor text)
 returns jsonb
 language plpgsql
@@ -975,6 +1038,9 @@ begin
   if url is not null and (char_length(url) > 1000 or url !~ '^https://[^[:space:]]+$') then
     raise exception 'The tracking link must start with https://';
   end if;
+  if public.kudos_private_amazon_link(url) then
+    raise exception 'That''s a private Amazon page only the buyer can open. Use Amazon''s “Share tracking” link';
+  end if;
   if num is not null and num !~ '^[A-Za-z0-9 -]{4,60}$' then
     raise exception 'A tracking number has only letters, digits, spaces and dashes (4 to 60)';
   end if;
@@ -991,6 +1057,9 @@ begin
   if v_status is null then
     raise exception 'That order doesn''t exist';
   end if;
+  if p_kind = 'request' and not exists (select 1 from public.prizes z where z.id = r.prize_id and z.type in ('premium_gift', 'apparel')) then
+    raise exception 'Only premium gifts and apparel are ordered from the Order queue';
+  end if;
   select * into ord from public.gift_orders o
   where case p_kind when 'request' then o.redemption_id = p_id else o.direct_gift_id = p_id end;
   -- (An older shirt can be shipped with no purchase saved; its tracking can still be corrected.)
@@ -1006,7 +1075,7 @@ begin
   end if;
 
   if p_kind = 'request' then
-    update public.redemptions x set tracking_carrier = p_carrier, tracking_number = num, tracking_url = url, updated_at = now()
+    update public.redemptions x set tracking_carrier = p_carrier, tracking_number = num, tracking_url = url, tracking_confirmed = true, updated_at = now()
     where x.id = r.id returning * into r;
     if v_status = 'ordered' then
       r := public.transition_redemption(r.id, 'shipped', actor, null, null, null, null);
@@ -1016,8 +1085,11 @@ begin
   end if;
   update public.direct_gifts d set
     status = 'shipped', shipped_at = coalesce(d.shipped_at, now()),
-    tracking_carrier = p_carrier, tracking_number = num, tracking_url = url
+    tracking_carrier = p_carrier, tracking_number = num, tracking_url = url, tracking_confirmed = true
   where d.id = g.id returning * into g;
+  if v_status = 'ordered' then
+    insert into public.kudos_order_dms (direct_gift_id, stage) values (g.id, 'shipped') on conflict do nothing;
+  end if;
   return jsonb_build_object('shipped', v_status = 'ordered', 'row', to_jsonb(g));
 end;
 $$;
@@ -1273,6 +1345,9 @@ begin
     cancelled_at = case when p_to = 'cancelled' then now() else d.cancelled_at end
   where d.id = g.id
   returning * into g;
+  if p_to = 'delivered' then
+    insert into public.kudos_order_dms (direct_gift_id, stage) values (g.id, 'delivered') on conflict do nothing;
+  end if;
   return jsonb_build_object('changed', true, 'gift', to_jsonb(g));
 end;
 $$;

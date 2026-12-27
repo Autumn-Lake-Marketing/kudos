@@ -114,6 +114,8 @@ describe.skipIf(!TEST_DATABASE_URL)("order tracking under real concurrency (Post
 
   it("a stage's DM is taken by one of many; so is its retry", async () => {
     const order = await approved();
+    await claim(order, 1);
+    await buy(order, 1);
     const take = (retry: boolean) => Promise.all(Array.from({ length: 8 }, () => call("public.kudos_claim_order_dm('request', $1, 'ordered', $2)", [order, retry])));
     const first = (await take(false)).filter(Boolean);
     expect(first).toHaveLength(1);
