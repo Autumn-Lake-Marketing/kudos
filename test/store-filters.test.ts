@@ -66,7 +66,7 @@ describe("filtering", () => {
   });
 
   it("by product type; rewards that aren't things we ship never have one, and sized clothing without one is Apparel", () => {
-    expect(names(filterPrizes(shelf, f({ productType: "drinkware" })))).toEqual(["Hydro Flask 32 oz Wide Mouth", "YETI Rambler 20 oz Tumbler"]);
+    expect(names(filterPrizes(shelf, f({ productType: "drinkware" })))).toEqual(["Hydro Flask 32 oz Wide Mouth with Straw Cap", "YETI Rambler 20 oz Tumbler"]);
     const card = { ...gift("jbl-charge-6"), id: "card", type: "gift_card", category: "gift_cards" } as Prize;
     expect(productTypeOf(card)).toBeNull();
     const shirt = { ...gift("jbl-charge-6"), id: "shirt", name: "Team T-shirt", type: "apparel", category: "apparel", brand: null, productType: null } as Prize;
@@ -222,13 +222,13 @@ describe("the store's pages (member GET)", () => {
     expect(pills(page).map((p) => p[0])).toEqual(["JBL", "“charge”"]);
   });
 
-  it("a gift card group with nothing in it (an old link) says so, with no filter to take off", async () => {
-    // No groups on the page at all: nothing above to pick.
-    expect(await storePageHtml({ category: "gift_cards", group: "no_such_group" })).toContain("Nothing here yet.");
-    ctx.store.prizes.find((p) => p.name === "Coffee gift card")!.giftCardGroup = "fashion";
-    const page = await storePageHtml({ category: "gift_cards", group: "no_such_group" });
-    expect(page).toContain("Nothing in this group right now. Pick another one above.");
-    expect(pills(page)).toEqual([]);
+  it("a gift card group nothing is in (an old link) is ignored: every card shows, and the toolbar doesn't keep it", async () => {
+    for (const group of [null, "fashion"]) {
+      ctx.store.prizes.find((p) => p.name === "Coffee gift card")!.giftCardGroup = group;
+      const page = await storePageHtml({ category: "gift_cards", group: "no_such_group" });
+      expect(cards(page)).toContain("Coffee gift card");
+      expect(page).not.toContain("no_such_group");
+    }
   });
 
   it("All rewards has both, with sized clothing under Apparel; the other categories have brands but no product types", async () => {

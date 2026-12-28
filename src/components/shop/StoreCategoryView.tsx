@@ -36,7 +36,7 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
  * there are things we ship) and brands (`?brand=`), one toolbar (search, points range, in stock
  * only, sort, group by brand: the same parameters as before), the result count with a pill per
  * filter, and the grid of same-size cards, in brand sections when grouped. The category is the
- * page's own; a stray `?category=` is ignored, and so is a brand nothing on the page has. Each
+ * page's own; a stray `?category=` is ignored, and so is a brand or a subcategory nothing on the page has. Each
  * count is what picking that choice would leave, with the other filters as they are.
  */
 export async function StoreCategoryView({ category, searchParams }: { category: PrizeCategory | null; searchParams: SearchParams }) {
@@ -45,23 +45,24 @@ export async function StoreCategoryView({ category, searchParams }: { category: 
     const [prizes, settings, params] = await Promise.all([store.listPrizes({ category: category ?? undefined }), pending.config, searchParams]);
     if (!settings.pointsEnabled) notFound();
     const parsed = parseShopFilters(params);
+    // Subcategories are Gift cards' own. One nothing on the page is in (an old link) is ignored, like an unknown brand.
+    const groups = category === "gift_cards" ? giftCardGroups(prizes) : [];
     const filters: ShopFilters = {
       ...parsed,
       category,
-      // A subcategory only means something under Gift cards, a product type where there are things we ship.
-      group: category === "gift_cards" ? parsed.group : null,
+      group: groups.some((g) => g.id === parsed.group) ? parsed.group : null,
+      // A product type only means something where there are things we ship.
       productType: category === null || category === "premium_gifts" ? parsed.productType : null,
       brand: knownBrand(prizes, parsed.brand),
     };
     const now = new Date();
     const shown = filterPrizes(prizes, filters, settings.dollarsPerPoint, now);
     const urls = await store.prizeImageUrls(shown.flatMap((p) => p.images.slice(0, 1)));
-    return { prizes, filters, now, shown, urls };
+    return { prizes, groups, filters, now, shown, urls };
   });
-  const { prizes, filters, now, shown, urls } = data;
+  const { prizes, groups, filters, now, shown, urls } = data;
   const sections = filters.byBrand ? groupByBrand(shown) : null;
   const total = prizes.filter((p) => isVisibleInShop(p) && (category === null || p.category === category)).length;
-  const groups = category === "gift_cards" ? giftCardGroups(prizes) : [];
   const filtered = activeFilters(filters).length > 0;
   // With one filter off and the rest on: what its choices would leave.
   const without = (patch: Partial<ShopFilters>) => filterPrizes(prizes, { ...filters, ...patch }, config.dollarsPerPoint, now);
@@ -179,8 +180,6 @@ export async function StoreCategoryView({ category, searchParams }: { category: 
               `Nothing matches “${filters.query}”. Try another word or clear the search.`
             ) : filtered ? (
               "Nothing matches these filters. Take one off above, or clear them all."
-            ) : filters.group && groups.length > 0 ? (
-              "Nothing in this group right now. Pick another one above."
             ) : (
               <>
                 Nothing here yet. <Link prefetch={false} href={ALL_REWARDS_PATH}>See all rewards<LinkProgress /></Link>
