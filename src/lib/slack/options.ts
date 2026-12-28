@@ -1,5 +1,5 @@
 /**
- * The options Slack loads for the Give kudos form's one points field (an external_select:
+ * The options Slack loads for the Give kudos form's points field (an external_select:
  * block `points`, action `value`). Slack asks when it's opened and on each character typed, so
  * this is read-only and quick: the giver's giving (their role from the database, never the
  * payload), their allowance left, the people picked so far. Nothing is written and nothing typed

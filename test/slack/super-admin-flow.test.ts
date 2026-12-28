@@ -76,7 +76,7 @@ describe("super admins in Slack", () => {
     await makeSuper(store);
     await send(deps, "<@U0ALICE> +50 <@U0BOB> +50 thanks");
     const block = await modalPointsBlock(deps, slack);
-    expect(block?.hint?.text).toBe("Type an amount, then pick it from the list. 10 points = $1. Unlimited points to give.");
+    expect(block?.hint?.text).toBe("10 points = $1. Unlimited points to give.");
     expect(await fieldOptions(store)).toEqual(["0", "10", "25", "50"]);
   });
 

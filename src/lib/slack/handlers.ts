@@ -737,7 +737,7 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
     const slackRequestKey = payload.view.id || null;
     const view = payload.view;
     const answers = readKudosModal(view);
-    // A typed amount wins over the preset; one that isn't a whole number from 1 to the limit is
+    // A super admin's custom amount wins over the preset; one that isn't a whole number from 1 to the limit is
     // an inline error on its box, before anything is read or saved.
     const chosen = chosenPoints(answers);
     if (!chosen.ok) {

@@ -1,6 +1,6 @@
 /**
- * The one points field (pure): what it lists for what was typed, how each amount is labelled, and
- * the live total line. Shared by the Slack form's options endpoint (/api/slack/options) and the
+ * The points field (pure): what it lists for what was typed, how each amount is labelled, and the
+ * live total line. Shared by the Slack form's options endpoint (/api/slack/options) and the
  * web PointsField.
  *
  * Money rules (Avi, locked): only a super admin (their counted role, read from the database) may
