@@ -2296,6 +2296,8 @@ off automatic Vercel builds for `feat/store-upgrade-catalog`.
    people and press Enter: "2 people × 37 points = 74 points = $7.40 in gift cards (10 points = $1)."
    As a member: the presets only, and no "$".
 
+Pictures (from CI, as the test teammates) are in `docs/screenshots/store-upgrade/`.
+
 ## Update the Slack app (Avi)
 
 Typing `/kudos` in Slack should offer only `/kudos`, so the manifest now registers just that one: its
