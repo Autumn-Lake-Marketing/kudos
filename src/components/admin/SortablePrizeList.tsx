@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Admin > Prizes: drag a row by its handle to change the order (the shop, /kudos-prizes and the
+ * Admin > Prizes: drag a row by its handle to change the order (the shop, /kudos prizes and the
  * Slack redeem dropdown follow it). Mouse, touch (the handle doesn't scroll the page) and keyboard
  * (Tab to a handle, Space to pick it up, arrow keys to move, Space to drop, Escape to cancel)
  * all work, with screen reader announcements. Only the handle starts a drag, so the row's links

@@ -1,12 +1,12 @@
-/** `/kudos-balance` and `/kudos-prizes` (or `/kudos balance` / `/kudos prizes`): what you can give, what you can spend, and the shop. */
+/** `/kudos balance` and `/kudos prizes`: what you can give, what you can spend, and the shop. */
 import { appLink, appTimezone } from "@/lib/config";
 import type { KudosStore } from "@/lib/data/store";
-import type { Prize } from "@/lib/domain/types";
+import type { Prize, Settings } from "@/lib/domain/types";
 import { ensurePeople } from "@/lib/people/sync";
 import { isInStock, minCost, requiresShipping } from "@/lib/points/catalogue";
 import { periodPhrase, UNLIMITED_GIVING_TEXT } from "@/lib/points/giving";
-import { pointsPhrase } from "@/lib/points/math";
-import { pointsSnapshot } from "@/lib/points/service";
+import { pointsPhrase, type AllowanceSummary, type Balance } from "@/lib/points/math";
+import { pointsSnapshot, type PointsSnapshot } from "@/lib/points/service";
 import { formatCalendarDate } from "@/lib/time/zoned";
 import { clip, plainText } from "./blockkit";
 import type { Block, SlackClient } from "./client";
@@ -33,12 +33,46 @@ export async function pointsReply(
   return (await pointsReplyParts(deps, slackUserId, kind, now)).text;
 }
 
+/** Their points, or why there are none to show (points off, not found, a guest or another organization). */
+export async function pointsFor(
+  deps: { store: KudosStore; slack: SlackClient },
+  slackUserId: string,
+  now: Date,
+  known?: Settings,
+): Promise<{ ok: false; text: string } | { ok: true; settings: Settings; points: PointsSnapshot }> {
+  const settings = known ?? (await deps.store.getSettings());
+  if (!settings.pointsEnabled) return { ok: false, text: POINTS_OFF_TEXT };
+  const person = (await ensurePeople(deps, [slackUserId])).get(slackUserId);
+  if (!person) return { ok: false, text: "We couldn't find your Slack profile. Please try again." };
+  // A guest or someone from another organization (never saved, or saved as a guest).
+  if (!person.id || person.isGuest) return { ok: false, text: OUTSIDER_POINTS_TEXT };
+  return { ok: true, settings, points: await pointsSnapshot(deps.store, person.id, now, appTimezone(), settings) };
+}
+
+/** "• 45 of 100 points left to give this month (resets on …)" or unlimited; none when giving is off for them. */
+export function givingLines(allowance: AllowanceSummary | null): string[] {
+  if (!allowance) return [];
+  if (allowance.unlimited) return [`• *${UNLIMITED_GIVING_TEXT}*`];
+  const reset = allowance.resetsOn ? `resets on ${formatCalendarDate(allowance.resetsOn)}` : "an admin resets it";
+  return [`• *${allowance.remaining} of ${allowance.allowance}* points left to give ${periodPhrase(allowance.period)} (${reset})`];
+}
+
+/** "• 250 points to spend (plus 50 on hold for requests in progress)" */
+export function spendLine(balance: Balance): string {
+  return `• *${pointsPhrase(balance.available)}* to spend${balance.held > 0 ? ` (plus ${balance.held} on hold for requests in progress)` : ""}`;
+}
+
 /**
- * `/kudos-prizes` with buttons: the same text, then "Redeem" for the prizes it lists that can be
+ * `/kudos prizes` with buttons: the same text, then "Redeem" for the prizes it lists that can be
  * redeemed in Slack (not things that ship) and "Redeem a reward", which open the redeem modal.
  */
 export async function prizesReply(deps: { store: KudosStore; slack: SlackClient }, slackUserId: string, now: Date = new Date()): Promise<{ text: string; blocks?: Block[] }> {
   const { text, listed } = await pointsReplyParts(deps, slackUserId, "prizes", now);
+  return withRedeemButtons(text, listed);
+}
+
+/** The prize list's text with its Redeem buttons (no blocks when nothing listed can be redeemed in Slack). */
+export function withRedeemButtons(text: string, listed: readonly Prize[]): { text: string; blocks?: Block[] } {
   const buttons = redeemButtons(listed.filter((p) => !requiresShipping(p)));
   if (buttons.length === 0) return { text };
   return { text, blocks: [{ type: "section", text: { type: "mrkdwn", text: clip(text, 3000) } }, ...buttons] };
@@ -50,29 +84,21 @@ async function pointsReplyParts(
   kind: "balance" | "prizes",
   now: Date,
 ): Promise<{ text: string; listed: Prize[] }> {
-  const none = (text: string) => ({ text, listed: [] });
-  const settings = await deps.store.getSettings();
-  if (!settings.pointsEnabled) return none(POINTS_OFF_TEXT);
-  const me = (await ensurePeople(deps, [slackUserId])).get(slackUserId);
-  if (!me) return none("We couldn't find your Slack profile. Please try again.");
-  // A guest or someone from another organization (never saved, or saved as a guest).
-  if (!me.id || me.isGuest) return none(OUTSIDER_POINTS_TEXT);
-  const listed: Prize[] = [];
+  const found = await pointsFor(deps, slackUserId, now);
+  if (!found.ok) return { text: found.text, listed: [] };
+  return pointsText(deps.store, found.settings, found.points, kind);
+}
 
-  const { allowance, balance, received } = await pointsSnapshot(deps.store, me.id, now, appTimezone(), settings);
-  const lines = ["*Your points* :gem:"];
+/** The reply's text from their points, and the prizes it lists (kind "prizes"). */
+export async function pointsText(store: KudosStore, settings: Settings, points: PointsSnapshot, kind: "balance" | "prizes"): Promise<{ text: string; listed: Prize[] }> {
+  const listed: Prize[] = [];
+  const { allowance, balance, received } = points;
   // Giving off for them: no giving line at all (they can still earn and spend).
-  if (allowance?.unlimited) {
-    lines.push(`• *${UNLIMITED_GIVING_TEXT}*`);
-  } else if (allowance) {
-    const reset = allowance.resetsOn ? `resets on ${formatCalendarDate(allowance.resetsOn)}` : "an admin resets it";
-    lines.push(`• *${allowance.remaining} of ${allowance.allowance}* points left to give ${periodPhrase(allowance.period)} (${reset})`);
-  }
-  lines.push(`• *${pointsPhrase(balance.available)}* to spend${balance.held > 0 ? ` (plus ${balance.held} on hold for requests in progress)` : ""}`);
+  const lines = ["*Your points* :gem:", ...givingLines(allowance), spendLine(balance)];
   lines.push(`• *${pointsPhrase(received)}* received all time${received > 0 ? " :tada:" : ""}`);
 
   if (kind === "prizes") {
-    const prizes = (await deps.store.listPrizes()).filter(isInStock);
+    const prizes = (await store.listPrizes()).filter(isInStock);
     // In the admins' order (Admin > Prizes drag and drop), as in the shop and the redeem dropdown.
     const priced = prizes.map((p) => ({ prize: p, cost: minCost(p, settings.dollarsPerPoint) ?? 0 }));
     const affordable = priced.filter((p) => p.cost <= balance.available);
@@ -106,7 +132,7 @@ function redeemLabel(name: string): string {
 }
 
 /**
- * "Redeem" buttons for /kudos-prizes (one per listed prize, plus "Redeem a reward"). A prize's
+ * "Redeem" buttons for /kudos prizes (one per listed prize, plus "Redeem a reward"). A prize's
  * button carries its id; "Redeem a reward" carries no value at all (Slack refuses an empty one,
  * and that refused the whole reply: `invalid_command_response`), which means nothing picked.
  */

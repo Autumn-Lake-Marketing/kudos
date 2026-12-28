@@ -4,7 +4,7 @@ import { readVerifiedSlackRequest } from "@/lib/slack/verify";
 
 export const dynamic = "force-dynamic";
 
-/** Slash command endpoint: /kudos, /kudos-balance, /kudos-prizes and /kudos-help (slack/manifest.yml). */
+/** Slash command endpoint: /kudos (slack/manifest.yml), and the three commands older manifests registered. */
 export async function POST(request: Request) {
   const verified = await readVerifiedSlackRequest(request);
   if (!verified.ok) return verified.response;

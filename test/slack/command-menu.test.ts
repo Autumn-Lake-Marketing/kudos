@@ -1,7 +1,7 @@
 /**
- * Every Kudos command shows up when someone types `/ku`: Slack lists one row per registered
- * command, so `/kudos-balance`, `/kudos-prizes` and `/kudos-help` are commands of their own, all
- * answered by /api/slack/commands. `/kudos balance`, `/kudos prizes` and `/kudos help` still work.
+ * `/kudos` is the only command the manifest registers, with `balance`, `prizes` and `help` after it.
+ * A Slack app whose manifest hasn't been saved again still sends `/kudos-balance`, `/kudos-prizes`
+ * and `/kudos-help`: they answer exactly like the subcommands. `/kudos` on its own: kudos-hub.test.ts.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ensurePeople } from "@/lib/people/sync";
@@ -37,7 +37,7 @@ async function shop() {
 beforeEach(() => vi.stubEnv("NEXT_PUBLIC_SITE_URL", SITE));
 afterEach(() => vi.unstubAllEnvs());
 
-describe("each command does its own thing", () => {
+describe("the subcommands, and an older manifest's commands", () => {
   it("/kudos-balance answers exactly what `/kudos balance` does", async () => {
     const { deps } = await shop();
     const reply = await answer(deps, commandParams(BALANCE_COMMAND, "", "U0ALICE"));
@@ -78,17 +78,18 @@ describe("each command does its own thing", () => {
     expect(slack.posted).toHaveLength(0);
   });
 
-  it("/kudos itself is unchanged: kudos with a message, the form on its own, and the old subcommands", async () => {
+  it("/kudos with text is unchanged: kudos with a message, the form for a person with no message, and the subcommands", async () => {
     const { deps, store, slack, flush } = await shop();
     expect((await answer(deps, slashParams("<@U0BOB> thanks for the review"))).text).toMatch(/^:tada: Kudos sent to <@U0BOB>!/);
     await flush();
     expect(store.kudos).toHaveLength(1);
     expect(slack.postsTo(KUDOS_CHANNEL)).toHaveLength(1);
 
-    const form = await handleSlashCommand(deps, slashParams(""));
+    const form = await handleSlashCommand(deps, slashParams("<@U0BOB>"));
     expect(form.status).toBe(200);
     expect(await form.text()).toBe("");
     expect(slack.openedViews).toHaveLength(1);
+    expect(JSON.stringify(slack.openedViews[0]!.view)).toContain('"initial_users":["U0BOB"]');
 
     expect((await answer(deps, slashParams("balance", "U0ALICE"))).text).toContain("*250 points* to spend");
     expect((await answer(deps, slashParams("prizes", "U0ALICE"))).text).toContain("*You can redeem:*");
@@ -102,25 +103,25 @@ describe("each command does its own thing", () => {
   });
 });
 
-describe("copy uses the new command names", () => {
-  it("a recipient's points DM says to type /kudos-balance", async () => {
+describe("copy says /kudos balance, never the old command names", () => {
+  it("a recipient's points DM says to type /kudos balance", async () => {
     const { deps, slack, flush } = await shop();
     await answer(deps, slashParams("<@U0BOB> +25 thanks for the review"));
     await flush();
     const dm = JSON.stringify(slack.postsTo("U0BOB")[0]!.blocks);
     expect(dm).toContain("+25 points* added to your balance");
-    expect(dm).toContain("or type `/kudos-balance`.");
-    expect(dm).not.toContain("/kudos balance");
+    expect(dm).toContain("or type `/kudos balance`.");
+    expect(dm).not.toContain("/kudos-");
   });
 });
 
 describe("a command Kudos doesn't know", () => {
-  it.each(["/kudos-shop", "/kudo", "/thanks", "kudos-help", ""])("%j gets a friendly pointer to /kudos-help and nothing else happens", async (command) => {
+  it.each(["/kudos-shop", "/kudo", "/thanks", "kudos-help", ""])("%j gets a friendly pointer to /kudos help and nothing else happens", async (command) => {
     const { deps, store, slack, flush } = setup();
     const reads = vi.spyOn(store, "getSettings");
     const reply = await answer(deps, slashParams("<@U0ALICE> +25 thanks", "U0GIVER", undefined, command));
     expect(reply).toEqual({ response_type: "ephemeral", text: UNKNOWN_COMMAND_TEXT });
-    expect(UNKNOWN_COMMAND_TEXT).toContain("`/kudos-help`");
+    expect(UNKNOWN_COMMAND_TEXT).toContain("`/kudos help`");
     await flush();
     expect(reads).not.toHaveBeenCalled();
     expect(store.kudos).toHaveLength(0);
@@ -154,7 +155,7 @@ describe("through the signed route", () => {
     expect(((await res.json()) as Ephemeral).text).toContain(expected);
   });
 
-  it("a signed unknown command gets the pointer to /kudos-help", async () => {
+  it("a signed unknown command gets the pointer to /kudos help", async () => {
     const res = await commandsPOST(signedSlackRequest("/api/slack/commands", commandParams("/kudos-nope").toString()));
     expect(((await res.json()) as Ephemeral).text).toBe(UNKNOWN_COMMAND_TEXT);
   });

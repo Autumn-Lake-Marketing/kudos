@@ -78,7 +78,7 @@ describe("App Home", () => {
     await click(GIVE_KUDOS_ACTION_ID);
     expect((ctx.slack.openedViews.at(-1)!.view as { callback_id: string }).callback_id).toBe(KUDOS_MODAL_CALLBACK_ID);
     await click(HOME_HELP_ACTION_ID);
-    expect(JSON.stringify(ctx.slack.openedViews.at(-1)!.view)).toContain("/kudos-help");
+    expect(JSON.stringify(ctx.slack.openedViews.at(-1)!.view)).toContain("/kudos help");
     await click(GIVE_ALL_ACTION_ID);
     expect((ctx.slack.openedViews.at(-1)!.view as { callback_id: string }).callback_id).toBe(GIVE_ALL_CALLBACK_ID);
   });

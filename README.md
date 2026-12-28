@@ -39,7 +39,7 @@ dashboard.
   and a **Leaderboard** (this month or all time; admins can hide it).
 - **Four prize types:** custom rewards (extra PTO, team lunch…), gift cards with several
   amounts, apparel with size × color variants and stock, and donations to a listed charity.
-- **Slack:** `/kudos-balance` and `/kudos-prizes`, a DM at every step of a redemption (with the
+- **Slack:** `/kudos balance` and `/kudos prizes`, a DM at every step of a redemption (with the
   tracking link or gift-card code), and a notice to admins for each new request.
 - **Admin:** an **Add prize** flow with photo uploads, duplicate/archive, a **Redemptions**
   fulfillment queue, manual points adjustments, points settings, a monthly spend estimate,
@@ -140,8 +140,8 @@ provider on in [step 5](#5-create-the-slack-app-from-the-manifest). Not ready fo
 ### 5. Create the Slack app from the manifest
 
 1. Open [`slack/manifest.yml`](slack/manifest.yml) and replace every
-   `https://YOUR-APP.vercel.app` with your staging address (there are six: four commands,
-   events and interactivity), and `YOUR-PROJECT-REF` with your Supabase project's ref (the part
+   `https://YOUR-APP.vercel.app` with your staging address (there are four: the command,
+   events, interactivity and its options), and `YOUR-PROJECT-REF` with your Supabase project's ref (the part
    before `.supabase.co` in the Project URL; Sign in with Slack's redirect URL).
 2. Go to <https://api.slack.com/apps> → **Create New App → From a manifest**, pick your
    **test** workspace, and paste the edited manifest. Click **Create**.
@@ -189,7 +189,7 @@ provider on in [step 5](#5-create-the-slack-app-from-the-manifest). Not ready fo
 ### 7. Try it (test mode)
 
 - In Slack, type `/kudos @someone thanks for the help!` and check #kudos and their DMs.
-- Type `/kudos` on its own to open the form, or use **⋯ → Give kudos** on any message. Pick a
+- Type `/kudos @teammate` to open the form, or use **⋯ → Give kudos** on any message. Pick a
   **Kudos type** to fill in its message, then edit it.
 - In **Admin → Test mode** click **Run weekly recap now**, **Run celebrations now** or **Sync
   Slack users now**. Pick a **Pretend today is** date to time-travel, for example a seeded
@@ -236,28 +236,41 @@ migration is applied, nothing else changes.
 | --- | --- |
 | `/kudos @maya thanks for jumping in!` | Kudos for Maya |
 | `/kudos @maya @dan great launch` | Kudos for both |
-| `/kudos` | Opens the form: pick people, a kudos type (its card, a ready-to-send message and GIFs) and points |
-| `/kudos-help` | Everything you can do with Kudos (see below) |
+| `/kudos` | Your points and what you can do with them, by who you are (see below) |
+| `/kudos @maya` | Opens the form for Maya: a kudos type (its card, a ready-to-send message and GIFs), more people and points |
+| `/kudos help` | Everything you can do with Kudos (see below) |
 | `/kudos @maya +25 thanks!` | Kudos with 25 points for Maya (from your giving allowance) |
 | `/kudos @maya +25 @dan +10 great launch` | Different points for each person |
 | `/kudos @maya @dan +10 great launch` | 10 points each |
-| `/kudos-balance` | Points left to give (this month, or your reset period), your balance to spend, and a shop link |
-| `/kudos-prizes` | The same, plus prizes you can redeem right now, with **Redeem** buttons that open a form in Slack |
+| `/kudos balance` | Points left to give (this month, or your reset period), your balance to spend, and a shop link |
+| `/kudos prizes` | The same, plus prizes you can redeem right now, with **Redeem** buttons that open a form in Slack |
 | **⋯ → Give kudos** on a message | Opens the form with the message's author filled in and links that message |
 | The **Home** tab of the Kudos app | Give Kudos, Give Kudos to All, your points and links (round 1), and surveys to answer |
 | **Start survey** on a survey DM (or the Home tab) | Opens the survey in Slack; you can also answer on the Kudos site under **Feedback** |
 | **Give an award** on the Home tab (givers and admins only) | Opens the spot award form: the award, the person and why; it's posted in the kudos channel |
 | **Submit a claim** on a challenge's post (or the Home tab's Challenges) | Opens the claim form: a note and an evidence link; files go on the Kudos site |
 
-Typing `/ku` in Slack lists all four commands (`/kudos`, `/kudos-balance`, `/kudos-prizes`,
-`/kudos-help`), each with a short description. Slack shows that list the same way to everyone,
-so `/kudos-help` is where it gets personal: it lists what *you* can do. Everyone sees how to give
-kudos, the form and the message shortcut, and `/kudos-help`. With points on, everyone also sees
-`/kudos-balance` and `/kudos-prizes`, and the `+25` example shows only for people who can give
-points right now (their own switch, their role and **Who can give points** below). Admins, super
-admins and owners also get a link to **Kudos admin** on the site. With points off there are no
-points or prizes lines. The older forms `/kudos help`, `/kudos balance` and `/kudos prizes` still
-work exactly the same.
+`/kudos` is the only slash command; `balance`, `prizes` and `help` are words you type after it. Slack's
+autocomplete offers every command an app registers, so with one there's nothing else for it to pick
+while you type `/kudos`. (`/kudos-balance`, `/kudos-prizes` and `/kudos-help` were commands of their own
+before. They're answered as always until the Slack app's manifest is saved again: **[Update the Slack
+app](#update-the-slack-app-avi)**, which is also when the autocomplete changes.)
+
+**`/kudos` on its own** answers only you, with what you can do:
+
+- **You can give points** (your own switch, your role and **Who can give points** below): the points you
+  have left to give (or "Unlimited points to give") and to spend, with **Give Kudos** (the form),
+  **Redeem prizes** (the prize list with its **Redeem** buttons) and **My points** (your balance).
+- **You can't give points:** your points to spend, on hold and received, the prizes you can redeem and
+  their **Redeem** buttons. You can still thank people without points: `/kudos @maya thanks!`, or **Give
+  kudos** on a message.
+- **Points are off for the company:** the form, as there are no points or prizes to show.
+- Guests and people from other organizations are told that points and prizes are for teammates here.
+
+`/kudos help` lists what *you* can do. Everyone sees how to give kudos, the form and the message shortcut.
+With points on, everyone also sees `/kudos`, `/kudos balance` and `/kudos prizes`, and the `+25` example
+shows only for people who can give points right now. Admins, super admins and owners also get a link to
+**Kudos admin** on the site. With points off there are no points or prizes lines.
 
 Point amounts are the options set in **Admin → Settings** (0 / 10 / 25 / 50 by default). The
 form has one **Points for each person** field that lists them (and says how many points you
@@ -265,7 +278,7 @@ have left); with two or more people picked, a line under it adds them up ("3 peo
 = 150 points. You'll have 250 left."). Points
 show up in each recipient's DM, not on the public card. If points are turned off, `+25` is
 refused with a short explanation and plain kudos work as before. If an admin turned giving off
-for you, the form has no points picker, `/kudos-balance` has no "left to give" line, and
+for you, the form has no points picker, `/kudos balance` has no "left to give" line, and
 `/kudos @maya +25 thanks!` is sent as a plain kudos with a short note saying it went without
 points.
 
@@ -491,7 +504,7 @@ a request.
 A two-option toggle, super admins and owners only:
 
 - **Admin-only point giving**: "Only admins and super admins can give points. Everyone can still
-  send kudos without points." Members get no points field in the Slack form, `/kudos-balance`
+  send kudos without points." Members get no points field in the Slack form, `/kudos balance`
   shows what they can spend and have received (no "left to give"), and `/kudos @x +10` from a
   member goes without points with "Only admins can give points right now, so it went without
   points." Admins keep their own allowance and reset period; super admins stay unlimited. The
@@ -513,7 +526,7 @@ to undo, yourself included). A super admin:
 - **Has admin access** to the website, like the allowlist, and is one of the only people who can
   change limits, roles and the giving mode (the role counts only while they're an active
   teammate, not a guest or a bot, signed in with Slack under the same email).
-- Sees **"Unlimited points to give"** in the Slack form and in `/kudos-balance`, and **Left to
+- Sees **"Unlimited points to give"** in the Slack form and in `/kudos balance`, and **Left to
   give: Unlimited** on the home page. Admin → People shows a **Super admin** badge; their row in
   Admin → Points → Who can give has no allowance fields (it says "Unlimited points to give");
   the Balances table says **Unlimited**.
@@ -526,7 +539,7 @@ the role back brings back the person's own allowance settings.
 
 ### Super admins: any amount
 
-The Slack form (`/kudos` on its own, or **Give kudos** from a message's ⋯ menu) has **one points
+The Slack form (**Give Kudos** on `/kudos`, `/kudos @teammate` with no message, or **Give kudos** from a message's ⋯ menu) has **one points
 field** for everyone. A super admin can pick a preset or **type any amount** in it and pick it
 from the list ("Type an amount, then pick it from the list."): any whole number from 1 to
 **100,000 for each person**; typing more offers "100,000 points ($10,000.00): the most for each
@@ -560,7 +573,7 @@ hold, and the points you've received all time) and **Left to give this month** (
 People with giving turned off don't see that card; they can still receive and spend points.
 Open **Prizes**, pick a prize (and an amount or a size and color; some gift cards let you type
 **any amount** in a range, and some prizes ask a question such as your size), check out, and
-the points are **held** right away. You can also redeem from Slack: `/kudos-prizes` →
+the points are **held** right away. You can also redeem from Slack: `/kudos prizes` →
 **Redeem** (see [Redeeming in Slack](#redeeming-in-slack)). One checkout makes one request: a double click, a resubmit or the same
 prize asked for again from another tab within a minute doesn't place a second one. An admin
 approves it, orders it and marks it shipped and delivered (a custom prize such as a team lunch,
@@ -691,7 +704,7 @@ set, gets the same message.
 
 ### Redeeming in Slack
 
-`/kudos-prizes` lists what you can redeem with **Redeem** buttons, and **Redeem another reward**
+`/kudos prizes` lists what you can redeem with **Redeem** buttons, and **Redeem another reward**
 on a declined or cancelled request's DM does the same: a form opens in Slack. Pick a reward, then
 its amount (type it for any-amount gift cards; the range is shown), the listed amount, or its
 questions, and press **Review**: problems show next to the field. The next screen says "You'll
@@ -727,7 +740,7 @@ card's minimum it says "You need N more points for this card." and there's nothi
 
 Drag prizes by their handle (⠿) on **Admin → Prizes** to change the order. It's saved as soon as
 you drop (a short "Saved" shows; if it can't be saved, the list goes back and says why) and is
-the order of the shop, `/kudos-prizes` and the Slack redeem list. Keyboard: Tab to a handle,
+the order of the shop, `/kudos prizes` and the Slack redeem list. Keyboard: Tab to a handle,
 Space, the arrow keys, Space again (Escape cancels). On a phone, press and drag the handle. New
 prizes and copies go to the end. Any admin can reorder.
 
@@ -894,7 +907,7 @@ Nothing here has been applied or deployed. `vercel.json` turns off automatic Ver
 2. **Then the code:** merge this branch into the Phase 1 branch so staging redeploys with it.
 3. **Try it** (with `KUDOS_OPEN_ACCESS=1` you're Avi, an admin): in **Admin → Points → Who can
    give points**, turn giving off for one person and give another a weekly amount; check their
-   home page and `/kudos-balance`. Try **Reset allowances now** in Settings. With Tremendous on,
+   home page and `/kudos balance`. Try **Reset allowances now** in Settings. With Tremendous on,
    order a gift card and check it ends up **Delivered**; then try approving automatically (now **Settings → Prize requests**).
 
 No new environment variables are needed.
@@ -916,7 +929,7 @@ Nothing here has been applied or deployed. `vercel.json` turns off automatic Ver
    Both only touch Kudos tables, keep every row and are safe to run twice; the current app keeps
    working on top of them.
 2. **Then the code:** merge this branch into the Phase 1 branch so staging redeploys with it.
-3. **Try it** (with `KUDOS_OPEN_ACCESS=1` you're Avi, an admin): `/kudos-balance` in Slack shows
+3. **Try it** (with `KUDOS_OPEN_ACCESS=1` you're Avi, an admin): `/kudos balance` in Slack shows
    "N of N points left to give this month" and "points received all time"; click around the site
    and Admin and check the current page is highlighted; **Admin → Redemptions** (open one
    request); **Admin → Points → Give points** (give a few people 5 points); double-click a prize's
@@ -1029,7 +1042,7 @@ Vercel builds for `feat/kudos-message-templates`.
 3. **Slack app:** no new scopes or URLs (the buttons use the existing interactivity URL). For the
    `/kudos` usage hint, follow **Update the Slack app (Avi)** below, which updates every command
    at once.
-4. **Try it:** type `/kudos`, pick someone, click **🤝 Teamwork** (the box fills in), edit it,
+4. **Try it:** type `/kudos`, click **Give Kudos**, pick someone, click **🤝 Teamwork** (the box fills in), edit it,
    click **🌱 Growth** (added after your words), send. Then check **Admin → Message templates**
    and **Admin → Analytics → Templates used**.
 
@@ -1048,7 +1061,7 @@ for `feat/kudos-super-admins`.
    run twice; the current app keeps working on top of it.
 2. **Then the code:** merge this branch into the Phase 1 branch so staging redeploys with it.
 3. **Try it:** in **Admin → People**, click **Make super admin** on a test teammate (OK). In
-   Slack as them, `/kudos-balance` says "Unlimited points to give"; give `+50` to a few people
+   Slack as them, `/kudos balance` says "Unlimited points to give"; give `+50` to a few people
    more than their allowance would allow. They can open **Admin** on the site. Click **Remove
    super admin** and their normal allowance is back.
 
@@ -1075,7 +1088,7 @@ for `feat/kudos-giving-mode`.
      OK). Their badges show.
    - **Admin → Settings → Point giving:** pick **Admin-only point giving**, **Save point giving**,
      OK.
-   - In Slack as a **member**: the Give kudos form has no points field, `/kudos-balance` has no
+   - In Slack as a **member**: the Give kudos form has no points field, `/kudos balance` has no
      "left to give", and `/kudos @someone +10 thanks` goes without points and says why.
    - As the **admin**: the form offers points up to their allowance; past it, it's refused. As the
      **super admin**: "Unlimited points to give".
@@ -1117,7 +1130,7 @@ for `feat/kudos-slack-approve`. **The Slack app doesn't need to change**: intera
      it says "Already approved by …", and both DMs now say who approved it.
    - Redeem again and **Cancel request** (site or DM): the points come back and the admins' DMs
      say "Cancelled by the requester".
-   - `/kudos-prizes` → **Redeem a reward**: pick something, Review, Place request.
+   - `/kudos prizes` → **Redeem a reward**: pick something, Review, Place request.
    - On a gift card prize, pick **Any amount** (with Tremendous on, a card from the list)
      and redeem $20 on the site: it shows 200 points and asks you to review first.
    - Settings → Prize requests: try *Approve automatically and tell admins*, and set a low balance
@@ -1125,7 +1138,7 @@ for `feat/kudos-slack-approve`. **The Slack app doesn't need to change**: intera
 
 No new environment variables are needed.
 
-## Gift card editor and `/kudos-prizes` fix for staging (Avi)
+## Gift card editor and `/kudos prizes` fix for staging (Avi)
 
 Fixes from testing PR #13 on staging, plus a simpler gift card editor. **No database migrations,
 no Slack app or manifest change, no new environment variables**, and `vercel.json` turns off
@@ -1133,7 +1146,7 @@ automatic Vercel builds for `feat/kudos-giftfix`.
 
 1. **Code only:** merge this branch into the Phase 1 branch so staging redeploys with it.
 2. **Try it:**
-   - Your second (member) account with points: `/kudos-prizes` shows the list with **Redeem**
+   - Your second (member) account with points: `/kudos prizes` shows the list with **Redeem**
      buttons instead of `invalid_command_response`. **Redeem a reward** opens the form with
      nothing picked; a prize's own button opens it with that prize picked.
    - **Admin → Prizes → 1800Flowers US gift card**: the form shows "Gift card: 1800Flowers US
@@ -1157,11 +1170,11 @@ environment variables**, and `vercel.json` turns off automatic Vercel builds for
    it couldn't save, and saving a prize's edit form moves that prize to the top.)
 2. **Then the code:** merge this branch into the Phase 1 branch so staging redeploys with it.
 3. **Try it:**
-   - With 275 points at 10 points = $1, open an any-amount card ($5–$500) in Slack (`/kudos-prizes` →
+   - With 275 points at 10 points = $1, open an any-amount card ($5–$500) in Slack (`/kudos prizes` →
      Redeem): it says "You can claim up to $27.50 (card range $5–$500)." with 27.50 filled in.
      Type 100 and Review: "You can claim up to $27.50." under the amount. The site says the same.
    - **Admin → Prizes:** drag a prize up by its handle; "Saved" shows, and the shop and
-     `/kudos-prizes` follow the new order.
+     `/kudos prizes` follow the new order.
    - Make a teammate **Admin** (not Super admin) and sign in as them: People has no role picker,
      Points has only Balances, Settings has no Point giving, limits, Prize requests or Reset
      allowances, and nothing says "only super admins". Your super admin account still sees all
@@ -1184,7 +1197,7 @@ updates use the interactivity URL the app already has), **no new environment var
    admin's typed amount is refused with "Points must be one of the allowed amounts".)
 2. **Then the code:** merge this branch into the Phase 1 branch so staging redeploys with it.
 3. **Try it** as a super admin, with the point value at 10 points = $1:
-   - `/kudos` on its own: under the amounts, "Or type any amount" and "10 points = $1 in
+   - `/kudos` → **Give Kudos**: under the amounts, "Or type any amount" and "10 points = $1 in
      gift cards." Pick two people and **+50 points ($5.00)**: "2 people × 50 points = 100 points
      = $10.00 in gift cards (10 points = $1)." Type 37 and press Enter: the line says 74
      points = $7.40, and the message you wrote is still there. Send: both get 37 points.
@@ -1309,7 +1322,7 @@ automatic Vercel builds for `feat/kudos-round1`.
      it ordered (order number, what you paid), then shipped with a tracking number: the member
      gets a DM with it. **Reports** shows the order and the savings.
    - **Direct gifts**: send one with **Ask them in Slack**; confirm the address from the DM.
-   - `/kudos`: pick **Big win** under Kudos type: the post has the card picture and **Give
+   - `/kudos` → **Give Kudos**: pick **Big win** under Kudos type: the post has the card picture and **Give
      Kudos**. As a member, Shining star isn't offered.
    - Open the **Home** tab in Slack.
 
@@ -1473,7 +1486,7 @@ Admins build surveys in **Admin → Feedback → Surveys**; people answer in Sla
   haven't answered; never in a round's first 12 hours) and closes rounds (7 days by default, 3 for
   onboarding). DMs go out a few at a time; one that Slack refused is tried again by the next run. A survey can also post
   its Start button in the surveys channel (Settings); each person can still answer once, and only
-  if it's for them. The Slack **Home** tab lists surveys to answer, and `/kudos-help` has a line.
+  if it's for them. The Slack **Home** tab lists surveys to answer, and `/kudos help` has a line.
 - **Settings → Surveys**: on / off (off: nothing is sent, nobody can answer, no survey lines
   anywhere), the minimum answers before anonymous results show (3 or more), and the surveys channel.
 
@@ -1504,7 +1517,7 @@ Admins build surveys in **Admin → Feedback → Surveys**; people answer in Sla
 A survey can give **0 to 1,000 points** to everyone who finishes it (set by super admins and owners
 only; hidden while points are off, and nothing is paid while they're off). It's a new ledger kind,
 **reward** (`source` = `survey`, `source_id` = the round), company-funded: it never uses anyone's
-giving allowance. Rewards count in balances, "received" totals, `/kudos-balance`, the Home tab and
+giving allowance. Rewards count in balances, "received" totals, `/kudos balance`, the Home tab and
 Admin → Points ("Survey reward: <title>"), and in the ledger CSV (`source`, `source_id`,
 `source_label`). The points leaderboard still counts kudos points from teammates only.
 
@@ -1590,7 +1603,7 @@ deleted.
 
 Both pay through the ledger's **reward** kind (`source` = `award` with the grant, or `challenge`
 with the claim; at most one reward per grant and per claim). Rewards count in balances,
-`/kudos-balance`, the Home tab and Admin → Points ("Award: <name>", "Challenge reward: <title>").
+`/kudos balance`, the Home tab and Admin → Points ("Award: <name>", "Challenge reward: <title>").
 **With points off**, awards and challenges still work, with no points words anywhere and no ledger
 rows. **Admin → Analytics** shows awards given, challenges completed and claims waiting.
 
@@ -1966,7 +1979,7 @@ for `feat/kudos-types-gifs`. Plan and decisions: `TYPESGIFS-TODOS.md`.
    GIF search service stays off and nothing calls it.
 5. **Add some GIFs:** **Admin → Recognition → Kudos types** → a type → **Curated GIFs** (only
    GIFs we have the right to use). For Kudos's own posts: **Admin → Settings → GIFs**.
-6. **Smoke test:** `/kudos`, pick people, pick **🤝 Teamwork**: the message fills in (edit it, try
+6. **Smoke test:** `/kudos` → **Give Kudos**, pick people, pick **🤝 Teamwork**: the message fills in (edit it, try
    **Another wording**), its GIFs show with **No GIF** picked (try **Shuffle** with four or more);
    pick a GIF and a points amount (as a member: presets, points only; as a super admin: type 5000
    and pick "5,000 points ($500.00)"; with two people the total line shows), send. The post and the
@@ -2249,27 +2262,28 @@ app change and no new cron. `vercel.json` turns off automatic Vercel builds for
 
 ## Update the Slack app (Avi)
 
-Typing `/ku` in Slack should list every Kudos command, so the manifest now registers four:
-`/kudos` ("Give kudos to teammates"), `/kudos-balance`, `/kudos-prizes` and `/kudos-help`. Slack
-only shows them once the app's manifest is updated, and nothing in this repo changes the live
-Slack app: you paste it yourself. No database changes, scopes or environment variables are
-needed, and `vercel.json` turns off automatic Vercel builds for `feat/kudos-cmd-menu`.
+Typing `/kudos` in Slack should offer only `/kudos`, so the manifest now registers just that one: its
+description is "Your points and prizes, or give kudos". Before, `/kudos-balance`, `/kudos-prizes` and
+`/kudos-help` were commands too, and Slack picked one of them while you typed `/kudos`. **That only stops
+once you save the app's manifest again**; nothing in this repo changes the live Slack app. No database
+changes, scopes or environment variables are needed, and `vercel.json` turns off automatic Vercel builds
+for `feat/slack-kudos-role-hub`.
 
-1. **Code first:** merge this branch into the Phase 1 branch so staging redeploys with it. (The
-   older code doesn't know the new commands, so update Slack after the deploy.)
+1. **Code first:** merge this branch into the Phase 1 branch so staging redeploys with it. (The three old
+   commands are still answered the same, so nothing breaks in between.)
 2. Open [`slack/manifest.yml`](slack/manifest.yml) and replace every
    `https://YOUR-APP.vercel.app` with **your current staging address**, the one the app already
-   uses (seven places, all the same), and `YOUR-PROJECT-REF` with the staging Supabase project's ref
+   uses (four places, all the same), and `YOUR-PROJECT-REF` with the staging Supabase project's ref
    (Sign in with Slack's redirect URL).
 3. Go to <https://api.slack.com/apps>, open the **Kudos** app, click **App Manifest** in the
    sidebar, replace what's there with the edited manifest and click **Save Changes**. If Slack
    asks you to verify the request URL, click **Verify** (it turns green with the app deployed).
 4. If Slack shows a banner asking you to **reinstall** the app, click **Reinstall to Workspace**
    and allow it. No new scopes are added, so it may not ask.
-5. **Try it:** type `/ku` in any channel and the four commands show, each with its description.
-   `/kudos-help` lists what you can do (as an owner you also get the **Kudos admin** link);
-   `/kudos-balance` and `/kudos-prizes` answer like `/kudos balance` and `/kudos prizes`, which
-   still work.
+5. **Try it:** type `/kudos` in any channel: it's the only Kudos command offered (reload Slack if the old
+   ones still show). Send it on its own: as an admin you get your points with **Give Kudos**, **Redeem
+   prizes** and **My points**; with a member account, while only admins give points, your points and the
+   prizes you can redeem. `/kudos balance`, `/kudos prizes` and `/kudos help` answer as before.
 
 ## Trying Phase 2 on staging (later)
 
@@ -2290,7 +2304,7 @@ exist first. When Avi wants to try it on `kudos-staging` (Supabase `shared-inter
 3. **Then the code:** merge Phase 2 into the Phase 1 branch so staging redeploys with it.
 4. Open the staging site. With `KUDOS_OPEN_ACCESS=1` you're Avi (an admin): check
    **Admin → Settings → Points & prizes**, then try **Prizes**, a checkout, and
-   **Admin → Redemptions**. In Slack, try `/kudos @someone +10 thanks` and `/kudos-balance`.
+   **Admin → Redemptions**. In Slack, try `/kudos @someone +10 thanks` and `/kudos balance`.
 5. To switch points off again, untick **Points and the prize shop are on** in Settings:
    kudos go back to exactly the Phase 1 behavior.
 
@@ -2363,7 +2377,7 @@ npm run check:personal-emails   # no owner's personal address in any tracked fil
   checks, the admin allowlist, and row level security (the real migrations run in an
   in-memory Postgres). Phase 2 adds the points math (allowance resets, no rollover, no
   overspend, holds and returns, no double spend), the Postgres points functions and RLS on
-  every new table, giving points, `/kudos-balance` / `/kudos-prizes`, redemption DMs, the shop and
+  every new table, giving points, `/kudos balance` / `/kudos prizes`, redemption DMs, the shop and
   admin pages, CSV exports, the recap's top earners, and that the provider stubs are never
   called while their flags are off. The Tremendous adapter is tested against an in-memory fake
   of its API (`test/fake-tremendous.ts`, no network): one order per redemption on retries,

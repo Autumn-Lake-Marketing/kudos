@@ -12,7 +12,7 @@ import { pointsPhrase } from "@/lib/points/math";
 import { slackDate } from "@/lib/redemptions/notify";
 import { clip, plainText } from "./blockkit";
 import type { Block } from "./client";
-import { BALANCE_COMMAND, CLAIM_APPROVE_ACTION_ID, CLAIM_REJECT_ACTION_ID, CLAIM_REJECT_CALLBACK_ID } from "./ids";
+import { BALANCE_SUBCOMMAND, CLAIM_APPROVE_ACTION_ID, CLAIM_REJECT_ACTION_ID, CLAIM_REJECT_CALLBACK_ID } from "./ids";
 import { escapeMrkdwn, mention, quote } from "./mrkdwn";
 
 const section = (text: string, blockId?: string): Block => ({ type: "section", ...(blockId ? { block_id: blockId } : {}), text: { type: "mrkdwn", text: clip(text, 3000) } });
@@ -84,7 +84,7 @@ export function claimResultDm(claim: ChallengeClaim, ctx: { challenge: Pick<Chal
   if (claim.status === "approved") {
     headline = `:white_check_mark: Your claim for the *${title}* challenge was approved!`;
     blocks.push(section(headline));
-    if (ctx.pointsEnabled && claim.points > 0) blocks.push(section(`:gem: *+${pointsPhrase(claim.points)}* added to your balance. Type \`${BALANCE_COMMAND}\` to see it.`));
+    if (ctx.pointsEnabled && claim.points > 0) blocks.push(section(`:gem: *+${pointsPhrase(claim.points)}* added to your balance. Type \`${BALANCE_SUBCOMMAND}\` to see it.`));
     if (claim.reviewNote) blocks.push(section(quote(escapeMrkdwn(claim.reviewNote))));
   } else {
     headline = `:leftwards_arrow_with_hook: Your claim for the *${title}* challenge wasn't approved.`;

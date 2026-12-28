@@ -14,7 +14,7 @@ export interface ParsedKudosCommand {
   /**
    * The rest of the text, still in Slack's escaped mrkdwn form. Everything after the people (and
    * their points) is the message, `#words` included: there are no tags to pick (message
-   * templates live in the form that `/kudos` on its own opens).
+   * templates live in the Give kudos form).
    */
   message: string;
 }

@@ -1,9 +1,12 @@
 /** Identifiers shared between slack/manifest.yml and the handlers (a test keeps them in sync). */
 export const SLASH_COMMAND = "/kudos";
+/** What people type for each reply, as our copy says it: `/kudos` is the only command the manifest registers. */
+export const BALANCE_SUBCOMMAND = `${SLASH_COMMAND} balance`;
+export const PRIZES_SUBCOMMAND = `${SLASH_COMMAND} prizes`;
+export const HELP_SUBCOMMAND = `${SLASH_COMMAND} help`;
 /**
- * The other slash commands. Slack's autocomplete shows one row per registered command (the same
- * for everyone), so typing `/ku` lists all of these; `/kudos balance`, `/kudos prizes` and
- * `/kudos help` keep working too.
+ * Commands of their own in an older manifest. Still answered, for a Slack app whose manifest
+ * hasn't been saved again; never in text people read (the subcommands above are).
  */
 export const BALANCE_COMMAND = "/kudos-balance";
 export const PRIZES_COMMAND = "/kudos-prizes";
@@ -16,7 +19,10 @@ export const APPROVE_ACTION_ID = "kudos_redemption_approve";
 export const DECLINE_ACTION_ID = "kudos_redemption_decline";
 export const MARK_REDEEMED_ACTION_ID = "kudos_redemption_mark_redeemed";
 export const CANCEL_ACTION_ID = "kudos_redemption_cancel";
-/** "Redeem" on /kudos-prizes and "Redeem another reward" (value = a prize id; no value = nothing picked). */
+/** The `/kudos` hub's buttons for people who can give points: the prize list and the balance (Give Kudos is GIVE_KUDOS_ACTION_ID). */
+export const HUB_PRIZES_ACTION_ID = "kudos_hub_prizes";
+export const HUB_POINTS_ACTION_ID = "kudos_hub_points";
+/** "Redeem" on /kudos prizes and "Redeem another reward" (value = a prize id; no value = nothing picked). */
 export const REDEEM_OPEN_ACTION_ID = "kudos_redeem_open";
 /** The Slack redeem modal: pick a prize and its options, then confirm. */
 export const REDEEM_MODAL_CALLBACK_ID = "kudos_redeem_modal";
@@ -26,7 +32,7 @@ export const DIRECT_GIFT_ADDRESS_ACTION_ID = "kudos_direct_gift_address";
 export const DIRECT_GIFT_ADDRESS_CALLBACK_ID = "kudos_direct_gift_address_modal";
 /** Its second step: the reviewed address, confirmed. */
 export const DIRECT_GIFT_REVIEW_CALLBACK_ID = "kudos_direct_gift_address_review";
-/** "Give Kudos" (on a posted kudos card and the App Home): opens the give form. */
+/** "Give Kudos" (on a posted kudos card, the App Home and the `/kudos` hub): opens the give form. */
 export const GIVE_KUDOS_ACTION_ID = "kudos_give_open";
 /** The App Home tab's buttons: a shout-out to the whole team, help, and the URL buttons (acked only). */
 export const GIVE_ALL_ACTION_ID = "kudos_give_all_open";

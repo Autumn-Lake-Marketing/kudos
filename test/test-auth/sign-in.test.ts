@@ -48,7 +48,7 @@ describe("testSignIn", () => {
       { env: { ...ON, KUDOS_ENVIRONMENT: "staging" }, request: REQUEST },
       { env: ON, request: { ...REQUEST, secret: null } },
       { env: ON, request: { ...REQUEST, secret: "wrong-secret-0123456789abcdef0123456789" } },
-      { env: ON, request: { ...REQUEST, host: "kudos-staging-three.vercel.app" } },
+      { env: ON, request: { ...REQUEST, host: "your-app.vercel.app" } },
     ];
     for (const { env, request } of cases) {
       const { deps } = fakeDeps();

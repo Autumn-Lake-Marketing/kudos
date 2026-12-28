@@ -1,6 +1,6 @@
 /**
- * `/kudos-help` (and `/kudos help`) lists every command the person can use, by the new names.
- * Slack's `/ku` autocomplete is the same for everyone; the help reply is where it's personal:
+ * `/kudos help` (and an older manifest's `/kudos-help`) lists everything the person can do.
+ * Slack's autocomplete is the same for everyone; the help reply is where it's personal:
  * the points line follows effectiveGiving() (their switch, their counted role, the giving mode),
  * admins, super admins and owners get a link to Kudos admin, and with points off for the company
  * there are no points or prizes lines.
@@ -10,7 +10,7 @@ import { PLACEHOLDER_OWNER_EMAILS } from "@/lib/data/memory-store";
 import type { KudosRole } from "@/lib/domain/types";
 import { ensurePeople } from "@/lib/people/sync";
 import { handleSlashCommand, helpText } from "@/lib/slack/handlers";
-import { BALANCE_COMMAND, HELP_COMMAND, PRIZES_COMMAND } from "@/lib/slack/ids";
+import { HELP_COMMAND } from "@/lib/slack/ids";
 import { commandParams, setup, slashParams } from "./fixtures";
 
 type Ephemeral = { response_type: string; text: string };
@@ -21,10 +21,11 @@ const POINTS_LINE = "`/kudos @teammate +25 thanks!` adds points";
 const ADMIN_LINE = `• <${SITE}/admin|Open Kudos admin> on the Kudos site`;
 const COMMAND_LINES = [
   "`/kudos @teammate your message`",
-  "`/kudos` on its own opens a form",
   "Or pick *Give kudos* from the ⋯ menu on any message",
 ];
-const POINTS_COMMANDS = ["`/kudos-balance` shows your points balance", "`/kudos-prizes` shows prizes you can redeem"];
+const POINTS_COMMANDS = ["`/kudos` on its own shows your points", "`/kudos balance` shows your points balance", "`/kudos prizes` shows prizes you can redeem"];
+const FORM_LINE = "`/kudos @teammate` with no message opens a form";
+const FORM_LINE_POINTS_OFF = "`/kudos` on its own opens a form";
 
 /** Everyone in the directory, plus an owner (allowlisted email) whose own row is a member. */
 async function team(options: { mode?: "everyone" | "admins_only"; pointsEnabled?: boolean } = {}) {
@@ -48,9 +49,12 @@ async function help(ctx: Ctx, user = "U0GIVER"): Promise<string> {
   return reply.text;
 }
 
-function expectEveryoneLines(text: string) {
+function expectEveryoneLines(text: string, pointsEnabled = true) {
   for (const line of COMMAND_LINES) expect(text).toContain(line);
-  expect(text).toContain("Type `/kudos-help` any time to see this list.");
+  expect(text).toContain(pointsEnabled ? FORM_LINE : FORM_LINE_POINTS_OFF);
+  expect(text).not.toContain(pointsEnabled ? FORM_LINE_POINTS_OFF : FORM_LINE);
+  expect(text).not.toMatch(/\/kudos-(balance|prizes|help)/);
+  expect(text).toContain("Type `/kudos help` any time to see this list.");
 }
 
 beforeEach(() => vi.stubEnv("NEXT_PUBLIC_SITE_URL", SITE));
@@ -82,10 +86,11 @@ describe("a member", () => {
     await ctx.store.savePersonGiving({ personId: personId(ctx, "U0GIVER"), canGive: false, allowance: null, resetPeriod: null });
     const text = await help(ctx);
     expect(text).not.toContain("+25");
-    expect(text).toContain("`/kudos-balance`");
+    expect(text).toContain("`/kudos balance`");
+    expect(text).toContain("`/kudos` on its own shows your points and the prizes you can redeem");
   });
 
-  it("not in the directory yet: added from Slack (as /kudos-balance does) with the company default, and no admin line", async () => {
+  it("not in the directory yet: added from Slack (as /kudos balance does) with the company default, and no admin line", async () => {
     const ctx = setup();
     expect(await help(ctx)).toContain(POINTS_LINE);
     expect(ctx.store.people.map((p) => p.slackUserId)).toEqual(["U0GIVER"]);
@@ -211,10 +216,8 @@ describe("points off for the company", () => {
     const ctx = await team({ pointsEnabled: false });
     await setRole(ctx, "U0GIVER", role);
     const text = await help(ctx);
-    expectEveryoneLines(text);
+    expectEveryoneLines(text, false);
     expect(text).not.toMatch(/points|balance|prizes|\+25/i);
-    expect(text).not.toContain(BALANCE_COMMAND);
-    expect(text).not.toContain(PRIZES_COMMAND);
     // Admin is still admin when points are off.
     if (role === "member") expect(text).not.toContain("Kudos admin");
     else expect(text).toContain(ADMIN_LINE);
@@ -222,12 +225,10 @@ describe("points off for the company", () => {
 });
 
 describe("the help text itself", () => {
-  it("uses the new command names, never `/kudos balance` or `/kudos prizes`", () => {
+  it("names the subcommands, never the old commands", () => {
     const text = helpText({ hasTypes: true, pointsEnabled: true, canGivePoints: true, isAdmin: true });
-    expect(text).toContain("`/kudos-balance`");
-    expect(text).toContain("`/kudos-prizes`");
-    expect(text).toContain("`/kudos-help`");
-    expect(text).not.toMatch(/\/kudos (balance|prizes|help)/);
+    for (const command of ["`/kudos`", "`/kudos balance`", "`/kudos prizes`", "`/kudos help`"]) expect(text).toContain(command);
+    expect(text).not.toMatch(/\/kudos-/);
   });
 
   it("puts each section in its own paragraph, in a fixed order", () => {
@@ -237,17 +238,18 @@ describe("the help text itself", () => {
         "• `/kudos @teammate your message`",
         "• `/kudos @teammate @another thanks for the launch!` recognizes several people at once",
         "• `/kudos @teammate +25 thanks!` adds points (`@a +25 @b +10` gives each their own amount)",
-        "• `/kudos` on its own opens a form: pick a kudos type for its card and a ready-to-send message (you can edit it)",
+        "• `/kudos @teammate` with no message opens a form: pick a kudos type for its card and a ready-to-send message (you can edit it)",
         "• Or pick *Give kudos* from the ⋯ menu on any message",
         "",
         "*Points and prizes* :gem:",
-        "• `/kudos-balance` shows your points balance",
-        "• `/kudos-prizes` shows prizes you can redeem",
+        "• `/kudos` on its own shows your points, with buttons to give kudos and redeem prizes",
+        "• `/kudos balance` shows your points balance",
+        "• `/kudos prizes` shows prizes you can redeem",
         "",
         "*Kudos admin* :gear:",
         ADMIN_LINE,
         "",
-        "Type `/kudos-help` any time to see this list.",
+        "Type `/kudos help` any time to see this list.",
       ].join("\n"),
     );
   });

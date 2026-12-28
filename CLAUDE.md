@@ -72,13 +72,17 @@ Accent exception: Kudos purple #5B45C9, kept provisionally pending Avi's visual 
   owner's personal addresses or blocked domains in any tracked file. Super admins (below) are the
   only other admins.
 - Slack calls go through the `SlackClient` interface (`src/lib/slack/client.ts`); tests use the fake.
-- Slash commands: `/kudos`, `/kudos-balance`, `/kudos-prizes`, `/kudos-help` (ids in
-  `src/lib/slack/ids.ts`, all to `/api/slack/commands`, manifest test). `handleSlashCommand()`
-  dispatches on `command`; `/kudos balance|prizes|help` still work; any other command gets
-  `UNKNOWN_COMMAND_TEXT`. Slack's `/ku` autocomplete is the same for everyone, so the help reply is
-  the personal part (`helpAudience()`: the points line from `givingFor()`, a Kudos admin link for
-  owners / admins / super admins, no points or prizes lines with points off). Copy uses the new
-  names; only the README mentions the old forms.
+- Slash command: `/kudos` only (Slack's autocomplete offers every registered command, so never register
+  another; manifest test). `balance`, `prizes` and `help` are subcommands; copy says `/kudos balance`
+  (`*_SUBCOMMAND` in `src/lib/slack/ids.ts`). An older manifest's `/kudos-balance`, `/kudos-prizes` and
+  `/kudos-help` are still answered (`SINGLE_PURPOSE_COMMANDS`), never named in copy; any other command
+  gets `UNKNOWN_COMMAND_TEXT`. `/kudos` on its own (`plainKudosReply()`, `src/lib/slack/hub.ts`): points
+  off = the give form; `giving.canGive` (never "is admin") = the hub (totals, Give Kudos, Redeem prizes,
+  My points); otherwise their points and prizes with Redeem buttons and no giving line. The hub's
+  buttons re-read the person on every click and reply through `response_url`. `/kudos @person` with no
+  message opens the form. The help reply is personal too (`helpAudience()`: the points line from
+  `givingFor()`, a Kudos admin link for owners / admins / super admins, no points or prizes lines with
+  points off).
 - Business logic (recap, MVP, celebrations, parsing) is pure functions with unit tests.
 - Default timezone is `Asia/Hebron` (`src/lib/config.ts`). Giving allowances reset per period in
   `KUDOS_TIMEZONE` (monthly on the 1st by default; weekly / biweekly / quarterly / manual too).
@@ -95,7 +99,7 @@ Accent exception: Kudos purple #5B45C9, kept provisionally pending Avi's visual 
   `handleNewRequest()` (DMs, approval mode). Bulk points use `adjust_points_bulk()` (all or nothing).
 - Effective giving: a missing company default means on / monthly, never off (only an explicit
   switch turns giving off). Slack surfaces pass the settings row to `pointsSnapshot()` /
-  `givingFor()`, so `/kudos-balance`, the form's picker and help agree.
+  `givingFor()`, so `/kudos balance`, the form's picker and help agree.
 - Admin > Redemptions: the list's tab and one next step come from `src/lib/redemptions/queue.ts`;
   the row forwards clicks to the prize link except on controls and during text selection. The full actions and history live on
   `/admin/redemptions/[id]`. For things we ship (premium gifts and apparel, `isQueuePrize()`), **Order
@@ -151,7 +155,7 @@ Accent exception: Kudos purple #5B45C9, kept provisionally pending Avi's visual 
   (`SortablePrizeList`, @dnd-kit) → `reorderPrizesAction(ids)` (`assertAdmin()`) →
   `reorderPrizes()` / `kudos_reorder_prizes()` (exactly the unarchived prizes, all or nothing).
   New prizes and copies go to the end, edits keep their place (the form sends no order).
-  `listPrizes()` order drives the shop, `/kudos-prizes` and the Slack redeem dropdown.
+  `listPrizes()` order drives the shop, `/kudos prizes` and the Slack redeem dropdown.
 - Start sidebar reads with page data after sign-in. `loadSidebar()` only requests the badge
   fields for authorized roles. The Requests count uses `listRequestStates()` under the signed-in
   user's RLS, without fetching addresses, notes or order data.
@@ -336,7 +340,7 @@ Accent exception: Kudos purple #5B45C9, kept provisionally pending Avi's visual 
 - Giving mode: `settings.giving_mode` (`everyone` default / `admins_only`; labels
   `GIVING_MODE_LABELS`, exactly "Admin-only point giving" / "Everyone point giving"). It goes into
   `effectiveGiving()` through the defaults (`GivingDefaults.givingMode`, from the settings row or
-  `points_config()`), so the Slack form, `/kudos-balance`, help, the home card and Admin > Points
+  `points_config()`), so the Slack form, `/kudos balance`, help, the home card and Admin > Points
   agree: in admin-only mode a member can't give (`EffectiveGiving.adminsOnly`), admins keep their
   own rules, super admins stay unlimited. A member's slash points go without points with
   `ADMINS_ONLY_POINTS_LEFT_OFF_TEXT` (the giving-off behavior); `create_kudos_with_points()` refuses

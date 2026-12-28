@@ -1,5 +1,5 @@
 /**
- * Redeeming a prize from Slack: "Redeem" on /kudos-prizes (and "Redeem another reward" on a
+ * Redeeming a prize from Slack: "Redeem" on /kudos prizes (and "Redeem another reward" on a
  * declined or cancelled request's DM) opens a modal:
  *
  *   pick a prize → its amount (any-amount gift cards: typed, with the range as a hint), amount
@@ -368,7 +368,7 @@ function readPlan(view: RedeemView): PlanMetadata | null {
 export async function placeFromSlack(deps: SlackHandlerDeps, slackUserId: string, view: RedeemView): Promise<Response> {
   const plan = readPlan(view);
   const done = (title: string, text: string) => slackJson({ response_action: "update", view: noticeModal(title, text) });
-  if (!plan) return done("Redeem a reward", "This form is out of date. Open it again from `/kudos-prizes`.");
+  if (!plan) return done("Redeem a reward", "This form is out of date. Open it again from `/kudos prizes`.");
   const me = await whoIsRedeeming(deps, slackUserId);
   if (!me.ok) return done("Redeem a reward", me.text);
   const prize = await deps.store.getPrize(plan.prizeId);

@@ -2,7 +2,7 @@
  * The Slack App Home tab (views.publish on app_home_opened): Give Kudos, Give Kudos to All, the
  * points left to give (and when they reset), the points earned with Redeem Reward, helpful links
  * and Help; for admins also Add Custom Kudos and a line with what waits for them. Members never see
- * admin buttons or links. Numbers come from the same helpers as /kudos-balance and the site
+ * admin buttons or links. Numbers come from the same helpers as /kudos balance and the site
  * (pointsSnapshot(), givingFor()), so they agree.
  *
  * "Give Kudos to All" is a shout-out to the whole team: a form with a message, posted in the kudos
@@ -22,7 +22,7 @@ import { formatCalendarDate } from "@/lib/time/zoned";
 import { clip, plainText, slackJson } from "./blockkit";
 import type { Block } from "./client";
 import type { SlackHandlerDeps } from "./handlers";
-import { CELEBRATION_ANNIVERSARY_ACTION_ID, CELEBRATION_BIRTHDAY_ACTION_ID, CHALLENGE_CLAIM_ACTION_ID, GIVE_ALL_ACTION_ID, GIVE_ALL_CALLBACK_ID, GIVE_AWARD_ACTION_ID, GIVE_KUDOS_ACTION_ID, HELP_COMMAND, HOME_HELP_ACTION_ID, HOME_LINK_ACTION_ID, SURVEY_START_ACTION_ID } from "./ids";
+import { CELEBRATION_ANNIVERSARY_ACTION_ID, CELEBRATION_BIRTHDAY_ACTION_ID, CHALLENGE_CLAIM_ACTION_ID, GIVE_ALL_ACTION_ID, GIVE_ALL_CALLBACK_ID, GIVE_AWARD_ACTION_ID, GIVE_KUDOS_ACTION_ID, HELP_SUBCOMMAND, HOME_HELP_ACTION_ID, HOME_LINK_ACTION_ID, SURVEY_START_ACTION_ID } from "./ids";
 import { homeChallenges } from "./challenges";
 import { giverAwards } from "@/lib/awards/give";
 import { memberSurveys } from "@/lib/surveys/member";
@@ -153,7 +153,7 @@ export function homeView(data: HomeData): Block {
   blocks.push({ type: "divider" });
   const links = [link("/", "Your Kudos page"), ...(data.pointsEnabled ? [link("/rewards/history", "Your rewards and requests")] : []), link("/feedback", "Feedback")];
   blocks.push(section(`*Helpful links*\n${links.join(" · ")}`, { type: "button", text: plainText("Help"), action_id: HOME_HELP_ACTION_ID }));
-  blocks.push({ type: "context", elements: [{ type: "mrkdwn", text: `Type \`${HELP_COMMAND}\` in any channel for everything you can do.` }] });
+  blocks.push({ type: "context", elements: [{ type: "mrkdwn", text: `Type \`${HELP_SUBCOMMAND}\` in any channel for everything you can do.` }] });
 
   if (data.isAdmin && data.waiting) {
     blocks.push({ type: "divider" });

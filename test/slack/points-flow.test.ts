@@ -191,7 +191,7 @@ describe("points turned off", () => {
 describe("the kudos form's points picker", () => {
   it("shows the remaining allowance and only the amounts still affordable", async () => {
     const { deps, slack, store } = setup();
-    await handleSlashCommand(deps, slashParams(""));
+    await handleSlashCommand(deps, slashParams("<@U0ALICE>"));
     let points = (slack.openedViews[0]!.view as { blocks: ViewBlock[] }).blocks.find((b) => b.block_id === "points")!;
     expect(points.hint!.text).toMatch(/^You have 100 of 100 points left to give this month\. Your allowance resets on \w+ 1\.$/);
     expect(points.element!.type).toBe("external_select");
