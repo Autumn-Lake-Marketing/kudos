@@ -162,3 +162,11 @@ describe("the home page never shows dollars (money rules: only gift card redempt
     expect(await home()).not.toMatch(/\$\s?\d/);
   });
 });
+
+describe("how to give kudos, at the top of the home page", () => {
+  it("says what /kudos on its own does: points and prizes, or the form with points off", async () => {
+    expect((await home()).replace(/<[^>]+>/g, "")).toContain("or type /kudos on its own to see your points and prizes. You can also pick Give kudos from any message");
+    ctx.store.settings.pointsEnabled = false;
+    expect((await home()).replace(/<[^>]+>/g, "")).toContain("or type /kudos on its own to open the form. You can also pick");
+  });
+});

@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { BALANCE_COMMAND, HELP_COMMAND, MESSAGE_SHORTCUT_CALLBACK_ID, PRIZES_COMMAND, SLASH_COMMAND } from "@/lib/slack/ids";
+import { MESSAGE_SHORTCUT_CALLBACK_ID, SLASH_COMMAND } from "@/lib/slack/ids";
 
 const root = path.resolve(import.meta.dirname, "..", "..");
 const manifest = readFileSync(path.join(root, "slack", "manifest.yml"), "utf8");
@@ -33,26 +33,26 @@ describe("slack/manifest.yml", () => {
     expect(manifest).toMatch(/should_escape: true/);
   });
 
-  it("registers every Kudos command, so typing /ku lists them all, each sent to the commands route", () => {
+  it("registers only /kudos, so Slack's autocomplete has nothing else to pick while someone types it", () => {
     const commands = slashCommands();
-    expect(commands.map((c) => c.command)).toEqual([SLASH_COMMAND, BALANCE_COMMAND, PRIZES_COMMAND, HELP_COMMAND]);
-    for (const command of commands) {
-      expect(command.command, command.command).toMatch(/^\/kudos/);
-      expect(command.url, command.command).toBe("https://YOUR-APP.vercel.app/api/slack/commands");
-      expect(command.should_escape, command.command).toBe("true");
-    }
-    expect(commands.map(({ command, description, usage_hint }) => ({ command, description, usage_hint }))).toEqual([
-      { command: "/kudos", description: "Give kudos to teammates", usage_hint: "@person your message (admins: +points)" },
-      { command: "/kudos-balance", description: "See your points balance", usage_hint: undefined },
-      { command: "/kudos-prizes", description: "See prizes you can redeem", usage_hint: undefined },
-      { command: "/kudos-help", description: "Everything you can do with Kudos", usage_hint: undefined },
+    expect(commands).toEqual([
+      {
+        command: SLASH_COMMAND,
+        url: "https://YOUR-APP.vercel.app/api/slack/commands",
+        description: "Your points and prizes, or give kudos",
+        usage_hint: "[balance | prizes | help] or @person your message",
+        should_escape: "true",
+      },
     ]);
+    // Nothing else in the file names a command of its own (the long description included).
+    expect(manifest.match(/command: /g)).toHaveLength(1);
+    expect(manifest).not.toMatch(/\/kudos-/);
   });
 
   it("points every request URL at a route handler that exists, using a placeholder host", () => {
     const urls = [...manifest.matchAll(/(?:url|request_url|message_menu_options_url): (\S+)/g)].map((m) => m[1] as string);
-    // Four slash commands, events, interactivity and the Options Load URL (the points field).
-    expect(urls).toHaveLength(7);
+    // The slash command, events, interactivity and the Options Load URL (the points field).
+    expect(urls).toHaveLength(4);
     for (const url of urls) {
       const { host, pathname } = new URL(url);
       expect(host).toBe("your-app.vercel.app");
@@ -69,7 +69,6 @@ describe("slack/manifest.yml", () => {
   it("no longer mentions values or templates (the kudos types use the existing interactivity URL, no new scopes)", () => {
     expect(manifest).not.toMatch(/templates?/i);
     expect(manifest).not.toMatch(/#value|\bvalues?\b/i);
-    expect(manifest).toMatch(/usage_hint: "@person your message \(admins: \+points\)"/);
     expect(manifest.match(/usage_hint:/g)).toHaveLength(1);
   });
 

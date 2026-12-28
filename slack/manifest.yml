@@ -11,10 +11,10 @@ display_information:
     Kudos lets anyone thank a teammate with /kudos or the "Give kudos" message shortcut. In the
     form, pick a kudos type for its card, a ready-to-send message you can edit, and a GIF.
     Each kudos is posted as a card in the kudos channel and sent to the people recognized.
-    Kudos can carry points from a monthly allowance, which teammates spend in the prize shop
-    (/kudos-balance and /kudos-prizes). Kudos also posts a weekly recognition recap and celebrates
-    birthdays and work anniversaries. The Home tab has buttons to give kudos and your points.
-    /kudos-help lists everything you can do.
+    Kudos can carry points from a monthly allowance, which teammates spend in the prize shop.
+    Type /kudos on its own for your points and prizes, or "/kudos help" for everything you can do.
+    Kudos also posts a weekly recognition recap and celebrates birthdays and work anniversaries.
+    The Home tab has buttons to give kudos and your points.
 features:
   app_home:
     home_tab_enabled: true # the Home tab: give kudos, your points, links (app_home_opened below)
@@ -23,24 +23,12 @@ features:
   bot_user:
     display_name: Kudos
     always_online: true
-  # Slack's autocomplete lists one row per command, so typing /ku shows all four.
+  # Only this one: Slack's autocomplete offers every registered command as soon as you type /kudos.
   slash_commands:
     - command: /kudos
       url: https://YOUR-APP.vercel.app/api/slack/commands
-      description: Give kudos to teammates
-      usage_hint: "@person your message (admins: +points)"
-      should_escape: true
-    - command: /kudos-balance
-      url: https://YOUR-APP.vercel.app/api/slack/commands
-      description: See your points balance
-      should_escape: true
-    - command: /kudos-prizes
-      url: https://YOUR-APP.vercel.app/api/slack/commands
-      description: See prizes you can redeem
-      should_escape: true
-    - command: /kudos-help
-      url: https://YOUR-APP.vercel.app/api/slack/commands
-      description: Everything you can do with Kudos
+      description: Your points and prizes, or give kudos
+      usage_hint: "[balance | prizes | help] or @person your message"
       should_escape: true
   shortcuts:
     - name: Give kudos
@@ -55,7 +43,7 @@ oauth_config:
     - https://YOUR-PROJECT-REF.supabase.co/auth/v1/callback
   scopes:
     bot:
-      - commands # the /kudos commands and the message shortcut
+      - commands # the /kudos command and the message shortcut
       - chat:write # post kudos cards, recaps, celebrations and DMs
       - chat:write.public # post in public channels without being invited first
       - im:write # open DMs to recipients

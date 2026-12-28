@@ -224,7 +224,7 @@ describe("picking a type (block_actions → views.update)", () => {
     await flush();
     const gil = store.people.find((p) => p.slackUserId === "U0GIVER")!;
     await store.setRole(gil.id, "admin");
-    await handleSlashCommand(deps, slashParams(""));
+    await handleSlashCommand(deps, slashParams("<@U0ALICE>"));
     expect(block(slack.openedViews.at(-1)!.view, "card_type")!.element!.options!.some((o) => o.value === STAR)).toBe(true);
     await handleInteraction(deps, change(pick(STAR), { type: STAR }));
     await flush();

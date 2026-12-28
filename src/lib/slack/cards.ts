@@ -3,7 +3,7 @@ import type { KudosGif, Person } from "@/lib/domain/types";
 import { pointsPhrase } from "@/lib/points/math";
 import type { Block } from "./client";
 import { clip } from "./blockkit";
-import { BALANCE_COMMAND, GIVE_KUDOS_ACTION_ID } from "./ids";
+import { BALANCE_SUBCOMMAND, GIVE_KUDOS_ACTION_ID } from "./ids";
 import { escapeMrkdwn, joinNames, mention, quote } from "./mrkdwn";
 
 export interface KudosCardInput {
@@ -79,7 +79,7 @@ export function kudosDm(
       type: "section",
       text: {
         type: "mrkdwn",
-        text: `:gem: *+${pointsPhrase(points)}* added to your balance. ${shop ? `<${shop}|Browse prizes>` : "Browse prizes on the Kudos site"} or type \`${BALANCE_COMMAND}\`.`,
+        text: `:gem: *+${pointsPhrase(points)}* added to your balance. ${shop ? `<${shop}|Browse prizes>` : "Browse prizes on the Kudos site"} or type \`${BALANCE_SUBCOMMAND}\`.`,
       },
     });
   }

@@ -38,14 +38,18 @@ import { slackJson } from "./blockkit";
 import { isBlockRefusal, SlackApiError, type SlackUser } from "./client";
 import {
   BALANCE_COMMAND,
+  BALANCE_SUBCOMMAND,
   HELP_COMMAND,
+  HELP_SUBCOMMAND,
   KUDOS_MODAL_CALLBACK_ID,
   MESSAGE_SHORTCUT_CALLBACK_ID,
   PRIZES_COMMAND,
+  PRIZES_SUBCOMMAND,
   REDEEM_CONFIRM_CALLBACK_ID,
   REDEEM_MODAL_CALLBACK_ID,
   SLASH_COMMAND,
 } from "./ids";
+import { handleHubButton, plainKudosReply } from "./hub";
 import { escapeMrkdwn, joinNames, mention } from "./mrkdwn";
 import type { Block } from "./client";
 import { openRedeemModal, placeFromSlack, PRIZE_SELECT, redrawRedeemModal, submitRedeemModal } from "./redeem";
@@ -121,8 +125,9 @@ function adminLine(): string {
 }
 
 /**
- * `/kudos-help` (and `/kudos help`): every command this person can use, by the new command names.
- * Slack's `/ku` autocomplete is the same for everyone, so this reply is where it's personal.
+ * `/kudos help`: everything this person can do. Slack's autocomplete is the same for everyone (one
+ * row, `/kudos`), so this reply is where it's personal. With points on, `/kudos` on its own shows
+ * points (plainKudosReply()), so the way to the form is a teammate with no message.
  */
 export function helpText(audience: Partial<HelpAudience> = {}): string {
   const { hasTypes = false, pointsEnabled = false, isAdmin = false } = audience;
@@ -132,18 +137,25 @@ export function helpText(audience: Partial<HelpAudience> = {}): string {
     `• \`${SLASH_COMMAND} @teammate your message\``,
     `• \`${SLASH_COMMAND} @teammate @another thanks for the launch!\` recognizes several people at once`,
     ...(canGivePoints ? [`• \`${SLASH_COMMAND} @teammate +25 thanks!\` adds points (\`@a +25 @b +10\` gives each their own amount)`] : []),
-    hasTypes
-      ? `• \`${SLASH_COMMAND}\` on its own opens a form: pick a kudos type for its card and a ready-to-send message (you can edit it)`
-      : `• \`${SLASH_COMMAND}\` on its own opens a form`,
+    `• \`${SLASH_COMMAND}${pointsEnabled ? " @teammate" : ""}\` ${pointsEnabled ? "with no message" : "on its own"} opens a form${hasTypes ? ": pick a kudos type for its card and a ready-to-send message (you can edit it)" : ""}`,
     "• Or pick *Give kudos* from the ⋯ menu on any message",
   ];
   const sections = [give.join("\n")];
   if (pointsEnabled) {
-    sections.push(["*Points and prizes* :gem:", `• \`${BALANCE_COMMAND}\` shows your points balance`, `• \`${PRIZES_COMMAND}\` shows prizes you can redeem`].join("\n"));
+    sections.push(
+      [
+        "*Points and prizes* :gem:",
+        canGivePoints
+          ? `• \`${SLASH_COMMAND}\` on its own shows your points, with buttons to give kudos and redeem prizes`
+          : `• \`${SLASH_COMMAND}\` on its own shows your points and the prizes you can redeem`,
+        `• \`${BALANCE_SUBCOMMAND}\` shows your points balance`,
+        `• \`${PRIZES_SUBCOMMAND}\` shows prizes you can redeem`,
+      ].join("\n"),
+    );
   }
   if (audience.surveysEnabled) sections.push(["*Surveys* :memo:", SURVEY_HELP_LINE].join("\n"));
   if (isAdmin) sections.push(["*Kudos admin* :gear:", adminLine()].join("\n"));
-  sections.push(`Type \`${HELP_COMMAND}\` any time to see this list.`);
+  sections.push(`Type \`${HELP_SUBCOMMAND}\` any time to see this list.`);
   return sections.join("\n\n");
 }
 
@@ -218,7 +230,7 @@ async function readsAnyAmount(deps: SlackHandlerDeps, giverSlackId: string, sett
 }
 
 /**
- * What the help offers this person. They're found the way `/kudos-balance` and the form find them
+ * What the help offers this person. They're found the way `/kudos balance` and the form find them
  * (ensurePeople(): someone new is added from Slack, a guest or someone from another organization
  * comes back unsaved), and their giving is the same givingFor() / effectiveGiving() (their own
  * switch ?? the company default, their counted role, the giving mode).
@@ -316,12 +328,12 @@ function deferAnnounce(deps: SlackHandlerDeps, prepared: PreparedKudos, kudos: K
 /** What a slash command answers: ephemeral text (null = nothing, e.g. the form was opened), and a new kudos to announce. */
 interface SlashResult {
   reply: string | null;
-  /** Buttons with the reply (/kudos-prizes: Redeem). */
+  /** Buttons with the reply (the prize list's Redeem, the hub's). */
   blocks?: Block[];
   sent?: { prepared: PreparedKudos; kudos: SavedKudos };
 }
 
-/** The commands that do one thing whatever text follows them (`/kudos balance` etc. still work too). */
+/** An older manifest's commands, still answered: each does one thing whatever text follows it. */
 const SINGLE_PURPOSE_COMMANDS: ReadonlyMap<string, "balance" | "prizes" | "help"> = new Map([
   [BALANCE_COMMAND, "balance"],
   [PRIZES_COMMAND, "prizes"],
@@ -329,7 +341,7 @@ const SINGLE_PURPOSE_COMMANDS: ReadonlyMap<string, "balance" | "prizes" | "help"
 ]);
 
 /** A command this app doesn't answer (e.g. one added to the Slack app before the code knows it). */
-export const UNKNOWN_COMMAND_TEXT = `Sorry, Kudos doesn't know that command. Type \`${HELP_COMMAND}\` to see everything you can do.`;
+export const UNKNOWN_COMMAND_TEXT = `Sorry, Kudos doesn't know that command. Type \`${HELP_SUBCOMMAND}\` to see everything you can do.`;
 
 /** Everything a slash command does, so all of it (reads included) counts toward Slack's reply budget. */
 async function slashWork(deps: SlackHandlerDeps, params: URLSearchParams): Promise<SlashResult> {
@@ -352,6 +364,12 @@ async function slashWork(deps: SlackHandlerDeps, params: URLSearchParams): Promi
     return { reply: prizes.text, blocks: prizes.blocks };
   }
   if (parsed.kind === "balance") return { reply: await pointsReply(deps, giverSlackId, parsed.kind) };
+
+  // `/kudos` on its own: their points and what they can do with them. Points off: the form, below.
+  if (settings.pointsEnabled && !text.trim()) {
+    const plain = await plainKudosReply(deps, giverSlackId, settings);
+    return { reply: plain.text, blocks: plain.blocks };
+  }
 
   // A super admin's amount that is badly written or over the limit is refused now, before the form opens or anything is saved.
   if (anyAmount && Object.values(parsed.pointsBySlackId).some((n) => Number.isNaN(n))) return { reply: POINTS_FORMAT_TEXT };
@@ -396,8 +414,8 @@ async function slashWork(deps: SlackHandlerDeps, params: URLSearchParams): Promi
 }
 
 /**
- * POST /api/slack/commands (already signature-verified): `/kudos` (give, or `balance` / `prizes` /
- * `help`), `/kudos-balance`, `/kudos-prizes` and `/kudos-help`.
+ * POST /api/slack/commands (already signature-verified): `/kudos` (on its own, `balance` /
+ * `prizes` / `help`, or give), and an older manifest's `/kudos-balance`, `/kudos-prizes` and `/kudos-help`.
  */
 export async function handleSlashCommand(deps: SlackHandlerDeps, params: URLSearchParams): Promise<Response> {
   const startedAt = Date.now();
@@ -669,7 +687,7 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
     return submitGiveAll(deps, userId, payload.view as Parameters<typeof submitGiveAll>[2]);
   }
 
-  // "Give Kudos" on a posted kudos card (or the App Home): the give form, empty.
+  // "Give Kudos" on a posted kudos card, the App Home or the `/kudos` hub: the give form, empty.
   if (payload.type === "block_actions" && payload.actions?.[0]?.action_id === GIVE_KUDOS_ACTION_ID && userId) {
     await openGiveForm(deps, userId, payload.trigger_id ?? "");
     return ack();
@@ -689,9 +707,10 @@ export async function handleInteraction(deps: SlackHandlerDeps, payload: Interac
 
   // Approve / Decline / Mark redeemed on the admins' DMs, Cancel request on the requester's.
   if (payload.type === "block_actions" && !payload.view) {
-    const handled = handleRedemptionButton(deps, payload);
+    // Redeem prizes / My points on the `/kudos` hub.
+    const handled = handleHubButton(deps, payload) ?? handleRedemptionButton(deps, payload);
     if (handled) return handled;
-    // "Redeem" on /kudos-prizes, "Redeem another reward" on a DM: the modal opens now (the
+    // "Redeem" on /kudos prizes, "Redeem another reward" on a DM: the modal opens now (the
     // trigger id lasts 3 seconds).
     const action = payload.actions?.[0];
     if (isRedeemOpen(action?.action_id) && userId) {

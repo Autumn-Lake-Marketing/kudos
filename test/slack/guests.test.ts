@@ -97,7 +97,7 @@ describe("F7: guests get a clear answer everywhere in Slack (review round 1)", (
   it("the /kudos form opens without a points picker for a guest (and never looks up an empty id)", async () => {
     const { deps, store, slack } = withOutsiders();
     const giving = vi.spyOn(store, "getPersonGiving");
-    await handleSlashCommand(deps, slashParams("", "U0OTHER"));
+    await handleSlashCommand(deps, slashParams("<@U0ALICE>", "U0OTHER"));
     const blocks = (slack.openedViews[0]!.view as { blocks: { block_id?: string }[] }).blocks;
     expect(blocks.some((b) => b.block_id === "points")).toBe(false);
     expect(giving).not.toHaveBeenCalledWith("");
@@ -119,7 +119,7 @@ describe("F7: guests get a clear answer everywhere in Slack (review round 1)", (
     expect(await giveKudos(deps, draft(["U0OTHER"]))).toMatchObject({ ok: false, field: "recipients" });
     expect(store.people.find((p) => p.slackUserId === "U0OTHER")).toBeUndefined();
     // The form still opens (without a points picker) instead of failing.
-    await handleSlashCommand(deps, slashParams(""));
+    await handleSlashCommand(deps, slashParams("<@U0ALICE>"));
     expect(slack.openedViews).toHaveLength(1);
   });
 

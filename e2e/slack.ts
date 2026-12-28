@@ -54,7 +54,7 @@ export function kudosFormSubmission(input: { giver: TestUserKey; recipients: Tes
   };
 }
 
-/** A slash command (`/kudos-prizes`, `/kudos-balance`, …) typed by `who`, signed as Slack sends it. */
+/** A slash command (`/kudos` with its text) typed by `who`, signed as Slack sends it. */
 export async function postSignedCommand(request: APIRequestContext, who: TestUserKey, command: string, text = ""): Promise<APIResponse> {
   const user = TEST_USERS[who];
   const body = new URLSearchParams({

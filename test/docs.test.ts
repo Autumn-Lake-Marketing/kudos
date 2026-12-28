@@ -224,7 +224,7 @@ describe("vercel.json crons", () => {
   });
 
   it("the gift card fix is documented for staging: no migrations, no Slack app change, screenshots", () => {
-    expect(read("README.md")).toContain("## Gift card editor and `/kudos-prizes` fix for staging (Avi)");
+    expect(read("README.md")).toContain("## Gift card editor and `/kudos prizes` fix for staging (Avi)");
     expect(read("README.md")).toContain("No database migrations,\nno Slack app or manifest change");
     for (const shot of ["before-edit-desktop", "after-edit-any-desktop", "after-edit-any-mobile", "after-new-chosen-mobile", "after-edit-fixed-desktop"]) {
       expect(existsSync(path.join(root, "docs", "screenshots", "giftfix", `${shot}.png`)), shot).toBe(true);
@@ -407,32 +407,50 @@ describe("vercel.json crons", () => {
   });
 });
 
-describe("the Slack command menu", () => {
-  const OLD_FORMS = /\/kudos (?:balance|prizes|help)\b/;
-  /** Source without its comments (code comments may say the old forms still work). */
+describe("the Slack command", () => {
+  /** The commands an older manifest registered (still answered, never in copy). */
+  const OLD_COMMANDS = /\/kudos-(?:balance|prizes|help)\b/;
+  /** Source without its comments. */
   const withoutComments = (source: string) => source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 
-  it("the README says how to update the Slack app, and that the old forms still work", () => {
+  it("the README says /kudos is the only command, and that the manifest must be saved again", () => {
     const readme = read("README.md");
     expect(readme).toContain("## Update the Slack app (Avi)");
     expect(readme).toContain("click **App Manifest** in the");
     expect(readme).toContain("**your current staging address**");
     expect(readme).toContain("**Reinstall to Workspace**");
-    expect(readme).toContain("The older forms `/kudos help`, `/kudos balance` and `/kudos prizes` still");
-    for (const command of ["`/kudos-balance`", "`/kudos-prizes`", "`/kudos-help`"]) expect(readme).toContain(`| ${command} |`);
+    expect(readme).toContain("`/kudos` is the only slash command");
+    expect(readme).toContain("**That only stops\nonce you save the app's manifest again**");
+    for (const command of ["`/kudos`", "`/kudos balance`", "`/kudos prizes`", "`/kudos help`"]) expect(readme).toContain(`| ${command} |`);
+    expect(readme).not.toMatch(/\| `\/kudos-/);
   });
 
-  it("the manifest's description uses the new command names", () => {
+  it("the manifest's description uses /kudos and its subcommands", () => {
     const manifest = read("slack/manifest.yml");
-    expect(manifest).toContain("(/kudos-balance and /kudos-prizes). Kudos also posts");
-    expect(manifest).toContain("/kudos-help lists everything you can do.");
-    expect(manifest).not.toMatch(OLD_FORMS);
+    expect(manifest).toContain('Type /kudos on its own for your points and prizes, or "/kudos help" for everything you can do.');
+    expect(manifest).not.toMatch(OLD_COMMANDS);
   });
 
-  it("no reply, DM or page in src mentions the old forms (only the README does)", () => {
+  it("no reply, DM or page in src names the old commands (only the ids that route them do)", () => {
     const files = filesUnder(path.join(root, "src")).filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f));
     expect(files.length).toBeGreaterThan(50);
-    for (const file of files) expect(withoutComments(readFileSync(file, "utf8")), path.relative(root, file)).not.toMatch(OLD_FORMS);
+    const naming = files.filter((file) => OLD_COMMANDS.test(withoutComments(readFileSync(file, "utf8")))).map((file) => path.relative(root, file));
+    expect(naming).toEqual(["src/lib/slack/ids.ts"]);
+    // Their constants are for routing only.
+    const using = files.filter((file) => /\b(?:BALANCE|PRIZES|HELP)_COMMAND\b/.test(readFileSync(file, "utf8"))).map((file) => path.relative(root, file));
+    expect(using.sort()).toEqual(["src/lib/slack/handlers.ts", "src/lib/slack/ids.ts"]);
+  });
+
+  it("no doc or test writes a real staging address (kudos-staging.example.com stands for it)", () => {
+    for (const file of ["README.md", "TYPESGIFS-TODOS.md", "slack/manifest.yml", "test/test-auth/sign-in.test.ts"]) {
+      expect(read(file), file).not.toMatch(/kudos-staging[\w-]*\.vercel\.app/);
+    }
+    expect(read("TYPESGIFS-TODOS.md")).toContain("https://kudos-staging.example.com/api/slack/options");
+  });
+
+  it("this branch isn't built on Vercel", () => {
+    const config = JSON.parse(read("vercel.json")) as { git: { deploymentEnabled: Record<string, boolean> } };
+    expect(config.git.deploymentEnabled["feat/slack-kudos-role-hub"]).toBe(false);
   });
 });
 

@@ -9,7 +9,7 @@ import { DEFAULT_AWARD_EMOJI } from "@/lib/awards/rules";
 import { pointsPhrase } from "@/lib/points/math";
 import { clip } from "./blockkit";
 import type { Block } from "./client";
-import { BALANCE_COMMAND } from "./ids";
+import { BALANCE_SUBCOMMAND } from "./ids";
 import { escapeMrkdwn, mention, quote } from "./mrkdwn";
 
 const section = (text: string): Block => ({ type: "section", text: { type: "mrkdwn", text: clip(text, 3000) } });
@@ -36,7 +36,7 @@ export function awardDm(input: { award: Pick<Award, "name" | "emoji">; giver: Pe
   const blocks: Block[] = [section(headline), section(quote(escapeMrkdwn(input.message)))];
   if (input.points > 0) {
     const shop = appLink("/rewards");
-    blocks.push(section(`:gem: *+${pointsPhrase(input.points)}* added to your balance. ${shop ? `<${shop}|Browse rewards>` : "Browse rewards on the Kudos site"} or type \`${BALANCE_COMMAND}\`.`));
+    blocks.push(section(`:gem: *+${pointsPhrase(input.points)}* added to your balance. ${shop ? `<${shop}|Browse rewards>` : "Browse rewards on the Kudos site"} or type \`${BALANCE_SUBCOMMAND}\`.`));
   }
   if (input.cardPermalink) blocks.push({ type: "context", elements: [{ type: "mrkdwn", text: `<${input.cardPermalink}|See it in the kudos channel>` }] });
   return { text: clip(headline.replace(/\*/g, ""), 3000), blocks };

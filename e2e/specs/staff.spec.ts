@@ -180,7 +180,7 @@ test("no food and drink gift card (Panera Bread) in the shop, by search, by link
   expect((await page.goto(`/rewards/${LAUNCH.panera.id}`))!.status()).toBe(404);
   expect((await page.goto(`/prizes/${LAUNCH.panera.id}/checkout`))!.status()).toBe(404);
 
-  const reply = await postSignedCommand(request, "member", "/kudos-prizes");
+  const reply = await postSignedCommand(request, "member", "/kudos", "prizes");
   expect(reply.status()).toBe(200);
   const text = await reply.text();
   expect(text).toContain("You can redeem");
@@ -274,7 +274,7 @@ test("Slack, as on staging where only admins give points: a member's kudos is sa
   await expect.poll(async () => (await query("select id from public.kudos where message = $1", [message])).length).toBe(1);
   expect(await query("select l.id from public.points_ledger l join public.kudos k on k.id = l.kudos_id where k.message = $1", [message])).toEqual([]);
   await expect.poll(async () => (await slackCalls("chat.postMessage")).filter((c) => c.args.channel === E2E_KUDOS_CHANNEL).length).toBe(1);
-  const balance = await postSignedCommand(request, "member", "/kudos-balance");
+  const balance = await postSignedCommand(request, "member", "/kudos", "balance");
   expect(await balance.text()).toContain("to spend");
   await signIn(page, "member");
   await page.goto("/");

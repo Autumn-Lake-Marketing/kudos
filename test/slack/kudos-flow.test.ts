@@ -190,7 +190,8 @@ describe("/kudos slash command", () => {
     await handleSlashCommand(deps, slashParams("#growth"));
     expect(block(slack.openedViews[1]!.view as View, "message")!.element!.initial_value).toBe("#growth");
 
-    await handleSlashCommand(deps, slashParams(""));
+    // Points but nobody to give them to: the form, not the points screen.
+    await handleSlashCommand(deps, slashParams("+25"));
     expect(slack.openedViews).toHaveLength(3);
   });
 
@@ -215,7 +216,7 @@ describe("/kudos slash command", () => {
     const { deps } = setup();
     const body = (await json(await handleSlashCommand(deps, slashParams("help")))) as { text: string };
     expect(body.text).toContain("/kudos @teammate your message");
-    expect(body.text).toContain("`/kudos` on its own opens a form: pick a kudos type for its card and a ready-to-send message");
+    expect(body.text).toContain("`/kudos @teammate` with no message opens a form: pick a kudos type for its card and a ready-to-send message");
     expect(body.text).not.toMatch(/#value|Values:|#teamwork/);
   });
 
@@ -223,7 +224,7 @@ describe("/kudos slash command", () => {
     const { deps, store } = setup();
     store.kudosTypes = [];
     const body = (await json(await handleSlashCommand(deps, slashParams("help")))) as { text: string };
-    expect(body.text).toContain("`/kudos` on its own opens a form");
+    expect(body.text).toContain("`/kudos @teammate` with no message opens a form");
     expect(body.text).not.toMatch(/type|template/);
   });
 });

@@ -51,6 +51,7 @@
       "feat/kudos-avi-feedback": false,
       "feat/kudos-design-system": false,
       "feat/kudos-pr36-design-reconcile": false,
+      "feat/slack-kudos-role-hub": false,
       "feat/order-tracking-delivery": false
     }
   }
