@@ -5,7 +5,7 @@ import { SalePrice } from "@/components/shop/SalePrice";
 import type { Prize } from "@/lib/domain/types";
 import { CATEGORY_LABELS, isInStock, minCost, prizeOptions } from "@/lib/points/catalogue";
 import { isSaleActive } from "@/lib/points/premium";
-import { PRODUCT_TYPE_LABELS } from "@/lib/points/product-types";
+import { PRODUCT_TYPE_LABELS, productTypeOf } from "@/lib/points/product-types";
 import { isFeatured } from "@/lib/shop/storefront";
 
 /** What every card on a store page shares. */
@@ -38,8 +38,9 @@ export function RewardCard({ prize: p, ctx, heading, priority }: { priority?: bo
   const several = options.length > 1 || options[0]?.kind === "amount";
   const sale = isSaleActive(p, ctx.now);
   const short = ctx.available === null ? null : cost - ctx.available;
-  // What it is: the product type an admin set, else its category where categories mix.
-  const kind = p.productType ? PRODUCT_TYPE_LABELS[p.productType] : ctx.showCategory ? CATEGORY_LABELS[p.category] : null;
+  // What it is: its product type (as the filter has it), else its category where categories mix.
+  const productType = productTypeOf(p);
+  const kind = productType ? PRODUCT_TYPE_LABELS[productType] : ctx.showCategory ? CATEGORY_LABELS[p.category] : null;
   const tags = [
     kind ? { key: "kind", className: "prize-tag", text: kind } : null,
     isFeatured(p) ? { key: "featured", className: "prize-tag featured", text: "Featured" } : null,

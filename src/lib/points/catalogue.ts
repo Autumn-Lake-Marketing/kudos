@@ -316,17 +316,22 @@ export interface FilterOption<T extends string = string> {
   count: number;
 }
 
-/** The brands of the shop's rewards among `prizes`, A to Z with counts (each spelled as its first reward has it). */
-export function brandOptions(prizes: readonly Prize[]): FilterOption[] {
+/**
+ * The page's brands, A to Z, with how many of `shown` (the rewards the other filters leave) each has;
+ * none with zero but `chosen`, the one that's on. Each is spelled as the page's first reward has it,
+ * whatever the filters leave, so a brand saved as both "JBL" and "jbl" is one choice.
+ */
+export function brandOptions(page: readonly Prize[], shown: readonly Prize[] = page, chosen: string | null = null): FilterOption[] {
   const found = new Map<string, FilterOption>();
-  for (const p of prizes) {
+  for (const p of page) {
     const brand = brandKey(p);
-    if (!brand || !isVisibleInShop(p)) continue;
-    const option = found.get(brandMatch(brand)) ?? { value: brand, label: brand, count: 0 };
-    option.count += 1;
-    found.set(brandMatch(brand), option);
+    if (brand && isVisibleInShop(p) && !found.has(brandMatch(brand))) found.set(brandMatch(brand), { value: brand, label: brand, count: 0 });
   }
-  return [...found.values()].sort((a, b) => byText(a.label, b.label));
+  for (const p of shown) {
+    const option = isVisibleInShop(p) ? found.get(brandMatch(brandKey(p) ?? "")) : undefined;
+    if (option) option.count += 1;
+  }
+  return [...found.values()].filter((o) => o.count > 0 || o.value === chosen).sort((a, b) => byText(a.label, b.label));
 }
 
 /** A `?brand=` as the page's rewards spell it, or null when none of them has it (then it's ignored). */
@@ -336,10 +341,10 @@ export function knownBrand(prizes: readonly Prize[], brand: string | null | unde
   return brandOptions(prizes).find((o) => brandMatch(o.value) === brandMatch(wanted))?.value ?? null;
 }
 
-/** The product types of the shop's rewards among `prizes`, in the store's order with counts; none with zero. */
-export function productTypeOptions(prizes: readonly Prize[]): FilterOption<ProductType>[] {
-  const shown = prizes.filter(isVisibleInShop).map(productTypeOf);
-  return PRODUCT_TYPES.map((type) => ({ value: type, label: PRODUCT_TYPE_LABELS[type], count: shown.filter((t) => t === type).length })).filter((o) => o.count > 0);
+/** The product types among `shown`, in the store's order, with counts; none with zero but `chosen`, the one that's on. */
+export function productTypeOptions(shown: readonly Prize[], chosen: ProductType | null = null): FilterOption<ProductType>[] {
+  const types = shown.filter(isVisibleInShop).map(productTypeOf);
+  return PRODUCT_TYPES.map((type) => ({ value: type, label: PRODUCT_TYPE_LABELS[type], count: types.filter((t) => t === type).length })).filter((o) => o.count > 0 || o.value === chosen);
 }
 
 /**

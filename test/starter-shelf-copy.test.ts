@@ -12,7 +12,7 @@ import { FIRST_SHELF, premiumShelfRows, renderPremiumShelfSql, STARTER_SHELF } f
 
 describe("starter shelf copy", () => {
   it("every gift: text, a blank line, then three to ten \"- \" highlights, within 2000 characters", () => {
-    expect(STARTER_SHELF).toHaveLength(49);
+    expect(STARTER_SHELF).toHaveLength(48);
     for (const item of STARTER_SHELF) {
       const blocks = parseDescription(item.description);
       expect(blocks[0]?.kind, item.key).toBe("paragraph");

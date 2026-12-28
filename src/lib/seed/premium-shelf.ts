@@ -1,6 +1,6 @@
 /**
  * The starter shelf (src/lib/seed/starter-shelf.json): the first 30 gifts (round 1 price research)
- * and the 19 added on Dec 28, 2026. Rendered as two idempotent seed migrations (`npm run seed:premium`:
+ * and the 18 added on Dec 28, 2026. Rendered as two idempotent seed migrations (`npm run seed:premium`:
  * 20261125000200_kudos_premium_shelf_seed.sql, already applied, so its file never changes, and
  * 20261229000200_kudos_starter_shelf_more.sql) and loaded into MemoryStore for the demo. Every gift is
  * an unpublished draft with a generic placeholder image (no product photos or logos); admins add a

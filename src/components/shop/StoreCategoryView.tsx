@@ -20,7 +20,7 @@ import {
   SHOP_SORTS,
   type ShopFilters,
 } from "@/lib/points/catalogue";
-import { isProductType, PRODUCT_TYPE_LABELS } from "@/lib/points/product-types";
+import { isProductType } from "@/lib/points/product-types";
 import { getShopPage } from "@/lib/shop/context";
 import { activeFilters, ALL_REWARDS_LABEL, ALL_REWARDS_PATH, categoryPath, featuredAndNew, FEATURED_LABEL, FEATURED_PATH, itemCount, newPrizeIds, storeHref } from "@/lib/shop/storefront";
 
@@ -63,14 +63,12 @@ export async function StoreCategoryView({ category, searchParams }: { category: 
   const total = prizes.filter((p) => isVisibleInShop(p) && (category === null || p.category === category)).length;
   const groups = category === "gift_cards" ? giftCardGroups(prizes) : [];
   const filtered = activeFilters(filters).length > 0;
-  // With one filter off and the rest on: what its choices would leave. (A choice that's on stays listed, even at 0.)
+  // With one filter off and the rest on: what its choices would leave.
   const without = (patch: Partial<ShopFilters>) => filterPrizes(prizes, { ...filters, ...patch }, config.dollarsPerPoint, now);
   const anyBrand = without({ brand: null });
-  const brands = brandOptions(anyBrand);
-  if (filters.brand && !brands.some((o) => o.value === filters.brand)) brands.unshift({ value: filters.brand, label: filters.brand, count: 0 });
+  const brands = brandOptions(prizes, anyBrand, filters.brand);
   const anyType = category === null || category === "premium_gifts" ? without({ productType: null }) : [];
-  const types = productTypeOptions(anyType);
-  if (filters.productType && !types.some((o) => o.value === filters.productType)) types.unshift({ value: filters.productType, label: PRODUCT_TYPE_LABELS[filters.productType], count: 0 });
+  const types = productTypeOptions(anyType, filters.productType);
   const label = category ? CATEGORY_LABELS[category] : ALL_REWARDS_LABEL;
   const ctx: RewardCardContext = { urls, dollarsPerPoint: config.dollarsPerPoint, now, available, fresh: newPrizeIds(prizes, now), showCategory: category === null };
 
@@ -179,8 +177,10 @@ export async function StoreCategoryView({ category, searchParams }: { category: 
           <p className="card muted empty">
             {filters.query ? (
               `Nothing matches “${filters.query}”. Try another word or clear the search.`
-            ) : filtered || filters.group ? (
+            ) : filtered ? (
               "Nothing matches these filters. Take one off above, or clear them all."
+            ) : filters.group ? (
+              "Nothing in this group right now. Pick another one above."
             ) : (
               <>
                 Nothing here yet. <Link prefetch={false} href={ALL_REWARDS_PATH}>See all rewards<LinkProgress /></Link>

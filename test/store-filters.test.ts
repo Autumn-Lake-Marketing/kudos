@@ -94,6 +94,10 @@ describe("filtering", () => {
     expect(productTypeOptions(shelf).map((o) => `${o.label} ${o.count}`)).toEqual(["Tech & Audio 2", "Drinkware 2", "Desk & Office 2", "Travel & Carry 1", "Apparel 1"]);
     const two = [{ ...gift("jbl-charge-6"), brand: "Hydro  Flask" }, { ...gift("jbl-flip-7"), brand: "HYDRO FLASK" }];
     expect(brandOptions(two)).toEqual([{ value: "Hydro Flask", label: "Hydro Flask", count: 2 }]);
+    // Spelled as the page has it, even when the filters leave only the other spelling; the chosen one stays at 0.
+    expect(brandOptions(two, [two[1]!], "Hydro Flask")).toEqual([{ value: "Hydro Flask", label: "Hydro Flask", count: 1 }]);
+    expect(brandOptions(shelf, [gift("yeti-rambler-20-oz-tumbler")], "JBL").map((o) => `${o.label} ${o.count}`)).toEqual(["JBL 0", "YETI 1"]);
+    expect(productTypeOptions([gift("jbl-charge-6")], "wellness").map((o) => `${o.label} ${o.count}`)).toEqual(["Tech & Audio 1", "Wellness 0"]);
   });
 });
 
@@ -209,6 +213,21 @@ describe("the store's pages (member GET)", () => {
     expect(pills(page)).toHaveLength(2);
   });
 
+  it("a brand spelled two ways is one chip with the right count, whatever the other filters leave", async () => {
+    // The page's first one says "JBL"; the search leaves only the other.
+    ctx.store.prizes.find((p) => p.name === "JBL Charge 6")!.brand = " jbl ";
+    const page = await storePageHtml({ category: "premium_gifts", brand: "jbl", q: "charge" });
+    expect(cards(page)).toEqual(["JBL Charge 6"]);
+    expect(chips(page, "brand").map((c) => `${c.text} ${c.count}${c.on ? " on" : ""}`)).toEqual(["All brands 1", "JBL 1 on"]);
+    expect(pills(page).map((p) => p[0])).toEqual(["JBL", "“charge”"]);
+  });
+
+  it("a gift card group with nothing in it (an old link) says so, with no filter to take off", async () => {
+    const page = await storePageHtml({ category: "gift_cards", group: "no_such_group" });
+    expect(page).toContain("Nothing in this group right now. Pick another one above.");
+    expect(pills(page)).toEqual([]);
+  });
+
   it("All rewards has both, with sized clothing under Apparel; the other categories have brands but no product types", async () => {
     const all = await storePageHtml();
     expect(chips(all, "type").at(-1)).toMatchObject({ text: "Apparel", count: 2 });
@@ -235,6 +254,8 @@ describe("the store's pages (member GET)", () => {
     const page = await storePageHtml({ category: "premium_gifts", brand: "YETI", product_type: "drinkware" });
     expect(page).toContain('<span class="prize-tag">Drinkware</span>');
     expect(page).toContain('<p class="store-card-brand muted small">YETI</p><h2>YETI Rambler 20 oz Tumbler</h2>');
+    // Sized clothing has the badge the filter files it under.
+    expect(await storePageHtml({ q: "t-shirt" })).toContain('<span class="prize-tag">Apparel</span>');
     // Without a product type: its category where categories mix, nothing on its own page.
     ctx.store.prizes.find((p) => p.name === "YETI Rambler 20 oz Tumbler")!.productType = null;
     expect(await storePageHtml({ brand: "YETI", q: "rambler" })).toContain('<span class="prize-tag">Premium gifts</span>');

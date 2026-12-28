@@ -2272,7 +2272,7 @@ app change and no new cron. `vercel.json` turns off automatic Vercel builds for
 
 ## Turning on the store upgrade for staging (Avi)
 
-Brand and product type filters, 19 more starter gifts and the custom amount box in Slack. Two
+Brand and product type filters, 18 more starter gifts and the custom amount box in Slack. Two
 migrations, no Slack app or manifest change, **no new environment variables**, and `vercel.json` turns
 off automatic Vercel builds for `feat/store-upgrade-catalog`.
 
@@ -2280,16 +2280,16 @@ off automatic Vercel builds for `feat/store-upgrade-catalog`.
    `20261228000100_kudos_order_tracking.sql`. Both are safe to run twice and touch only Kudos tables.
    - `20261229000100_kudos_product_types.sql`: adds `prizes.product_type`, lets the prize form save it,
      and gives the 30 starter gifts their type (only where it's empty).
-   - `20261229000200_kudos_starter_shelf_more.sql`: adds the 19 new gifts as **unpublished drafts** with
+   - `20261229000200_kudos_starter_shelf_more.sql`: adds the 18 new gifts as **unpublished drafts** with
      a placeholder picture, their buying details, a backup link (never Amazon) and their first price
      check. A gift that's already there is skipped.
 2. **Then the code:** merge the branch into `feat/kudos-phase1` so staging redeploys. (The code also
    runs without the migrations: there are just no types to filter by, and a type can't be saved.)
 3. **Publish the new gifts** when they have photos: Admin → Rewards → Gift shelf → **Import photos**
    (super admins; matched by seed key), or add photos on a gift's page, then **Show in shop**. Look at
-   the price first: 13 of the 19 prices were read on the brand's own page on Dec 28, 2026, and 6 came
+   the price first: 13 of the 18 prices were read on the brand's own page on Dec 28, 2026, and 5 came
    from a web search's copy of a store page, because the page couldn't be read directly (Stanley, Ninja,
-   both Bellroy, Theragun and Carhartt; the gift's note says so).
+   Bellroy, Theragun and Carhartt; the gift's note says so).
 4. **Smoke test:** Rewards → Premium gifts → a type, then a brand: the count, the pills and the
    address follow; reload keeps them; **Clear all** brings everything back. As a super admin,
    `/kudos` → **Give Kudos**: a preset list and **Or enter any custom amount** under it; type 37 for two
@@ -2408,7 +2408,7 @@ npm run check:personal-emails   # no owner's personal address in any tracked fil
   PR; both `checks` and `e2e` must be green before a merge ([`docs/ci-required-checks.md`](docs/ci-required-checks.md)).
   How to run, read a failure, update a screenshot and click through as a test user:
   [`.cursor/skills/verify-kudos/SKILL.md`](.cursor/skills/verify-kudos/SKILL.md).
-- **Starter shelf:** `npm run seed:premium` renders `src/lib/seed/starter-shelf.json` (49 gifts) as the two
+- **Starter shelf:** `npm run seed:premium` renders `src/lib/seed/starter-shelf.json` (48 gifts) as the two
   seed migrations; the first is already applied and must come out unchanged (a test checks both).
 - **Seed:** `npm run seed:generate` regenerates `supabase/seed.sql` from
   `src/lib/seed/fake-data.ts` (a test fails if they drift).

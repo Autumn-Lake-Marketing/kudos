@@ -30,13 +30,13 @@ describe("the starter shelf seed migrations", () => {
     expect(files.indexOf(ADDED_FILE)).toBe(files.indexOf(TYPES_FILE) + 1);
   });
 
-  it("loads the 49 gifts as unpublished drafts with a placeholder image and admin-only buying details", async () => {
+  it("loads the 48 gifts as unpublished drafts with a placeholder image and admin-only buying details", async () => {
     await actAsSuperuser(db);
     const gifts = (await db.query<{ id: string; name: string; point_cost: number; sale_point_cost: number | null; sale_ends_at: Date | null; is_published: boolean; is_archived: boolean; brand: string }>(
       "select * from public.prizes where type = 'premium_gift' order by sort_order",
     )).rows;
-    expect(FIRST_SHELF.length + ADDED_SHELF.length).toBe(49);
-    expect(gifts).toHaveLength(49);
+    expect(FIRST_SHELF.length + ADDED_SHELF.length).toBe(48);
+    expect(gifts).toHaveLength(48);
     // The added ones go to the end of the admins' list, in the file's order.
     expect(gifts.slice(-ADDED_SHELF.length).map((g) => g.name)).toEqual(ADDED_SHELF.map((i) => i.name));
     expect(gifts.every((g) => !g.is_published && !g.is_archived)).toBe(true);
@@ -52,12 +52,12 @@ describe("the starter shelf seed migrations", () => {
       expect(rule.rows[0]!.n, item.name).toBe(item.points);
     }
     const images = await db.query<{ url: string }>("select i.url from public.prize_images i join public.prizes p on p.id = i.prize_id where p.type = 'premium_gift'");
-    expect(images.rows).toHaveLength(49);
+    expect(images.rows).toHaveLength(48);
     expect(new Set(images.rows.map((r) => r.url))).toEqual(new Set([SHELF_PLACEHOLDER_IMAGE]));
     const src = await db.query<{ n: number }>("select count(*)::int as n from public.prize_sourcing where seed_key is not null and buy_url like 'https://%' and regular_cost_cents > 0");
-    expect(src.rows[0]!.n).toBe(49);
+    expect(src.rows[0]!.n).toBe(48);
     const checks = await db.query<{ n: number }>("select count(*)::int as n from public.prize_price_checks c join public.prize_sourcing s on s.prize_id = c.prize_id where s.seed_key is not null");
-    expect(checks.rows[0]!.n).toBe(49);
+    expect(checks.rows[0]!.n).toBe(48);
     const withCoins = await db.query<{ n: number }>("select count(*)::int as n from public.prize_sourcing where compare_coins is not null");
     expect(withCoins.rows[0]!.n).toBe(STARTER_SHELF.filter((i) => i.compare_coins !== null).length);
   });
@@ -74,8 +74,8 @@ describe("the starter shelf seed migrations", () => {
     await db.query("update public.prizes set name = 'Our own mouse', product_type = null where name = 'Logitech MX Master 4 Wireless Mouse'");
     await db.exec(renderPremiumShelfSql());
     await db.exec(renderAddedShelfSql());
-    expect((await db.query<{ n: number }>("select count(*)::int as n from public.prizes where type = 'premium_gift'")).rows[0]!.n).toBe(49);
-    expect((await db.query<{ n: number }>("select count(*)::int as n from public.prize_price_checks")).rows[0]!.n).toBe(49);
+    expect((await db.query<{ n: number }>("select count(*)::int as n from public.prizes where type = 'premium_gift'")).rows[0]!.n).toBe(48);
+    expect((await db.query<{ n: number }>("select count(*)::int as n from public.prize_price_checks")).rows[0]!.n).toBe(48);
     const mouse = await db.query("select product_type from public.prizes where name = 'Our own mouse'");
     expect(mouse.rows).toEqual([{ product_type: null }]);
     const jbl = (await db.query<{ point_cost: number; is_published: boolean }>("select * from public.prizes where name = 'JBL Charge 6'")).rows[0]!;

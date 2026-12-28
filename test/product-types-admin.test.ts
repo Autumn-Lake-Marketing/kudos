@@ -161,11 +161,11 @@ describe("SupabaseStore", () => {
 });
 
 describe("the starter shelf's data", () => {
-  it("49 gifts, each once (key, name, brand and name ignoring case)", () => {
-    expect(STARTER_SHELF).toHaveLength(49);
-    expect(ADDED_SHELF).toHaveLength(19);
-    expect(new Set(STARTER_SHELF.map((i) => i.key)).size).toBe(49);
-    expect(new Set(STARTER_SHELF.map((i) => i.name.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim())).size).toBe(49);
+  it("48 gifts, each once (key, name, brand and name ignoring case)", () => {
+    expect(STARTER_SHELF).toHaveLength(48);
+    expect(ADDED_SHELF).toHaveLength(18);
+    expect(new Set(STARTER_SHELF.map((i) => i.key)).size).toBe(48);
+    expect(new Set(STARTER_SHELF.map((i) => i.name.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim())).size).toBe(48);
     for (const i of STARTER_SHELF) expect(i.key, i.key).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
   });
 
@@ -200,7 +200,7 @@ describe("the starter shelf's data", () => {
 
   it("the demo store has them all, as drafts unless asked, with their backup links on the admins' side only", () => {
     const rows = premiumShelfRows({ published: ["sonos-roam-2"] });
-    expect(rows.prizes).toHaveLength(49);
+    expect(rows.prizes).toHaveLength(48);
     expect(rows.prizes.filter((p) => p.isPublished).map((p) => p.name)).toEqual(["Sonos Roam 2"]);
     const roam = rows.sourcing.find((s) => s.seedKey === "sonos-roam-2")!;
     expect(roam).toMatchObject({ backupSupplier: "Best Buy", lastCheckedAt: new Date("2026-12-28T10:00:00.000Z") });

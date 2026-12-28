@@ -19,7 +19,7 @@ const DEMO_SHELF = [
   "jbl-charge-6", "yeti-rambler-20-oz-tumbler", "stanley-quencher-h2-0-flowstate-40-oz", "ember-mug-2-10-oz",
   "jbl-flip-7", "sonos-roam-2", "yeti-daytrip-5l-lunch-box", "stanley-classic-legendary-bottle-1-5-qt", "hydro-flask-32-oz-wide-mouth",
   "logitech-mx-master-4", "logitech-mx-keys-s", "logitech-litra-glow", "moleskine-classic-notebook-large", "ninja-crispi-glass-air-fryer",
-  "breville-fresh-and-furious-blender", "breville-bambino-espresso-machine", "breville-smart-grinder-pro", "bellroy-tech-kit", "bellroy-via-backpack",
+  "breville-fresh-and-furious-blender", "breville-bambino-espresso-machine", "breville-smart-grinder-pro", "bellroy-tech-kit",
   "hatch-restore-3", "theragun-relief", "garmin-forerunner-165", "carhartt-knit-cuffed-beanie-a18",
 ];
 

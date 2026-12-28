@@ -5146,13 +5146,15 @@ fieldset.people-checklist {
     padding-top: 0;
   }
 
-  /* One line of chips that scrolls inside itself; the padding keeps focus rings whole. */
+  /* One line of chips that scrolls inside itself, fading out at the right edge to say there's more;
+     the padding keeps focus rings whole and lets the last chip clear the fade. */
   .store-facet-chips {
     flex-wrap: nowrap;
     margin: 0 -4px;
-    padding: 4px;
+    padding: 4px 2.25rem 4px 4px;
     overflow-x: auto;
     scrollbar-width: none;
+    mask-image: linear-gradient(to right, var(--ink) calc(100% - 2.25rem), transparent);
   }
 
   .store-facet-chips .chip {
