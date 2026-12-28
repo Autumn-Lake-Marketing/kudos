@@ -3,21 +3,26 @@ import { LinkProgress } from "@/components/LinkProgress";
 import { notFound } from "next/navigation";
 import { Header } from "@/components/Header";
 import { RewardCard, type RewardCardContext } from "@/components/shop/RewardCard";
+import { BrandFilter, FilterChips, StoreResults } from "@/components/shop/StoreFilters";
 import { NoTeammateNotice, StoreBalance, StoreBreadcrumb } from "@/components/shop/StoreParts";
 import type { PrizeCategory } from "@/lib/domain/types";
 import {
+  brandOptions,
   CATEGORY_LABELS,
   filterPrizes,
   giftCardGroups,
   groupByBrand,
   isVisibleInShop,
+  knownBrand,
   parseShopFilters,
+  productTypeOptions,
   SHOP_SORT_LABELS,
   SHOP_SORTS,
   type ShopFilters,
 } from "@/lib/points/catalogue";
+import { isProductType } from "@/lib/points/product-types";
 import { getShopPage } from "@/lib/shop/context";
-import { ALL_REWARDS_LABEL, ALL_REWARDS_PATH, categoryPath, featuredAndNew, FEATURED_LABEL, FEATURED_PATH, itemCount, newPrizeIds, storeHref } from "@/lib/shop/storefront";
+import { activeFilters, ALL_REWARDS_LABEL, ALL_REWARDS_PATH, categoryPath, featuredAndNew, FEATURED_LABEL, FEATURED_PATH, itemCount, newPrizeIds, storeHref } from "@/lib/shop/storefront";
 
 /** An id for a brand heading. */
 const slug = (label: string) => label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "brand";
@@ -27,9 +32,12 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 /**
  * A category's page (/rewards/gift-cards, /rewards/premium-gifts, …), or every category at once
  * (All rewards, /rewards/all: the home's search lands here): the breadcrumb back to the store, the
- * balance, the gift card subcategories (`?group=`), one toolbar (search, points range, in stock
- * only, sort, group by brand: the same parameters as before) and the grid of same-size cards, in
- * brand sections when grouped. The category is the page's own; a stray `?category=` is ignored.
+ * balance, the gift card subcategories (`?group=`), the product types (`?product_type=`, where
+ * there are things we ship) and brands (`?brand=`), one toolbar (search, points range, in stock
+ * only, sort, group by brand: the same parameters as before), the result count with a pill per
+ * filter, and the grid of same-size cards, in brand sections when grouped. The category is the
+ * page's own; a stray `?category=` is ignored, and so is a brand or a subcategory nothing on the page has. Each
+ * count is what picking that choice would leave, with the other filters as they are.
  */
 export async function StoreCategoryView({ category, searchParams }: { category: PrizeCategory | null; searchParams: SearchParams }) {
   const path = categoryPath(category);
@@ -37,18 +45,31 @@ export async function StoreCategoryView({ category, searchParams }: { category: 
     const [prizes, settings, params] = await Promise.all([store.listPrizes({ category: category ?? undefined }), pending.config, searchParams]);
     if (!settings.pointsEnabled) notFound();
     const parsed = parseShopFilters(params);
-    // A subcategory only means something under Gift cards.
-    const filters: ShopFilters = { ...parsed, category, group: category === "gift_cards" ? parsed.group : null };
+    // Subcategories are Gift cards' own. One nothing on the page is in (an old link) is ignored, like an unknown brand.
+    const groups = category === "gift_cards" ? giftCardGroups(prizes) : [];
+    const filters: ShopFilters = {
+      ...parsed,
+      category,
+      group: groups.some((g) => g.id === parsed.group) ? parsed.group : null,
+      // A product type only means something where there are things we ship.
+      productType: category === null || category === "premium_gifts" ? parsed.productType : null,
+      brand: knownBrand(prizes, parsed.brand),
+    };
     const now = new Date();
     const shown = filterPrizes(prizes, filters, settings.dollarsPerPoint, now);
     const urls = await store.prizeImageUrls(shown.flatMap((p) => p.images.slice(0, 1)));
-    return { prizes, filters, now, shown, urls };
+    return { prizes, groups, filters, now, shown, urls };
   });
-  const { prizes, filters, now, shown, urls } = data;
+  const { prizes, groups, filters, now, shown, urls } = data;
   const sections = filters.byBrand ? groupByBrand(shown) : null;
   const total = prizes.filter((p) => isVisibleInShop(p) && (category === null || p.category === category)).length;
-  const groups = category === "gift_cards" ? giftCardGroups(prizes) : [];
-  const filtered = filters.minPoints !== null || filters.maxPoints !== null || filters.inStockOnly || filters.query !== null;
+  const filtered = activeFilters(filters).length > 0;
+  // With one filter off and the rest on: what its choices would leave.
+  const without = (patch: Partial<ShopFilters>) => filterPrizes(prizes, { ...filters, ...patch }, config.dollarsPerPoint, now);
+  const anyBrand = without({ brand: null });
+  const brands = brandOptions(prizes, anyBrand, filters.brand);
+  const anyType = category === null || category === "premium_gifts" ? without({ productType: null }) : [];
+  const types = productTypeOptions(anyType, filters.productType);
   const label = category ? CATEGORY_LABELS[category] : ALL_REWARDS_LABEL;
   const ctx: RewardCardContext = { urls, dollarsPerPoint: config.dollarsPerPoint, now, available, fresh: newPrizeIds(prizes, now), showCategory: category === null };
 
@@ -89,6 +110,24 @@ export async function StoreCategoryView({ category, searchParams }: { category: 
           </nav>
         ) : null}
 
+        {types.length > 0 || brands.length > 0 ? (
+          <div className="store-facets">
+            {types.length > 0 ? (
+              <FilterChips
+                label="Type"
+                allLabel="All types"
+                total={anyType.length}
+                options={types}
+                chosen={filters.productType ?? null}
+                hrefFor={(value) => storeHref(filters, { productType: isProductType(value) ? value : null })}
+              />
+            ) : null}
+            {brands.length > 0 ? (
+              <BrandFilter label="Brand" allLabel="All brands" total={anyBrand.length} options={brands} chosen={filters.brand ?? null} hrefFor={(value) => storeHref(filters, { brand: value })} />
+            ) : null}
+          </div>
+        ) : null}
+
         {/* Keyed on the URL: after a link changes the filters, the fields show the new ones. */}
         <form className="store-toolbar" method="get" action={path} key={storeHref(filters)} role="search" aria-label={`Search and filter ${label.toLowerCase()}`}>
           <label className="field store-toolbar-search">
@@ -96,6 +135,8 @@ export async function StoreCategoryView({ category, searchParams }: { category: 
             <input type="search" name="q" maxLength={80} defaultValue={filters.query ?? ""} placeholder="Headphones, coffee, tumbler…" />
           </label>
           {filters.group ? <input type="hidden" name="group" value={filters.group} /> : null}
+          {filters.brand ? <input type="hidden" name="brand" value={filters.brand} /> : null}
+          {filters.productType ? <input type="hidden" name="product_type" value={filters.productType} /> : null}
           <div className="store-toolbar-filters">
             <span className="store-toolbar-range">
               <label className="field inline">
@@ -128,21 +169,17 @@ export async function StoreCategoryView({ category, searchParams }: { category: 
             <button type="submit" className="button primary small">
               Apply
             </button>
-            {filtered ? (
-              <Link prefetch={false} href={storeHref(filters, { minPoints: null, maxPoints: null, inStockOnly: false, query: null })} className="button ghost small">
-                Clear filters
-                <LinkProgress />
-              </Link>
-            ) : null}
           </div>
         </form>
+
+        <StoreResults count={shown.length} filters={filters} />
 
         {shown.length === 0 ? (
           <p className="card muted empty">
             {filters.query ? (
               `Nothing matches “${filters.query}”. Try another word or clear the search.`
-            ) : filtered || filters.group ? (
-              "Nothing matches these filters. Try a wider points range or clear the filters."
+            ) : filtered ? (
+              "Nothing matches these filters. Take one off above, or clear them all."
             ) : (
               <>
                 Nothing here yet. <Link prefetch={false} href={ALL_REWARDS_PATH}>See all rewards<LinkProgress /></Link>

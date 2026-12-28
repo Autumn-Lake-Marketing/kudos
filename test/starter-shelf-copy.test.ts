@@ -8,11 +8,11 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { MAX_DESCRIPTION_LENGTH, parseDescription } from "@/lib/points/description";
-import { premiumShelfRows, renderPremiumShelfSql, STARTER_SHELF } from "@/lib/seed/premium-shelf";
+import { FIRST_SHELF, premiumShelfRows, renderPremiumShelfSql, STARTER_SHELF } from "@/lib/seed/premium-shelf";
 
 describe("starter shelf copy", () => {
   it("every gift: text, a blank line, then three to ten \"- \" highlights, within 2000 characters", () => {
-    expect(STARTER_SHELF).toHaveLength(30);
+    expect(STARTER_SHELF).toHaveLength(48);
     for (const item of STARTER_SHELF) {
       const blocks = parseDescription(item.description);
       expect(blocks[0]?.kind, item.key).toBe("paragraph");
@@ -34,7 +34,8 @@ describe("starter shelf copy", () => {
   it("the seed migration still has the descriptions it was applied with, and none of the new copy", () => {
     const sql = readFileSync(path.join(process.cwd(), "supabase", "migrations", "20261125000200_kudos_premium_shelf_seed.sql"), "utf8");
     expect(sql).toBe(renderPremiumShelfSql());
-    for (const item of STARTER_SHELF) {
+    expect(FIRST_SHELF).toHaveLength(30);
+    for (const item of FIRST_SHELF) {
       expect(sql, item.key).toContain(JSON.stringify(item.seed_description));
       expect(sql, item.key).not.toContain("seed_description");
       expect(sql, item.key).not.toContain(JSON.stringify(item.description).slice(1, 60));

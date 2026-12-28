@@ -30,7 +30,7 @@ describe("super give migration (static)", () => {
     // surveys (20261130…), celebrations and export (20261201…), the security pass (20261209…), Slack sign-in (20261213…) the Rewards store (20261215…) kudos types (20261216…), the admin layout build (20261217…), the Kudos Coach connector (20261218…), scheduled announcements (20261220…) and the V1 launch hardening (20261221…) come after it, and none of them replaces create_kudos_with_points().
     const later = MIGRATIONS.filter((m) => m.file > MIGRATION.file);
     for (const m of later) {
-      expect(m.file).toMatch(/^2026(11(25|26|30)|12(01|09|13|15|16|17|18|20|21|28))\d{6}_kudos_\w+\.sql$/);
+      expect(m.file).toMatch(/^2026(11(25|26|30)|12(01|09|13|15|16|17|18|20|21|28|29))\d{6}_kudos_\w+\.sql$/);
       expect(stripComments(m.sql), m.file).not.toMatch(/function\s+public\.create_kudos_with_points/i);
     }
   });

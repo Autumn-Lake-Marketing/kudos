@@ -18,6 +18,7 @@ import type {
   PrizeCategory,
   PrizeImage,
   PrizeType,
+  ProductType,
   ProviderOrderStatus,
   PrizeQuestion,
   Redemption,
@@ -94,6 +95,7 @@ import { EVIDENCE_BUCKET } from "@/lib/challenges/evidence";
 import { openGiftCode, sealGiftCode } from "@/lib/points/gift-codes";
 import { isAllowancePeriod, isGivingMode, isKudosRole } from "@/lib/points/giving";
 import { DEFAULT_PREMIUM_MARKUP, DEFAULT_PRICE_REVIEW_THRESHOLD_PCT } from "@/lib/points/premium";
+import { isProductType } from "@/lib/points/product-types";
 import { isSameImageSet, PHOTO_ORDER_CHANGED_TEXT } from "@/lib/points/prize-photos";
 import { denominationKey, stockToSave, syncChildren, variantKey } from "./prize-sync";
 import { DEFAULT_HOLIDAY_SETS, normalizeHolidaySets } from "@/lib/dates/special";
@@ -667,6 +669,8 @@ interface PrizeRow {
   gift_card_group?: string | null;
   /** Missing before the Rewards store migration (20261215000100). */
   is_featured?: boolean | null;
+  /** Missing before the product types migration (20261229000100). */
+  product_type?: string | null;
   prize_denominations?: DenominationRow[];
   prize_variants?: VariantRow[];
   prize_images?: ImageRow[];
@@ -1140,6 +1144,7 @@ function toPrize(r: PrizeRow): Prize {
     saleEndsAt: date(r.sale_ends_at ?? null),
     stockHidden: r.stock_hidden === true,
     giftCardGroup: r.gift_card_group ?? null,
+    productType: isProductType(r.product_type) ? r.product_type : null,
     isFeatured: r.is_featured === true,
   };
 }
@@ -1201,6 +1206,7 @@ function prizeColumns(p: PrizeInput) {
     ...(p.amountMaxCents !== undefined ? { amount_max_cents: p.amountMaxCents } : {}),
     ...(p.tremendousProductId !== undefined ? { tremendous_product_id: p.tremendousProductId } : {}),
     ...(p.questions !== undefined ? { questions: p.questions } : {}),
+    ...(p.productType !== undefined ? { product_type: p.productType } : {}),
   };
 }
 
@@ -2604,6 +2610,10 @@ export class SupabaseStore implements KudosStore {
     if (flags.isArchived !== undefined) patch.is_archived = flags.isArchived;
     if (flags.isFeatured !== undefined) patch.is_featured = flags.isFeatured;
     check(await this.db.from("prizes").update(patch).eq("id", id).select("id").single(), "update prize");
+  }
+
+  async setProductType(id: string, productType: ProductType | null) {
+    check(await this.db.from("prizes").update({ product_type: productType }).eq("id", id).select("id").single(), "set product type");
   }
 
   async reorderPrizes(ids: readonly string[]) {

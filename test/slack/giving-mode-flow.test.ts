@@ -174,7 +174,7 @@ describe("admin-only point giving in Slack: admins and super admins", () => {
   it("a super admin is unlimited: “Unlimited points to give” in the form and balance, and gives past any allowance", async () => {
     const { deps, store, slack, flush } = await adminsOnly();
     await setRole(store, "super_admin");
-    expect((await modalPointsBlock(deps, slack))?.hint?.text).toBe("Type an amount, then pick it from the list. 10 points = $1. Unlimited points to give.");
+    expect((await modalPointsBlock(deps, slack))?.hint?.text).toBe("10 points = $1. Unlimited points to give.");
     expect((await send(deps, "balance")).text).toContain("• *Unlimited points to give*");
     for (let i = 0; i < 3; i += 1) {
       expect((await send(deps, "<@U0ALICE> +50 <@U0BOB> +50 thanks")).text).toBe(

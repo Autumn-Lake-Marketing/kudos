@@ -161,8 +161,8 @@ describe("Slack approvals, cancel, custom amounts, approval modes, low balance (
     db = await createDatabase();
     // Every new migration must be safe to apply a second time.
     for (const m of NEW) await db.exec(m.sql);
-    // Then the newest one again: it replaces two of their functions.
-    await db.exec(readMigrations().at(-1)!.sql);
+    // Then the order tracking one again: it replaces two of their functions.
+    await db.exec(readMigrations().find((m) => m.file === "20261228000100_kudos_order_tracking.sql")!.sql);
     await db.query(
       `insert into public.people (id, email, display_name, slack_user_id) values
         ($1, $5, 'Alice', 'U0ALICE'), ($2, $6, 'Bob', 'U0BOB'), ($3, $7, 'Head', 'U0HEAD'), ($4, $8, 'Boss', 'U0BOSS')`,

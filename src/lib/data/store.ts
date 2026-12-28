@@ -14,6 +14,7 @@ import type {
   PrizeCategory,
   PrizeImage,
   PrizeType,
+  ProductType,
   ProviderOrderStatus,
   Redemption,
   RedemptionAnswer,
@@ -296,6 +297,8 @@ export interface PrizeInput {
   tremendousProductId?: string | null;
   /** Asked when it's redeemed (left out = keep). */
   questions?: PrizeQuestion[];
+  /** Things we ship: the kind of product (left out = keep; null = not set). */
+  productType?: ProductType | null;
 }
 
 export interface PrizeImageInput {
@@ -1074,6 +1077,8 @@ export interface KudosStore {
    */
   savePrize(id: string | null, input: PrizeInput, options?: SavePrizeOptions): Promise<Prize>;
   setPrizeFlags(id: string, flags: PrizeFlags): Promise<void>;
+  /** The Gift shelf's product type (admins, through RLS; the prize form saves it with savePrize()). */
+  setProductType(id: string, productType: ProductType | null): Promise<void>;
   /**
    * Admin > Prizes drag and drop: saves the whole order at once (kudos_reorder_prizes(), admins
    * only, through RLS). `ids` must be exactly the prizes that aren't archived, each once, in their

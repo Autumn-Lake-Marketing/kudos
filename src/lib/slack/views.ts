@@ -17,11 +17,11 @@ export { MAX_MESSAGE_LENGTH };
 /** Slack's limit for a button's (or an option's) text. */
 export const MAX_BUTTON_TEXT = 75;
 
-/** The one points field, the total line under it, and the people picker (which redraws the line). */
+/** The points field, the total line under it, and the people picker (which redraws the line). */
 export const POINTS_BLOCK_ID = "points";
 export const POINTS_VALUE_BLOCK_ID = "points_value";
 export const RECIPIENTS_BLOCK_ID = "recipients";
-/** Forms opened before the one field had a super admin's "Or type any amount" box: still read on submit. */
+/** A super admin's box for any amount, under the presets (its amount wins over the preset). */
 export const CUSTOM_POINTS_BLOCK_ID = "points_custom";
 
 /** The old template buttons' block (forms opened before this change may still send a click: ignored). */
@@ -108,8 +108,8 @@ export interface KudosModalInitial {
   message?: string;
   /** Points for each person (a preset; a super admin any amount up to the limit). */
   points?: number;
-  /** A form opened before the one field: its "Or type any amount" (carried into the field on a redraw). */
-  typedPoints?: string;
+  /** On a redraw: what's in a super admin's custom amount box (null = nothing). Left out: a form just opened. */
+  typedPoints?: string | null;
   /** The kudos types this giver may pick (none: no Kudos type dropdown). */
   types?: ModalType[];
   /** The type picked (kept through a redraw). */
@@ -233,21 +233,27 @@ export function giftCardValueText(perPerson: number | null, people: number, doll
   return count > 0 ? `${count} ${count === 1 ? "person" : "people"} × ${pointsWord(perPerson)} = ${amount}` : amount;
 }
 
-/** The field's placeholder: a super admin may type; everyone else picks. */
-export const SUPER_POINTS_PLACEHOLDER = "Pick or type an amount";
 export const POINTS_PLACEHOLDER = "Pick an amount";
-/** A super admin's hint starts with this (typed text is only an amount once it's picked from the list). */
-export const TYPE_AN_AMOUNT_HINT = "Type an amount, then pick it from the list.";
+/**
+ * A super admin's two fields. The presets always have a choice ("No points" to start with), so that
+ * field isn't optional: Slack would add "(optional)" to its label, which read as if points were. The
+ * box is the optional one, and its label says on its own that any number can be typed.
+ */
+export const PRESET_POINTS_LABEL = "Points for each person: pick a preset";
+export const CUSTOM_POINTS_LABEL = "Or enter any custom amount";
+export const CUSTOM_POINTS_PLACEHOLDER = "Any whole number, like 75";
+export const CUSTOM_POINTS_HINT = `Points for each person, from 1 to ${MAX_POINTS_PER_PERSON.toLocaleString("en-US")}. Used instead of the preset. Press Enter to see the total.`;
 
-/** The amount the form starts with: one they may give (a super admin any amount up to the limit; others a preset within what's left), else none. */
-function startingAmount(points: ModalPoints, initial: KudosModalInitial): number {
-  let amount = initial.points ?? 0;
-  // A form opened before the one field: a valid amount from "Or type any amount" carries over.
-  const typed = parseTypedPoints(initial.typedPoints);
-  if (typed.ok && typed.amount !== null) amount = typed.amount;
-  if (!Number.isSafeInteger(amount) || amount <= 0 || amount > MAX_POINTS_PER_PERSON) return 0;
-  if (points.unlimited) return amount;
-  return isPresetAmount(amount, points.options) && amount <= points.remaining ? amount : 0;
+/** What each field starts with. preset: "0" = none; typed: null = an empty box (always null for anyone but a super admin). */
+function startingPoints(points: ModalPoints, initial: KudosModalInitial): { preset: number; typed: string | null } {
+  const picked = initial.points ?? 0;
+  const amount = Number.isSafeInteger(picked) && picked > 0 && picked <= MAX_POINTS_PER_PERSON ? picked : 0;
+  const isPreset = isPresetAmount(amount, points.options);
+  if (!points.unlimited) return { preset: isPreset && amount <= points.remaining ? amount : 0, typed: null };
+  // A form just opened with another amount (`/kudos @a +37` with no message): it goes in the box. On a
+  // redraw it stays in the field it was picked in (a form opened before the box), as Slack keeps it there.
+  if (initial.typedPoints === undefined && amount > 0 && !isPreset) return { preset: 0, typed: String(amount) };
+  return { preset: amount, typed: initial.typedPoints ?? null };
 }
 
 function allowanceHint(points: ModalPoints): string {
@@ -259,39 +265,69 @@ function allowanceHint(points: ModalPoints): string {
 }
 
 /**
- * The points section: ONE field (block `points`, action `value`, as before, so forms opened earlier
- * still send), an external_select the options endpoint fills (/api/slack/options; it lists the
- * presets when opened). A super admin may type any amount and sees dollars; everyone else picks
- * a preset and sees points only (no rate, no "$", no typing wording). With two or more people and
- * an amount, a total line under it, redrawn when the people or the amount change.
+ * The points section. Everyone has the presets (block `points`, action `value`): an external_select
+ * the options endpoint fills (/api/slack/options). A super admin also has a plain number box under it
+ * for any amount (block `points_custom`; what's typed there wins, chosenPoints()) and sees dollars;
+ * everyone else picks a preset and sees points only (no rate, no "$", no typing wording). Under them,
+ * the total for two or more people, redrawn when the people or either amount change (the box on
+ * Enter: a redraw while typing would take the cursor out of it).
  */
 function pointsBlocks(points: ModalPoints, initial: KudosModalInitial): Block[] {
   const superAdmin = points.unlimited === true;
   const showDollars = superAdmin && hasPointValue(points.dollarsPerPoint);
-  const amount = startingAmount(points, initial);
-  const option = { text: plain(pointsOptionLabel(amount, { presets: points.options, dollarsPerPoint: points.dollarsPerPoint ?? 0, showDollars })), value: String(amount) };
+  const { preset, typed } = startingPoints(points, initial);
+  const option = { text: plain(pointsOptionLabel(preset, { presets: points.options, dollarsPerPoint: points.dollarsPerPoint ?? 0, showDollars })), value: String(preset) };
   const rate = showDollars ? rateRuleText(points.dollarsPerPoint ?? 0) : null;
-  const hint = superAdmin ? [TYPE_AN_AMOUNT_HINT, rate ? `${rate}.` : null, `${UNLIMITED_GIVING_TEXT}.`].filter(Boolean).join(" ") : allowanceHint(points);
+  const hint = superAdmin ? [rate ? `${rate}.` : null, `${UNLIMITED_GIVING_TEXT}.`].filter(Boolean).join(" ") : allowanceHint(points);
   const blocks: Block[] = [
     {
       type: "input",
       block_id: POINTS_BLOCK_ID,
-      optional: true,
+      optional: !superAdmin,
       // Picking an amount redraws the total line (views.update after the ack).
       dispatch_action: true,
-      label: plain("Points for each person"),
+      label: plain(superAdmin ? PRESET_POINTS_LABEL : "Points for each person"),
       hint: plain(hint),
       element: {
         type: "external_select",
         action_id: "value",
         min_query_length: 0,
-        placeholder: plain(superAdmin ? SUPER_POINTS_PLACEHOLDER : POINTS_PLACEHOLDER),
+        placeholder: plain(POINTS_PLACEHOLDER),
         initial_option: option,
       },
     },
   ];
+  const custom = parseTypedPoints(typed);
+  if (superAdmin) {
+    blocks.push({
+      type: "input",
+      block_id: CUSTOM_POINTS_BLOCK_ID,
+      optional: true,
+      dispatch_action: true,
+      label: plain(CUSTOM_POINTS_LABEL),
+      hint: plain(CUSTOM_POINTS_HINT),
+      element: {
+        type: "number_input",
+        action_id: "value",
+        is_decimal_allowed: false,
+        // The limit is checked on submit, with an inline error that names it.
+        min_value: "1",
+        placeholder: plain(CUSTOM_POINTS_PLACEHOLDER),
+        ...(custom.ok && custom.amount !== null ? { initial_value: String(custom.amount) } : {}),
+        dispatch_action_config: { trigger_actions_on: ["on_enter_pressed"] },
+      },
+    });
+  }
+  // What sending it now would give each person: the box, else the preset (none while the box has a mistake).
+  const amount = custom.ok ? (custom.amount ?? preset) : 0;
   const people = Math.min(initial.recipientSlackIds?.length ?? 0, MAX_RECIPIENTS);
-  const line = pointsTotalText({ perPerson: amount, people, unlimited: superAdmin, remaining: points.remaining, dollarsPerPoint: showDollars ? (points.dollarsPerPoint ?? 0) : 0 });
+  const line = [
+    // Both are filled in: say which one counts.
+    custom.ok && custom.amount !== null && preset > 0 ? `Using your custom amount (${pointsWord(custom.amount)}), not the preset. Clear it to use the preset.` : null,
+    pointsTotalText({ perPerson: amount, people, unlimited: superAdmin, remaining: points.remaining, dollarsPerPoint: showDollars ? (points.dollarsPerPoint ?? 0) : 0 }),
+  ]
+    .filter(Boolean)
+    .join(" ");
   if (line) blocks.push({ type: "context", block_id: POINTS_VALUE_BLOCK_ID, elements: [{ type: "plain_text", text: line, emoji: true }] });
   return blocks;
 }
@@ -531,7 +567,7 @@ export interface KudosModalAnswers {
   points: number;
   /** The points field's value as sent (checked by chosenPoints()). */
   pointsRaw: string | null;
-  /** A form opened before the one field: what was typed in "Or type any amount" (trimmed), or null. */
+  /** What a super admin typed in the custom amount box (trimmed), or null when it's empty or not in the form. */
   typedPoints: string | null;
   /** The kudos type picked (null = none). Checked again on the server. */
   typeId: string | null;
@@ -587,10 +623,10 @@ function cardChoice(value: string | undefined): string | null {
 }
 
 /**
- * The points for each person a submitted form asks for: the amount picked in the one field (a
- * whole number from 1 to the limit, or none). A form opened before the one field may still have
- * "Or type any amount" (`points_custom`): a filled-in typed amount wins there, as it did. A value
- * that isn't a whole number in range is an inline error. Whether this person may give it at all
+ * The points for each person a submitted form asks for: what a super admin typed in the custom
+ * amount box (`points_custom`) when it's filled in, else the amount picked in the presets field (a
+ * whole number from 1 to the limit, or none). A value that isn't a whole number in range is an inline
+ * error on its field. Whether this person may give it at all
  * (a non-preset amount is for super admins only) is decided on the server, from the database role.
  */
 export function chosenPoints(answers: Pick<KudosModalAnswers, "pointsRaw" | "typedPoints">): { ok: true; points: number; typed: boolean } | { ok: false; blockId: string; error: string } {
@@ -619,7 +655,7 @@ export function kudosModalRedraw(view: KudosModalView, points: ModalPoints | nul
   const answers = readKudosModal(view);
   return kudosModal(
     answers.metadata,
-    { recipientSlackIds: answers.recipientSlackIds, message: answers.message, points: answers.points, typedPoints: answers.typedPoints ?? undefined, types, typeId: usable(types, answers.typeId), gifs },
+    { recipientSlackIds: answers.recipientSlackIds, message: answers.message, points: answers.points, typedPoints: answers.typedPoints, types, typeId: usable(types, answers.typeId), gifs },
     points,
   );
 }
@@ -657,7 +693,7 @@ export function kudosModalWithGifs(view: KudosModalView, page: GifPage | null, p
   const answers = readKudosModal(view);
   return kudosModal(
     withGifs(answers.metadata, gifs ? page : null),
-    { recipientSlackIds: answers.recipientSlackIds, message: answers.message, points: answers.points, typedPoints: answers.typedPoints ?? undefined, types, typeId: usable(types, answers.typeId), gifs },
+    { recipientSlackIds: answers.recipientSlackIds, message: answers.message, points: answers.points, typedPoints: answers.typedPoints, types, typeId: usable(types, answers.typeId), gifs },
     points,
   );
 }
@@ -703,7 +739,7 @@ export async function kudosModalAfterType(
 ): Promise<Block | null> {
   const answers = readKudosModal(view);
   const meta = answers.metadata;
-  const initial = { recipientSlackIds: answers.recipientSlackIds, points: answers.points, typedPoints: answers.typedPoints ?? undefined, types: usableTypes, gifs: gifs.controls };
+  const initial = { recipientSlackIds: answers.recipientSlackIds, points: answers.points, typedPoints: answers.typedPoints, types: usableTypes, gifs: gifs.controls };
   if (action.kind === "pick" && action.typeId === null) {
     // No type: the message stays exactly as it is; the card, Another wording and the GIFs go.
     return kudosModal(withGifs(meta, null), { ...initial, message: answers.message, typeId: null }, points);

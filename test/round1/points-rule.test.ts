@@ -6,7 +6,7 @@ import type { Prize } from "@/lib/domain/types";
 
 describe("the premium points rule", () => {
   it("matches every gift on the starter shelf (regular and sale points) at ×1.07 and 10 points = $1", () => {
-    expect(STARTER_SHELF).toHaveLength(30);
+    expect(STARTER_SHELF).toHaveLength(48);
     for (const item of STARTER_SHELF) {
       expect(premiumPoints(item.regular_cents, 1.07, 0.1), item.name).toBe(item.points);
       if (item.sale_points !== null) expect(premiumPoints(item.today_cents, 1.07, 0.1), `${item.name} (sale)`).toBe(item.sale_points);

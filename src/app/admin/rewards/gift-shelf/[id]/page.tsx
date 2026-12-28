@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm } from "@/components/ActionForm";
+import { ProductTypeSelect } from "@/components/admin/ProductTypeSelect";
 import { PrizeImage } from "@/components/shop/PrizeImage";
 import { requireAdminPage } from "@/lib/auth/guards";
 import { appTimezone } from "@/lib/config";
@@ -11,7 +12,7 @@ import { adminTitleFrom } from "@/lib/meta/page-titles";
 import { AMAZON_PRICE_DETAIL, AMAZON_PRICE_NOTE, soldOnAmazon } from "@/lib/premium/amazon";
 import { centsText, isSaleActive, markupText, needsManualCheck, premiumPoints, shippingText, STOCK_LABELS, STOCK_STATUSES, toLocalInput } from "@/lib/points/premium";
 import { photoCountText } from "@/lib/points/prize-photos";
-import { ackShippingChangeAction, decidePriceReviewAction, recordPriceCheckAction, saveGiftPointsAction, saveSaleAction, saveSourcingAction } from "../../actions";
+import { ackShippingChangeAction, decidePriceReviewAction, recordPriceCheckAction, saveGiftPointsAction, saveProductTypeAction, saveSaleAction, saveSourcingAction } from "../../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -175,6 +176,15 @@ export default async function GiftShelfItemPage({ params }: { params: Promise<{ 
           </ActionForm>
         </section>
       </div>
+
+      <section className="card">
+        <h2>In the store</h2>
+        <p className="muted small">Teammates filter Premium gifts and All rewards by product type and by brand{prize.brand ? ` (${prize.brand})` : ""}. The brand is on the prize page.</p>
+        <ActionForm action={saveProductTypeAction} submitLabel="Save product type" className="settings-form">
+          <input type="hidden" name="prizeId" value={prize.id} />
+          <ProductTypeSelect type={prize.type} value={prize.productType} />
+        </ActionForm>
+      </section>
 
       <section className="card">
         <h2>Buying details</h2>

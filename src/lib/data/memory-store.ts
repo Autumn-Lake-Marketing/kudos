@@ -20,6 +20,7 @@ import type {
   PersonGiving,
   PointsConfig,
   Prize,
+  ProductType,
   PrizeImage,
   Redemption,
   Settings,
@@ -1063,6 +1064,7 @@ export class MemoryStore implements KudosStore {
       questions: input.questions ?? existing?.questions ?? [],
       // save_prize() never sets it: an edit keeps it, a new prize (or a copy) starts unfeatured.
       isFeatured: existing?.isFeatured ?? false,
+      productType: input.productType !== undefined ? input.productType : (existing?.productType ?? null),
       ...(options.catalogGroup !== undefined ? { giftCardGroup: options.catalogGroup } : {}),
     };
     // The table check (prizes_amount_mode_check).
@@ -1096,6 +1098,12 @@ export class MemoryStore implements KudosStore {
     if (flags.isPublished !== undefined) prize.isPublished = flags.isPublished;
     if (flags.isArchived !== undefined) prize.isArchived = flags.isArchived;
     if (flags.isFeatured !== undefined) prize.isFeatured = flags.isFeatured;
+  }
+
+  async setProductType(id: string, productType: ProductType | null) {
+    const prize = this.prizes.find((p) => p.id === id);
+    if (!prize) throw new Error("Prize not found");
+    prize.productType = productType;
   }
 
   /** Mirrors kudos_sync_gift_card(): gift cards that aren't archived; a picture added only while there's none. */

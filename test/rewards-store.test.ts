@@ -283,17 +283,17 @@ describe("category pages", () => {
     }
   });
 
-  it("every card has the same parts in the same order: square picture box, name, brand line (kept when empty), points, status", async () => {
+  it("every card has the same parts in the same order: square picture box, brand line (kept when empty), name, points, status", async () => {
     const page = await storePageHtml();
     const all = [...page.matchAll(/<li class="store-item"><a class="store-card( sold-out)?" href="[^"]+">([\s\S]*?)<\/a><\/li>/g)];
     expect(all.length).toBe((await ctx.store.listPrizes()).length);
     for (const [, , inner] of all) {
       expect(inner).toMatch(
-        /^<div class="store-card-media">(<img class="prize-image store-card-image"[^>]*\/>|<span class="prize-image placeholder store-card-image" aria-hidden="true">[^<]*<\/span>)[\s\S]*?<\/div><div class="store-card-body"><h2>[^<]+<\/h2><p class="store-card-brand muted small">[^<]*<\/p><p class="prize-cost">[\s\S]*?<\/p><p class="prize-status small">[\s\S]*?<\/p><\/div>$/,
+        /^<div class="store-card-media">(<img class="prize-image store-card-image"[^>]*\/>|<span class="prize-image placeholder store-card-image" aria-hidden="true">[^<]*<\/span>)[\s\S]*?<\/div><div class="store-card-body"><p class="store-card-brand muted small">[^<]*<\/p><h2>[^<]+<\/h2><p class="prize-cost">[\s\S]*?<\/p><p class="prize-status small">[\s\S]*?<\/p><\/div>$/,
       );
     }
     // A reward without a brand keeps the (empty) line, so its card is as tall as the others.
-    expect(page).toMatch(/<h2>Team lunch on us<\/h2><p class="store-card-brand muted small"><\/p>/);
+    expect(page).toMatch(/<p class="store-card-brand muted small"><\/p><h2>Team lunch on us<\/h2>/);
   });
 
   it("filters, search, sort, grouping and the gift card subcategory work as before, on the category's own address", async () => {
