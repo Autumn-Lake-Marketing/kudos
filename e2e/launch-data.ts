@@ -69,3 +69,12 @@ export async function seedMemberExtras(): Promise<void> {
   await query("insert into public.kudos_survey_rounds (id, survey_id, round_key, opens_at, closes_at) values ($1, $2, 'once', now() - interval '1 day', now() + interval '5 days')", [LAUNCH.survey.roundId, LAUNCH.survey.id]);
   await query("insert into public.kudos_survey_invites (round_id, person_id) values ($1, $2)", [LAUNCH.survey.roundId, PERSON_IDS.member]);
 }
+
+/**
+ * Publishes the starter shelf (the migrations add its gifts as drafts: real brands, a product type
+ * each, the placeholder picture), so the store's filters have a shop to filter.
+ */
+export async function publishStarterShelf(): Promise<number> {
+  const rows = await query("update public.prizes z set is_published = true from public.prize_sourcing s where s.prize_id = z.id and s.seed_key is not null returning z.id");
+  return rows.length;
+}

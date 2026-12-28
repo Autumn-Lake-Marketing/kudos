@@ -52,7 +52,8 @@
       "feat/kudos-design-system": false,
       "feat/kudos-pr36-design-reconcile": false,
       "feat/slack-kudos-role-hub": false,
-      "feat/order-tracking-delivery": false
+      "feat/order-tracking-delivery": false,
+      "feat/store-upgrade-catalog": false
     }
   }
 }

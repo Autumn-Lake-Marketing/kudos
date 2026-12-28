@@ -1,6 +1,6 @@
 /**
  * The admin "Add prize" / edit form, parsed and validated without touching the database. Field
- * names: name, description, brand, category, pointCost, stock, isPublished (the list order is set by drag and drop on Admin > Prizes);
+ * names: name, description, brand, category, productType (things we ship), pointCost, stock, isPublished (the list order is set by drag and drop on Admin > Prizes);
  * denom.N.{id,amount,points}; catalogProduct (the gift card chosen in the form, new and edit: used
  * for any amount and for every amount without its own product ID; `anyProduct` and
  * denom.N.product, typed IDs, are still read for older forms but no longer shown);
@@ -12,6 +12,7 @@ import { MAX_DENOMINATION_CENTS, type DenominationInput, type PrizeInput, type V
 import { normalizeProductId, TREMENDOUS_ID } from "@/lib/fulfillment/tremendous/config";
 import { parseQuestions } from "./amounts";
 import { CUSTOM_CATEGORIES, categoryForType, PRIZE_TYPES } from "./catalogue";
+import { parseProductTypeChoice, takesProductType } from "./product-types";
 
 export const DENOMINATION_ROWS = 6;
 /** Empty variant rows shown on a new apparel prize (quick fill covers bigger grids). */
@@ -93,6 +94,14 @@ export function parsePrizeForm(type: PrizeType, read: FormReader): PrizeFormResu
   const chosen = read("category");
   if (type === "custom" && !CUSTOM_CATEGORIES.includes(chosen as PrizeCategory)) return { ok: false, message: "Pick a shop category." };
   const category = categoryForType(type, chosen as PrizeCategory);
+
+  // Things we ship. Left out of a form opened before this field: what's saved stays.
+  let productType: PrizeInput["productType"];
+  if (takesProductType(type) && read("productTypeShown") === "1") {
+    const picked = parseProductTypeChoice(read("productType"));
+    if (!picked.ok) return picked;
+    productType = picked.productType;
+  }
 
   let pointCost: number | null = null;
   if (type !== "gift_card") {
@@ -230,6 +239,7 @@ export function parsePrizeForm(type: PrizeType, read: FormReader): PrizeFormResu
       variants,
       ...amount,
       ...(questions !== undefined ? { questions } : {}),
+      ...(productType !== undefined ? { productType } : {}),
     },
   };
 }
@@ -277,7 +287,7 @@ export function prizeInputOf(prize: Prize): PrizeInput {
     variants: prize.variants
       .filter((v) => v.isActive)
       .map((v) => ({ id: v.id, size: v.size, color: v.color, stock: v.stock, stockWas: v.stock, isActive: true })),
-    // Left out: kept as saved (amount mode, range, product, questions).
+    // Left out: kept as saved (amount mode, range, product, questions, product type).
   };
 }
 
@@ -303,6 +313,7 @@ export function duplicatePrizeInput(prize: Prize): PrizeInput {
     amountMaxCents: prize.amountMaxCents ?? null,
     tremendousProductId: prize.tremendousProductId ?? null,
     questions: prize.questions ?? [],
+    productType: prize.productType ?? null,
   };
 }
 

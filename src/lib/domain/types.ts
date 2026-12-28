@@ -487,6 +487,9 @@ export interface RedemptionAnswer {
   value: string;
 }
 
+/** What kind of product a physical gift is (src/lib/points/product-types.ts has the labels). */
+export type ProductType = "tech_audio" | "drinkware" | "desk_office" | "home_kitchen" | "coffee_food" | "travel_carry" | "wellness" | "apparel";
+
 export interface Prize {
   id: string;
   type: PrizeType;
@@ -527,6 +530,8 @@ export interface Prize {
   stockHidden?: boolean;
   /** Gift cards: the Rewards subcategory (a Tremendous subcategory like "food_and_drink", set by the catalog sync). */
   giftCardGroup?: string | null;
+  /** Things we ship: the kind of product, set by admins (prizes.product_type; missing = not set). Read it with productTypeOf(). */
+  productType?: ProductType | null;
   /** Admin > Prizes "Feature": first in the Rewards home's Featured and new row (prizes.is_featured; missing = not featured). */
   isFeatured?: boolean;
 }

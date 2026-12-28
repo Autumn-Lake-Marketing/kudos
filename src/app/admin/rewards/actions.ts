@@ -20,6 +20,8 @@ import { newStatusToken, orderStatusUrl } from "@/lib/premium/status-link";
 import { parseTracking, parseTrackingUrl } from "@/lib/premium/tracking";
 import { directGiftDm, dmDirectGift } from "@/lib/slack/direct-gift";
 import { centsText, isStockStatus, parseCents, parseMarkup, parseSaleEnd, premiumPoints } from "@/lib/points/premium";
+import { parseProductTypeChoice } from "@/lib/points/product-types";
+import { STORE_PATHS } from "@/lib/shop/storefront";
 import { refreshAdminMessages } from "@/lib/redemptions/notify";
 import { orderDmText, sendOrderDm } from "@/lib/redemptions/order-dm";
 import type { ActionResult } from "../actions";
@@ -130,6 +132,25 @@ export async function saveGiftPointsAction(_prev: ActionResult, formData: FormDa
   }
   revalidateShelf(prizeId);
   return { ok: true, message: `Saved: ${points.toLocaleString("en-US")} points.` };
+}
+
+/** The gift's product type (the store's type filter): one on the list, or none. */
+export async function saveProductTypeAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  await assertAdmin();
+  const prizeId = text(formData, "prizeId");
+  const picked = parseProductTypeChoice(text(formData, "productType"));
+  if (!picked.ok) return picked;
+  try {
+    const { store } = await getAdminDeps();
+    const prize = await store.getPrize(prizeId);
+    if (!prize || prize.type !== "premium_gift") return { ok: false, message: "That gift doesn't exist anymore." };
+    await store.setProductType(prizeId, picked.productType);
+  } catch (error) {
+    return { ok: false, message: `Couldn't save: ${errorMessage(error)}` };
+  }
+  revalidateShelf(prizeId);
+  for (const path of [...STORE_PATHS, `/admin/prizes/${prizeId}`, `/rewards/${prizeId}`]) revalidatePath(path);
+  return { ok: true, message: "Product type saved." };
 }
 
 /** Starts, changes or ends a sale (empty points = no sale; empty end = until an admin ends it). */

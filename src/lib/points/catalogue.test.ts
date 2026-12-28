@@ -123,6 +123,8 @@ describe("shop filters", () => {
     expect(parseShopFilters({ category: "apparel", min: "50", max: "300", stock: "1" })).toEqual({
       category: "apparel",
       group: null,
+      brand: null,
+      productType: null,
       minPoints: 50,
       maxPoints: 300,
       inStockOnly: true,

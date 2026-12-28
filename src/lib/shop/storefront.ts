@@ -9,6 +9,7 @@
 import type { Prize, PrizeCategory, PrizeImage } from "@/lib/domain/types";
 import { adminOrder, CATEGORIES, CATEGORY_LABELS, filterPrizes, isVisibleInShop, NO_FILTERS, parseShopFilters, shopHref, type ShopFilters } from "@/lib/points/catalogue";
 import { dollarsFor, formatUsd } from "@/lib/points/math";
+import { PRODUCT_TYPE_LABELS } from "@/lib/points/product-types";
 
 export const STORE_HOME = "/rewards";
 
@@ -64,9 +65,34 @@ export function storeHref(filters: ShopFilters, patch: Partial<ShopFilters> = {}
   return rest ? `${categoryPath(f.category)}?${rest}` : categoryPath(f.category);
 }
 
-/** Whether a search, points range, stock filter, sort or grouping is chosen. */
+/** One filter that's on: what its pill says, and the change that takes just that one off. */
+export interface ActiveFilter {
+  key: "brand" | "productType" | "query" | "points" | "stock";
+  label: string;
+  without: Partial<ShopFilters>;
+}
+
+/** Every pill at once ("Clear all"). The gift card subcategory, the sort and the grouping stay. */
+export const CLEAR_FILTERS: Partial<ShopFilters> = { brand: null, productType: null, query: null, minPoints: null, maxPoints: null, inStockOnly: false };
+
+/** The filters that are on, as the pills above the grid show them. */
+export function activeFilters(f: ShopFilters): ActiveFilter[] {
+  const points = (n: number) => n.toLocaleString("en-US");
+  const { minPoints: min, maxPoints: max } = f;
+  const range = min !== null && max !== null ? `${points(min)} to ${points(max)} points` : min !== null ? `${points(min)} points or more` : max !== null ? `Up to ${points(max)} points` : null;
+  const all: (ActiveFilter | null)[] = [
+    f.productType ? { key: "productType", label: PRODUCT_TYPE_LABELS[f.productType], without: { productType: null } } : null,
+    f.brand ? { key: "brand", label: f.brand, without: { brand: null } } : null,
+    f.query ? { key: "query", label: `“${f.query}”`, without: { query: null } } : null,
+    range ? { key: "points", label: range, without: { minPoints: null, maxPoints: null } } : null,
+    f.inStockOnly ? { key: "stock", label: "In stock", without: { inStockOnly: false } } : null,
+  ];
+  return all.filter((x) => x !== null);
+}
+
+/** Whether a filter, sort or grouping is chosen. */
 function hasChoices(f: ShopFilters): boolean {
-  return f.query != null || f.minPoints !== null || f.maxPoints !== null || f.inStockOnly || (f.sort ?? "featured") !== "featured" || f.byBrand === true;
+  return activeFilters(f).length > 0 || (f.sort ?? "featured") !== "featured" || f.byBrand === true;
 }
 
 /**
@@ -186,6 +212,11 @@ export function categoryTiles(prizes: readonly Prize[], options: { isAdmin: bool
 /** "1 item", "157 items". */
 export function itemCount(n: number): string {
   return `${n.toLocaleString("en-US")} item${n === 1 ? "" : "s"}`;
+}
+
+/** How many rewards the filters leave: "1 reward", "12 rewards". */
+export function rewardCount(n: number): string {
+  return `${n.toLocaleString("en-US")} reward${n === 1 ? "" : "s"}`;
 }
 
 // ---------------------------------------------------------------------------

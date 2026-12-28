@@ -5006,6 +5006,160 @@ fieldset.people-checklist {
   margin-bottom: 1rem;
 }
 
+/* The filters above the toolbar: a row per facet (Type, Brand), its chips links with counts. */
+.store-facets {
+  display: grid;
+  gap: 0.6rem;
+  margin-bottom: 1rem;
+}
+
+.store-facet {
+  display: grid;
+  grid-template-columns: 3.4rem minmax(0, 1fr);
+  align-items: start;
+  gap: 0.6rem;
+}
+
+.store-facet-label {
+  padding-top: 0.55rem;
+  color: var(--ink-muted);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
+.store-facet-chips,
+.store-brand-panel {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+/* A long list of brands: a chip that opens the list in place. */
+.store-brand-menu > summary {
+  width: fit-content;
+  cursor: pointer;
+  list-style: none;
+}
+
+.store-brand-menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.store-brand-menu > summary::after {
+  content: "";
+  width: 0.45rem;
+  height: 0.45rem;
+  margin: -0.2rem 0 0 0.15rem;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(45deg);
+}
+
+.store-brand-menu[open] > summary::after {
+  margin-top: 0.2rem;
+  transform: rotate(-135deg);
+}
+
+.store-brand-panel {
+  max-height: 17rem;
+  margin-top: 0.5rem;
+  padding: 0.85rem;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+
+/* Above the grid: the result count, then a pill per filter and Clear all. */
+.store-results {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  min-height: 34px;
+  margin-bottom: 1rem;
+}
+
+.store-result-count {
+  margin: 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.store-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.store-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 32px;
+  max-width: 100%;
+  border: 1px solid var(--accent-line);
+  border-radius: var(--radius-pill);
+  padding: 0.2rem 0.75rem;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+  transition: border-color var(--fast);
+}
+
+.store-pill:hover {
+  border-color: var(--accent-text);
+}
+
+.store-pill svg {
+  flex: none;
+}
+
+.store-clear {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 0.4rem;
+  color: var(--accent-text);
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+@container store (max-width: 40rem) {
+  .store-facet {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.3rem;
+  }
+
+  .store-facet-label {
+    padding-top: 0;
+  }
+
+  /* One line of chips that scrolls inside itself; the padding keeps focus rings whole. */
+  .store-facet-chips {
+    flex-wrap: nowrap;
+    margin: 0 -4px;
+    padding: 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .store-facet-chips .chip {
+    flex: none;
+  }
+}
+
 /* One toolbar: the search across the top, the filters and sort below, Apply on the right. */
 .store-toolbar {
   display: grid;
@@ -5210,7 +5364,7 @@ fieldset.people-checklist {
   margin: 0;
 }
 
-/* The name keeps two lines, the brand one, so cards never change height with the text. */
+/* The brand keeps one line, the name two, so cards never change height with the text. */
 .store-card-body h2,
 .store-card-body h3 {
   margin: 0;
@@ -5227,7 +5381,6 @@ fieldset.people-checklist {
 }
 
 .store-card-body .store-card-brand {
-  order: -1;
   min-height: 1.5em;
   margin-bottom: 0.2rem;
   letter-spacing: 0.08em;

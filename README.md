@@ -539,22 +539,22 @@ the role back brings back the person's own allowance settings.
 
 ### Super admins: any amount
 
-The Slack form (**Give Kudos** on `/kudos`, `/kudos @teammate` with no message, or **Give kudos** from a message's ⋯ menu) has **one points
-field** for everyone. A super admin can pick a preset or **type any amount** in it and pick it
-from the list ("Type an amount, then pick it from the list."): any whole number from 1 to
-**100,000 for each person**; typing more offers "100,000 points ($10,000.00): the most for each
-person". Every amount shows its dollars ("+50 points ($5.00)", "5,000 points ($500.00)"), and with
+The Slack form (**Give Kudos** on `/kudos`, `/kudos @teammate` with no message, or **Give kudos** from a message's ⋯ menu) has the
+**preset amounts** for everyone. A super admin also gets a plain number box right under them, **Or
+enter any custom amount**: any whole number from 1 to **100,000 for each person**. A custom amount is
+used instead of the preset; with both filled in, a line says so ("Using your custom amount (37
+points), not the preset. Clear it to use the preset."). Every preset shows its dollars ("+50 points ($5.00)", "5,000 points ($500.00)"), and with
 two or more people a line under it adds them up: "3 people × 500 points = 1,500 points = $150.00 in
-gift cards (10 points = $1)." It updates when they pick an amount or change the people; whatever
-else they filled in stays. Cents are rounded down, the same way the most you can claim on a gift
+gift cards (10 points = $1)." It updates when they pick a preset, press Enter in the custom amount box
+or change the people; whatever else they filled in stays. Cents are rounded down, the same way the most you can claim on a gift
 card is worked out. With no point value set there are no dollars.
 
-The field's list comes from Kudos as you type (Slack's **Options Load URL**, `/api/slack/options`;
-see the staging steps below). Without it the field is empty and kudos go without points.
+The presets come from Kudos (Slack's **Options Load URL**, `/api/slack/options`;
+see the staging steps below). Without it the list is empty, and only a super admin's custom amount gives points.
 
 In `/kudos` text a super admin can write any amount after `+`: `/kudos @alex +37 thanks for the
 launch` gives 37 points (a bare number without `+` stays part of the message, as for everyone).
-`/kudos @alex @sam +37` with no message opens the form with 37 in the points field. `+1,500` works too; a
+`/kudos @alex @sam +37` with no message opens the form with 37 in the custom amount box. `+1,500` works too; a
 badly placed comma (`+1,5000`) replies "Write the points as a whole number, like +1500 or +1,500."
 and an amount over 100,000 replies with the limit, with nothing sent.
 
@@ -1916,9 +1916,19 @@ sees:
   search lands) and **Featured and new** (`/rewards/featured`, every featured and new reward). Each
   has a breadcrumb back to Rewards; the five category pages and All rewards also have one toolbar:
   search, points from / to, in stock only, sort, group by brand (the same filters and addresses as
-  before; Gift cards keeps its subcategory row). Each card shows the whole picture, brand, name,
-  points and whether you can redeem it. Premium gift previews and the first grid row load first.
+  before; Gift cards keeps its subcategory row). Each card shows the whole picture with a badge for the
+  kind of product, the brand, the name, the points and whether you can redeem it. Premium gift previews and the first grid row load first.
   The product gallery switches photos with thumbnails or arrow keys without reloading the page.
+- **Filters by type and brand**: Premium gifts and All rewards have **Type** chips (Tech & Audio,
+  Drinkware, Desk & Office, Home & Kitchen, Coffee & Food, Travel & Carry, Wellness, Apparel;
+  `?product_type=`), and every category page has **Brand** (`?brand=`): chips, or a menu that opens in
+  place when there are more than 12 brands. One click filters; the number on each is how many
+  rewards you'd see, with your other filters as they are. They combine with the search, the points
+  range, in stock only, the sort and Group by brand, and stay in the address, so a filtered page can
+  be shared. Above the grid is the number of rewards and a pill per filter (click one to take it off;
+  **Clear all** for all of them). A brand nothing on the page has is ignored. Admins set a gift's
+  product type on **Admin → Prizes → (the gift)** or its **Gift shelf** page; shirts with sizes
+  count as Apparel unless you pick another.
 - **New** means added in the last 30 days (`prizes.created_at`); a gift card brand is new while its
   first card in the shop is (archived and hidden cards aren't counted: members can't read them). **Featured** is up to you: **Admin → Prizes → Feature** (on the list or a prize's
   page; **Unfeature** to undo). Featured rewards lead Featured and new (in your Admin → Prizes
@@ -2260,6 +2270,32 @@ app change and no new cron. `vercel.json` turns off automatic Vercel builds for
    number. Open the link from the Slack DM in a private window: a first name, the gift and the dates, and
    nothing else. On the **Gift shelf**, Amazon gifts say **Update price manually**.
 
+## Turning on the store upgrade for staging (Avi)
+
+Brand and product type filters, 19 more starter gifts and the custom amount box in Slack. Two
+migrations, no Slack app or manifest change, **no new environment variables**, and `vercel.json` turns
+off automatic Vercel builds for `feat/store-upgrade-catalog`.
+
+1. **Database first.** In the staging Supabase **SQL Editor**, run these two in order, after
+   `20261228000100_kudos_order_tracking.sql`. Both are safe to run twice and touch only Kudos tables.
+   - `20261229000100_kudos_product_types.sql`: adds `prizes.product_type`, lets the prize form save it,
+     and gives the 30 starter gifts their type (only where it's empty).
+   - `20261229000200_kudos_starter_shelf_more.sql`: adds the 19 new gifts as **unpublished drafts** with
+     a placeholder picture, their buying details, a backup link (never Amazon) and their first price
+     check. A gift that's already there is skipped.
+2. **Then the code:** merge the branch into `feat/kudos-phase1` so staging redeploys. (The code also
+   runs without the migrations: there are just no types to filter by, and a type can't be saved.)
+3. **Publish the new gifts** when they have photos: Admin → Rewards → Gift shelf → **Import photos**
+   (super admins; matched by seed key), or add photos on a gift's page, then **Show in shop**. Look at
+   the price first: 13 of the 19 prices were read on the brand's own page on Dec 28, 2026, and 6 came
+   from a web search's copy of a store page, because the page couldn't be read directly (Stanley, Ninja,
+   both Bellroy, Theragun and Carhartt; the gift's note says so).
+4. **Smoke test:** Rewards → Premium gifts → a type, then a brand: the count, the pills and the
+   address follow; reload keeps them; **Clear all** brings everything back. As a super admin,
+   `/kudos` → **Give Kudos**: a preset list and **Or enter any custom amount** under it; type 37 for two
+   people and press Enter: "2 people × 37 points = 74 points = $7.40 in gift cards (10 points = $1)."
+   As a member: the presets only, and no "$".
+
 ## Update the Slack app (Avi)
 
 Typing `/kudos` in Slack should offer only `/kudos`, so the manifest now registers just that one: its
@@ -2370,6 +2406,8 @@ npm run check:personal-emails   # no owner's personal address in any tracked fil
   PR; both `checks` and `e2e` must be green before a merge ([`docs/ci-required-checks.md`](docs/ci-required-checks.md)).
   How to run, read a failure, update a screenshot and click through as a test user:
   [`.cursor/skills/verify-kudos/SKILL.md`](.cursor/skills/verify-kudos/SKILL.md).
+- **Starter shelf:** `npm run seed:premium` renders `src/lib/seed/starter-shelf.json` (49 gifts) as the two
+  seed migrations; the first is already applied and must come out unchanged (a test checks both).
 - **Seed:** `npm run seed:generate` regenerates `supabase/seed.sql` from
   `src/lib/seed/fake-data.ts` (a test fails if they drift).
 - **Tests** cover the recap and Kudos MVP, week and timezone edges, celebrations (including
@@ -2390,7 +2428,8 @@ npm run check:personal-emails   # no owner's personal address in any tracked fil
   (`views.update` with the view hash, a new message block, people and points kept, giving off),
   the GIF section (curated pages, Shuffle, the choice read from the form's metadata, the host
   allowlist, every fallback, a GIF service only when it's on and keyed, with fetch always mocked),
-  the one points field and its options route (super admins only see dollars), the admin editor
+  the points field, a super admin's custom amount box and the options route (only super admins see
+  dollars), the admin editor
   and its checks, and the migration (PGlite and Postgres).
 
 ### How it fits together

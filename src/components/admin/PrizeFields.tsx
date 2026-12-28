@@ -7,8 +7,10 @@ import { isGiftCardProduct } from "@/lib/fulfillment/tremendous/catalog-items";
 import { MAX_QUESTIONS } from "@/lib/points/amounts";
 import { CATEGORY_LABELS, categoryForType, CUSTOM_CATEGORIES } from "@/lib/points/catalogue";
 import { PhotoFileInput } from "@/components/admin/PhotoFileInput";
+import { ProductTypeSelect } from "@/components/admin/ProductTypeSelect";
 import { savedGiftCardProduct, variantRowCount } from "@/lib/points/prize-form";
 import { MAX_IMAGES_PER_PRIZE, PHOTO_HINT_TEXT } from "@/lib/points/prize-photos";
+import { takesProductType } from "@/lib/points/product-types";
 
 export const WIZARD_STEPS = ["Type", "Details", "Photos", "Cost & options", "Publish"] as const;
 
@@ -109,7 +111,7 @@ function Fields({
           ) : type === "premium_gift" ? (
             <label className="field full">
               <span>Brand (optional)</span>
-              <input name="brand" maxLength={120} defaultValue={prize?.brand ?? ""} placeholder="The maker, shown under the name" />
+              <input name="brand" maxLength={120} defaultValue={prize?.brand ?? ""} placeholder="The maker, shown above the name" />
             </label>
           ) : null}
           {type === "custom" ? (
@@ -129,6 +131,12 @@ function Fields({
               {type === "premium_gift" ? <> · buying details, price checks and sales are on <Link href="/admin/rewards/gift-shelf">Gift shelf</Link></> : null}
             </p>
           )}
+          {takesProductType(type) ? (
+            <>
+              <input type="hidden" name="productTypeShown" value="1" />
+              <ProductTypeSelect type={type} value={prize?.productType} />
+            </>
+          ) : null}
           <label className="field full">
             <span>Description</span>
             <textarea name="description" rows={3} maxLength={2000} defaultValue={prize?.description ?? ""} placeholder="What do they get, and how does it work?" />

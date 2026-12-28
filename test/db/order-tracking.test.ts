@@ -57,8 +57,11 @@ const FUNCTIONS = [
 describe("order tracking migration (static)", () => {
   const sql = stripComments(MIGRATION?.sql ?? "");
 
-  it("is the last migration, adds no rows by itself and drops no table or column", () => {
-    expect(MIGRATIONS.at(-1)!.file).toBe(FILE);
+  it("is the last migration before the store upgrade's, adds no rows by itself and drops no table or column", () => {
+    expect(MIGRATIONS.at(-3)!.file).toBe(FILE);
+    // Then the store upgrade build's two (product types, more starter shelf gifts).
+    expect(MIGRATIONS.at(-2)!.file).toBe("20261229000100_kudos_product_types.sql");
+    expect(MIGRATIONS.at(-1)!.file).toBe("20261229000200_kudos_starter_shelf_more.sql");
     expect(sql).not.toMatch(/\bdrop\s+(table|column|function)\b/i);
     // Every insert, update and delete is inside a function body.
     const outside = sql.replace(/\$\$[\s\S]*?\$\$/g, "");

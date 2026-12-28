@@ -26,7 +26,7 @@ describe("prize order migration (static)", () => {
     // the security pass (20261209…), Slack sign-in (20261213…) the Rewards store (20261215…) kudos types (20261216…), the admin layout build (20261217…), the Kudos Coach connector (20261218…), scheduled announcements (20261220…) and the V1 launch hardening (20261221…), none of which redefine the reorder function or its order rules.
     const later = MIGRATIONS.filter((m) => m.file > MIGRATION.file);
     expect(later[0]!.file).toBe("20261123000100_kudos_super_give.sql");
-    for (const m of later.slice(1)) expect(m.file).toMatch(/^2026(11(25|26|30)|12(01|09|13|15|16|17|18|20|21|28))\d{6}_kudos_\w+\.sql$/);
+    for (const m of later.slice(1)) expect(m.file).toMatch(/^2026(11(25|26|30)|12(01|09|13|15|16|17|18|20|21|28|29))\d{6}_kudos_\w+\.sql$/);
     for (const m of later) expect(stripComments(m.sql), m.file).not.toMatch(/function\s+public\.kudos_reorder_prizes/i);
   });
 

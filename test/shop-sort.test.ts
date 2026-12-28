@@ -199,7 +199,7 @@ describe("Rewards with sort and grouping (member GET)", () => {
     expect(cards).toContain('class="brand-heading"');
   });
 
-  it("subcategory chips and Clear filters keep the sort and grouping (the category is in the path now)", async () => {
+  it("subcategory chips and Clear all keep the sort and grouping (the category is in the path now)", async () => {
     // Category pills became the home's tiles (plain links to each category's page); an old link
     // with a category and choices keeps them (the redirect, below).
     const page = await html({ sort: "points_desc", view: "brand", q: "jbl" });

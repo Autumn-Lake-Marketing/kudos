@@ -14,6 +14,15 @@ import { pulsePeriod } from "@/lib/surveys/schedule";
 import { defaultQuestions } from "@/lib/surveys/starter";
 import { addDays, zonedDate } from "@/lib/time/zoned";
 
+/** The shelf's gifts in the demo shop: a few of each product type, and brands with more than one. */
+const DEMO_SHELF = [
+  "jbl-charge-6", "yeti-rambler-20-oz-tumbler", "stanley-quencher-h2-0-flowstate-40-oz", "ember-mug-2-10-oz",
+  "jbl-flip-7", "sonos-roam-2", "yeti-daytrip-5l-lunch-box", "stanley-classic-legendary-bottle-1-5-qt", "hydro-flask-32-oz-wide-mouth",
+  "logitech-mx-master-4", "logitech-mx-keys-s", "logitech-litra-glow", "moleskine-classic-notebook-large", "ninja-crispi-glass-air-fryer",
+  "breville-fresh-and-furious-blender", "breville-bambino-espresso-machine", "breville-smart-grinder-pro", "bellroy-tech-kit", "bellroy-via-backpack",
+  "hatch-restore-3", "theragun-relief", "garmin-forerunner-165", "carhartt-knit-cuffed-beanie-a18",
+];
+
 /**
  * Demo-mode singletons (see src/lib/demo.ts): the fake seed in memory and a fake Slack
  * workspace whose members match the fake people, so every admin button works offline.
@@ -331,7 +340,7 @@ export function demoDeps(): { store: MemoryStore; slack: FakeSlackClient } {
     // Round 1: the built-in kudos types and the starter gift shelf (a few published to show the shop).
     store.kudosTypes = builtinKudosTypes();
     showKudosTypeGifs(store);
-    const shelf = premiumShelfRows({ published: ["jbl-charge-6", "yeti-rambler-20-oz-tumbler", "stanley-quencher-h2-0-flowstate-40-oz", "ember-mug-2-10-oz"] });
+    const shelf = premiumShelfRows({ published: DEMO_SHELF });
     store.prizes.push(...shelf.prizes);
     for (const s of shelf.sourcing) store.sourcing.set(s.prizeId, s);
     store.priceChecks.push(...shelf.checks);
