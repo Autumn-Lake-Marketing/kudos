@@ -179,7 +179,7 @@ export async function StoreCategoryView({ category, searchParams }: { category: 
               `Nothing matches “${filters.query}”. Try another word or clear the search.`
             ) : filtered ? (
               "Nothing matches these filters. Take one off above, or clear them all."
-            ) : filters.group ? (
+            ) : filters.group && groups.length > 0 ? (
               "Nothing in this group right now. Pick another one above."
             ) : (
               <>

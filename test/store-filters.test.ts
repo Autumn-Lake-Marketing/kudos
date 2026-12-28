@@ -223,6 +223,9 @@ describe("the store's pages (member GET)", () => {
   });
 
   it("a gift card group with nothing in it (an old link) says so, with no filter to take off", async () => {
+    // No groups on the page at all: nothing above to pick.
+    expect(await storePageHtml({ category: "gift_cards", group: "no_such_group" })).toContain("Nothing here yet.");
+    ctx.store.prizes.find((p) => p.name === "Coffee gift card")!.giftCardGroup = "fashion";
     const page = await storePageHtml({ category: "gift_cards", group: "no_such_group" });
     expect(page).toContain("Nothing in this group right now. Pick another one above.");
     expect(pills(page)).toEqual([]);

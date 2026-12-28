@@ -182,8 +182,7 @@ export default async function GiftShelfItemPage({ params }: { params: Promise<{ 
         <p className="muted small">Teammates filter Premium gifts and All rewards by product type and by brand{prize.brand ? ` (${prize.brand})` : ""}. The brand is on the prize page.</p>
         <ActionForm action={saveProductTypeAction} submitLabel="Save product type" className="settings-form">
           <input type="hidden" name="prizeId" value={prize.id} />
-          {/* Remounts when the saved type changes, so the box never shows an old one. */}
-          <ProductTypeSelect key={prize.productType ?? "none"} type={prize.type} value={prize.productType} />
+          <ProductTypeSelect type={prize.type} value={prize.productType} />
         </ActionForm>
       </section>
 

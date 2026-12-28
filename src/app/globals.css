@@ -5153,6 +5153,7 @@ fieldset.people-checklist {
     margin: 0 -4px;
     padding: 4px 2.25rem 4px 4px;
     overflow-x: auto;
+    scroll-padding-inline: 4px 2.25rem;
     scrollbar-width: none;
     mask-image: linear-gradient(to right, var(--ink) calc(100% - 2.25rem), transparent);
   }
