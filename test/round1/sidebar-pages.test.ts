@@ -50,21 +50,21 @@ beforeEach(() => {
 
 describe("member pages", () => {
   it("Rewards lists gift cards and premium gifts, with search", async () => {
-    // The store home: a search over everything (it lands on All rewards) and a tile per category.
+    // The store home: a search over everything and a link per category.
     const home = await html(RewardsPage({ searchParams: Promise.resolve({}) }));
     expect(home).toContain("<h1>Rewards</h1>");
     expect(home).toContain("JBL Charge 6");
-    expect(home).toMatch(/<form class="store-search"[^>]* action="\/rewards\/all" method="get">/);
+    expect(home).toMatch(/<form class="store-search"[^>]* action="\/rewards" method="get">/);
     expect(home).toContain('name="q"');
     const all = await storePageHtml();
     expect(all).toContain("JBL Charge 6");
     expect(all).toContain("Coffee gift card");
     expect(all).toContain('name="q"');
-    // An old search link goes to All rewards with the same words.
-    await expect(RewardsPage({ searchParams: Promise.resolve({ q: "tumbler yeti" }) })).rejects.toThrow("REDIRECT:/rewards/all?q=tumbler+yeti");
-    const found = await storePageHtml({ q: "tumbler yeti" });
-    expect(found).toContain("YETI Rambler");
-    expect(found).not.toContain("JBL Charge 6");
+    // A search stays on the home; All rewards finds the same.
+    for (const found of [await html(RewardsPage({ searchParams: Promise.resolve({ q: "tumbler yeti" }) })), await storePageHtml({ q: "tumbler yeti" })]) {
+      expect(found).toContain("YETI Rambler");
+      expect(found).not.toContain("JBL Charge 6");
+    }
     const none = await storePageHtml({ q: "submarine" });
     expect(none).toContain("Nothing matches “submarine”");
     // Links inside the page stay on /rewards.

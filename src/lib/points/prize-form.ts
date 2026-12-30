@@ -172,7 +172,7 @@ export function parsePrizeForm(type: PrizeType, read: FormReader): PrizeFormResu
   }
 
   let questions: PrizeInput["questions"];
-  if (type === "custom") {
+  if (type === "custom" || type === "premium_gift") {
     const parsed = parseQuestions(read);
     if (!parsed.ok) return parsed;
     questions = parsed.questions;

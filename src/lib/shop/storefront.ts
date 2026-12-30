@@ -1,15 +1,15 @@
 /**
- * Pure helpers for the Rewards store: the home (category tiles, the New gift cards and Featured and
- * new rows), the category pages' addresses, old `?category=` links, and the balance line.
+ * Pure helpers for the Rewards store: the home (its brand tiles, category links and filter links), the
+ * category pages' addresses, old `?category=` links, what's new and featured, and the balance line.
  *
  * The category pages live at /rewards/<slug> (hyphens; the database values use underscores), next
  * to the item pages at /rewards/<id>: the slugs are static route folders, which Next serves before
  * the dynamic [id] one, and a slug is never a prize id (ids are UUIDs).
  */
-import type { Prize, PrizeCategory, PrizeImage } from "@/lib/domain/types";
-import { adminOrder, CATEGORIES, CATEGORY_LABELS, filterPrizes, isVisibleInShop, NO_FILTERS, parseShopFilters, shopHref, type ShopFilters } from "@/lib/points/catalogue";
+import type { Prize, PrizeCategory } from "@/lib/domain/types";
+import { adminOrder, brandOptions, CATEGORIES, CATEGORY_LABELS, isVisibleInShop, parseShopFilters, shopHref, type FilterOption, type ShopFilters, type ShopSort } from "@/lib/points/catalogue";
 import { dollarsFor, formatUsd } from "@/lib/points/math";
-import { PRODUCT_TYPE_LABELS } from "@/lib/points/product-types";
+import { STORE_TYPE_LABELS } from "@/lib/points/product-types";
 
 export const STORE_HOME = "/rewards";
 
@@ -22,20 +22,21 @@ export const CATEGORY_SLUGS: Readonly<Record<PrizeCategory, string>> = {
   give_back: "give-back",
 };
 
-/** Every category at once, with the toolbar (the home's search lands here, and old links with filters). */
+/** Every category at once, with the category pages' toolbar. */
 export const ALL_REWARDS_PATH = `${STORE_HOME}/all`;
 export const ALL_REWARDS_LABEL = "All rewards";
-/** Every featured and new reward (the home's row shows the first few). */
+/** Every featured and new reward. */
 export const FEATURED_PATH = `${STORE_HOME}/featured`;
 export const FEATURED_LABEL = "Featured and new";
-export const NEW_GIFT_CARDS_LABEL = "New gift cards";
 
 /** A reward counts as new for this many days after it was added. */
 export const NEW_FOR_DAYS = 30;
-/** Cards in each of the home's rows (one row on a wide screen). */
-export const HOME_ROW_SIZE = 4;
-/** Pictures in a category tile (a 2 × 2 mosaic; fewer = the first one alone). */
-export const TILE_PICTURES = 4;
+/** Brand tiles at the top of the home. */
+export const HOME_BRANDS = 8;
+/** Brands with a pill of their own in the home's pill bar; "More brands" has all of them. */
+export const BRAND_PILLS = 6;
+/** The home's sort pills (the first is the default). A link with another sort shows that one too. */
+export const SORT_PILLS: readonly ShopSort[] = ["featured", "points_asc", "points_desc", "newest"];
 
 /** The category behind an address segment, or null (an unknown segment is a 404). */
 export function categoryFromSlug(slug: string): PrizeCategory | null {
@@ -65,6 +66,38 @@ export function storeHref(filters: ShopFilters, patch: Partial<ShopFilters> = {}
   return rest ? `${categoryPath(f.category)}?${rest}` : categoryPath(f.category);
 }
 
+/** The home (/rewards) with these filters, sort and grouping, changed by `patch`. It has every category, so never one of its own. */
+export function homeHref(filters: ShopFilters, patch: Partial<ShopFilters> = {}): string {
+  return shopHref(STORE_HOME, { ...filters, ...patch, category: null, group: null }, {});
+}
+
+/**
+ * A link's parameters as hidden form fields, without `omit` (the fields the form has itself), so a form
+ * sent with GET keeps every other choice.
+ */
+export function hiddenFields(href: string, omit: readonly string[]): [name: string, value: string][] {
+  return [...new URLSearchParams(href.split("?")[1] ?? "")].filter(([name]) => !omit.includes(name));
+}
+
+/** The brands with the most rewards, at most `limit`: ties A to Z (`options` has each brand once, brandOptions()). */
+function mostRewards(options: readonly FilterOption[], limit: number): FilterOption[] {
+  return [...options].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, "en", { sensitivity: "base" })).slice(0, limit);
+}
+
+/** The brand tiles at the top of the home: the brands with the most rewards in the shop, whatever is filtered. */
+export function homeBrands(prizes: readonly Prize[]): FilterOption[] {
+  return mostRewards(brandOptions(prizes), HOME_BRANDS);
+}
+
+/**
+ * The brands with a pill of their own in the home's pill bar: those with the most rewards among `options`
+ * (what the other filters leave), and always the chosen one, last when it came from More brands.
+ */
+export function brandPills(options: readonly FilterOption[], chosen: string | null): FilterOption[] {
+  const top = mostRewards(options, BRAND_PILLS);
+  return [...top, ...options.filter((o) => o.value === chosen && !top.includes(o))];
+}
+
 /** One filter that's on: what its pill says, and the change that takes just that one off. */
 export interface ActiveFilter {
   key: "brand" | "productType" | "query" | "points" | "stock";
@@ -81,7 +114,7 @@ export function activeFilters(f: ShopFilters): ActiveFilter[] {
   const { minPoints: min, maxPoints: max } = f;
   const range = min !== null && max !== null ? `${points(min)} to ${points(max)} points` : min !== null ? `${points(min)} points or more` : max !== null ? `Up to ${points(max)} points` : null;
   const all: (ActiveFilter | null)[] = [
-    f.productType ? { key: "productType", label: PRODUCT_TYPE_LABELS[f.productType], without: { productType: null } } : null,
+    f.productType ? { key: "productType", label: STORE_TYPE_LABELS[f.productType], without: { productType: null } } : null,
     f.brand ? { key: "brand", label: f.brand, without: { brand: null } } : null,
     f.query ? { key: "query", label: `“${f.query}”`, without: { query: null } } : null,
     range ? { key: "points", label: range, without: { minPoints: null, maxPoints: null } } : null,
@@ -90,20 +123,14 @@ export function activeFilters(f: ShopFilters): ActiveFilter[] {
   return all.filter((x) => x !== null);
 }
 
-/** Whether a filter, sort or grouping is chosen. */
-function hasChoices(f: ShopFilters): boolean {
-  return activeFilters(f).length > 0 || (f.sort ?? "featured") !== "featured" || f.byBrand === true;
-}
-
 /**
- * Where an old Rewards link goes (/rewards?category=gift_cards&q=…, /prizes?category=…): the
- * category's page with the same search, filters, sort, grouping and subcategory; a link with
- * choices but no category goes to All rewards with them. Null = nothing to keep (the home).
+ * Where an old Rewards link with a category goes (/rewards?category=gift_cards&q=…, /prizes?category=…):
+ * the category's page with the same search, filters, sort, grouping and subcategory. Null = no category
+ * (or an unknown one): the home, which reads the other choices itself.
  */
 export function legacyShopHref(params: Record<string, string | string[] | undefined>): string | null {
   const filters = parseShopFilters(params);
-  if (filters.category === null && !hasChoices(filters)) return null;
-  return storeHref(filters);
+  return filters.category === null ? null : storeHref(filters);
 }
 
 // ---------------------------------------------------------------------------
@@ -156,25 +183,8 @@ export function featuredAndNew(prizes: readonly Prize[], now: Date): Prize[] {
   return [...featured, ...added];
 }
 
-/** New gift cards: what the shop shows under Gift cards that's new (a gift card by its brand), newest first. */
-export function newGiftCards(prizes: readonly Prize[], now: Date): Prize[] {
-  const shown = prizes.filter(isVisibleInShop);
-  const fresh = newPrizeIds(shown, now);
-  return shown.filter((p) => p.category === "gift_cards" && fresh.has(p.id)).sort(newestFirst);
-}
-
-/**
- * The home's two rows, HOME_ROW_SIZE cards each: New gift cards, then Featured and new without
- * what the first row already shows (each reward once on the home). An empty row is left out.
- */
-export function homeRows(prizes: readonly Prize[], now: Date): { newGiftCards: Prize[]; featuredAndNew: Prize[] } {
-  const cards = newGiftCards(prizes, now).slice(0, HOME_ROW_SIZE);
-  const shown = new Set(cards.map((p) => p.id));
-  return { newGiftCards: cards, featuredAndNew: featuredAndNew(prizes, now).filter((p) => !shown.has(p.id)).slice(0, HOME_ROW_SIZE) };
-}
-
 // ---------------------------------------------------------------------------
-// Category tiles
+// Category links
 // ---------------------------------------------------------------------------
 
 export interface CategoryTile {
@@ -183,30 +193,16 @@ export interface CategoryTile {
   href: string;
   /** Rewards the shop shows in it. */
   count: number;
-  /** Up to TILE_PICTURES first photos of its rewards (featured ones first, then the category's order). */
-  pictures: PrizeImage[];
 }
 
 /**
- * The home's category tiles, in the shop's category order, each with its count (what the shop
- * shows) and pictures. A category with nothing in it is left out for members; admins see it (the
- * page says it's empty), so they know it's there to fill.
+ * The home's links to the category pages, in the shop's category order, each with its count (what the
+ * shop shows). A category with nothing in it is left out for members; admins see it (the page says it's
+ * empty), so they know it's there to fill.
  */
-export function categoryTiles(prizes: readonly Prize[], options: { isAdmin: boolean; now: Date }): CategoryTile[] {
-  return CATEGORIES.flatMap((category) => {
-    const items = filterPrizes([...prizes], { ...NO_FILTERS, category }, 0, options.now);
-    if (items.length === 0 && !options.isAdmin) return [];
-    const ordered = [...items.filter(isFeatured), ...items.filter((p) => !isFeatured(p))];
-    return [
-      {
-        category,
-        label: CATEGORY_LABELS[category],
-        href: categoryPath(category),
-        count: items.length,
-        pictures: ordered.flatMap((p) => p.images.slice(0, 1)).slice(0, TILE_PICTURES),
-      },
-    ];
-  });
+export function categoryTiles(prizes: readonly Prize[], options: { isAdmin: boolean }): CategoryTile[] {
+  const shown = prizes.filter(isVisibleInShop);
+  return CATEGORIES.map((category) => ({ category, label: CATEGORY_LABELS[category], href: categoryPath(category), count: shown.filter((p) => p.category === category).length })).filter((tile) => tile.count > 0 || options.isAdmin);
 }
 
 /** "1 item", "157 items". */

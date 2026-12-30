@@ -115,15 +115,13 @@ describe("Rewards (member GET) after the catalog sync", () => {
     for (const c of cards) expect(all.indexOf(`<h2>${c}</h2>`), c).toBeGreaterThan(all.indexOf("<h2>Travel tumbler</h2>"));
   });
 
-  it("the store home: freshly synced cards fill New gift cards (with the New badge) and the Gift cards tile counts them", async () => {
+  it("the store home: freshly synced cards are in the grid (with the New badge) and the Gift cards link counts them", async () => {
     const page = await home();
-    const row = page.slice(page.indexOf('id="store-new-gift-cards"'));
-    expect(page).toContain('id="store-new-gift-cards"');
-    expect(row).toContain('href="/rewards/gift-cards?sort=newest"');
-    expect((row.split("</section>")[0]!.match(/class="store-card"/g) ?? []).length).toBeGreaterThan(0);
-    expect(row.split("</section>")[0]).toContain('<span class="prize-tag new">New</span>');
-    const visibleCards = (await ctx.store.listPrizes()).filter((p) => p.category === "gift_cards").length;
-    expect(page).toMatch(new RegExp(`<h3>Gift cards</h3><span class="store-tile-count">${visibleCards} items</span>`));
+    const visible = (await ctx.store.listPrizes()).filter((p) => p.category === "gift_cards");
+    for (const p of visible) expect(page, p.name).toContain(`href="/rewards/${p.id}"`);
+    expect(page).toContain('<span class="prize-tag">Gift cards</span><span class="prize-tag new">New</span>');
+    expect(page).toMatch(new RegExp(`Gift cards <span class="store-tile-count">${visible.length}</span>`));
+    expect(page).toContain(`href="/rewards?product_type=gift_cards">Gift cards <span>${visible.length}</span>`);
     for (const secret of ["FAKECOFFEE1", "testflight", "Tremendous"]) expect(page).not.toContain(secret);
   });
 

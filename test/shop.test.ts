@@ -171,10 +171,10 @@ describe("shop pages", () => {
   });
 
   it("the store home shows every category and the balance; the grid shows affordability; filters narrow it", async () => {
-    // Since the Rewards store, /prizes is the store's home (category tiles and the balance) and the
-    // grid of every reward is All rewards (/rewards/all).
+    // /prizes is the store's home: links to each category, the balance and the grid of every reward.
     const home = await html(PrizesPage({ searchParams: sp() }));
-    for (const label of ["Gift cards", "Apparel", "Experiences", "Give back"]) expect(home).toContain(`<h3>${label}</h3>`);
+    for (const label of ["Gift cards", "Apparel", "Experiences", "Give back"]) expect(home).toMatch(new RegExp(`<a class="store-tile" [^>]*>.*?</svg>${label} <span`));
+    expect(home).toContain("<h3>Coffee gift card</h3>");
     expect(home).toMatch(/Your balance<\/span> <span class="store-balance-value"><strong>[\d,]+<\/strong> points/);
     const all = await storePageHtml();
     for (const label of ["Gift cards", "Apparel", "Experiences", "Give back"]) expect(all).toContain(label);

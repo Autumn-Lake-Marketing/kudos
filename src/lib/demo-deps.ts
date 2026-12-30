@@ -14,15 +14,6 @@ import { pulsePeriod } from "@/lib/surveys/schedule";
 import { defaultQuestions } from "@/lib/surveys/starter";
 import { addDays, zonedDate } from "@/lib/time/zoned";
 
-/** The shelf's gifts in the demo shop: a few of each product type, and brands with more than one. */
-const DEMO_SHELF = [
-  "jbl-charge-6", "yeti-rambler-20-oz-tumbler", "stanley-quencher-h2-0-flowstate-40-oz", "ember-mug-2-10-oz",
-  "jbl-flip-7", "sonos-roam-2", "yeti-daytrip-5l-lunch-box", "stanley-classic-legendary-bottle-1-5-qt", "hydro-flask-32-oz-wide-mouth",
-  "logitech-mx-master-4", "logitech-mx-keys-s", "logitech-litra-glow", "moleskine-classic-notebook-large", "ninja-crispi-glass-air-fryer",
-  "breville-fresh-and-furious-blender", "breville-bambino-espresso-machine", "breville-smart-grinder-pro", "bellroy-tech-kit",
-  "hatch-restore-3", "theragun-relief", "garmin-forerunner-165", "carhartt-knit-cuffed-beanie-a18",
-];
-
 /**
  * Demo-mode singletons (see src/lib/demo.ts): the fake seed in memory and a fake Slack
  * workspace whose members match the fake people, so every admin button works offline.
@@ -94,7 +85,7 @@ function showRound1(store: MemoryStore) {
     })
     .catch(ignore);
   void store
-    .createDirectGift({ personId: priya.id, prizeId: "premium-ember-mug-2-10-oz", shipping: null, note: "Thanks for the data clean-up!", actor: "demo-admin@example.com", actorPersonId: null, requestKey: "demo-round1-direct-0001" })
+    .createDirectGift({ personId: priya.id, prizeId: "premium-ember-mug-3", shipping: null, note: "Thanks for the data clean-up!", actor: "demo-admin@example.com", actorPersonId: null, requestKey: "demo-round1-direct-0001" })
     .catch(ignore);
 }
 
@@ -105,12 +96,12 @@ function demoCardArt(brand: string, color: string): string {
 }
 
 /**
- * The Rewards store's home rows: two featured rewards, and the coffee card plus a few fake gift
- * cards added this month (so they're new), each with a subcategory. Fake brands, our own drawings.
+ * Something featured and new in the Rewards store: two featured rewards, and the coffee card plus a few
+ * fake gift cards added this month, each with a subcategory. Fake brands, our own drawings.
  */
 function showRewardsStore(store: MemoryStore) {
   const daysAgo = (days: number) => new Date(Date.now() - days * 24 * 60 * 60 * 1000);
-  for (const name of ["Team lunch on us", "Ember Mug 2, 10 oz"]) {
+  for (const name of ["Team lunch on us", "Ember Mug 3"]) {
     const prize = store.prizes.find((p) => p.name === name);
     if (prize) prize.isFeatured = true;
   }
@@ -337,10 +328,10 @@ export function demoDeps(): { store: MemoryStore; slack: FakeSlackClient } {
       profile: { email: p.email ?? undefined, display_name: p.displayName, real_name: p.realName ?? undefined, title: p.title ?? undefined },
     }));
     const store = MemoryStore.fromFakeData(data, new Date(), { kudosChannelId: "C0KUDOS" });
-    // Round 1: the built-in kudos types and the starter gift shelf (a few published to show the shop).
+    // Round 1: the built-in kudos types and the starter gift shelf (the whole catalog, published).
     store.kudosTypes = builtinKudosTypes();
     showKudosTypeGifs(store);
-    const shelf = premiumShelfRows({ published: DEMO_SHELF });
+    const shelf = premiumShelfRows({ published: "all" });
     store.prizes.push(...shelf.prizes);
     for (const s of shelf.sourcing) store.sourcing.set(s.prizeId, s);
     store.priceChecks.push(...shelf.checks);

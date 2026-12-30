@@ -6,6 +6,7 @@ import { requireAdminPage } from "@/lib/auth/guards";
 import { appTimezone } from "@/lib/config";
 import { getUserStore } from "@/lib/data";
 import { formatDate } from "@/lib/format";
+import { needsAnswer } from "@/lib/points/amounts";
 import { ORDER_STAGE_LABELS, directGiftStage } from "@/lib/premium/queue";
 import { reviewGiftAddressAction, sendDirectGiftAction } from "../actions";
 
@@ -23,8 +24,8 @@ export default async function DirectGiftsPage() {
   const store = await getUserStore();
   const [people, prizes, gifts] = await Promise.all([store.listPeople(), store.listPrizes({ includeHidden: true }), store.listDirectGifts()]);
   const teammates = people.filter((p) => p.isActive && !p.isBot && !p.isGuest);
-  // Premium gifts (apparel would need a size and colour this form doesn't ask for).
-  const sendable = prizes.filter((p) => !p.isArchived && p.type === "premium_gift");
+  // Premium gifts that don't need a size (this form doesn't ask for one; the same goes for apparel).
+  const sendable = prizes.filter((p) => !p.isArchived && p.type === "premium_gift" && !needsAnswer(p));
   const byId = new Map(people.map((p) => [p.id, p]));
   const timeZone = appTimezone();
 

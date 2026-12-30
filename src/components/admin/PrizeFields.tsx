@@ -210,7 +210,7 @@ function Fields({
             ) : null}
           </div>
         )}
-        {type === "custom" ? (
+        {type === "custom" || type === "premium_gift" ? (
           <>
             <p className="small">
               <strong>Questions</strong> (optional, up to {MAX_QUESTIONS}). Commas make a pick list.

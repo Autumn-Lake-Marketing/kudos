@@ -175,6 +175,11 @@ export function questionsOf(prize: Pick<Prize, "questions">): PrizeQuestion[] {
   return prize.questions ?? [];
 }
 
+/** Whether it can't be bought without an answer (a size): a direct gift, which asks nothing, can't be one of these. */
+export function needsAnswer(prize: Pick<Prize, "questions">): boolean {
+  return questionsOf(prize).some((q) => q.required);
+}
+
 /**
  * Checks answers against the prize's questions, as kudos_request_redemption() does: a required
  * one needs an answer, a choice must be one of the choices, free text is up to 200 characters,

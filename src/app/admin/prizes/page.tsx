@@ -114,7 +114,7 @@ export default async function AdminPrizesPage() {
       <p className="muted">
         Published prizes show in the shop. Archiving hides a prize but keeps its history (past requests still show it).
         Seeded <span className="pill warn">Example</span> prizes are there to edit or archive.{" "}
-        <span className="pill featured">Featured</span> prizes show first in Featured and new on the Rewards home (when they&apos;re in the shop).
+        <span className="pill featured">Featured</span> prizes show first on the store&apos;s Featured and new page (when they&apos;re in the shop).
       </p>
       {canManageGiving(user) ? (
         <section className="card">

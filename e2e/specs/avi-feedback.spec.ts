@@ -48,8 +48,9 @@ for (const role of ["admin", "member"] as const) {
       timings[label] = ms;
       test.info().annotations.push({ type: "timing", description: `${role} · ${label} · ${ms} ms` });
     }
-    await measure("Rewards", sidebar("Rewards"), tile, tile.locator("img"));
-    await measure("Premium gifts", tile, grid, grid);
+    await measure("Rewards", sidebar("Rewards"), tile, grid);
+    // The home has a grid too: wait for the category's own heading before looking at its pictures.
+    await measure("Premium gifts", tile, page.getByRole("heading", { level: 1, name: "Premium gifts", exact: true }), grid);
     await measure("Product", page.locator(`.store-card[href="/rewards/${LAUNCH.tumbler.id}"]`), page.locator(".gallery-main"), page.locator(".gallery-main img"));
     await measure("Back to grid", page.getByRole("link", { name: "Premium gifts", exact: true }), grid, grid);
     await measure("Home", sidebar("Home"), page.locator(".hero h1"));
@@ -103,13 +104,13 @@ test("a member gets immediate feedback while navigation waits, including Show mo
   }
 });
 
-test("a member browses the premium preview, grid, gallery and breadcrumb without a page read per photo", async ({ page }) => {
+test("a member browses the home, the premium grid, gallery and breadcrumb without a page read per photo", async ({ page }) => {
   await seedStagingSize();
   await signIn(page, "member");
   await page.goto("/rewards", { waitUntil: "networkidle" });
   const tile = page.locator('.store-tile[href="/rewards/premium-gifts"]');
-  await expect(tile.locator('img[loading=eager][fetchpriority=high]')).toHaveCount(4);
-  await expectLoaded(tile.locator("img"));
+  await expect(page.locator(".store-card img[loading=eager][fetchpriority=high]")).toHaveCount(4);
+  await expectLoaded(page.locator(".store-card img[fetchpriority=high]"));
   const history = page.getByRole("link", { name: "My redemptions", exact: true });
   await page.keyboard.press("Tab");
   await history.focus();
@@ -117,6 +118,7 @@ test("a member browses the premium preview, grid, gallery and breadcrumb without
   await expect(history).toHaveCSS("outline-color", "rgb(255, 255, 255)");
   await proof(page, "member-rewards");
   await tile.click();
+  await expect(page.getByRole("heading", { level: 1, name: "Premium gifts", exact: true })).toBeVisible();
   await expect(page.locator(".store-card img[fetchpriority=high]")).toHaveCount(4);
   await expect(page.locator(".store-card img[loading=lazy]").first()).toBeAttached();
   await page.waitForLoadState("networkidle");

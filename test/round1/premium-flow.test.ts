@@ -145,6 +145,39 @@ describe("the member's shop: premium gifts", () => {
   });
 });
 
+describe("a gift that comes in sizes", () => {
+  it("asks for one at checkout, and whoever buys it sees the size in the Order queue", async () => {
+    const hoodie = gift("nike-sportswear-club-fleece-pullover-hoodie");
+    hoodie.isPublished = true;
+    const page = await html(CheckoutPage({ params: Promise.resolve({ id: hoodie.id }), searchParams: Promise.resolve({}) }));
+    expect(page).toMatch(/<span>Size<\/span><select name="answer.0" required="">/);
+    for (const size of ["XS", "M", "4XL"]) expect(page).toContain(`<option value="${size}">${size}</option>`);
+    const held = ctx.store.ledger.length;
+    for (const size of [{}, { "answer.0": "Huge" }] as Record<string, string>[]) {
+      expect(await checkout(hoodie, { ...(await reviewedForm(reviewDeliveryAction, ADDRESS)), ...size })).toMatchObject({ ok: false, message: expect.stringContaining("“Size”") });
+    }
+    expect(ctx.store.ledger).toHaveLength(held);
+    const placed = (await checkout(hoodie, { ...(await reviewedForm(reviewDeliveryAction, ADDRESS)), "answer.0": "L" })) as { ok: true; id: string };
+    expect(placed.ok).toBe(true);
+    await ctx.store.actOnRedemption({ redemptionId: placed.id, action: "approve", actor: "x@example.com" });
+    ctx.user = HEAD;
+    expect(await html(OrderQueuePage({ searchParams: Promise.resolve({ request: placed.id }) }))).toContain('Nike Sportswear Club Fleece Pullover Hoodie<span class="muted"> · Size: L</span>');
+  });
+
+  it("can't be a direct gift, which never asks for a size: not offered, and refused if sent anyway", async () => {
+    ctx.user = HEAD;
+    const { default: DirectGiftsPage } = await import("@/app/admin/rewards/direct-gifts/page");
+    const page = await html(DirectGiftsPage());
+    expect(page).toContain(`<option value="${gift("cotopaxi-teca-fleece-beanie").id}">`);
+    for (const key of ["nike-sportswear-club-fleece-pullover-hoodie", "darn-tough-men-s-hiker-micro-crew-socks", "cotopaxi-fuego-down-hooded-jacket-men-s", "faherty-jackson-crew-sweater", "brooklinen-dreamweave-waffle-robe"]) {
+      expect(page, key).not.toContain(`value="${gift(key).id}"`);
+      const sent = await actions.sendDirectGiftAction({ ok: false, message: "" }, form({ requestKey: crypto.randomUUID(), personId: person(MAYA.email!).id, prizeId: gift(key).id, addressMode: "slack" }));
+      expect(sent, key).toMatchObject({ ok: false, message: "This gift comes in sizes, and a direct gift can't ask for one. Pick another gift." });
+    }
+    expect(ctx.store.directGifts).toHaveLength(0);
+  });
+});
+
 describe("Admin > Rewards > Gift shelf", () => {
   it("lists the drafts with their buying details; a member can't open it", async () => {
     ctx.user = HEAD;

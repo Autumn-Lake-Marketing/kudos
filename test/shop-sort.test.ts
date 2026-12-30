@@ -161,7 +161,7 @@ describe("Rewards with sort and grouping (member GET)", () => {
     // pin "now" to NOW like the shelf rows, or this test would start failing once that date passed.
     vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
     ctx.store = MemoryStore.fromFakeData(buildFakeData(), NOW, { kudosChannelId: "C0KUDOS" });
-    const shelf = premiumShelfRows({ now: NOW, published: ["jbl-charge-6", "jbl-flip-7", "jbl-go-4", "yeti-rambler-20-oz-tumbler", "ember-mug-2-10-oz"] });
+    const shelf = premiumShelfRows({ now: NOW, published: ["jbl-charge-6", "jbl-flip-7", "jbl-go-4", "yeti-rambler-20-oz-tumbler", "ember-mug-3"] });
     ctx.store.prizes.push(...shelf.prizes);
     ctx.user = { id: "u-maya", email: "maya.cohen@example.com", emailVerified: true, signInMethod: "slack" };
   });
@@ -181,12 +181,12 @@ describe("Rewards with sort and grouping (member GET)", () => {
   it("sorts every tab: premium gifts by points (sale points count), by name, by brand", async () => {
     const at = (page: string, list: string[]) => list.map((w) => page.indexOf(`>${w}</h2>`));
     const increasing = (xs: number[]) => xs.every((x, i) => x >= 0 && (i === 0 || x > xs[i - 1]!));
-    // Sale points: Go 4 345, YETI 375 (no sale), Ember 965, Flip 7 1,070, Charge 6 1,500.
-    const bySalePoints = ["JBL Go 4", "YETI Rambler 20 oz Tumbler", "Ember Mug 2, 10 oz", "JBL Flip 7", "JBL Charge 6"];
+    // Sale points: Go 4 345, YETI 375 (no sale), Flip 7 1,070, Ember 1,395 (no sale), Charge 6 1,500.
+    const bySalePoints = ["JBL Go 4", "YETI Rambler 20 oz Tumbler", "JBL Flip 7", "Ember Mug 3", "JBL Charge 6"];
     expect(increasing(at(await html({ category: "premium_gifts", sort: "points_asc" }), bySalePoints))).toBe(true);
     expect(increasing(at(await html({ category: "premium_gifts", sort: "points_desc" }), [...bySalePoints].reverse()))).toBe(true);
-    expect(increasing(at(await html({ category: "premium_gifts", sort: "name" }), ["Ember Mug 2, 10 oz", "JBL Charge 6", "JBL Flip 7", "JBL Go 4", "YETI Rambler 20 oz Tumbler"]))).toBe(true);
-    expect(increasing(at(await html({ sort: "brand" }), ["Ember Mug 2, 10 oz", "Coffee gift card", "Donate to a local food bank", "JBL Charge 6", "YETI Rambler 20 oz Tumbler", "Extra PTO half-day"]))).toBe(true);
+    expect(increasing(at(await html({ category: "premium_gifts", sort: "name" }), ["Ember Mug 3", "JBL Charge 6", "JBL Flip 7", "JBL Go 4", "YETI Rambler 20 oz Tumbler"]))).toBe(true);
+    expect(increasing(at(await html({ sort: "brand" }), ["Ember Mug 3", "Coffee gift card", "Donate to a local food bank", "JBL Charge 6", "YETI Rambler 20 oz Tumbler", "Extra PTO half-day"]))).toBe(true);
     expect(increasing(at(await html({ category: "experiences", sort: "points_desc" }), ["Extra PTO half-day", "Team lunch on us", "Pick the next team playlist"]))).toBe(true);
   });
 
@@ -200,7 +200,7 @@ describe("Rewards with sort and grouping (member GET)", () => {
   });
 
   it("subcategory chips and Clear all keep the sort and grouping (the category is in the path now)", async () => {
-    // Category pills became the home's tiles (plain links to each category's page); an old link
+    // Category pills became the home's category links; an old link
     // with a category and choices keeps them (the redirect, below).
     const page = await html({ sort: "points_desc", view: "brand", q: "jbl" });
     expect(page).toContain('href="/rewards/all?sort=points_desc&amp;view=brand"');

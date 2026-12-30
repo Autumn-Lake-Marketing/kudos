@@ -12,7 +12,8 @@
  *   (the card pictures Slack fetches, by an unguessable token), /api/mcp (the Kudos Coach bot's
  *   own bearer token)
  * - static files: Next's own (/_next/*), the tab icon and the files in /public (the built-in card
- *   art, the prize placeholders and the GIF art in /kudos-gifs, which Slack loads with no session)
+ *   art, the prize placeholders, the bundled gift photos in /prize-photos and the GIF art in
+ *   /kudos-gifs, which Slack loads with no session)
  */
 const PUBLIC_PREFIXES = [
   "/login",
@@ -29,6 +30,7 @@ const PUBLIC_PREFIXES = [
   "/kudos-types",
   "/kudos-gifs",
   "/prize-placeholders",
+  "/prize-photos",
 ] as const;
 
 const PUBLIC_FILES = new Set(["/favicon.ico", "/icon.svg", "/robots.txt"]);

@@ -5,6 +5,7 @@
  * kudos_ship_order().
  */
 import type { DirectGift, GiftOrder, OrderClaim, OrderDm, Prize, PrizeSourcing, PrizeType, Redemption, ShippingAddress } from "@/lib/domain/types";
+import { answersText } from "@/lib/points/amounts";
 import { activePointCost } from "@/lib/points/premium";
 import { pointsValueCents } from "./price-value";
 import { carrierOf } from "./tracking";
@@ -70,7 +71,7 @@ export interface OrderQueueRow {
   kind: "request" | "direct";
   id: string;
   giftName: string;
-  /** What to buy exactly: the size and colour (apparel). */
+  /** What to buy exactly: the size and colour (apparel), and what they answered when they asked for it. */
   optionLabel: string | null;
   prizeId: string;
   personId: string;
@@ -131,7 +132,7 @@ export function orderQueueRows(input: {
       kind: "request",
       id: r.id,
       giftName: r.prizeName,
-      optionLabel: r.optionLabel ?? null,
+      optionLabel: [r.optionLabel, answersText(r.answers)].filter(Boolean).join(" · ") || null,
       prizeId: r.prizeId,
       personId: r.personId,
       points: r.points,

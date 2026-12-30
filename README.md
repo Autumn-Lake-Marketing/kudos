@@ -1424,8 +1424,8 @@ the All view (premium gifts first) and a subcategory after a card was hidden.
   `<slug>/01.jpg…`), **Check folder** first, then **Import**. Each gift is one request, matched by
   its shelf key (`prize_sourcing.seed_key`); unknown keys are reported, never added; only premium
   gifts change. Photos go to `prizes/<prize id>/<key>-NN.jpg`, the description becomes the text, a
-  blank line, then one `- ` line per highlight. A gift that already has uploaded photos is skipped
-  unless **Replace existing photos** is ticked (which swaps that gift's photos only), so running it
+  blank line, then one `- ` line per highlight. A gift that already has photos (uploaded, or bundled
+  with the app) is skipped unless **Replace existing photos** is ticked (which swaps that gift's photos only), so running it
   twice changes nothing.
 - **`/kudos` points with commas.** A super admin's `+1,,500` (or `+,1500`, `+1,5000`, `+15,00`,
   `+1,500,,000`) is refused with "Write the points as a whole number, like +1500 or +1,500."
@@ -1904,22 +1904,29 @@ sees:
 
 **Rewards** (`/rewards`, and `/prizes` for older links) is a store front:
 
-- **The home** shows your balance in points, **My redemptions**, a search over everything, a large tile
-  per category (Gift cards, Premium gifts, Apparel, Experiences, Give back) with its own pictures
-  and count, then two rows: **New gift cards** and **Featured and new**, each with **See all**. A
-  row with nothing in it isn't shown, and a reward never shows twice on the home. Members don't
-  see a category with nothing in it. Admins see it marked **Empty**.
-  At 10 points per dollar, the conversion is 1,250 points · $125.00. The balance in the store
-  header shows just the points. Gift cards still show their face values.
+- **The home** is the whole store on one page: your balance in points, **My redemptions** and a search;
+  a slim line of links to the category pages, each with its count, and to Featured and new; **Shop by
+  brand**, the eight brands with the most rewards; one pill bar; then **every reward in one grid** (gifts,
+  gift cards and the rest), so you can just scroll. Members don't see a category with nothing in it.
+  Admins see it marked **Empty**. At 10 points per dollar, the conversion is 1,250 points · $125.00. The
+  balance in the store header shows just the points. Gift cards still show their face values.
+- **The pill bar**: **Sort** (Featured, Points: low to high, Points: high to low, Newest first), **In
+  stock**, **Group by brand** (off until you pick it) and **Points range**; **Type** (Gift cards, then the
+  product types below); **Brand** (the six brands with the most of what's showing, and **More brands** with
+  all of them and a box to find one). One tap picks, a second tap on the same pill takes it off, and
+  everything combines. Every choice is in the address (`/rewards?brand=Apple&sort=points_asc`), so a
+  reload, Back and a shared link keep it. There is no "Most redeemed": members can't read each other's
+  requests, and nothing counts them for the store.
 - **Category pages**: `/rewards/gift-cards`, `/rewards/premium-gifts`, `/rewards/apparel`,
-  `/rewards/experiences`, `/rewards/give-back`, plus **All rewards** (`/rewards/all`, where the
-  search lands) and **Featured and new** (`/rewards/featured`, every featured and new reward). Each
+  `/rewards/experiences`, `/rewards/give-back`, plus **All rewards** (`/rewards/all`) and **Featured and
+  new** (`/rewards/featured`, every featured and new reward). Each
   has a breadcrumb back to Rewards; the five category pages and All rewards also have one toolbar:
-  search, points from / to, in stock only, sort, group by brand (the same filters and addresses as
-  before; Gift cards keeps its subcategory row). Each card shows the whole picture with a badge for the
-  kind of product, the brand, the name, the points and whether you can redeem it. Premium gift previews and the first grid row load first.
+  search, points from / to, in stock only, sort, group by brand (the same filters as the home; Gift
+  cards keeps its subcategory row). Every card in the store is the same size: the whole picture with a
+  badge for the kind of product, the brand, the name (two lines at most), the points and whether you can
+  redeem it. The first grid row's pictures load first.
   The product gallery switches photos with thumbnails or arrow keys without reloading the page.
-- **Filters by type and brand**: Premium gifts and All rewards have **Type** chips (Tech & Audio,
+- **Filters by type and brand** on the category pages: Premium gifts and All rewards have **Type** chips (Tech & Audio,
   Drinkware, Desk & Office, Home & Kitchen, Coffee & Food, Travel & Carry, Wellness, Apparel;
   `?product_type=`), and every category page has **Brand** (`?brand=`): chips, or a menu that opens in
   place when there are more than 12 brands. One click filters; the number on each is how many
@@ -1935,8 +1942,9 @@ sees:
   order), then the new ones, newest first; their cards carry a small Featured or New badge. Only
   what's in the shop (published, not archived or hidden) shows. "Featured" in **Sort by** is still
   your drag-and-drop order, not this switch.
-- **Old links** (`/rewards?category=gift_cards&q=…`, `/prizes?category=…`, Slack's, bookmarks) go
-  to the category's page with the same search, filters, sort and grouping.
+- **Old links** with a category (`/rewards?category=gift_cards&q=…`, `/prizes?category=…`, Slack's,
+  bookmarks) go to the category's page with the same search, filters, sort and grouping. Without one,
+  they open the home with the same choices.
 
 ## Turning on the Rewards store for staging (Avi)
 
@@ -1960,7 +1968,8 @@ off for every reward). No new environment variables, no Slack app change, no pol
 
 Screenshots (demo mode: the fake catalogue, generic stand-in pictures and five fake gift cards;
 the member Maya and the fake super admin Tamar) are in
-[`docs/screenshots/rewards-store/`](docs/screenshots/rewards-store/): the home (desktop, phone and
+[`docs/screenshots/rewards-store/`](docs/screenshots/rewards-store/) (from that build; the home looks
+different since the store finish, below): the home (desktop, phone and
 dark), Gift cards (desktop and phone), Premium gifts, Gift cards grouped by brand, Featured and new,
 and Admin → Prizes with Feature / Unfeature.
 
@@ -2298,6 +2307,35 @@ off automatic Vercel builds for `feat/store-upgrade-catalog`.
 
 Pictures (from CI, as the test teammates) are in `docs/screenshots/store-upgrade/`.
 
+## Turning on the store finish for staging (Avi)
+
+The new Rewards home and the full catalog of 94 gifts with photos. Three migrations that only add and
+update rows, no Slack app or manifest change, **no new environment variables**, and `vercel.json` turns off
+automatic Vercel builds for `feat/store-finish`.
+
+1. **The code first:** merge the branch into `feat/kudos-phase1` and wait until staging has redeployed. It
+   carries the 64 photos the migrations point to. The code needs nothing from the migrations: the new home
+   works on today's database. (Running the migrations first breaks nothing, but the 64 gifts would show
+   broken pictures until the deploy is live.)
+2. **Then the database.** In the staging Supabase **SQL Editor**, run these three in order, after
+   `20261229000200_kudos_starter_shelf_more.sql`. Each is safe to run twice and touches only Kudos tables.
+   - `20261230000100_kudos_catalog_drafts.sql`: the 18 drafts get their photo, a price check, the changed
+     links and color, and are **published**. What an admin edited, and an archived gift, are left alone.
+   - `20261230000200_kudos_catalog_expansion.sql`: adds 46 gifts, **published**, at the end of your order.
+     Clothing in sizes asks for one at checkout (change the sizes under **Questions** on the gift's prize
+     page; these can't be direct gifts, which don't ask). In the default order they come after everything
+     already in the store, the gift cards included: drag them up on Admin → Prizes if you like.
+   - `20261230000300_kudos_catalog_refresh.sql`: the first 30 gifts: 21 backup links, 4 new prices (Yankee
+     Candle, AirPods Pro 3, iPad, the Switch 2 bundle), and two out of stock (Ember Mug 2 and the Switch 2
+     bundle) **hidden** with a note.
+3. **Bring one back** when it's in stock again: Admin → Rewards → Gift shelf → the gift → **Record a price
+   check** with Stock "In stock". The daily check does the same when the store's own page says so.
+4. **Smoke test:** Rewards shows brands, the pill bar and every reward; pick a brand, sort, open a new gift
+   and look at its photo; the Gift shelf shows 94 gifts.
+
+Pictures (from CI, as a test teammate; the gift box stands in for the first 30 gifts' uploaded photos) are in
+`docs/screenshots/store-finish/`.
+
 ## Update the Slack app (Avi)
 
 Typing `/kudos` in Slack should offer only `/kudos`, so the manifest now registers just that one: its
@@ -2408,8 +2446,11 @@ npm run check:personal-emails   # no owner's personal address in any tracked fil
   PR; both `checks` and `e2e` must be green before a merge ([`docs/ci-required-checks.md`](docs/ci-required-checks.md)).
   How to run, read a failure, update a screenshot and click through as a test user:
   [`.cursor/skills/verify-kudos/SKILL.md`](.cursor/skills/verify-kudos/SKILL.md).
-- **Starter shelf:** `npm run seed:premium` renders `src/lib/seed/starter-shelf.json` (48 gifts) as the two
-  seed migrations; the first is already applied and must come out unchanged (a test checks both).
+- **Starter shelf:** `npm run seed:premium` renders `src/lib/seed/starter-shelf.json` (94 gifts, as they
+  are after every migration) as five seed migrations; the first two are already applied and must come out
+  unchanged (what changed since is each gift's `seeded`; a test checks all five). The photos of the 64 gifts
+  added since Dec 28 are in `public/prize-photos/<key>/01.jpg`; the first 30 have uploaded ones, never
+  in the repo.
 - **Seed:** `npm run seed:generate` regenerates `supabase/seed.sql` from
   `src/lib/seed/fake-data.ts` (a test fails if they drift).
 - **Tests** cover the recap and Kudos MVP, week and timezone edges, celebrations (including

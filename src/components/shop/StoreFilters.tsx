@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { LinkProgress } from "@/components/LinkProgress";
+import { StoreRow } from "@/components/shop/StoreMenu";
 import type { FilterOption, ShopFilters } from "@/lib/points/catalogue";
 import { activeFilters, CLEAR_FILTERS, rewardCount, storeHref } from "@/lib/shop/storefront";
 
@@ -20,13 +21,28 @@ interface FacetProps {
   hrefFor: (value: string | null) => string;
 }
 
-/** The choices as links: one click filters, and each works without JavaScript. */
-function Choices({ allLabel, total, options, chosen, hrefFor }: Omit<FacetProps, "label">) {
-  return [{ value: null, label: allLabel, count: total }, ...options].map((o) => (
-    <Link key={o.value ?? ""} href={hrefFor(o.value)} prefetch={false} className={o.value === chosen ? "chip selected" : "chip"} aria-current={o.value === chosen ? "true" : undefined}>
-      {o.label} <span>{o.count}</span>
+/**
+ * One choice as a link: one click filters, a click on the one that's on takes it off (`href` says where
+ * either goes), and it works without JavaScript. The page stays where it is, so the pills don't jump away.
+ */
+export function Chip({ href, on, label, count }: { href: string; on: boolean; label: string; count?: number }) {
+  return (
+    <Link href={href} prefetch={false} scroll={false} className={on ? "chip selected" : "chip"} aria-current={on ? "true" : undefined}>
+      {label}
+      {count === undefined ? null : (
+        <>
+          {" "}
+          <span>{count.toLocaleString("en-US")}</span>
+        </>
+      )}
       <LinkProgress />
     </Link>
+  );
+}
+
+function Choices({ allLabel, total, options, chosen, hrefFor }: Omit<FacetProps, "label">) {
+  return [{ value: null, label: allLabel, count: total }, ...options].map((o) => (
+    <Chip key={o.value ?? ""} href={hrefFor(o.value === chosen ? null : o.value)} on={o.value === chosen} label={o.label} count={o.count} />
   ));
 }
 
@@ -37,9 +53,9 @@ export function FilterChips({ label, ...choices }: FacetProps) {
       <span className="store-facet-label" aria-hidden="true">
         {label}
       </span>
-      <div className="store-facet-chips">
+      <StoreRow className="store-facet-chips" chosen={choices.chosen ?? ""}>
         <Choices {...choices} />
-      </div>
+      </StoreRow>
     </nav>
   );
 }
@@ -67,7 +83,7 @@ export function BrandFilter(props: FacetProps) {
 }
 
 /** Above the grid: how many rewards the filters leave, a pill per filter (one click takes it off) and Clear all. */
-export function StoreResults({ count, filters }: { count: number; filters: ShopFilters }) {
+export function StoreResults({ count, filters, hrefFor = storeHref }: { count: number; filters: ShopFilters; hrefFor?: (filters: ShopFilters, patch?: Partial<ShopFilters>) => string }) {
   const active = activeFilters(filters);
   return (
     <div className="store-results">
@@ -78,7 +94,7 @@ export function StoreResults({ count, filters }: { count: number; filters: ShopF
         <ul className="store-pills" aria-label="Active filters">
           {active.map((f) => (
             <li key={f.key}>
-              <Link href={storeHref(filters, f.without)} prefetch={false} className="store-pill" aria-label={`Remove filter: ${f.label}`}>
+              <Link href={hrefFor(filters, f.without)} prefetch={false} scroll={false} className="store-pill" aria-label={`Remove filter: ${f.label}`}>
                 {f.label}
                 <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
                   <path d="M2 2l8 8M10 2l-8 8" />
@@ -88,7 +104,7 @@ export function StoreResults({ count, filters }: { count: number; filters: ShopF
             </li>
           ))}
           <li>
-            <Link href={storeHref(filters, CLEAR_FILTERS)} prefetch={false} className="store-clear">
+            <Link href={hrefFor(filters, CLEAR_FILTERS)} prefetch={false} scroll={false} className="store-clear">
               Clear all
               <LinkProgress />
             </Link>

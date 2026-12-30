@@ -80,6 +80,10 @@ update public.settings
        giving_mode = 'everyone', redemption_approval_mode = 'manual'
  where id;
 
+-- The migrations' published gifts link to real stores. Without the links, the daily price check (which some
+-- specs run) has nowhere to go: no browser test ever reaches a store.
+update public.prize_sourcing set buy_url = null where seed_key is not null;
+
 insert into public.people (id, email, display_name, real_name, title, slack_user_id, slack_team_id, is_active, is_guest, is_bot) values
   ${people}
 on conflict (id) do update set email = excluded.email, display_name = excluded.display_name, real_name = excluded.real_name,

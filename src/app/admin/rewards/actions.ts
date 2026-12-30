@@ -21,6 +21,7 @@ import { parseTracking, parseTrackingUrl } from "@/lib/premium/tracking";
 import { directGiftDm, dmDirectGift } from "@/lib/slack/direct-gift";
 import { centsText, isStockStatus, parseCents, parseMarkup, parseSaleEnd, premiumPoints } from "@/lib/points/premium";
 import { parseProductTypeChoice } from "@/lib/points/product-types";
+import { needsAnswer } from "@/lib/points/amounts";
 import { STORE_PATHS } from "@/lib/shop/storefront";
 import { refreshAdminMessages } from "@/lib/redemptions/notify";
 import { orderDmText, sendOrderDm } from "@/lib/redemptions/order-dm";
@@ -517,6 +518,8 @@ export async function sendDirectGiftAction(_prev: DeliveryResult, formData: Form
   let done;
   try {
     const writer = await getPointsWriter();
+    const prize = await writer.getPrize(prizeId);
+    if (prize && needsAnswer(prize)) return { ok: false, message: "This gift comes in sizes, and a direct gift can't ask for one. Pick another gift." };
     if (text(formData, "addressMode") === "enter") {
       // What this admin reviewed. It's for this gift only: the recipient's saved address isn't read or changed.
       const reviewed = await submittedDelivery(writer, adminReviewer(admin.email), formData);

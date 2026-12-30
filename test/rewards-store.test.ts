@@ -1,6 +1,6 @@
 /**
- * The Rewards store as a member and an admin: the home (balance with its dollar value, category
- * tiles, the New gift cards and Featured and new rows), the category pages (one uniform card,
+ * The Rewards store as a member and an admin: the home (balance, search, category links, the grid of
+ * everything; its brands and pill bar are in store-landing.test.ts), the category pages (one uniform card,
  * the toolbar with the same filters, the breadcrumb), All rewards, Featured and new, old links,
  * the admins' Feature switch and the tab titles. Fake data and the memory store only.
  */
@@ -16,7 +16,7 @@ import { duplicatePrizeInput, prizeInputOf } from "@/lib/points/prize-form";
 import { balanceOf, dollarsFor, formatUsd } from "@/lib/points/math";
 import { buildFakeData } from "@/lib/seed/fake-data";
 import { premiumShelfRows } from "@/lib/seed/premium-shelf";
-import { CATEGORY_SLUGS, HOME_ROW_SIZE } from "@/lib/shop/storefront";
+import { CATEGORY_SLUGS } from "@/lib/shop/storefront";
 import { storePageHtml } from "./store-pages";
 
 const ctx = vi.hoisted(() => ({ user: null as SessionUser | null, store: null as unknown as MemoryStore }));
@@ -70,11 +70,6 @@ const form = (fields: Record<string, string>) => {
   for (const [k, v] of Object.entries(fields)) fd.set(k, v);
   return fd;
 };
-/** One section of the home (a row), from its heading id to its end. */
-const section = (html: string, id: string) => {
-  const start = html.indexOf(`id="${id}"`);
-  return start < 0 ? "" : html.slice(start, html.indexOf("</section>", start));
-};
 const cards = (html: string) => (html.match(/<a class="store-card( sold-out)?" href="\/rewards\/[^"]+"/g) ?? []).length;
 
 /** Five fake gift cards added this month (new), with our own placeholder pictures. */
@@ -120,7 +115,7 @@ afterEach(() => {
 });
 
 describe("the store home", () => {
-  it("shows Rewards, the balance in points only (never its dollar value), My redemptions and a search that lands on All rewards", async () => {
+  it("shows Rewards, the balance in points only (never its dollar value), My redemptions and a search that stays on the home", async () => {
     const page = await home();
     const maya = ctx.store.people.find((p) => p.email === MAYA.email)!;
     const available = balanceOf(ctx.store.ledger, maya.id).available;
@@ -134,12 +129,11 @@ describe("the store home", () => {
     expect(page).not.toContain("store-balance-usd");
     expect(page).not.toContain(formatUsd(dollarsFor(available, config.dollarsPerPoint)));
     expect(page).toMatch(/<a class="button secondary small" href="\/rewards\/history">My redemptions<\/a>/);
-    expect(page).toMatch(/<form class="store-search" role="search" aria-label="Search all rewards" action="\/rewards\/all" method="get">/);
+    expect(page).toMatch(/<form class="store-search" role="search" aria-label="Search all rewards" action="\/rewards" method="get">/);
     expect(page).toContain('<label class="visually-hidden" for="store-search">Search all rewards</label>');
-    // No category pills or filter bar on the home.
-    expect(page).not.toContain('aria-label="Categories"');
+    // The pill bar is the home's; the category pages' toolbar isn't here.
+    expect(page).toContain('class="store-pillbar"');
     expect(page).not.toContain('class="store-toolbar"');
-    expect(page).not.toContain('name="min"');
   });
 
   it("the category pages' balance is points only too; gift cards keep their dollar amounts", async () => {
@@ -171,56 +165,39 @@ describe("the store home", () => {
     expect(page).not.toMatch(/You can redeem this|more points to go/);
   });
 
-  it("a tile per category with items, each linking to its page with its count; members never see an empty one", async () => {
+  const tiles = (html: string) => [...html.matchAll(/<a class="(store-tile[^"]*)" href="([^"]+)">(?:<svg class="store-tile-art"[^>]*aria-hidden="true"[\s\S]*?<\/svg>)?([^<]+?)(?: <span class="store-tile-count">([^<]*)<\/span>)?<\/a>/g)].map((m) => [m[3], m[4] ?? null, m[2], m[1]]);
+
+  it("a slim link per category with items, to its page with its count, and Featured and new; members never see an empty one", async () => {
     byName("Donate to a local food bank").isArchived = true;
-    const page = await home();
-    const tiles = page.slice(page.indexOf('<ul class="store-tiles">'), page.indexOf("</ul>", page.indexOf('<ul class="store-tiles">')));
-    const shown = (await ctx.store.listPrizes()).filter((p) => p.category === "gift_cards").length;
-    expect(tiles).toContain(`<a class="store-tile" href="/rewards/gift-cards">`);
-    expect(tiles).toContain(`<h3>Gift cards</h3><span class="store-tile-count">${shown} item${shown === 1 ? "" : "s"}</span>`);
-    expect(tiles).toContain("<h3>Premium gifts</h3><span class=\"store-tile-count\">2 items</span>");
-    expect(tiles).toContain("<h3>Experiences</h3><span class=\"store-tile-count\">3 items</span>");
-    expect(tiles).not.toContain("Give back");
-    expect(tiles).not.toContain("Empty");
-    // The pictures are decorative (the tile's name says what it is) and come from the category's own rewards.
-    expect(tiles).toMatch(/<div class="store-tile-media" aria-hidden="true"><img src="\/prize-placeholders\/[a-z-]+\.svg" alt="" loading="lazy"\/>/);
+    expect(tiles(await home())).toEqual([
+      ["Gift cards", "1", "/rewards/gift-cards", "store-tile"],
+      ["Premium gifts", "2", "/rewards/premium-gifts", "store-tile"],
+      ["Apparel", "1", "/rewards/apparel", "store-tile"],
+      ["Experiences", "3", "/rewards/experiences", "store-tile"],
+      ["Featured and new", null, "/rewards/featured", "store-tile"],
+    ]);
   });
 
-  it("admins see every category, an empty one marked Empty (with our line art), and it still links to its page", async () => {
+  it("admins see every category, an empty one marked Empty, and it still links to its page", async () => {
     byName("Donate to a local food bank").isArchived = true;
     ctx.user = OWNER;
-    const page = await home();
-    for (const c of CATEGORIES) expect(page).toContain(`<h3>${CATEGORY_LABELS[c]}</h3>`);
-    expect(page).toMatch(/<a class="store-tile empty" href="\/rewards\/give-back"><div class="store-tile-media" aria-hidden="true"><svg class="store-tile-art"[^>]*aria-hidden="true"/);
-    expect(page).toContain('<h3>Give back</h3><span class="store-tile-count">0 items<span class="pill">Empty</span></span>');
+    const all = tiles(await home());
+    expect(all.map((t) => t[0])).toEqual([...CATEGORIES.map((c) => CATEGORY_LABELS[c]), "Featured and new"]);
+    expect(all).toContainEqual(["Give back", "Empty", "/rewards/give-back", "store-tile empty"]);
   });
 
-  it("New gift cards and Featured and new show 4 uniform cards at most, each reward once, with See all; an empty row is left out", async () => {
-    // Nothing new or featured: no rows.
-    let page = await home();
-    expect(page).not.toContain('id="store-new-gift-cards"');
-    expect(page).not.toContain('id="store-featured"');
+  it("the grid has every reward in the shop once, in the admins' order, with its badges and category; drafts and hidden ones never", async () => {
     addNewGiftCards(6);
     byName("Team lunch on us").isFeatured = true;
-    byName("YETI Rambler 20 oz Tumbler").isFeatured = true;
-    page = await home();
-    const newCards = section(page, "store-new-gift-cards");
-    const featured = section(page, "store-featured");
-    expect(cards(newCards)).toBe(HOME_ROW_SIZE);
-    expect(newCards).toContain('<a class="store-see-all" aria-label="See all new gift cards" href="/rewards/gift-cards?sort=newest">See all');
-    expect(newCards.indexOf("Example Card 1")).toBeLessThan(newCards.indexOf("Example Card 2"));
-    expect(newCards).not.toContain("Example Card 5");
-    expect(featured).toContain('<a class="store-see-all" aria-label="See all featured and new" href="/rewards/featured">See all');
-    // Featured first (the admins' order), then the new ones the first row didn't show.
-    expect(featured.indexOf("Team lunch on us")).toBeLessThan(featured.indexOf("YETI Rambler"));
-    expect(featured.indexOf("YETI Rambler")).toBeLessThan(featured.indexOf("Example Card 5"));
-    expect(cards(featured)).toBe(HOME_ROW_SIZE);
+    byName("JBL Charge 6").stockHidden = true;
+    const page = await home();
     const ids = [...page.matchAll(/<a class="store-card[^"]*" href="\/rewards\/([^"]+)"/g)].map((m) => m[1]);
-    expect(new Set(ids).size).toBe(ids.length);
-    // Badges: New on the new cards, Featured on the featured ones; the category tag only where categories mix.
-    expect(newCards).toContain('<span class="prize-tag new">New</span>');
-    expect(newCards).not.toContain('<span class="prize-tag">Gift cards</span>');
-    expect(featured).toContain('<span class="store-card-tags"><span class="prize-tag">Experiences</span><span class="prize-tag featured">Featured</span></span>');
+    const shop = (await ctx.store.listPrizes()).filter((p) => p.isPublished && !p.isArchived && !p.stockHidden);
+    expect(ids).toEqual([...shop].sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name)).map((p) => p.id));
+    expect(shop.length).toBeGreaterThan(10);
+    expect(page).toContain('<span class="store-card-tags"><span class="prize-tag">Experiences</span><span class="prize-tag featured">Featured</span></span>');
+    expect(page).toContain('<span class="prize-tag">Gift cards</span><span class="prize-tag new">New</span>');
+    expect(page).not.toContain("JBL Charge 6");
   });
 
   it("/prizes is the same home", async () => {
@@ -250,9 +227,11 @@ describe("old links", () => {
     await expect(RewardsHome.default(q(query))).rejects.toThrow(`REDIRECT:${target}`);
     await expect(PrizesHome.default(q(query))).rejects.toThrow(`REDIRECT:${target}`);
     for (const c of CATEGORIES) await expect(RewardsHome.default(q({ category: c }))).rejects.toThrow(`REDIRECT:/rewards/${CATEGORY_SLUGS[c]}`);
-    await expect(PrizesHome.default(q({ q: "mug", sort: "name" }))).rejects.toThrow("REDIRECT:/rewards/all?q=mug&sort=name");
-    // Nothing to keep: the home itself.
-    expect(await home({ category: "bogus" })).toContain('<ul class="store-tiles">');
+    // Without a category it's the home, at either address, with the choices; an unknown category is ignored.
+    const mugs = await renderHtml(PrizesHome.default(q({ q: "rambler", sort: "name" })));
+    expect(cards(mugs)).toBe(1);
+    expect(mugs).toContain('href="/rewards?sort=name">Clear all</a>');
+    expect(cards(await home({ category: "bogus" }))).toBe((await ctx.store.listPrizes()).length);
   });
 
   it("the item page's breadcrumb links to its category's page", async () => {
@@ -377,19 +356,19 @@ describe("the admins' Feature switch", () => {
   it("an admin features a reward (it leads Featured and new with its badge) and unfeatures it", async () => {
     const lunch = byName("Team lunch on us");
     ctx.user = OWNER;
-    expect(await actions.setPrizeFlagsAction(null, form({ id: lunch.id, change: "feature" }))).toEqual({ ok: true, message: "Featured: it leads Featured and new on the Rewards home while it's in the shop." });
+    expect(await actions.setPrizeFlagsAction(null, form({ id: lunch.id, change: "feature" }))).toEqual({ ok: true, message: "Featured: it leads the store's Featured and new page while it's in the shop." });
     const admin = await renderHtml(AdminPrizesPage());
     expect(admin).toMatch(/Team lunch on us<\/strong><\/a><span class="pill warn">Example<\/span><span class="pill featured">Featured<\/span>/);
     expect(admin).toContain('<input type="hidden" name="change" value="unfeature"/>');
     ctx.user = MAYA;
-    const featured = section(await home(), "store-featured");
+    const featured = await renderHtml(Featured.default());
     expect(featured).toContain("Team lunch on us");
     expect(featured).toContain('<span class="prize-tag featured">Featured</span>');
     ctx.user = OWNER;
     expect(await actions.setPrizeFlagsAction(null, form({ id: lunch.id, change: "unfeature" }))).toEqual({ ok: true, message: "No longer featured." });
     expect(byName("Team lunch on us").isFeatured).toBe(false);
     ctx.user = MAYA;
-    expect(await home()).not.toContain('id="store-featured"');
+    expect(await renderHtml(Featured.default())).toContain("Nothing featured or new right now.");
   });
 
   it("saving a reward keeps its Featured switch; a copy starts unfeatured (as save_prize())", async () => {
@@ -428,12 +407,10 @@ describe("points off and titles", () => {
   });
 });
 
-it("prioritizes the premium category preview for members and admins", async () => {
-  for (const admin of [false, true]) {
-    if (admin) ctx.store.ownerEmails.push(MAYA.email!);
-    const page = await home();
-    const tile = page.split('href="/rewards/premium-gifts">')[1]!.split("</a>")[0]!;
-    expect(tile).toMatch(/<img [^>]*alt="" loading="eager" fetchPriority="high"/i);
-    expect(page).toMatch(/class="store-hero"[\s\S]+class="store-search"[\s\S]+class="store-balance"/);
-  }
+it("loads the grid's first pictures first, and the rest as they scroll in", async () => {
+  const page = await home();
+  const loading = [...page.matchAll(/<img class="prize-image store-card-image"[^>]*loading="(eager|lazy)"/g)].map((m) => m[1]);
+  expect(loading.slice(0, 5)).toEqual(["eager", "eager", "eager", "eager", "lazy"]);
+  expect(loading.filter((l) => l === "eager")).toHaveLength(4);
+  expect(page).toMatch(/class="store-hero"[\s\S]+class="store-search"[\s\S]+class="store-balance"/);
 });

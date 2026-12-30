@@ -1,13 +1,10 @@
 import { writeFileSync } from "node:fs";
 import path from "node:path";
-import { renderAddedShelfSql, renderPremiumShelfSql } from "@/lib/seed/premium-shelf";
+import { SHELF_MIGRATIONS } from "@/lib/seed/premium-shelf";
 
-// The first file is already applied on staging: it must come out unchanged (test/db/premium-shelf-seed.test.ts).
-for (const [file, sql] of [
-  ["20261125000200_kudos_premium_shelf_seed.sql", renderPremiumShelfSql()],
-  ["20261229000200_kudos_starter_shelf_more.sql", renderAddedShelfSql()],
-] as const) {
+// The first two files are already applied on staging: they must come out unchanged (test/db/premium-shelf-seed.test.ts).
+for (const [file, render] of Object.entries(SHELF_MIGRATIONS)) {
   const out = path.resolve(import.meta.dirname, "..", "supabase", "migrations", file);
-  writeFileSync(out, sql);
+  writeFileSync(out, render());
   console.log(`Wrote ${out}`);
 }

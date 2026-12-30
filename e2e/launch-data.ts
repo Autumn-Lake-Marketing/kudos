@@ -54,6 +54,8 @@ insert into public.prize_images (prize_id, url, alt, sort_order) values
   ('${LAUNCH.grocer.id}', '/prize-placeholders/coffee-card.svg', '', 0), ('${LAUNCH.visa.id}', '/prize-placeholders/coffee-card.svg', '', 0),
   ('${LAUNCH.tumbler.id}', '/prize-placeholders/premium-gift.svg', '', 0), ('${LAUNCH.tumbler.id}', '/prize-placeholders/lunch.svg', '', 1),
   ('${LAUNCH.headphones.id}', '/prize-placeholders/premium-gift.svg', '', 0);
+-- The migrations' own gifts go after these, so the first row is the same whatever the catalog grows to.
+update public.prizes z set sort_order = z.sort_order + 5000 from public.prize_sourcing s where s.prize_id = z.id and s.seed_key is not null;
 commit;`),
   );
 }
@@ -71,10 +73,11 @@ export async function seedMemberExtras(): Promise<void> {
 }
 
 /**
- * Publishes the starter shelf (the migrations add its gifts as drafts: real brands, a product type
- * each, the placeholder picture), so the store's filters have a shop to filter.
+ * Publishes the whole starter shelf, as on staging: the migrations publish the 64 later gifts themselves,
+ * and leave the first 30 as drafts (an admin adds their photos). Returns how many the shop then shows:
+ * two of the 30 are hidden for stock.
  */
 export async function publishStarterShelf(): Promise<number> {
-  const rows = await query("update public.prizes z set is_published = true from public.prize_sourcing s where s.prize_id = z.id and s.seed_key is not null returning z.id");
-  return rows.length;
+  const rows = await query<{ hidden: boolean }>("update public.prizes z set is_published = true from public.prize_sourcing s where s.prize_id = z.id and s.seed_key is not null returning z.stock_hidden as hidden");
+  return rows.filter((r) => !r.hidden).length;
 }
