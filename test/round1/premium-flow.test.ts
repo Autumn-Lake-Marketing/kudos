@@ -145,6 +145,26 @@ describe("the member's shop: premium gifts", () => {
   });
 });
 
+describe("a gift that comes in sizes", () => {
+  it("asks for one at checkout, and whoever buys it sees the size in the Order queue", async () => {
+    const hoodie = gift("nike-sportswear-club-fleece-pullover-hoodie");
+    hoodie.isPublished = true;
+    const page = await html(CheckoutPage({ params: Promise.resolve({ id: hoodie.id }), searchParams: Promise.resolve({}) }));
+    expect(page).toMatch(/<span>Size<\/span><select name="answer.0" required="">/);
+    for (const size of ["XS", "M", "4XL"]) expect(page).toContain(`<option value="${size}">${size}</option>`);
+    const held = ctx.store.ledger.length;
+    for (const size of [{}, { "answer.0": "Huge" }] as Record<string, string>[]) {
+      expect(await checkout(hoodie, { ...(await reviewedForm(reviewDeliveryAction, ADDRESS)), ...size })).toMatchObject({ ok: false, message: expect.stringContaining("“Size”") });
+    }
+    expect(ctx.store.ledger).toHaveLength(held);
+    const placed = (await checkout(hoodie, { ...(await reviewedForm(reviewDeliveryAction, ADDRESS)), "answer.0": "L" })) as { ok: true; id: string };
+    expect(placed.ok).toBe(true);
+    await ctx.store.actOnRedemption({ redemptionId: placed.id, action: "approve", actor: "x@example.com" });
+    ctx.user = HEAD;
+    expect(await html(OrderQueuePage({ searchParams: Promise.resolve({ request: placed.id }) }))).toContain('Nike Sportswear Club Fleece Pullover Hoodie<span class="muted"> · Size: L</span>');
+  });
+});
+
 describe("Admin > Rewards > Gift shelf", () => {
   it("lists the drafts with their buying details; a member can't open it", async () => {
     ctx.user = HEAD;

@@ -1,8 +1,7 @@
 /**
- * The starter shelf's member copy (src/lib/seed/starter-shelf.json, from the gift photo folder's
- * descriptions.json): every gift has its paragraph and highlights in the product page format, in
- * the demo store too, while the seed migration (already applied on staging) keeps the short lines
- * it was generated with.
+ * The starter shelf's member copy (src/lib/seed/starter-shelf.json): every gift has its paragraph and
+ * highlights in the product page format, in the demo store too, while the seed migration (already
+ * applied on staging) keeps the short lines it was generated with.
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -12,7 +11,7 @@ import { FIRST_SHELF, premiumShelfRows, renderPremiumShelfSql, STARTER_SHELF } f
 
 describe("starter shelf copy", () => {
   it("every gift: text, a blank line, then three to ten \"- \" highlights, within 2000 characters", () => {
-    expect(STARTER_SHELF).toHaveLength(48);
+    expect(STARTER_SHELF).toHaveLength(94);
     for (const item of STARTER_SHELF) {
       const blocks = parseDescription(item.description);
       expect(blocks[0]?.kind, item.key).toBe("paragraph");
@@ -22,7 +21,7 @@ describe("starter shelf copy", () => {
       expect(item.description, item.key).toMatch(/\S\n\n- \S/);
       expect([...item.description].length, item.key).toBeLessThanOrEqual(MAX_DESCRIPTION_LENGTH);
       // Member copy never carries buying details.
-      for (const secret of [item.buy_url, item.supplier, item.price_source, "$"]) expect(item.description, item.key).not.toContain(secret);
+      for (const secret of [item.buy_url, item.supplier, item.price_source, item.backup_buy_url ?? "$", "$", "Hammertone"]) expect(item.description, item.key).not.toContain(secret);
     }
   });
 

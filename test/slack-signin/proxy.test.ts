@@ -114,6 +114,7 @@ describe("what works with no session", () => {
     "/favicon.ico",
     "/kudos-types/star.svg",
     "/prize-placeholders/mug.svg",
+    "/prize-photos/sonos-roam-2/01.jpg",
     // The GIF art Slack and signed-out visitors load (the Kudos Coach build's fix).
     "/kudos-gifs/confetti.gif",
     // The Kudos Coach bot's MCP server checks its own bearer token.
@@ -123,7 +124,7 @@ describe("what works with no session", () => {
   });
 
   it("only whole path segments: lookalikes still need a sign-in", () => {
-    for (const path of ["/loginx", "/authority", "/not-allowedx", "/qr", "/quiz", "/q-codes", "/api/qrx", "/api", "/api/other", "/admin/q/x", "/kudos-typesx/a.svg", "/prize-placeholdersx", "/icon.svg/x", "/kudos-gifsx/a.gif", "/api/mcpx"]) {
+    for (const path of ["/loginx", "/authority", "/not-allowedx", "/qr", "/quiz", "/q-codes", "/api/qrx", "/api", "/api/other", "/admin/q/x", "/kudos-typesx/a.svg", "/prize-placeholdersx", "/prize-photosx/a.jpg", "/icon.svg/x", "/kudos-gifsx/a.gif", "/api/mcpx"]) {
       expect(isPublicPath(path), path).toBe(false);
     }
     for (const path of ["/login", "/auth", "/auth/x", "/q/x", "/api/slack", "/api/cron/x", "/kudos-gifs/confetti.gif", "/api/mcp"]) expect(isPublicPath(path), path).toBe(true);

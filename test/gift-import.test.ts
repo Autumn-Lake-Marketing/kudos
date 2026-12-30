@@ -154,6 +154,28 @@ describe("importing a gift", () => {
     expect(JSON.stringify(gift("yeti-rambler-20-oz-tumbler"))).toBe(yeti);
   });
 
+  it("a gift with a photo bundled in the app: skipped without Replace; with it, only the imported ones are left, the first the cover", async () => {
+    const ROAM = "sonos-roam-2";
+    const bundled = `/prize-photos/${ROAM}/01.jpg`;
+    expect(gift(ROAM).images.map((i) => i.url)).toEqual([bundled]);
+    const before = JSON.stringify(gift(ROAM));
+    expect(await checkGiftImportAction([ROAM], false)).toEqual([expect.objectContaining({ status: "skipped", message: "Already has photos (tick Replace existing photos to swap them)." })]);
+    expect(await importGiftPhotosAction(giftForm(ROAM, three()))).toMatchObject({ status: "skipped" });
+    expect(JSON.stringify(gift(ROAM))).toBe(before);
+    expect(ctx.store.uploads.size).toBe(0);
+
+    expect(await checkGiftImportAction([ROAM], true)).toEqual([expect.objectContaining({ status: "ready", message: "Its photos will be replaced." })]);
+    // A full gallery's worth: the bundled one doesn't count against the cap once it's replaced.
+    const six = ["01", "02", "03", "04", "05", "06"].map((n) => jpeg(`${n}.jpg`, 10 * KB));
+    expect(await importGiftPhotosAction(giftForm(ROAM, six, { replace: true }))).toMatchObject({ status: "added", photos: 6 });
+    const g = gift(ROAM);
+    expect(g.images.map((i) => [i.storagePath, i.url, i.sortOrder])).toEqual([1, 2, 3, 4, 5, 6].map((n) => [`prizes/${g.id}/${ROAM}-0${n}.jpg`, null, n - 1]));
+    // Run again with Replace: still six, no second cover.
+    expect(await importGiftPhotosAction(giftForm(ROAM, three(), { replace: true }))).toMatchObject({ status: "added", photos: 3 });
+    expect(gift(ROAM).images).toHaveLength(3);
+    expect(gift(ROAM).images.filter((i) => i.sortOrder === 0)).toHaveLength(1);
+  });
+
   it("an unknown slug is reported, never created", async () => {
     const count = ctx.store.prizes.length;
     expect(await importGiftPhotosAction(giftForm("not-on-the-shelf", three()))).toMatchObject({ status: "error", message: expect.stringMatching(/No gift on the shelf/) });
@@ -287,11 +309,7 @@ describe("review round 1 fixes (import)", () => {
   });
 
   it("a photo added at the same moment as an import: the import's own extra photos go, the other one stays, the description is still written (round 2: Codex F2, Neon F1, Grok F1)", async () => {
-    // The gift already has 3 photos (a hand upload), and the import brings 3 more without Replace? No:
-    // with Replace the old ones go, so make the gallery hold a kept link photo plus the import.
     const g = ctx.store.prizes.find((p) => p.id === gift(GO).id)!;
-    g.images = [];
-    await ctx.store.addPrizeImages(g.id, [{ storagePath: null, url: "https://images.example.com/kept.png", alt: "Kept link" }]);
     const realAdd = ctx.store.addPrizeImages.bind(ctx.store);
     vi.spyOn(ctx.store, "addPrizeImages").mockImplementationOnce(async (...args) => {
       const out = await realAdd(...args);
@@ -304,10 +322,10 @@ describe("review round 1 fixes (import)", () => {
     });
     const five = ["01", "02", "03", "04", "05"].map((n) => jpeg(`${n}.jpg`, 10 * KB));
     const result = await importGiftPhotosAction(giftForm(GO, five));
-    expect(result).toMatchObject({ status: "error", photos: 3, message: expect.stringMatching(/2 of its photos weren't kept/) });
+    expect(result).toMatchObject({ status: "error", photos: 4, message: expect.stringMatching(/1 of its photos weren't kept/) });
     const now = gift(GO).images;
     expect(now).toHaveLength(6);
-    expect(now.map((i) => i.alt)).toEqual(expect.arrayContaining(["Kept link", "Other 1", "Other 2"]));
+    expect(now.map((i) => i.alt)).toEqual(expect.arrayContaining(["Other 1", "Other 2"]));
     expect(now[0]!.alt).toBe("JBL Go 4, photo 1");
     expect(gift(GO).description).toContain("- Waterproof");
     vi.restoreAllMocks();

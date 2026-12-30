@@ -8,7 +8,7 @@ import type { KudosStore } from "@/lib/data/store";
 import type { Prize } from "@/lib/domain/types";
 import { formatDescription } from "@/lib/points/description";
 import { keepPhotoCap, putPhotosFirst } from "@/lib/points/gallery";
-import { checkImageUpload, isPlaceholderImage, MAX_IMAGES_PER_PRIZE, MAX_UPLOAD_BYTES_PER_REQUEST } from "@/lib/points/prize-photos";
+import { checkImageUpload, MAX_IMAGES_PER_PRIZE, MAX_UPLOAD_BYTES_PER_REQUEST, realImages } from "@/lib/points/prize-photos";
 import { checkImportItem, checkImportPath, IMPORT_TYPES, importAlt, importObjectPath, isImportSlug, type ImportResult } from "@/lib/premium/photo-import";
 
 // The gift photo import: super admins and owners only (assertSuperAdmin(), open-access staging
@@ -34,7 +34,8 @@ function findGift(shelf: Awaited<ReturnType<typeof loadShelf>>, slug: string): G
   return { prize, seedKey: slug };
 }
 
-const hasStoredPhotos = (prize: Prize) => prize.images.some((i) => i.storagePath);
+/** Uploaded, linked or bundled (public/prize-photos): anything but the seed's placeholder. */
+const hasRealPhotos = (prize: Prize) => realImages(prize.images).length > 0;
 
 /** "Check folder": what an import of these gifts would do, without changing anything. */
 export async function checkGiftImportAction(slugs: unknown, replace: unknown): Promise<ImportResult[]> {
@@ -50,10 +51,10 @@ export async function checkGiftImportAction(slugs: unknown, replace: unknown): P
     }
     const found = findGift(shelf, slug);
     if ("status" in found) out.push(found);
-    else if (hasStoredPhotos(found.prize) && replace !== true) {
+    else if (hasRealPhotos(found.prize) && replace !== true) {
       out.push({ slug, status: "skipped", name: found.prize.name, message: "Already has photos (tick Replace existing photos to swap them)." });
     } else {
-      out.push({ slug, status: "ready", name: found.prize.name, message: hasStoredPhotos(found.prize) ? "Its photos will be replaced." : "Ready to import." });
+      out.push({ slug, status: "ready", name: found.prize.name, message: hasRealPhotos(found.prize) ? "Its photos will be replaced." : "Ready to import." });
     }
   }
   return out;
@@ -61,9 +62,9 @@ export async function checkGiftImportAction(slugs: unknown, replace: unknown): P
 
 /**
  * Imports one gift: its photos (`photos`, each named `NN.ext`, in gallery order) and its
- * description (`description` + `highlights` as JSON). Skipped when it already has uploaded
- * photos, unless `replace` is "1"; Replace removes that gift's old photos (rows, and their files
- * unless another prize still uses them) and nothing else.
+ * description (`description` + `highlights` as JSON). Skipped when it already has real photos
+ * (uploaded, or bundled with the app), unless `replace` is "1"; Replace removes that gift's old
+ * photos (rows, and their uploaded files unless another prize still uses them) and nothing else.
  */
 export async function importGiftPhotosAction(formData: FormData): Promise<ImportResult> {
   await assertSuperAdmin();
@@ -102,14 +103,11 @@ export async function importGiftPhotosAction(formData: FormData): Promise<Import
   const found = findGift({ byKey: new Map(sourcing ? [[slug, sourcing.prizeId]] : []), byId: new Map(one ? [[one.id, one]] : []) }, slug);
   if ("status" in found) return found;
   const { prize } = found;
-  if (hasStoredPhotos(prize) && !replace) {
+  if (hasRealPhotos(prize) && !replace) {
     return { slug, status: "skipped", name: prize.name, message: "Already has photos, so it was skipped." };
   }
-  const old = replace ? prize.images : prize.images.filter(isPlaceholderImage);
-  const kept = prize.images.filter((i) => !old.includes(i));
-  if (kept.length + photos.length > MAX_IMAGES_PER_PRIZE) {
-    return { slug, status: "error", name: prize.name, message: `It would have more than ${MAX_IMAGES_PER_PRIZE} photos; remove its other photos first.` };
-  }
+  // Everything it has goes: its real photos (Replace), or just the seed's placeholder.
+  const old = prize.images;
   let cleanup: string[] = [];
   let takenBack = 0;
   try {

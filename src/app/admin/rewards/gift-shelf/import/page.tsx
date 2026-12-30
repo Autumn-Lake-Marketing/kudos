@@ -32,7 +32,7 @@ export default async function GiftPhotoImportPage() {
           Each gift is matched by its shelf key; a key no gift has is reported, never added. Only premium gifts are changed.
         </p>
         <p className="muted small">
-          {PHOTO_HINT_TEXT} Gifts that already have uploaded photos are skipped unless you tick Replace existing photos (which swaps that
+          {PHOTO_HINT_TEXT} Gifts that already have photos are skipped unless you tick Replace existing photos (which swaps that
           gift&apos;s photos only). The description becomes the text, a blank line, then one line per highlight. Files the JSON doesn&apos;t list are ignored.
         </p>
         <GiftPhotoImport check={checkGiftImportAction} importGift={importGiftPhotosAction} />
