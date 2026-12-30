@@ -10,20 +10,32 @@ also by brands." Every product in its own same-size boxed card, like a regular s
 
 ## Steps
 - [x] 1. Read the brief, the checklist, the catalog summary and the current store code; this plan
-- [ ] 2. Featured brands row at the top of `/rewards`
-- [ ] 3. One grid of every visible reward below it; the category tiles become compact links
-- [ ] 4. One pill bar: sort, type (with Gift cards), brand (with More brands), points, stock, group by brand
-- [ ] 5. Every choice in the URL on `/rewards`; old links, category pages and `/prizes` keep working
-- [ ] 6. Phone (390 and 360 px), light and dark, focus and `aria-current`
-- [ ] 7. Photos in `public/prize-photos`, the 94-gift `starter-shelf.json`, the generator and the demo
-- [ ] 8. Migration: 46 new published gifts, with verified backup links
-- [ ] 9. Migration: the 18 drafts checked and published
-- [ ] 10. Migration: the first 30 gifts (21 backup links, 4 new prices, 2 hidden for stock)
-- [ ] 11. Migration safety: fresh, previous state, run twice, admin edits kept
-- [ ] 12. Bundled photos everywhere a prize picture shows; Import photos with bundled photos
-- [ ] 13. Unit, data and browser tests
-- [ ] 14. Lint, typecheck, tests, build; push; one PR
+- [x] 2. Featured brands row at the top of `/rewards`
+- [x] 3. One grid of every visible reward below it; the category tiles become compact links
+- [x] 4. One pill bar: sort, type (with Gift cards), brand (with More brands), points, stock, group by brand
+- [x] 5. Every choice in the URL on `/rewards`; old links, category pages and `/prizes` keep working
+- [x] 6. Phone (390 and 360 px), light and dark, focus and `aria-current`
+- [x] 7. Photos in `public/prize-photos`, the 94-gift `starter-shelf.json`, the generator and the demo
+- [x] 8. Migration: 46 new published gifts, with verified backup links
+- [x] 9. Migration: the 18 drafts checked and published
+- [x] 10. Migration: the first 30 gifts (21 backup links, 4 new prices, 2 hidden for stock)
+- [x] 11. Migration safety: fresh, previous state, run twice, admin edits kept
+- [x] 12. Bundled photos everywhere a prize picture shows; Import photos with bundled photos
+- [x] 13. Unit, data and browser tests
+- [x] 14. Lint, typecheck, tests, build; push; one PR
 - [ ] 15. Screenshots and the checklist in the PR
 - [ ] 16. CI green on the head commit
 - [ ] 17. Review stack
 - [ ] 18. Stop without merging; report
+
+## Decisions
+1. **Order: deploy, then the three migrations.** The code needs nothing from them, and they point at photos the
+   deploy carries. The other way round only shows broken pictures until the deploy is live.
+2. **No "Most redeemed" sort.** Members can't read each other's requests and nothing counts them for the store.
+3. **Gift cards are a Type** (`?product_type=gift_cards`), because `?category=` links already mean the category page.
+4. **Size questions** on the five gifts that come in sizes: without one nobody would know which size to buy.
+   Only sizes the store had on Dec 30. The answer now shows in the Order queue.
+5. **14 of the 46 new gifts have no backup link**: no second store's page could be loaded and matched. None invented.
+6. **Import photos** skips any gift with a real photo (uploaded, linked or bundled) unless Replace is ticked.
+7. The home's two short rows (New gift cards, Featured and new) went: the grid has everything, and Featured
+   and new keeps its page.

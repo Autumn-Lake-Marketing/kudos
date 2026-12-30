@@ -2,7 +2,7 @@ import { BrandList, StoreMenu, StoreRow } from "@/components/shop/StoreMenu";
 import { Chip, FilterChips, MAX_BRAND_CHIPS } from "@/components/shop/StoreFilters";
 import { SHOP_SORT_LABELS, type FilterOption, type ShopFilters } from "@/lib/points/catalogue";
 import { isStoreType, type StoreType } from "@/lib/points/product-types";
-import { activeFilters, brandPills, hiddenFields, homeHref, SORT_PILLS } from "@/lib/shop/storefront";
+import { activeFilters, brandPills, hiddenFields, homeHref, SORT_PILLS, STORE_HOME } from "@/lib/shop/storefront";
 
 /** What each choice would leave, with the other filters as they are. */
 export interface PillBarFacets {
@@ -44,7 +44,7 @@ export function StorePillBar({ filters, facets }: { filters: ShopFilters; facets
           </StoreRow>
           {/* Keyed on the range, so it closes and shows the new one after Apply or a pill. */}
           <StoreMenu key={range?.label ?? ""} label="Points range" selected={range !== undefined}>
-            <form className="store-range" method="get" action={homeHref(filters).split("?")[0]} aria-label="Points range">
+            <form className="store-range" method="get" action={STORE_HOME} aria-label="Points range">
               {hiddenFields(homeHref(filters), ["min", "max"]).map(([name, value]) => (
                 <input key={name} type="hidden" name={name} value={value} />
               ))}

@@ -60,7 +60,9 @@ test("brands at the top, then every reward in one grid of same-size cards, reach
 
   await cards(page).last().scrollIntoViewIfNeeded();
   await expect(cards(page).last()).toBeInViewport();
-  const picture = cards(page).last().locator("img");
+  // The catalog's last gift, far down the page: its photo loads once it's scrolled to.
+  const picture = cards(page).filter({ hasText: "Brooklinen Dreamweave Waffle Robe" }).locator("img");
+  await picture.scrollIntoViewIfNeeded();
   await expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
   await shot(page, "landing-desktop-scrolled");
   // Nothing about how we buy them reaches the page.
@@ -152,6 +154,7 @@ test("choices combine: type, brand, sort, points, stock and search, each off on 
   await pill(page, "Filter by type", "Coffee & Food").click();
   await expectAddress(page, { product_type: "coffee_food" });
   await tile(page, "Breville").click();
+  await expectAddress(page, { product_type: "coffee_food", brand: "Breville" });
   await pill(page, "Sort and more filters", "Points: low to high").click();
   await expectAddress(page, { product_type: "coffee_food", brand: "Breville", sort: "points_asc" });
   await expect(names(page)).toHaveText(["Breville IQ Kettle", "Breville Smart Grinder Pro", "Breville Bambino Espresso Machine", "Breville Barista Express"]);
@@ -162,6 +165,7 @@ test("choices combine: type, brand, sort, points, stock and search, each off on 
   await range.getByRole("button", { name: "Apply" }).click();
   await expect(names(page)).toHaveText(["Breville Smart Grinder Pro", "Breville Bambino Espresso Machine"]);
   await pill(page, "Sort and more filters", "In stock").click();
+  await expectAddress(page, { product_type: "coffee_food", brand: "Breville", min: "2000", max: "4000", stock: "1", sort: "points_asc" });
   await page.getByRole("searchbox", { name: "Search all rewards" }).fill("espresso");
   await page.getByRole("button", { name: "Search" }).click();
   await expectAddress(page, { q: "espresso", product_type: "coffee_food", brand: "Breville", min: "2000", max: "4000", stock: "1", sort: "points_asc" });
@@ -202,6 +206,8 @@ for (const width of [390, 360]) {
     // Its pill is the last in the row: the row scrolled to it.
     const chosen = pill(page, "Filter by brand", "YETI");
     await expect(chosen).toBeInViewport({ ratio: 1 });
+    // The ring is for the keyboard: a key first, as someone tabbing to it would.
+    await page.keyboard.press("Tab");
     await chosen.focus();
     expect(await chosen.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe("solid");
     await page.keyboard.press("Enter");
@@ -255,7 +261,7 @@ test("an admin sees the same store, and the bundled photo on the Gift shelf, whe
   expect((await page.goto(`/rewards/${ember!.id}`))!.status()).toBe(404);
   await admin.getByLabel("Price you saw (USD)").fill("89.99");
   await admin.getByLabel("Regular price, if it shows one (USD)").fill("129.95");
-  await admin.getByLabel("Stock", { exact: true }).selectOption("in_stock");
+  await admin.locator('select[name="stockStatus"]').selectOption("in_stock");
   await admin.getByLabel("It's a sale price").check();
   await admin.getByRole("button", { name: "Save price check" }).click();
   await expect.poll(async () => (await query<{ h: boolean }>("select stock_hidden as h from public.prizes where id = $1", [ember!.id]))[0]!.h).toBe(false);
