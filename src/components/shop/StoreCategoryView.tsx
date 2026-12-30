@@ -1,0 +1,227 @@
+import Link from "next/link";
+import { LinkProgress } from "@/components/LinkProgress";
+import { notFound } from "next/navigation";
+import { Header } from "@/components/Header";
+import type { RewardCardContext } from "@/components/shop/RewardCard";
+import { BrandFilter, FilterChips, StoreResults } from "@/components/shop/StoreFilters";
+import { StoreEmpty, StoreGrid } from "@/components/shop/StoreGrid";
+import { NoTeammateNotice, StoreBalance, StoreBreadcrumb } from "@/components/shop/StoreParts";
+import type { PrizeCategory } from "@/lib/domain/types";
+import {
+  brandOptions,
+  CATEGORY_LABELS,
+  filterPrizes,
+  giftCardGroups,
+  isVisibleInShop,
+  knownBrand,
+  parseShopFilters,
+  productTypeOptions,
+  SHOP_SORT_LABELS,
+  SHOP_SORTS,
+  type ShopFilters,
+} from "@/lib/points/catalogue";
+import { GIFT_CARDS_TYPE, isStoreType } from "@/lib/points/product-types";
+import { getShopPage } from "@/lib/shop/context";
+import { ALL_REWARDS_LABEL, ALL_REWARDS_PATH, categoryPath, featuredAndNew, FEATURED_LABEL, FEATURED_PATH, itemCount, newPrizeIds, storeHref } from "@/lib/shop/storefront";
+
+type SearchParams = Promise<Record<string, string | string[] | undefined>>;
+
+/**
+ * A category's page (/rewards/gift-cards, /rewards/premium-gifts, …), or every category at once
+ * (All rewards, /rewards/all): the breadcrumb back to the store, the
+ * balance, the gift card subcategories (`?group=`), the product types (`?product_type=`, where
+ * there are things we ship; Gift cards too on All rewards) and brands (`?brand=`), one toolbar (search, points range, in stock
+ * only, sort, group by brand: the same parameters as before), the result count with a pill per
+ * filter, and the grid of same-size cards, in brand sections when grouped. The category is the
+ * page's own; a stray `?category=` is ignored, and so is a brand or a subcategory nothing on the page has. Each
+ * count is what picking that choice would leave, with the other filters as they are.
+ */
+export async function StoreCategoryView({ category, searchParams }: { category: PrizeCategory | null; searchParams: SearchParams }) {
+  const path = categoryPath(category);
+  const { user, me, isAdmin, sidebar, config, data, available } = await getShopPage(path, async (store, pending) => {
+    const [prizes, settings, params] = await Promise.all([store.listPrizes({ category: category ?? undefined }), pending.config, searchParams]);
+    if (!settings.pointsEnabled) notFound();
+    const parsed = parseShopFilters(params);
+    // Subcategories are Gift cards' own. One nothing on the page is in (an old link) is ignored, like an unknown brand.
+    const groups = category === "gift_cards" ? giftCardGroups(prizes) : [];
+    const filters: ShopFilters = {
+      ...parsed,
+      category,
+      group: groups.some((g) => g.id === parsed.group) ? parsed.group : null,
+      // A type only means something where there's more than one: All rewards, and Premium gifts (no gift cards there).
+      productType: category === null || (category === "premium_gifts" && parsed.productType !== GIFT_CARDS_TYPE) ? parsed.productType : null,
+      brand: knownBrand(prizes, parsed.brand),
+    };
+    const now = new Date();
+    const shown = filterPrizes(prizes, filters, settings.dollarsPerPoint, now);
+    const urls = await store.prizeImageUrls(shown.flatMap((p) => p.images.slice(0, 1)));
+    return { prizes, groups, filters, now, shown, urls };
+  });
+  const { prizes, groups, filters, now, shown, urls } = data;
+  const total = prizes.filter((p) => isVisibleInShop(p) && (category === null || p.category === category)).length;
+  // With one filter off and the rest on: what its choices would leave.
+  const without = (patch: Partial<ShopFilters>) => filterPrizes(prizes, { ...filters, ...patch }, config.dollarsPerPoint, now);
+  const anyBrand = without({ brand: null });
+  const brands = brandOptions(prizes, anyBrand, filters.brand);
+  const anyType = category === null || category === "premium_gifts" ? without({ productType: null }) : [];
+  const types = productTypeOptions(anyType, filters.productType);
+  const label = category ? CATEGORY_LABELS[category] : ALL_REWARDS_LABEL;
+  const ctx: RewardCardContext = { urls, dollarsPerPoint: config.dollarsPerPoint, now, available, fresh: newPrizeIds(prizes, now), showCategory: category === null };
+
+  return (
+    <>
+      <Header email={user.email} isAdmin={isAdmin} sidebar={sidebar} points={config} />
+      <main className="page store">
+        <StoreBreadcrumb current={label} />
+        <div className="store-page-head">
+          <div>
+            <h1>{label}</h1>
+            <p className="muted">{itemCount(total)}</p>
+          </div>
+          {available !== null ? <StoreBalance points={available} compact /> : null}
+        </div>
+        {!me ? <NoTeammateNotice /> : null}
+
+        {groups.length > 0 ? (
+          <nav className="category-tabs store-subcategories" aria-label="Gift card types">
+            <Link href={storeHref(filters, { group: null })} prefetch={false} className={!filters.group ? "chip selected" : "chip"} aria-current={!filters.group ? "page" : undefined}>
+              All gift cards <span>{total}</span>
+              <LinkProgress />
+            </Link>
+            {groups.map((g) => (
+              <Link
+                key={g.id}
+                href={storeHref(filters, { group: g.id })}
+                prefetch={false}
+                className={filters.group === g.id ? "chip selected" : "chip"}
+                aria-current={filters.group === g.id ? "page" : undefined}
+              >
+                {g.label} <span>{g.count}</span>
+                <LinkProgress />
+              </Link>
+            ))}
+          </nav>
+        ) : null}
+
+        {types.length > 0 || brands.length > 0 ? (
+          <div className="store-facets">
+            {types.length > 0 ? (
+              <FilterChips
+                label="Type"
+                allLabel="All types"
+                total={anyType.length}
+                options={types}
+                chosen={filters.productType ?? null}
+                hrefFor={(value) => storeHref(filters, { productType: isStoreType(value) ? value : null })}
+              />
+            ) : null}
+            {brands.length > 0 ? (
+              <BrandFilter label="Brand" allLabel="All brands" total={anyBrand.length} options={brands} chosen={filters.brand ?? null} hrefFor={(value) => storeHref(filters, { brand: value })} />
+            ) : null}
+          </div>
+        ) : null}
+
+        {/* Keyed on the URL: after a link changes the filters, the fields show the new ones. */}
+        <form className="store-toolbar" method="get" action={path} key={storeHref(filters)} role="search" aria-label={`Search and filter ${label.toLowerCase()}`}>
+          <label className="field store-toolbar-search">
+            <span>Search</span>
+            <input type="search" name="q" maxLength={80} defaultValue={filters.query ?? ""} placeholder="Headphones, coffee, tumbler…" />
+          </label>
+          {filters.group ? <input type="hidden" name="group" value={filters.group} /> : null}
+          {filters.brand ? <input type="hidden" name="brand" value={filters.brand} /> : null}
+          {filters.productType ? <input type="hidden" name="product_type" value={filters.productType} /> : null}
+          <div className="store-toolbar-filters">
+            <span className="store-toolbar-range">
+              <label className="field inline">
+                <span>Points from</span>
+                <input type="number" name="min" min={0} step={1} inputMode="numeric" defaultValue={filters.minPoints ?? ""} placeholder="0" />
+              </label>
+              <label className="field inline">
+                <span>to</span>
+                <input type="number" name="max" min={0} step={1} inputMode="numeric" defaultValue={filters.maxPoints ?? ""} placeholder="Any" />
+              </label>
+            </span>
+            <label className="field inline">
+              <span>Sort by</span>
+              <select name="sort" defaultValue={filters.sort ?? "featured"}>
+                {SHOP_SORTS.map((sort) => (
+                  <option key={sort} value={sort}>
+                    {SHOP_SORT_LABELS[sort]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="check">
+              <input type="checkbox" name="stock" value="1" defaultChecked={filters.inStockOnly} /> In stock only
+            </label>
+            <label className="check">
+              <input type="checkbox" name="view" value="brand" defaultChecked={filters.byBrand} /> Group by brand
+            </label>
+          </div>
+          <div className="store-toolbar-actions">
+            <button type="submit" className="button primary small">
+              Apply
+            </button>
+          </div>
+        </form>
+
+        <StoreResults count={shown.length} filters={filters} />
+
+        {shown.length === 0 ? (
+          <StoreEmpty
+            filters={filters}
+            clearHref={storeHref}
+            nothingHere={
+              <>
+                Nothing here yet. <Link prefetch={false} href={ALL_REWARDS_PATH}>See all rewards<LinkProgress /></Link>
+              </>
+            }
+          />
+        ) : (
+          <StoreGrid prizes={shown} byBrand={filters.byBrand === true} ctx={ctx} heading="h2" />
+        )}
+      </main>
+    </>
+  );
+}
+
+/**
+ * Every featured and new reward (/rewards/featured, the home row's "See all"): the featured ones
+ * first in the admins' order, then what was added in the last 30 days, newest first.
+ */
+export async function StoreFeaturedView() {
+  const { user, me, isAdmin, sidebar, config, data, available } = await getShopPage(FEATURED_PATH, async (store, pending) => {
+    const [prizes, settings] = await Promise.all([store.listPrizes(), pending.config]);
+    if (!settings.pointsEnabled) notFound();
+    const now = new Date();
+    const shown = featuredAndNew(prizes, now);
+    const urls = await store.prizeImageUrls(shown.flatMap((p) => p.images.slice(0, 1)));
+    return { prizes, now, shown, urls };
+  });
+  const { prizes, now, shown, urls } = data;
+  const ctx: RewardCardContext = { urls, dollarsPerPoint: config.dollarsPerPoint, now, available, fresh: newPrizeIds(prizes, now), showCategory: true };
+
+  return (
+    <>
+      <Header email={user.email} isAdmin={isAdmin} sidebar={sidebar} points={config} />
+      <main className="page store">
+        <StoreBreadcrumb current={FEATURED_LABEL} />
+        <div className="store-page-head">
+          <div>
+            <h1>{FEATURED_LABEL}</h1>
+            <p className="muted">Picked by your admins, and everything added in the last 30 days.</p>
+          </div>
+          {available !== null ? <StoreBalance points={available} compact /> : null}
+        </div>
+        {!me ? <NoTeammateNotice /> : null}
+        {shown.length === 0 ? (
+          <p className="card muted empty">
+            Nothing featured or new right now. <Link prefetch={false} href={ALL_REWARDS_PATH}>See all rewards<LinkProgress /></Link>
+          </p>
+        ) : (
+          <StoreGrid prizes={shown} byBrand={false} ctx={ctx} heading="h2" />
+        )}
+      </main>
+    </>
+  );
+}

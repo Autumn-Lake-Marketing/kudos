@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="High five">
+  <circle cx="128" cy="128" r="118" fill="#ffffff" fill-opacity="0.16"/>
+  <path d="M70 196l-8-78c-1-9 12-11 14-2l8 40V64c0-10 14-10 14 0v62V54c0-10 14-10 14 0v72V62c0-10 14-10 14 0v80l10-18c5-8 17-2 13 7l-24 65z" fill="#ffffff"/>
+  <path d="M186 196l8-78c1-9-12-11-14-2l-8 40V64c0-10-14-10-14 0v60" fill="#ffffff" fill-opacity="0.7"/>
+  <path d="M128 30v-14M104 36l-6-12M152 36l6-12" fill="none" stroke="#ffffff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Sunrise">
+  <circle cx="128" cy="128" r="118" fill="#ffffff" fill-opacity="0.16"/>
+  <path d="M60 172a68 68 0 0 1 136 0z" fill="#ffffff"/>
+  <path d="M128 64V40M70 88l-16-16M186 88l16-16M44 140H24M232 140h-20" fill="none" stroke="#ffffff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M28 186h200M58 208h140" fill="none" stroke="#ffffff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

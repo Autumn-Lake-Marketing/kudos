@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480" role="img" aria-label="Music notes">
+  <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ece8ff"/><stop offset="1" stop-color="#cdc3ff"/></linearGradient></defs>
+  <rect width="640" height="480" fill="url(#bg)"/>
+  <g fill="#5b45c9">
+    <ellipse cx="236" cy="330" rx="46" ry="34" transform="rotate(-20 236 330)"/>
+    <ellipse cx="420" cy="296" rx="46" ry="34" transform="rotate(-20 420 296)"/>
+    <rect x="266" y="120" width="16" height="214"/>
+    <rect x="450" y="88" width="16" height="212"/>
+    <path d="M266 120 466 88v50l-200 32z"/>
+  </g>
+  <g fill="#ffffff" opacity="0.7"><circle cx="140" cy="130" r="10"/><circle cx="520" cy="380" r="14"/><circle cx="560" cy="150" r="8"/><circle cx="110" cy="390" r="8"/></g>
+</svg>

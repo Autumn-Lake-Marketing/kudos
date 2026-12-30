@@ -1,0 +1,12 @@
+<!doctype html>
+<html><head><title>Example Speaker</title>
+<script type='application/ld+json'>{"@context":"https://schema.org","@graph":[
+ {"@type":"Organization","name":"Example Audio"},
+ {"@type":"WebPage","mainEntity":{"@id":"#p"}},
+ {"@id":"#p","@type":["Product","IndividualProduct"],"name":"Example Speaker","offers":[{"@id":"#o"}]},
+ {"@id":"#o","@type":"Offer","availability":"InStock","shippingDetails":{"@id":"#s"},
+  "priceSpecification":[
+   {"@type":"UnitPriceSpecification","price":99.95,"priceCurrency":"USD"},
+   {"@type":"UnitPriceSpecification","priceType":"https://schema.org/ListPrice","price":129.95,"priceCurrency":"USD"}]},
+ {"@id":"#s","@type":"OfferShippingDetails","shippingRate":{"@type":"MonetaryAmount","value":0,"currency":"USD"}}
+]}</script></head><body></body></html>

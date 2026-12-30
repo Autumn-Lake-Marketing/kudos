@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Puzzle pieces">
+  <circle cx="128" cy="128" r="118" fill="#ffffff" fill-opacity="0.16"/>
+  <g fill="#ffffff" fill-opacity="0.7">
+    <rect x="146" y="84" width="66" height="72" rx="6"/>
+    <circle cx="179" cy="166" r="16"/>
+  </g>
+  <g fill="#ffffff">
+    <rect x="52" y="84" width="88" height="72" rx="6"/>
+    <circle cx="96" cy="76" r="16"/>
+    <circle cx="150" cy="120" r="16"/>
+  </g>
+</svg>
