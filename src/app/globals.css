@@ -5576,6 +5576,16 @@ fieldset.people-checklist {
     width: 82%;
     height: 82%;
   }
+
+  /* No room for two tags side by side: Sale (or Example) goes to the picture's bottom corner. */
+  .store-card-media > .prize-tag {
+    top: auto;
+    bottom: 0.6rem;
+  }
+
+  .store-card-media:has(> .prize-tag) .store-card-tags {
+    right: 0.6rem;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

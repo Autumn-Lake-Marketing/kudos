@@ -197,6 +197,15 @@ for (const width of [390, 360]) {
     const sizes = await cards(page).evaluateAll((all) => [...new Set(all.map((c) => `${Math.round(c.getBoundingClientRect().width)}x${Math.round(c.getBoundingClientRect().height)}`))]);
     expect(sizes).toHaveLength(1);
 
+    // No tag lies on another, on any card.
+    const overlapping = await cards(page).evaluateAll((all) =>
+      all.flatMap((card) => {
+        const boxes = [...card.querySelectorAll(".prize-tag")].map((t) => t.getBoundingClientRect());
+        return boxes.some((x, i) => boxes.slice(i + 1).some((y) => x.left < y.right && y.left < x.right && x.top < y.bottom && y.top < x.bottom)) ? [card.querySelector("h3")!.textContent] : [];
+      }),
+    );
+    expect(overlapping).toEqual([]);
+
     await moreBrands(page).locator("summary").click();
     expect(await sideways(page)).toBeLessThanOrEqual(0);
     await shot(page, `more-brands-phone-${width}`);
