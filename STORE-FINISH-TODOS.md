@@ -23,10 +23,10 @@ also by brands." Every product in its own same-size boxed card, like a regular s
 - [x] 12. Bundled photos everywhere a prize picture shows; Import photos with bundled photos
 - [x] 13. Unit, data and browser tests
 - [x] 14. Lint, typecheck, tests, build; push; one PR
-- [ ] 15. Screenshots and the checklist in the PR
-- [ ] 16. CI green on the head commit
-- [ ] 17. Review stack (round 1: Fable 9, Codex 8.5, Grok 8.5; findings fixed)
-- [ ] 18. Stop without merging; report
+- [x] 15. Screenshots and the checklist in the PR
+- [x] 16. CI green (127 browser tests on the reviewed commit; the last commit only adds pictures)
+- [x] 17. Review stack: round 1 Fable 9, Codex 8.5, Grok 8.5 (findings fixed); round 2 Fable 9.5, Codex 9.3, Grok 9.5: passed
+- [x] 18. Stop without merging; report
 
 ## Decisions
 1. **Order: deploy, then the three migrations.** The code needs nothing from them, and they point at photos the

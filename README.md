@@ -2333,6 +2333,9 @@ automatic Vercel builds for `feat/store-finish`.
 4. **Smoke test:** Rewards shows brands, the pill bar and every reward; pick a brand, sort, open a new gift
    and look at its photo; the Gift shelf shows 94 gifts.
 
+Pictures (from CI, as a test teammate; the gift box stands in for the first 30 gifts' uploaded photos) are in
+`docs/screenshots/store-finish/`.
+
 ## Update the Slack app (Avi)
 
 Typing `/kudos` in Slack should offer only `/kudos`, so the manifest now registers just that one: its
