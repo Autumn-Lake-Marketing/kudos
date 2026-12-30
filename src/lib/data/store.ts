@@ -244,7 +244,7 @@ export interface PrizeQuery {
 export interface PrizeFlags {
   isPublished?: boolean;
   isArchived?: boolean;
-  /** The Rewards home's Featured and new row (prizes.is_featured). */
+  /** The store's Featured and new page (prizes.is_featured). */
   isFeatured?: boolean;
 }
 

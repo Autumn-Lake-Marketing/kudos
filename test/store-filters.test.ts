@@ -45,7 +45,8 @@ describe("reading ?brand= and ?product_type=", () => {
     expect(parseShopFilters({ brand: ["JBL", "Bose"] }).brand).toBe("JBL");
     for (const brand of ["", "   ", undefined]) expect(parseShopFilters({ brand }).brand).toBeNull();
     expect(parseShopFilters({ brand: "x".repeat(500) }).brand).toHaveLength(120);
-    for (const t of PRODUCT_TYPES) expect(parseShopFilters({ product_type: t }).productType).toBe(t);
+    for (const t of [...PRODUCT_TYPES, "gift_cards"]) expect(parseShopFilters({ product_type: t }).productType).toBe(t);
+    expect(parseShopFilters({ product_type: ["wellness", "apparel"] }).productType).toBe("wellness");
     for (const product_type of ["", "weapons", "Drinkware", "food_and_drink", undefined]) expect(parseShopFilters({ product_type }).productType).toBeNull();
   });
 
@@ -97,6 +98,10 @@ describe("filtering", () => {
     // Spelled as the page has it, even when the filters leave only the other spelling; the chosen one stays at 0.
     expect(brandOptions(two, [two[1]!], "Hydro Flask")).toEqual([{ value: "Hydro Flask", label: "Hydro Flask", count: 1 }]);
     expect(brandOptions(shelf, [gift("yeti-rambler-20-oz-tumbler")], "JBL").map((o) => `${o.label} ${o.count}`)).toEqual(["JBL 0", "YETI 1"]);
+    // Every gift card is one more choice, wherever categories mix.
+    const card = { ...gift("jbl-charge-6"), id: "card", type: "gift_card", category: "gift_cards" } as Prize;
+    expect(names(filterPrizes([...shelf, card], f({ productType: "gift_cards" })))).toEqual(["JBL Charge 6"]);
+    expect(productTypeOptions([gift("jbl-charge-6"), card]).map((o) => `${o.value} ${o.count}`)).toEqual(["gift_cards 1", "tech_audio 1"]);
     expect(productTypeOptions([gift("jbl-charge-6")], "wellness").map((o) => `${o.label} ${o.count}`)).toEqual(["Tech & Audio 1", "Wellness 0"]);
   });
 });
@@ -108,16 +113,15 @@ describe("links and pills", () => {
     expect(storeHref(all)).toBe("/rewards/all?q=steel&brand=Hydro+Flask&product_type=drinkware&min=100&max=1500&stock=1&sort=points_asc&view=brand");
     expect(storeHref({ ...all, category: "premium_gifts" })).toBe("/rewards/premium-gifts?q=steel&brand=Hydro+Flask&product_type=drinkware&min=100&max=1500&stock=1&sort=points_asc&view=brand");
     expect(storeHref({ ...all, category: "gift_cards", group: "fashion" })).toBe("/rewards/gift-cards?q=steel&group=fashion&brand=Hydro+Flask&min=100&max=1500&stock=1&sort=points_asc&view=brand");
+    expect(storeHref({ ...all, productType: "gift_cards", category: "premium_gifts" })).not.toContain("product_type");
     expect(shopHref("/rewards", all, { brand: null, productType: null })).toBe("/rewards?q=steel&min=100&max=1500&stock=1&sort=points_asc&view=brand");
     // A link reads back as the same filters ("&" and all).
     const odd = f({ brand: "Barnes & Noble", productType: "travel_carry" });
     expect(parseShopFilters(Object.fromEntries(new URLSearchParams(storeHref(odd).split("?")[1])))).toEqual(odd);
   });
 
-  it("an old Rewards link with a brand or a product type goes to its page with them", () => {
-    expect(legacyShopHref({ brand: "JBL" })).toBe("/rewards/all?brand=JBL");
+  it("an old Rewards link with a category and a product type goes to its page with them", () => {
     expect(legacyShopHref({ category: "premium_gifts", product_type: "wellness" })).toBe("/rewards/premium-gifts?product_type=wellness");
-    expect(legacyShopHref({ product_type: "nope" })).toBeNull();
   });
 
   it("a pill per filter that's on, each taking off only itself; Clear all keeps the subcategory, sort and grouping", () => {
@@ -175,7 +179,8 @@ describe("the store's pages (member GET)", () => {
     const page = await storePageHtml({ category: "premium_gifts", brand: "  yeti " });
     expect(cards(page).sort()).toEqual(["YETI Daytrip 5L Lunch Box", "YETI Rambler 20 oz Tumbler"]);
     expect(count(page)).toBe("2 rewards");
-    expect(facet(page, "brand")).toContain('<a class="chip selected" aria-current="true" href="/rewards/premium-gifts?brand=YETI">YETI <span>2</span></a>');
+    // A second tap on the one that's on takes it off.
+    expect(facet(page, "brand")).toContain('<a class="chip selected" aria-current="true" href="/rewards/premium-gifts">YETI <span>2</span></a>');
     expect(page).toContain('<input type="hidden" name="brand" value="YETI"/>');
     expect(pills(page)).toEqual([["YETI", "/rewards/premium-gifts"]]);
     // The types count what the brand leaves; the brands still offer the others.
@@ -234,6 +239,10 @@ describe("the store's pages (member GET)", () => {
   it("All rewards has both, with sized clothing under Apparel; the other categories have brands but no product types", async () => {
     const all = await storePageHtml();
     expect(chips(all, "type").at(-1)).toMatchObject({ text: "Apparel", count: 2 });
+    expect(chips(all, "type")[1]).toMatchObject({ text: "Gift cards", count: 1 });
+    expect(cards(await storePageHtml({ product_type: "gift_cards" }))).toEqual(["Coffee gift card"]);
+    // Premium gifts has no gift cards, so there it's ignored.
+    expect(pills(await storePageHtml({ category: "premium_gifts", product_type: "gift_cards" }))).toEqual([]);
     expect(cards(await storePageHtml({ product_type: "apparel" })).sort()).toEqual(["Carhartt Knit Cuffed Beanie", "Team T-shirt"]);
     const cardsPage = await storePageHtml({ category: "gift_cards", product_type: "drinkware" });
     expect(cardsPage).not.toContain('aria-label="Filter by type"');

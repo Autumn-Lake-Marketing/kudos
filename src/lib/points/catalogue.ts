@@ -1,9 +1,9 @@
 /** Pure helpers for the prize catalogue: labels, options, stock, filters and checkout input. */
-import type { Prize, PrizeCategory, PrizeDenomination, PrizeType, PrizeVariant, ProductType } from "@/lib/domain/types";
+import type { Prize, PrizeCategory, PrizeDenomination, PrizeType, PrizeVariant } from "@/lib/domain/types";
 import { amountLabel, amountRange, pointsForAmount } from "./amounts";
 import { groupLabel } from "@/lib/fulfillment/tremendous/catalog-items";
 import { activePointCost } from "./premium";
-import { isProductType, PRODUCT_TYPE_LABELS, PRODUCT_TYPES, productTypeOf } from "./product-types";
+import { GIFT_CARDS_TYPE, isStoreType, STORE_TYPE_LABELS, STORE_TYPES, storeTypeOf, type StoreType } from "./product-types";
 
 export const CATEGORY_LABELS: Readonly<Record<PrizeCategory, string>> = {
   gift_cards: "Gift cards",
@@ -142,8 +142,8 @@ export interface ShopFilters {
   group?: string | null;
   /** One brand's rewards (?brand=JBL; any case and spacing, as groupByBrand()). */
   brand?: string | null;
-  /** One kind of product (?product_type=drinkware; productTypeOf()): Premium gifts and All rewards. */
-  productType?: ProductType | null;
+  /** One kind of product (?product_type=drinkware; storeTypeOf()): the home, All rewards and Premium gifts; gift_cards only where categories mix. */
+  productType?: StoreType | null;
   minPoints: number | null;
   maxPoints: number | null;
   inStockOnly: boolean;
@@ -157,7 +157,7 @@ export const NO_FILTERS: ShopFilters = { category: null, group: null, brand: nul
 
 /**
  * Rewards' "Sort by" (?sort=). Featured is the admins' order (the Gift cards tab: A to Z), not the
- * admins' Featured flag (that's the store home's Featured and new row). Newest: last added first.
+ * admins' Featured flag (that's the Featured and new page). Newest: last added first.
  */
 export const SHOP_SORTS = ["featured", "points_asc", "points_desc", "brand", "name", "newest"] as const;
 export type ShopSort = (typeof SHOP_SORTS)[number];
@@ -265,7 +265,7 @@ export function parseShopFilters(params: Record<string, string | string[] | unde
     category: CATEGORIES.includes(category as PrizeCategory) ? (category as PrizeCategory) : null,
     group: /^[a-z0-9_]{1,60}$/.test(group) ? group : null,
     brand: brandText(first("brand"))?.slice(0, 120) || null,
-    productType: isProductType(productType) ? productType : null,
+    productType: isStoreType(productType) ? productType : null,
     minPoints: wholeNumber(first("min")),
     maxPoints: wholeNumber(first("max")),
     inStockOnly: first("stock") === "1",
@@ -341,10 +341,10 @@ export function knownBrand(prizes: readonly Prize[], brand: string | null | unde
   return brandOptions(prizes).find((o) => brandMatch(o.value) === brandMatch(wanted))?.value ?? null;
 }
 
-/** The product types among `shown`, in the store's order, with counts; none with zero but `chosen`, the one that's on. */
-export function productTypeOptions(shown: readonly Prize[], chosen: ProductType | null = null): FilterOption<ProductType>[] {
-  const types = shown.filter(isVisibleInShop).map(productTypeOf);
-  return PRODUCT_TYPES.map((type) => ({ value: type, label: PRODUCT_TYPE_LABELS[type], count: types.filter((t) => t === type).length })).filter((o) => o.count > 0 || o.value === chosen);
+/** The store's types among `shown` (gift cards, then the product types), with counts; none with zero but `chosen`, the one that's on. */
+export function productTypeOptions(shown: readonly Prize[], chosen: StoreType | null = null): FilterOption<StoreType>[] {
+  const types = shown.filter(isVisibleInShop).map(storeTypeOf);
+  return STORE_TYPES.map((type) => ({ value: type, label: STORE_TYPE_LABELS[type], count: types.filter((t) => t === type).length })).filter((o) => o.count > 0 || o.value === chosen);
 }
 
 /**
@@ -358,7 +358,7 @@ export function filterPrizes(prizes: Prize[], filters: ShopFilters, dollarsPerPo
     .filter((p) => !filters.category || p.category === filters.category)
     .filter((p) => !filters.group || (p.type === "gift_card" && p.giftCardGroup === filters.group))
     .filter((p) => !brand || brandMatch(brandKey(p) ?? "") === brandMatch(brand))
-    .filter((p) => !filters.productType || productTypeOf(p) === filters.productType)
+    .filter((p) => !filters.productType || storeTypeOf(p) === filters.productType)
     .filter((p) => !filters.query || matchesQuery(p, filters.query))
     .filter((p) => !filters.inStockOnly || isInStock(p))
     .filter((p) => {
@@ -381,8 +381,8 @@ export function shopHref(basePath: string, filters: ShopFilters, patch: Partial<
   if (f.category) params.set("category", f.category);
   if (f.group && f.category === "gift_cards") params.set("group", f.group);
   if (f.brand) params.set("brand", f.brand);
-  // Only where there are things we ship: Premium gifts and All rewards.
-  if (f.productType && (f.category === null || f.category === "premium_gifts")) params.set("product_type", f.productType);
+  // Only where there's more than one: the home and All rewards, and Premium gifts (never gift cards).
+  if (f.productType && (f.category === null || (f.category === "premium_gifts" && f.productType !== GIFT_CARDS_TYPE))) params.set("product_type", f.productType);
   if (f.minPoints !== null) params.set("min", String(f.minPoints));
   if (f.maxPoints !== null) params.set("max", String(f.maxPoints));
   if (f.inStockOnly) params.set("stock", "1");

@@ -284,7 +284,7 @@ const FLAG_CHANGES = {
   archive: { isArchived: true },
   // Restored prizes come back as drafts, so nothing reappears in the shop by surprise.
   unarchive: { isArchived: false, isPublished: false },
-  // The Rewards home's Featured and new row (it shows only what the shop shows).
+  // The store's Featured and new page (it shows only what the shop shows).
   feature: { isFeatured: true },
   unfeature: { isFeatured: false },
 } as const;
@@ -337,7 +337,7 @@ export async function setPrizeFlagsAction(_prev: ActionResult, formData: FormDat
     unpublish: "Unpublished.",
     archive: "Archived.",
     unarchive: "Restored (still unpublished until you publish it).",
-    feature: "Featured: it leads Featured and new on the Rewards home while it's in the shop.",
+    feature: "Featured: it leads the store's Featured and new page while it's in the shop.",
     unfeature: "No longer featured.",
   };
   return { ok: true, message: done[change] };

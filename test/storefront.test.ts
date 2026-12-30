@@ -1,7 +1,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import type { Prize, PrizeImage } from "@/lib/domain/types";
+import type { Prize } from "@/lib/domain/types";
 import { CATEGORIES, NO_FILTERS, parseShopSort, sortPrizes } from "@/lib/points/catalogue";
 import {
   ALL_REWARDS_PATH,
@@ -13,19 +13,16 @@ import {
   categoryTiles,
   featuredAndNew,
   FEATURED_PATH,
-  HOME_ROW_SIZE,
-  homeRows,
   itemCount,
   legacyShopHref,
   NEW_FOR_DAYS,
-  newGiftCards,
   newPrizeIds,
   STORE_PATHS,
   storeHref,
 } from "@/lib/shop/storefront";
 
 // The Rewards store's pure rules: category addresses, old links, what's new and featured, the
-// home's tiles and rows, the balance line.
+// home's category links, the balance line. (The home's brands and filter links: store-landing.test.ts.)
 
 const NOW = new Date("2026-12-15T10:00:00Z");
 const DAY = 24 * 60 * 60 * 1000;
@@ -65,7 +62,6 @@ const card = (name: string, brand: string | null, added: Date, fields: Partial<P
     denominations: [{ id: `d-${name}`, prizeId: "x", valueCents: 1000, pointCost: 100, isActive: true, sortOrder: 0, tremendousProductId: null }],
     ...fields,
   });
-const image = (prizeId: string, i = 0): PrizeImage => ({ id: `img-${prizeId}-${i}`, prizeId, storagePath: null, url: `/prize-placeholders/${prizeId}.svg`, alt: "", sortOrder: i });
 const names = (list: readonly Prize[]) => list.map((p) => p.name);
 
 describe("category addresses", () => {
@@ -106,18 +102,14 @@ describe("category addresses", () => {
     expect(storeHref({ ...f, category: "gift_cards", group: "fashion" }, { group: null, query: null })).toBe("/rewards/gift-cards?min=50&max=300&stock=1&sort=points_desc&view=brand");
   });
 
-  it("old links: a category goes to its page with every choice kept, choices without one to All rewards, nothing to keep = the home", () => {
+  it("old links: a category goes to its page with every choice kept; without one it's the home, which reads the choices itself", () => {
     expect(legacyShopHref({ category: "gift_cards", group: "food_and_drink", q: "tea", min: "10", max: "90", stock: "1", sort: "name", view: "brand" })).toBe(
       "/rewards/gift-cards?q=tea&group=food_and_drink&min=10&max=90&stock=1&sort=name&view=brand",
     );
     expect(legacyShopHref({ category: "premium_gifts" })).toBe("/rewards/premium-gifts");
     expect(legacyShopHref({ category: ["experiences", "apparel"], max: "100" })).toBe("/rewards/experiences?max=100");
-    expect(legacyShopHref({ q: "tumbler yeti" })).toBe("/rewards/all?q=tumbler+yeti");
-    expect(legacyShopHref({ sort: "newest" })).toBe("/rewards/all?sort=newest");
-    expect(legacyShopHref({ view: "brand" })).toBe("/rewards/all?view=brand");
-    expect(legacyShopHref({ stock: "1" })).toBe("/rewards/all?stock=1");
-    // Ignored before too: an unknown category, a subcategory without Gift cards, the default sort.
-    for (const q of [{}, { category: "bogus" }, { group: "food_and_drink" }, { sort: "featured" }, { sort: "bogus" }, { view: "grid" }, { stock: "yes" }, { q: "   " }]) {
+    // The home shows these itself; an unknown category or a subcategory without Gift cards is ignored.
+    for (const q of [{}, { q: "tumbler yeti" }, { sort: "newest" }, { view: "brand" }, { stock: "1" }, { brand: "JBL" }, { category: "bogus" }, { group: "food_and_drink" }, { q: "   " }]) {
       expect(legacyShopHref(q), JSON.stringify(q)).toBeNull();
     }
   });
@@ -166,49 +158,18 @@ describe("new and featured", () => {
     expect(new Set(list.map((p) => p.id)).size).toBe(list.length);
   });
 
-  it("New gift cards: new ones the Gift cards page shows, newest first", () => {
-    const x = card("Example Tea", "Example Tea", daysAgo(3));
-    const y = card("Example Books", "Example Books", daysAgo(1));
-    const z = card("Example Old", "Example Old", daysAgo(100));
-    const custom = prize("Lunch voucher", { category: "gift_cards", createdAt: daysAgo(4) });
-    const draft = card("Example Draft", "Example Draft", daysAgo(1), { isPublished: false });
-    const gift = prize("New tumbler", { type: "premium_gift", category: "premium_gifts", createdAt: daysAgo(1) });
-    expect(names(newGiftCards([x, y, z, custom, draft, gift], NOW))).toEqual(["Example Books", "Example Tea", "Lunch voucher"]);
-  });
-
-  it(`the home's rows: ${HOME_ROW_SIZE} cards at most each, and a reward never shows twice on the home`, () => {
-    const cards = Array.from({ length: 6 }, (_, i) => card(`Card ${i}`, `Brand ${i}`, daysAgo(i + 1)));
-    const featuredCard = card("Featured card", "Featured brand", daysAgo(1), { isFeatured: true, sortOrder: -1 });
-    const gifts = Array.from({ length: 6 }, (_, i) => prize(`Gift ${i}`, { type: "premium_gift", category: "premium_gifts", createdAt: daysAgo(i + 1) }));
-    const rows = homeRows([...cards, featuredCard, ...gifts], NOW);
-    expect(rows.newGiftCards).toHaveLength(HOME_ROW_SIZE);
-    expect(rows.featuredAndNew).toHaveLength(HOME_ROW_SIZE);
-    const ids = [...rows.newGiftCards, ...rows.featuredAndNew].map((p) => p.id);
-    expect(new Set(ids).size).toBe(ids.length);
-    // The featured card is new too: it's in New gift cards, so Featured and new doesn't repeat it.
-    expect(names(rows.newGiftCards)).toContain("Featured card");
-    expect(names(rows.featuredAndNew)).not.toContain("Featured card");
-    expect(homeRows([prize("Old lunch")], NOW)).toEqual({ newGiftCards: [], featuredAndNew: [] });
-  });
 });
 
-describe("category tiles", () => {
-  const shelf = () => {
-    const tea = card("Example Tea", "Example Tea", daysAgo(100), { images: [] });
-    tea.images = [image(tea.id)];
-    const gifts = Array.from({ length: 5 }, (_, i) => {
-      const g = prize(`Gift ${i}`, { type: "premium_gift", category: "premium_gifts", isFeatured: i === 4 });
-      g.images = [image(g.id, 0), image(g.id, 1)];
-      return g;
-    });
-    const draft = prize("Draft lunch", { isPublished: false });
-    const hidden = card("Hidden card", "Hidden", daysAgo(1), { stockHidden: true });
-    return { tea, gifts, all: [tea, ...gifts, draft, hidden] };
-  };
+describe("category links", () => {
+  const shelf = () => [
+    card("Example Tea", "Example Tea", daysAgo(100)),
+    ...Array.from({ length: 5 }, (_, i) => prize(`Gift ${i}`, { type: "premium_gift", category: "premium_gifts" })),
+    prize("Draft lunch", { isPublished: false }),
+    card("Hidden card", "Hidden", daysAgo(1), { stockHidden: true }),
+  ];
 
   it("members see the categories with something in them, in the shop's order, counting what the shop shows", () => {
-    const { all } = shelf();
-    const tiles = categoryTiles(all, { isAdmin: false, now: NOW });
+    const tiles = categoryTiles(shelf(), { isAdmin: false });
     expect(tiles.map((t) => [t.label, t.count, t.href])).toEqual([
       ["Gift cards", 1, "/rewards/gift-cards"],
       ["Premium gifts", 5, "/rewards/premium-gifts"],
@@ -216,8 +177,7 @@ describe("category tiles", () => {
   });
 
   it("admins see every category, an empty one with a count of 0", () => {
-    const { all } = shelf();
-    const tiles = categoryTiles(all, { isAdmin: true, now: NOW });
+    const tiles = categoryTiles(shelf(), { isAdmin: true });
     expect(tiles.map((t) => [t.category, t.count])).toEqual([
       ["gift_cards", 1],
       ["premium_gifts", 5],
@@ -225,14 +185,6 @@ describe("category tiles", () => {
       ["experiences", 0],
       ["give_back", 0],
     ]);
-    expect(tiles.find((t) => t.category === "give_back")!.pictures).toEqual([]);
-  });
-
-  it("a tile's pictures: each reward's first photo, the featured ones first, four at most", () => {
-    const { gifts, all } = shelf();
-    const premium = categoryTiles(all, { isAdmin: false, now: NOW }).find((t) => t.category === "premium_gifts")!;
-    expect(premium.pictures.map((p) => p.prizeId)).toEqual([gifts[4]!.id, gifts[0]!.id, gifts[1]!.id, gifts[2]!.id]);
-    expect(premium.pictures.every((p) => p.sortOrder === 0)).toBe(true);
   });
 
   it("counts read naturally", () => {

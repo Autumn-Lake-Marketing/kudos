@@ -35,6 +35,22 @@ export function productTypeOf(prize: Pick<Prize, "type" | "productType">): Produ
   return prize.productType ?? (prize.type === "apparel" ? "apparel" : null);
 }
 
+/** The store's Type filter (?product_type=): a product type, or every gift card at once. */
+export const GIFT_CARDS_TYPE = "gift_cards";
+export type StoreType = ProductType | typeof GIFT_CARDS_TYPE;
+/** In the order the store shows them: gift cards, then the things we ship. */
+export const STORE_TYPES: readonly StoreType[] = [GIFT_CARDS_TYPE, ...PRODUCT_TYPES];
+export const STORE_TYPE_LABELS: Readonly<Record<StoreType, string>> = { [GIFT_CARDS_TYPE]: "Gift cards", ...PRODUCT_TYPE_LABELS };
+
+export function isStoreType(value: unknown): value is StoreType {
+  return value === GIFT_CARDS_TYPE || isProductType(value);
+}
+
+/** Which of the store's types a reward is: everything filed under Gift cards, else its product type (none: an experience, a donation). */
+export function storeTypeOf(prize: Pick<Prize, "type" | "category" | "productType">): StoreType | null {
+  return prize.category === "gift_cards" ? GIFT_CARDS_TYPE : productTypeOf(prize);
+}
+
 /** The admin select's value: "" = not set. Anything that isn't on the list is refused. */
 export function parseProductTypeChoice(value: string): { ok: true; productType: ProductType | null } | { ok: false; message: string } {
   const text = value.trim();

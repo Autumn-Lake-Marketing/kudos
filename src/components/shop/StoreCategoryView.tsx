@@ -2,8 +2,9 @@ import Link from "next/link";
 import { LinkProgress } from "@/components/LinkProgress";
 import { notFound } from "next/navigation";
 import { Header } from "@/components/Header";
-import { RewardCard, type RewardCardContext } from "@/components/shop/RewardCard";
+import type { RewardCardContext } from "@/components/shop/RewardCard";
 import { BrandFilter, FilterChips, StoreResults } from "@/components/shop/StoreFilters";
+import { StoreEmpty, StoreGrid } from "@/components/shop/StoreGrid";
 import { NoTeammateNotice, StoreBalance, StoreBreadcrumb } from "@/components/shop/StoreParts";
 import type { PrizeCategory } from "@/lib/domain/types";
 import {
@@ -11,7 +12,6 @@ import {
   CATEGORY_LABELS,
   filterPrizes,
   giftCardGroups,
-  groupByBrand,
   isVisibleInShop,
   knownBrand,
   parseShopFilters,
@@ -20,20 +20,17 @@ import {
   SHOP_SORTS,
   type ShopFilters,
 } from "@/lib/points/catalogue";
-import { isProductType } from "@/lib/points/product-types";
+import { GIFT_CARDS_TYPE, isStoreType } from "@/lib/points/product-types";
 import { getShopPage } from "@/lib/shop/context";
-import { activeFilters, ALL_REWARDS_LABEL, ALL_REWARDS_PATH, categoryPath, featuredAndNew, FEATURED_LABEL, FEATURED_PATH, itemCount, newPrizeIds, storeHref } from "@/lib/shop/storefront";
-
-/** An id for a brand heading. */
-const slug = (label: string) => label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "brand";
+import { ALL_REWARDS_LABEL, ALL_REWARDS_PATH, categoryPath, featuredAndNew, FEATURED_LABEL, FEATURED_PATH, itemCount, newPrizeIds, storeHref } from "@/lib/shop/storefront";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 /**
  * A category's page (/rewards/gift-cards, /rewards/premium-gifts, …), or every category at once
- * (All rewards, /rewards/all: the home's search lands here): the breadcrumb back to the store, the
+ * (All rewards, /rewards/all): the breadcrumb back to the store, the
  * balance, the gift card subcategories (`?group=`), the product types (`?product_type=`, where
- * there are things we ship) and brands (`?brand=`), one toolbar (search, points range, in stock
+ * there are things we ship; Gift cards too on All rewards) and brands (`?brand=`), one toolbar (search, points range, in stock
  * only, sort, group by brand: the same parameters as before), the result count with a pill per
  * filter, and the grid of same-size cards, in brand sections when grouped. The category is the
  * page's own; a stray `?category=` is ignored, and so is a brand or a subcategory nothing on the page has. Each
@@ -51,8 +48,8 @@ export async function StoreCategoryView({ category, searchParams }: { category: 
       ...parsed,
       category,
       group: groups.some((g) => g.id === parsed.group) ? parsed.group : null,
-      // A product type only means something where there are things we ship.
-      productType: category === null || category === "premium_gifts" ? parsed.productType : null,
+      // A type only means something where there's more than one: All rewards, and Premium gifts (no gift cards there).
+      productType: category === null || (category === "premium_gifts" && parsed.productType !== GIFT_CARDS_TYPE) ? parsed.productType : null,
       brand: knownBrand(prizes, parsed.brand),
     };
     const now = new Date();
@@ -61,9 +58,7 @@ export async function StoreCategoryView({ category, searchParams }: { category: 
     return { prizes, groups, filters, now, shown, urls };
   });
   const { prizes, groups, filters, now, shown, urls } = data;
-  const sections = filters.byBrand ? groupByBrand(shown) : null;
   const total = prizes.filter((p) => isVisibleInShop(p) && (category === null || p.category === category)).length;
-  const filtered = activeFilters(filters).length > 0;
   // With one filter off and the rest on: what its choices would leave.
   const without = (patch: Partial<ShopFilters>) => filterPrizes(prizes, { ...filters, ...patch }, config.dollarsPerPoint, now);
   const anyBrand = without({ brand: null });
@@ -72,8 +67,6 @@ export async function StoreCategoryView({ category, searchParams }: { category: 
   const types = productTypeOptions(anyType, filters.productType);
   const label = category ? CATEGORY_LABELS[category] : ALL_REWARDS_LABEL;
   const ctx: RewardCardContext = { urls, dollarsPerPoint: config.dollarsPerPoint, now, available, fresh: newPrizeIds(prizes, now), showCategory: category === null };
-
-  const firstRow = new Set((sections?.flatMap((section) => section.prizes) ?? shown).slice(0, 4));
 
   return (
     <>
@@ -119,7 +112,7 @@ export async function StoreCategoryView({ category, searchParams }: { category: 
                 total={anyType.length}
                 options={types}
                 chosen={filters.productType ?? null}
-                hrefFor={(value) => storeHref(filters, { productType: isProductType(value) ? value : null })}
+                hrefFor={(value) => storeHref(filters, { productType: isStoreType(value) ? value : null })}
               />
             ) : null}
             {brands.length > 0 ? (
@@ -175,36 +168,17 @@ export async function StoreCategoryView({ category, searchParams }: { category: 
         <StoreResults count={shown.length} filters={filters} />
 
         {shown.length === 0 ? (
-          <p className="card muted empty">
-            {filters.query ? (
-              `Nothing matches “${filters.query}”. Try another word or clear the search.`
-            ) : filtered ? (
-              "Nothing matches these filters. Take one off above, or clear them all."
-            ) : (
+          <StoreEmpty
+            filters={filters}
+            clearHref={storeHref}
+            nothingHere={
               <>
                 Nothing here yet. <Link prefetch={false} href={ALL_REWARDS_PATH}>See all rewards<LinkProgress /></Link>
               </>
-            )}
-          </p>
-        ) : sections ? (
-          sections.map((section) => (
-            <section key={section.brand ?? "more"} className="brand-section" aria-labelledby={`brand-${slug(section.label)}`}>
-              <h2 className="brand-heading" id={`brand-${slug(section.label)}`}>
-                {section.label} <span className="muted small">{section.count}</span>
-              </h2>
-              <ul className="store-grid">
-                {section.prizes.map((p) => (
-                  <RewardCard key={p.id} prize={p} ctx={ctx} priority={firstRow.has(p)} heading="h3" />
-                ))}
-              </ul>
-            </section>
-          ))
+            }
+          />
         ) : (
-          <ul className="store-grid">
-            {shown.map((p) => (
-              <RewardCard key={p.id} prize={p} ctx={ctx} priority={firstRow.has(p)} heading="h2" />
-            ))}
-          </ul>
+          <StoreGrid prizes={shown} byBrand={filters.byBrand === true} ctx={ctx} heading="h2" />
         )}
       </main>
     </>
@@ -227,8 +201,6 @@ export async function StoreFeaturedView() {
   const { prizes, now, shown, urls } = data;
   const ctx: RewardCardContext = { urls, dollarsPerPoint: config.dollarsPerPoint, now, available, fresh: newPrizeIds(prizes, now), showCategory: true };
 
-  const firstRow = new Set(shown.slice(0, 4));
-
   return (
     <>
       <Header email={user.email} isAdmin={isAdmin} sidebar={sidebar} points={config} />
@@ -247,11 +219,7 @@ export async function StoreFeaturedView() {
             Nothing featured or new right now. <Link prefetch={false} href={ALL_REWARDS_PATH}>See all rewards<LinkProgress /></Link>
           </p>
         ) : (
-          <ul className="store-grid">
-            {shown.map((p) => (
-              <RewardCard key={p.id} prize={p} ctx={ctx} priority={firstRow.has(p)} heading="h2" />
-            ))}
-          </ul>
+          <StoreGrid prizes={shown} byBrand={false} ctx={ctx} heading="h2" />
         )}
       </main>
     </>

@@ -8,12 +8,13 @@
 import type { Page } from "@playwright/test";
 import { expect, signIn, test } from "../fixtures";
 
-/** Waits until every picture on the page has loaded (or failed), so none is caught half-drawn. */
+/** Waits until every picture that's to be seen has loaded (or failed), so none is caught half-drawn: a lazy one far down the page never loads. */
 async function settle(page: Page) {
   await page.waitForLoadState("networkidle");
   await page.evaluate(async () => {
     await document.fonts.ready;
-    const pending = [...document.images].filter((img) => !img.complete);
+    const near = (img: HTMLImageElement) => img.loading !== "lazy" || img.getBoundingClientRect().top < window.innerHeight;
+    const pending = [...document.images].filter((img) => !img.complete && near(img));
     await Promise.all(
       pending.map(
         (img) =>
@@ -28,12 +29,14 @@ async function settle(page: Page) {
 
 test("rewards store (member)", async ({ page }) => {
   await signIn(page, "member");
+  // The top of the store and its first rows; the grid goes on for the whole catalog.
+  await page.setViewportSize({ width: 1440, height: 1500 });
   await page.goto("/rewards");
   await expect(page.locator(".store-balance").first()).toBeVisible();
   // Points only, never dollars, in the member's balance.
   await expect(page.locator(".store-balance").first()).not.toContainText("$");
   await settle(page);
-  await expect(page).toHaveScreenshot("rewards-store-member.png", { fullPage: true });
+  await expect(page).toHaveScreenshot("rewards-store-member.png");
 });
 
 test("admin overview (admin)", async ({ page }) => {

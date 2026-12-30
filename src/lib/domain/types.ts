@@ -532,7 +532,7 @@ export interface Prize {
   giftCardGroup?: string | null;
   /** Things we ship: the kind of product, set by admins (prizes.product_type; missing = not set). Read it with productTypeOf(). */
   productType?: ProductType | null;
-  /** Admin > Prizes "Feature": first in the Rewards home's Featured and new row (prizes.is_featured; missing = not featured). */
+  /** Admin > Prizes "Feature": first on the store's Featured and new page (prizes.is_featured; missing = not featured). */
   isFeatured?: boolean;
 }
 

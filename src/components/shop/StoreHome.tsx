@@ -1,71 +1,51 @@
 import Link from "next/link";
 import { LinkProgress } from "@/components/LinkProgress";
 import { notFound, redirect } from "next/navigation";
-import { StorePhoto } from "./StorePhoto";
 import { Header } from "@/components/Header";
-import { RewardCard, type RewardCardContext } from "@/components/shop/RewardCard";
+import type { RewardCardContext } from "@/components/shop/RewardCard";
+import { StoreResults } from "@/components/shop/StoreFilters";
+import { StoreEmpty, StoreGrid } from "@/components/shop/StoreGrid";
 import { CategoryArt, NoTeammateNotice, StoreBalance } from "@/components/shop/StoreParts";
-import type { Prize } from "@/lib/domain/types";
+import { StorePillBar } from "@/components/shop/StorePillBar";
+import { brandOptions, filterPrizes, knownBrand, parseShopFilters, productTypeOptions, type ShopFilters } from "@/lib/points/catalogue";
 import { getShopPage } from "@/lib/shop/context";
-import {
-  ALL_REWARDS_PATH,
-  categoryPath,
-  categoryTiles,
-  FEATURED_LABEL,
-  FEATURED_PATH,
-  homeRows,
-  itemCount,
-  legacyShopHref,
-  NEW_GIFT_CARDS_LABEL,
-  newPrizeIds,
-  type CategoryTile,
-} from "@/lib/shop/storefront";
-
-/** "New gift cards"'s See all: the Gift cards page, newest first. */
-const NEW_GIFT_CARDS_HREF = `${categoryPath("gift_cards")}?sort=newest`;
+import { categoryTiles, FEATURED_LABEL, FEATURED_PATH, hiddenFields, homeBrands, homeHref, itemCount, legacyShopHref, newPrizeIds, STORE_HOME } from "@/lib/shop/storefront";
 
 /**
- * The Rewards home (/rewards, and /prizes for older links): the points balance, a
- * search over everything, a tile per category (members don't see an empty one; admins see it
- * marked Empty), then a row of New gift cards and a row of Featured and new, each with See all.
- * Old shop links with a category or filters (/rewards?category=gift_cards&q=…) are sent to the
- * matching category page with the same filters (legacyShopHref()).
+ * The Rewards home (/rewards, and /prizes for older links): the points balance and a search, links to the
+ * category pages, a few brands to start from, then one pill bar and one grid of everything in the shop
+ * (gifts, gift cards and the rest). Every choice is in the address (homeHref()) and stays on /rewards; a
+ * brand nothing here has is ignored. Each count is what picking that choice would leave, with the other
+ * filters as they are. Old shop links with a category (/rewards?category=gift_cards&q=…) are sent to the
+ * category's page with the same filters (legacyShopHref()).
  */
 export async function StoreHome({ searchParams, basePath }: { searchParams: Promise<Record<string, string | string[] | undefined>>; basePath: "/prizes" | "/rewards" }) {
   const { user, me, isAdmin, sidebar, config, data, available } = await getShopPage(basePath, async (store, pending) => {
-    const [prizes, settings, admin, params] = await Promise.all([store.listPrizes(), pending.config, pending.isAdmin, searchParams]);
+    const [prizes, settings, params] = await Promise.all([store.listPrizes(), pending.config, searchParams]);
     if (!settings.pointsEnabled) notFound();
     const old = legacyShopHref(params);
     if (old) redirect(old);
 
     const now = new Date();
-    const tiles = categoryTiles(prizes, { isAdmin: admin, now });
-    const rows = homeRows(prizes, now);
-    const cover = (p: Prize) => p.images.slice(0, 1);
-    const urls = await store.prizeImageUrls([...tiles.flatMap((t) => t.pictures), ...rows.newGiftCards.flatMap(cover), ...rows.featuredAndNew.flatMap(cover)]);
-    return { prizes, now, tiles, rows, urls };
+    const parsed = parseShopFilters(params);
+    const filters: ShopFilters = { ...parsed, category: null, group: null, brand: knownBrand(prizes, parsed.brand) };
+    const shown = filterPrizes(prizes, filters, settings.dollarsPerPoint, now);
+    const urls = await store.prizeImageUrls(shown.flatMap((p) => p.images.slice(0, 1)));
+    return { prizes, filters, now, shown, urls };
   });
-  const { prizes, now, tiles, rows, urls } = data;
+  const { prizes, filters, now, shown, urls } = data;
+  const without = (patch: Partial<ShopFilters>) => filterPrizes(prizes, { ...filters, ...patch }, config.dollarsPerPoint, now);
+  const anyBrand = without({ brand: null });
+  const anyType = without({ productType: null });
+  const facets = {
+    types: productTypeOptions(anyType, filters.productType),
+    anyType: anyType.length,
+    brands: brandOptions(prizes, anyBrand, filters.brand),
+    anyBrand: anyBrand.length,
+  };
   const ctx: RewardCardContext = { urls, dollarsPerPoint: config.dollarsPerPoint, now, available, fresh: newPrizeIds(prizes, now), showCategory: true };
-
-  // A row's cards carry their category's tag only where categories mix (not in New gift cards).
-  const row = (id: string, title: string, href: string, items: Prize[], showCategory: boolean) =>
-    items.length === 0 ? null : (
-      <section className="store-row" aria-labelledby={id}>
-        <div className="store-row-head">
-          <h2 id={id}>{title}</h2>
-          <Link href={href} prefetch={false} className="store-see-all" aria-label={`See all ${title.toLowerCase()}`}>
-            See all <span aria-hidden="true">→</span>
-            <LinkProgress />
-          </Link>
-        </div>
-        <ul className="store-grid store-grid-row">
-          {items.map((p) => (
-            <RewardCard key={p.id} prize={p} ctx={{ ...ctx, showCategory }} heading="h3" />
-          ))}
-        </ul>
-      </section>
-    );
+  const tiles = categoryTiles(prizes, { isAdmin });
+  const brands = homeBrands(prizes);
 
   return (
     <>
@@ -79,11 +59,15 @@ export async function StoreHome({ searchParams, basePath }: { searchParams: Prom
           </svg>
           <div className="store-hero-text">
             <h1>Rewards</h1>
-            <form className="store-search" method="get" action={ALL_REWARDS_PATH} role="search" aria-label="Search all rewards">
+            {/* Keyed on the search, so the box follows a cleared or shared one. */}
+            <form className="store-search" method="get" action={STORE_HOME} role="search" aria-label="Search all rewards" key={filters.query ?? ""}>
               <label className="visually-hidden" htmlFor="store-search">
                 Search all rewards
               </label>
-              <input id="store-search" type="search" name="q" maxLength={80} placeholder="Search rewards" />
+              <input id="store-search" type="search" name="q" maxLength={80} defaultValue={filters.query ?? ""} placeholder="Search rewards" />
+              {hiddenFields(homeHref(filters), ["q"]).map(([name, value]) => (
+                <input key={name} type="hidden" name={name} value={value} />
+              ))}
               <button type="submit" className="button primary small">
                 Search
               </button>
@@ -99,55 +83,55 @@ export async function StoreHome({ searchParams, basePath }: { searchParams: Prom
         </div>
         {!me ? <NoTeammateNotice /> : null}
 
-        <section className="store-categories" aria-labelledby="store-categories-title">
-          <div className="store-row-head">
-            <h2 id="store-categories-title">Shop by category</h2>
-            <Link href={ALL_REWARDS_PATH} prefetch={false} className="store-see-all" aria-label="See all rewards">
-              See all <span aria-hidden="true">→</span>
+        <nav className="store-tiles" aria-label="Reward categories">
+          {tiles.map((tile) => (
+            <Link key={tile.category} href={tile.href} prefetch={false} className={tile.count === 0 ? "store-tile empty" : "store-tile"}>
+              <CategoryArt category={tile.category} />
+              {tile.label} <span className="store-tile-count">{tile.count === 0 ? "Empty" : tile.count.toLocaleString("en-US")}</span>
               <LinkProgress />
             </Link>
-          </div>
-          <ul className="store-tiles">
-            {tiles.map((tile) => (
-              <CategoryTileCard key={tile.category} tile={tile} urls={urls} />
-            ))}
-          </ul>
-        </section>
+          ))}
+          <Link href={FEATURED_PATH} prefetch={false} className="store-tile">
+            {FEATURED_LABEL}
+            <LinkProgress />
+          </Link>
+        </nav>
 
-        {row("store-new-gift-cards", NEW_GIFT_CARDS_LABEL, NEW_GIFT_CARDS_HREF, rows.newGiftCards, false)}
-        {row("store-featured", FEATURED_LABEL, FEATURED_PATH, rows.featuredAndNew, true)}
+        {brands.length > 0 ? (
+          <nav className="store-brands" aria-labelledby="store-brands-title">
+            <h2 id="store-brands-title">Shop by brand</h2>
+            <ul>
+              {brands.map((b) => (
+                <li key={b.value}>
+                  <Link
+                    href={homeHref(filters, { brand: b.value === filters.brand ? null : b.value })}
+                    prefetch={false}
+                    scroll={false}
+                    className={b.value === filters.brand ? "store-brand selected" : "store-brand"}
+                    aria-current={b.value === filters.brand ? "true" : undefined}
+                  >
+                    <span className="store-brand-name">{b.label}</span> <span className="store-brand-count">{itemCount(b.count)}</span>
+                    <LinkProgress />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        ) : null}
+
+        <section aria-labelledby="store-all-title">
+          <h2 className="visually-hidden" id="store-all-title">
+            All rewards
+          </h2>
+          <StorePillBar filters={filters} facets={facets} />
+          <StoreResults count={shown.length} filters={filters} hrefFor={homeHref} />
+          {shown.length > 0 ? (
+            <StoreGrid prizes={shown} byBrand={filters.byBrand === true} ctx={ctx} heading="h3" />
+          ) : (
+            <StoreEmpty filters={filters} clearHref={homeHref} nothingHere="Nothing here yet. New rewards show up as soon as an admin adds them." />
+          )}
+        </section>
       </main>
     </>
-  );
-}
-
-/** One category's tile: its pictures (a 2 × 2 mosaic, one picture, or our line art), name and count. */
-function CategoryTileCard({ tile, urls }: { tile: CategoryTile; urls: Map<string, string> }) {
-  const pictures = tile.pictures.filter((img) => urls.has(img.id));
-  const premium = tile.category === "premium_gifts";
-  const shown = pictures.length >= 4 ? pictures.slice(0, 4) : pictures.slice(0, 1);
-  return (
-    <li>
-      <Link href={tile.href} prefetch={false} className={tile.count === 0 ? "store-tile empty" : "store-tile"}>
-        <div className={shown.length > 1 ? "store-tile-media mosaic" : "store-tile-media"} aria-hidden="true">
-          {shown.length === 0 ? (
-            <CategoryArt category={tile.category} />
-          ) : (
-            shown.map((img) => (
-              <StorePhoto key={img.id} photoId={img.storagePath && !img.url ? img.id : undefined}
-                src={urls.get(img.id)!} alt="" loading={premium ? "eager" : "lazy"} fetchPriority={premium ? "high" : undefined} />
-            ))
-          )}
-        </div>
-        <div className="store-tile-text">
-          <h3>{tile.label}</h3>
-          <span className="store-tile-count">
-            {itemCount(tile.count)}
-            {tile.count === 0 ? <span className="pill">Empty</span> : null}
-          </span>
-        </div>
-        <LinkProgress />
-      </Link>
-    </li>
   );
 }
