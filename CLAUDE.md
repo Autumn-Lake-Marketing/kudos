@@ -511,7 +511,8 @@ Accent exception: Kudos purple #5B45C9, kept provisionally pending Avi's visual 
   added (18) / expansion (46). To change a gift, edit it there and add a new migration; never change an
   applied file: put the value it was made with in the gift's `seeded` (`seed_description` for the first 30).
   `description` is the member copy (no buying details); `questions` asks for a size where there are sizes
-  (the answer shows in the Order queue). A `backup_buy_url` is confirmed or left out, never Amazon, never
+  (editable on the prize page; the answer shows in the Order queue; `needsAnswer()` keeps such a gift out of
+  direct gifts, which ask nothing). A `backup_buy_url` is confirmed or left out, never Amazon, never
   the buy link. The Dec 30 migrations apply once per gift, marked by their price check.
 - Store filters (`src/lib/points/catalogue.ts`, `src/components/shop/StoreFilters.tsx`): `?brand=`
   (`knownBrand()` against the page's own rewards, any case and spacing; unknown = ignored) and

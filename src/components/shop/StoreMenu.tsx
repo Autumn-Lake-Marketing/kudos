@@ -25,9 +25,10 @@ export function StoreRow({ chosen, className, children }: { chosen: string; clas
 
 /**
  * A pill in the store's pill bar that opens a small panel under its row (More brands, Points range). A plain
- * <details>, so it opens without JavaScript; with it, Escape and a click elsewhere close it.
+ * <details>, so it opens without JavaScript; with it, Escape and a click elsewhere close it. `short` is
+ * what a phone shows for `label`, so the pills beside it keep the room.
  */
-export function StoreMenu({ label, selected = false, children }: { label: ReactNode; selected?: boolean; children: ReactNode }) {
+export function StoreMenu({ label, short, selected = false, children }: { label: string; short: string; selected?: boolean; children: ReactNode }) {
   const menu = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     const close = (event: Event) => {
@@ -49,7 +50,12 @@ export function StoreMenu({ label, selected = false, children }: { label: ReactN
   }, []);
   return (
     <details className="store-menu" ref={menu}>
-      <summary className={selected ? "chip selected" : "chip"}>{label}</summary>
+      <summary className={selected ? "chip selected" : "chip"}>
+        <span className="store-menu-label">{label}</span>
+        <span className="store-menu-short" aria-hidden="true">
+          {short}
+        </span>
+      </summary>
       <div className="store-menu-panel">{children}</div>
     </details>
   );

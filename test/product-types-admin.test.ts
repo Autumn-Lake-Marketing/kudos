@@ -90,6 +90,16 @@ describe("the prize form", () => {
     expect(duplicatePrizeInput(saved()).productType).toBe("tech_audio");
   });
 
+  it("a premium gift's size question can be changed on its prize page, like a custom reward's", async () => {
+    const hoodie = ctx.store.prizes.find((p) => p.name === "Nike Sportswear Club Fleece Pullover Hoodie")!;
+    const page = await renderHtml(EditPrizePage({ params: Promise.resolve({ id: hoodie.id }), searchParams: Promise.resolve({}) }));
+    expect(page).toContain('name="question.0.label"');
+    expect(page).toContain('value="XS, S, M, L, XL, 2XL, 3XL, 4XL"');
+    // XS sold out: an admin takes it off, everything else stays.
+    expect(await savePrizeAction(PREV, form({ ...FIELDS, id: hoodie.id, name: hoodie.name, "question.0.label": "Size", "question.0.choices": "S, M, L", "question.0.required": "on" }))).toMatchObject({ ok: true });
+    expect(ctx.store.prizes.find((p) => p.id === hoodie.id)).toMatchObject({ questions: [{ label: "Size", choices: ["S", "M", "L"], required: true }], pointCost: 700 });
+  });
+
   it("saves the choice, the store shows it, and a forged one changes nothing", async () => {
     expect(await savePrizeAction(PREV, form({ ...FIELDS, productTypeShown: "1", productType: "travel_carry" }))).toMatchObject({ ok: true });
     expect(saved().productType).toBe("travel_carry");

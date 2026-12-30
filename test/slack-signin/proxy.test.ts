@@ -132,7 +132,7 @@ describe("what works with no session", () => {
 
   it("the matcher still skips Next's static files and the machine-to-machine endpoints", () => {
     const skipped = new RegExp(`^${config.matcher[0]!}$`);
-    for (const path of ["/api/slack/events", "/api/cron/weekly-recap", "/api/cards/abc", "/api/mcp", "/_next/static/x.js", "/favicon.ico"]) expect(skipped.test(path), path).toBe(false);
+    for (const path of ["/api/slack/events", "/api/cron/weekly-recap", "/api/cards/abc", "/api/mcp", "/_next/static/x.js", "/favicon.ico", "/prize-photos/sonos-roam-2/01.jpg"]) expect(skipped.test(path), path).toBe(false);
     for (const path of ["/", "/rewards", "/admin/people", "/q/abc", "/api/qr/abc/people", "/login"]) expect(skipped.test(path), path).toBe(true);
   });
 });

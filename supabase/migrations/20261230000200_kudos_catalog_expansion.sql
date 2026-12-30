@@ -881,7 +881,7 @@ begin
   "variant": "Denim, cushioned, in the size they picked; the link opens L",
   "brand": "Darn Tough",
   "product_type": "apparel",
-  "description": "Merino wool socks knit in Vermont, cushioned for a long hike or a long day on your feet. They sit just above the ankle.\n\n- Merino wool blend\n- Cushioned underfoot\n- Guaranteed for life by Darn Tough",
+  "description": "Merino wool socks knit in Vermont, cushioned for a long hike or a long day on your feet. They come up just above a hiking boot.\n\n- Merino wool blend\n- Cushioned underfoot\n- Guaranteed for life by Darn Tough",
   "questions": [
    {
     "label": "Size",

@@ -25,7 +25,7 @@ also by brands." Every product in its own same-size boxed card, like a regular s
 - [x] 14. Lint, typecheck, tests, build; push; one PR
 - [ ] 15. Screenshots and the checklist in the PR
 - [ ] 16. CI green on the head commit
-- [ ] 17. Review stack
+- [ ] 17. Review stack (round 1: Fable 9, Codex 8.5, Grok 8.5; findings fixed)
 - [ ] 18. Stop without merging; report
 
 ## Decisions
@@ -34,7 +34,8 @@ also by brands." Every product in its own same-size boxed card, like a regular s
 2. **No "Most redeemed" sort.** Members can't read each other's requests and nothing counts them for the store.
 3. **Gift cards are a Type** (`?product_type=gift_cards`), because `?category=` links already mean the category page.
 4. **Size questions** on the five gifts that come in sizes: without one nobody would know which size to buy.
-   Only sizes the store had on Dec 30. The answer now shows in the Order queue.
+   Only sizes the store had on Dec 30; admins change them on the prize page. The answer shows in the Order
+   queue. A direct gift asks nothing, so these aren't offered there.
 5. **14 of the 46 new gifts have no backup link**: no second store's page could be loaded and matched. None invented.
 6. **Import photos** skips any gift with a real photo (uploaded, linked or bundled) unless Replace is ticked.
 7. The home's two short rows (New gift cards, Featured and new) went: the grid has everything, and Featured

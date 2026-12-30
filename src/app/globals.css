@@ -5123,6 +5123,7 @@ fieldset.people-checklist {
 
 /* Between the sorts and the switches that share their row. */
 .store-facet-gap {
+  flex: none;
   align-self: center;
   width: 1px;
   height: 1.25rem;
@@ -5158,6 +5159,15 @@ fieldset.people-checklist {
 .store-menu[open] > summary::after {
   margin-top: 0.2rem;
   transform: rotate(-135deg);
+}
+
+.store-menu > summary > span {
+  color: inherit;
+  font-size: inherit;
+}
+
+.store-menu-short {
+  display: none;
 }
 
 .store-menu-panel {
@@ -5309,6 +5319,20 @@ fieldset.people-checklist {
 
   .store-facet-line {
     align-items: center;
+  }
+
+  /* The short word shows; the full one is still what a screen reader says. */
+  .store-menu-short {
+    display: inline;
+  }
+
+  .store-menu-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 

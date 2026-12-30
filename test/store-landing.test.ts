@@ -187,6 +187,12 @@ describe("the page (member GET)", () => {
     const both = await home({ product_type: "coffee_food", brand: "Breville", sort: "points_asc" });
     expect(cards(both)).toEqual(["Breville IQ Kettle", "Breville Smart Grinder Pro", "Breville Bambino Espresso Machine", "Breville Barista Express"]);
     expect(find(both, TYPE, "Coffee & Food")).toMatchObject({ on: true, href: "/rewards?brand=Breville&sort=points_asc" });
+    // One brand left, with a pill of its own: nothing more to choose from.
+    const giftCards = await home({ product_type: "gift_cards" });
+    expect(nav(giftCards, BRAND)).not.toContain("More brands");
+    // A tile's count follows the other choices too; the eight brands stay the same.
+    expect(tiles(giftCards).map((t) => `${t.text} · ${t.count}`)).toEqual(["JBL", "Apple", "Breville", "Logitech", "Bose", "Cotopaxi", "Dyson", "Ninja"].map((b) => `${b} · 0 items`));
+    expect(tiles(both).find((t) => t.text === "Breville")).toMatchObject({ on: true, count: "4 items" });
     // A count is what picking it leaves, with the rest as it is.
     expect(find(both, TYPE, "Home & Kitchen")).toMatchObject({ on: false, count: 2, href: "/rewards?brand=Breville&product_type=home_kitchen&sort=points_asc" });
     expect(find(both, SORT, "Newest first").href).toBe("/rewards?brand=Breville&product_type=coffee_food&sort=newest");
@@ -210,7 +216,7 @@ describe("the page (member GET)", () => {
     expect(range).toContain('action="/rewards"');
     for (const [name, value] of [["q", "speaker"], ["brand", "Sonos"], ["stock", "1"], ["sort", "newest"]]) expect(range).toContain(`<input type="hidden" name="${name}" value="${value}"/>`);
     expect(range).toMatch(/name="min" value="500"/);
-    expect(page).toContain('<summary class="chip selected">Points range</summary>');
+    expect(page).toContain('<summary class="chip selected"><span class="store-menu-label">Points range</span><span class="store-menu-short" aria-hidden="true">Range</span></summary>');
   });
 
   it("Group by brand is opt-in and keeps the rest", async () => {

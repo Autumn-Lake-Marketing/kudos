@@ -2322,7 +2322,9 @@ automatic Vercel builds for `feat/store-finish`.
    - `20261230000100_kudos_catalog_drafts.sql`: the 18 drafts get their photo, a price check, the changed
      links and color, and are **published**. What an admin edited, and an archived gift, are left alone.
    - `20261230000200_kudos_catalog_expansion.sql`: adds 46 gifts, **published**, at the end of your order.
-     Clothing in sizes asks for one at checkout.
+     Clothing in sizes asks for one at checkout (change the sizes under **Questions** on the gift's prize
+     page; these can't be direct gifts, which don't ask). In the default order they come after everything
+     already in the store, the gift cards included: drag them up on Admin → Prizes if you like.
    - `20261230000300_kudos_catalog_refresh.sql`: the first 30 gifts: 21 backup links, 4 new prices (Yankee
      Candle, AirPods Pro 3, iPad, the Switch 2 bundle), and two out of stock (Ember Mug 2 and the Switch 2
      bundle) **hidden** with a note.

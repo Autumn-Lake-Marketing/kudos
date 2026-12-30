@@ -7,8 +7,8 @@
 --      where there's none yet. The other 9 gifts keep what they have (the link we found was the buy link
 --      itself, or wasn't confirmed as the same product).
 --   2. 4 new prices, where the store now asks more than the points are worth. Only while the regular
---      price and the points are still the seeded ones; a price review waiting for the gift is superseded, as
---      when an admin sets a price. Orders already made keep the points they were made at.
+--      price and the points are still the seeded ones (else the check is only in the price history); a price
+--      review waiting for the gift is superseded, as when an admin sets a price. Orders already made keep the points they were made at.
 --   3. 2 gifts out of stock: hidden from members (prizes.stock_hidden) with a note for admins. Recording a
 --      price check as In stock on the gift's page shows one again.
 --   4. The Dec 30 price check of those 5 gifts, in the price history.

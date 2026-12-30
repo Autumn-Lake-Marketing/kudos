@@ -226,6 +226,7 @@ export function renderDraftsSql(): string {
     photo: shelfPhoto(i),
     regular_cents: i.regular_cents,
     today_cents: i.today_cents,
+    was_today_cents: i.seeded?.today_cents ?? i.today_cents,
     on_sale: i.on_sale,
     price_source: i.price_source,
     now: Object.fromEntries(CHANGED.filter((k) => i.seeded && k in i.seeded).map((k) => [k, i[k]])),
@@ -281,17 +282,16 @@ begin
         swap("buy_note", "variant"),
         swap("notes", "note"),
         swap("price_source", "price_source"),
-        "current_cost_cents = (item ->> 'today_cents')::integer",
-        "on_sale = (item ->> 'on_sale')::boolean",
+        "on_sale = case when s.current_cost_cents is not distinct from (item ->> 'was_today_cents')::integer then (item ->> 'on_sale')::boolean else s.on_sale end",
+        "current_cost_cents = case when s.current_cost_cents is not distinct from (item ->> 'was_today_cents')::integer then (item ->> 'today_cents')::integer else s.current_cost_cents end",
         "last_checked_at = greatest(s.last_checked_at, v_checked)",
         `updated_by = ${lit(SHELF_ACTOR)}`,
       ].join(",\n      ")}
     where s.prize_id = v_id;
     insert into public.prize_price_checks (prize_id, checked_at, observed_cents, regular_cents, stock_status, on_sale, source, checked_by, actor)
-    values (
-      v_id, v_checked, (item ->> 'today_cents')::integer, (item ->> 'regular_cents')::integer, 'in_stock',
+    select v_id, v_checked, (item ->> 'today_cents')::integer, (item ->> 'regular_cents')::integer, s.stock_status,
       (item ->> 'on_sale')::boolean, item ->> 'price_source', 'admin', ${lit(SHELF_ACTOR)}
-    );
+    from public.prize_sourcing s where s.prize_id = v_id;
 
     update public.prizes z set is_published = true where z.id = v_id;
   end loop;
@@ -386,8 +386,8 @@ export function renderRefreshSql(): string {
 --      where there's none yet. The other ${FIRST_SHELF.length - backups.length} gifts keep what they have (the link we found was the buy link
 --      itself, or wasn't confirmed as the same product).
 --   2. ${prices.length} new prices, where the store now asks more than the points are worth. Only while the regular
---      price and the points are still the seeded ones; a price review waiting for the gift is superseded, as
---      when an admin sets a price. Orders already made keep the points they were made at.
+--      price and the points are still the seeded ones (else the check is only in the price history); a price
+--      review waiting for the gift is superseded, as when an admin sets a price. Orders already made keep the points they were made at.
 --   3. ${checks.filter((c) => c.stock_status === "out_of_stock").length} gifts out of stock: hidden from members (prizes.stock_hidden) with a note for admins. Recording a
 --      price check as In stock on the gift's page shows one again.
 --   4. The Dec 30 price check of those ${checks.length} gifts, in the price history.

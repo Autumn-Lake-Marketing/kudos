@@ -26,6 +26,7 @@ export function StorePillBar({ filters, facets }: { filters: ShopFilters; facets
   const brand = filters.brand ?? null;
   const range = activeFilters(filters).find((f) => f.key === "points");
   const brandChip = (o: FilterOption) => <Chip key={o.value} href={href({ brand: o.value === brand ? null : o.value })} on={o.value === brand} label={o.label} count={o.count} />;
+  const pills = brandPills(facets.brands, brand);
   const everyBrand = facets.brands.map(brandChip);
   return (
     <div className="store-pillbar">
@@ -43,7 +44,7 @@ export function StorePillBar({ filters, facets }: { filters: ShopFilters; facets
             <Chip href={href({ byBrand: !filters.byBrand })} on={filters.byBrand === true} label="Group by brand" />
           </StoreRow>
           {/* Keyed on the range, so it closes and shows the new one after Apply or a pill. */}
-          <StoreMenu key={range?.label ?? ""} label="Points range" selected={range !== undefined}>
+          <StoreMenu key={range?.label ?? ""} label="Points range" short="Range" selected={range !== undefined}>
             <form className="store-range" method="get" action={STORE_HOME} aria-label="Points range">
               {hiddenFields(homeHref(filters), ["min", "max"]).map(([name, value]) => (
                 <input key={name} type="hidden" name={name} value={value} />
@@ -81,11 +82,13 @@ export function StorePillBar({ filters, facets }: { filters: ShopFilters; facets
           <div className="store-facet-line">
             <StoreRow className="store-facet-chips" chosen={brand ?? ""}>
               <Chip href={href({ brand: null })} on={brand === null} label="All brands" count={facets.anyBrand} />
-              {brandPills(facets.brands, brand).map(brandChip)}
+              {pills.map(brandChip)}
             </StoreRow>
-            <StoreMenu key={brand ?? ""} label="More brands">
-              {facets.brands.length > MAX_BRAND_CHIPS ? <BrandList names={facets.brands.map((o) => o.label)}>{everyBrand}</BrandList> : <div className="store-menu-chips">{everyBrand}</div>}
-            </StoreMenu>
+            {facets.brands.length > pills.length ? (
+              <StoreMenu key={brand ?? ""} label="More brands" short="More">
+                {facets.brands.length > MAX_BRAND_CHIPS ? <BrandList names={facets.brands.map((o) => o.label)}>{everyBrand}</BrandList> : <div className="store-menu-chips">{everyBrand}</div>}
+              </StoreMenu>
+            ) : null}
           </div>
         </nav>
       ) : null}

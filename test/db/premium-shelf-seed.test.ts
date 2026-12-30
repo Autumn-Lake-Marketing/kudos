@@ -193,6 +193,8 @@ describe("a database like staging's on Dec 30, 2026: the first 30 published with
     // Edits of their own before the migrations ran.
     await db.query("update public.prize_sourcing set backup_buy_url = 'https://shop.example.com/go', backup_supplier = 'Our shop' where seed_key = 'jbl-go-4'");
     await db.query("update public.prize_sourcing set buy_note = 'Navy only', notes = 'Ask Dana first' where seed_key = 'stanley-classic-legendary-bottle-1-5-qt'");
+    // A price and stock an admin recorded by hand since the draft was added.
+    await db.query("select public.kudos_record_price_check($1, 7499, 8999, 'out_of_stock', true, 'by hand', 'admin', 'owner-1@example.com', null)", [await id("anker-maggo-3-in-1-foldable-pad")]);
     await db.query("update public.prize_sourcing set notes = 'Ours to check' where seed_key = 'ember-mug-2-10-oz'");
     await db.query("delete from public.prize_images where prize_id = $1", [await id("hatch-restore-3")]);
     await db.query("insert into public.prize_images (prize_id, storage_path, alt, sort_order) values ($1, 'prizes/x/own.jpg', 'Our own photo', 0)", [await id("sonos-roam-2")]);
@@ -246,7 +248,7 @@ describe("a database like staging's on Dec 30, 2026: the first 30 published with
 
   it("the two out of stock: hidden from members with a note after an admin's own, and In stock on a price check brings one back", async () => {
     const shelf = await shelfOf(db);
-    expect([...shelf.values()].filter((r) => r.stock_hidden).map((r) => r.key).sort()).toEqual(HIDDEN);
+    expect([...shelf.values()].filter((r) => r.stock_hidden).map((r) => r.key).sort()).toEqual(["anker-maggo-3-in-1-foldable-pad", ...HIDDEN]);
     for (const key of HIDDEN) expect(shelf.get(key), key).toMatchObject({ stock_status: "out_of_stock", is_published: true, is_archived: false, notes: expect.stringContaining("Check the stock by hand") });
     expect(shelf.get("ember-mug-2-10-oz")!.notes).toMatch(/^Ours to check\n/);
     const seen = async () => {
@@ -263,10 +265,11 @@ describe("a database like staging's on Dec 30, 2026: the first 30 published with
   it("the drafts: the links and the color we settled on, but never over an admin's words; an archived one is left alone", async () => {
     const shelf = await shelfOf(db);
     for (const item of ADDED_SHELF) {
-      if (["logitech-litra-glow", "stanley-classic-legendary-bottle-1-5-qt"].includes(item.key)) continue;
+      if (["logitech-litra-glow", "stanley-classic-legendary-bottle-1-5-qt", "anker-maggo-3-in-1-foldable-pad"].includes(item.key)) continue;
       expect(shelf.get(item.key), item.key).toMatchObject(wanted(item));
     }
     expect(shelf.get("stanley-classic-legendary-bottle-1-5-qt")).toMatchObject({ buy_note: "Navy only", notes: "Ask Dana first", is_published: true });
+    expect(shelf.get("anker-maggo-3-in-1-foldable-pad"), "the price and stock an admin recorded").toMatchObject({ current_cost_cents: 7499, on_sale: true, stock_status: "out_of_stock", stock_hidden: true, is_published: true });
     expect(shelf.get("carhartt-knit-cuffed-beanie-a18")).toMatchObject({ buy_url: "https://www.carhartt.com/product/A18-BLKOS", supplier: "carhartt.com" });
     expect(shelf.get("logitech-litra-glow")).toMatchObject({ is_archived: true, is_published: false, backup_supplier: "Best Buy", checks: 1 });
   });

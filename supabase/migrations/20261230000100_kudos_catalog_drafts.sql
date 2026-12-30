@@ -27,6 +27,7 @@ begin
   "photo": "/prize-photos/sonos-roam-2/01.jpg",
   "regular_cents": 17900,
   "today_cents": 17900,
+  "was_today_cents": 17900,
   "on_sale": false,
   "price_source": "https://www.sonos.com/en-us/shop/roam-2",
   "now": {
@@ -43,6 +44,7 @@ begin
   "photo": "/prize-photos/apple-airpods-5/01.jpg",
   "regular_cents": 12900,
   "today_cents": 12900,
+  "was_today_cents": 12900,
   "on_sale": false,
   "price_source": "https://www.apple.com/shop/buy-airpods/airpods-5",
   "now": {},
@@ -53,6 +55,7 @@ begin
   "photo": "/prize-photos/anker-maggo-3-in-1-foldable-pad/01.jpg",
   "regular_cents": 8999,
   "today_cents": 8999,
+  "was_today_cents": 6749,
   "on_sale": false,
   "price_source": "https://www.anker.com/products/a25m8-maggo-qi2-wireless-charging-station-magsafe-compatible?variant=67549493821811",
   "now": {},
@@ -63,6 +66,7 @@ begin
   "photo": "/prize-photos/hydro-flask-32-oz-wide-mouth/01.jpg",
   "regular_cents": 4495,
   "today_cents": 4495,
+  "was_today_cents": 4495,
   "on_sale": false,
   "price_source": "https://www.hydroflask.com/32-oz-wide-mouth-with-flex-straw-cap?color=Black",
   "now": {},
@@ -73,6 +77,7 @@ begin
   "photo": "/prize-photos/stanley-classic-legendary-bottle-1-5-qt/01.jpg",
   "regular_cents": 4500,
   "today_cents": 4500,
+  "was_today_cents": 4500,
   "on_sale": false,
   "price_source": "https://www.stanley1913.com/products/classic-legendary-bottle-1-5-qt",
   "now": {
@@ -89,6 +94,7 @@ begin
   "photo": "/prize-photos/logitech-mx-master-4/01.jpg",
   "regular_cents": 11999,
   "today_cents": 11999,
+  "was_today_cents": 11999,
   "on_sale": false,
   "price_source": "https://www.logitech.com/en-us/shop/p/mx-master-4",
   "now": {},
@@ -99,6 +105,7 @@ begin
   "photo": "/prize-photos/logitech-mx-keys-s/01.jpg",
   "regular_cents": 12999,
   "today_cents": 11999,
+  "was_today_cents": 11999,
   "on_sale": true,
   "price_source": "https://www.logitech.com/en-us/shop/p/mx-keys-s",
   "now": {},
@@ -109,6 +116,7 @@ begin
   "photo": "/prize-photos/logitech-litra-glow/01.jpg",
   "regular_cents": 6999,
   "today_cents": 6999,
+  "was_today_cents": 6999,
   "on_sale": false,
   "price_source": "https://www.logitech.com/en-us/shop/p/litra-glow",
   "now": {
@@ -125,6 +133,7 @@ begin
   "photo": "/prize-photos/moleskine-classic-notebook-large/01.jpg",
   "regular_cents": 2600,
   "today_cents": 2600,
+  "was_today_cents": 2600,
   "on_sale": false,
   "price_source": "https://www.moleskine.com/en-us/shop/notebooks/the-original-notebook/classic-notebook-black-9788883701122.html",
   "now": {},
@@ -135,6 +144,7 @@ begin
   "photo": "/prize-photos/ninja-crispi-glass-air-fryer/01.jpg",
   "regular_cents": 17999,
   "today_cents": 15999,
+  "was_today_cents": 15999,
   "on_sale": true,
   "price_source": "https://www.sharkninja.com/ninja-crispi-4-in-1-portable-glass-air-fryer-cooking-system/FN101GY.html",
   "now": {
@@ -151,6 +161,7 @@ begin
   "photo": "/prize-photos/breville-fresh-and-furious-blender/01.jpg",
   "regular_cents": 19995,
   "today_cents": 19995,
+  "was_today_cents": 19995,
   "on_sale": false,
   "price_source": "https://www.breville.com/en-us/product/bbl620",
   "now": {},
@@ -161,6 +172,7 @@ begin
   "photo": "/prize-photos/breville-bambino-espresso-machine/01.jpg",
   "regular_cents": 29995,
   "today_cents": 29995,
+  "was_today_cents": 29995,
   "on_sale": false,
   "price_source": "https://www.breville.com/en-us/product/bes450",
   "now": {},
@@ -171,6 +183,7 @@ begin
   "photo": "/prize-photos/breville-smart-grinder-pro/01.jpg",
   "regular_cents": 19995,
   "today_cents": 19995,
+  "was_today_cents": 19995,
   "on_sale": false,
   "price_source": "https://www.breville.com/en-us/product/bcg820",
   "now": {},
@@ -181,6 +194,7 @@ begin
   "photo": "/prize-photos/bellroy-tech-kit/01.jpg",
   "regular_cents": 5900,
   "today_cents": 5900,
+  "was_today_cents": 5900,
   "on_sale": false,
   "price_source": "https://store.google.com/us/product/bellroy_tech_kit?hl=en-US",
   "now": {
@@ -201,6 +215,7 @@ begin
   "photo": "/prize-photos/hatch-restore-3/01.jpg",
   "regular_cents": 16999,
   "today_cents": 16999,
+  "was_today_cents": 16999,
   "on_sale": false,
   "price_source": "https://www.hatch.co/restore",
   "now": {},
@@ -211,6 +226,7 @@ begin
   "photo": "/prize-photos/theragun-relief/01.jpg",
   "regular_cents": 15999,
   "today_cents": 12999,
+  "was_today_cents": 12999,
   "on_sale": true,
   "price_source": "https://www.therabody.com/products/theragun-relief-navy",
   "now": {},
@@ -221,6 +237,7 @@ begin
   "photo": "/prize-photos/garmin-forerunner-165/01.jpg",
   "regular_cents": 24999,
   "today_cents": 19999,
+  "was_today_cents": 19999,
   "on_sale": true,
   "price_source": "https://www.garmin.com/en-US/p/1055469",
   "now": {
@@ -235,6 +252,7 @@ begin
   "photo": "/prize-photos/carhartt-knit-cuffed-beanie-a18/01.jpg",
   "regular_cents": 1999,
   "today_cents": 1999,
+  "was_today_cents": 1999,
   "on_sale": false,
   "price_source": "https://www.carhartt.com/product/A18-BLKOS",
   "now": {
@@ -275,16 +293,15 @@ begin
       buy_note = case when item -> 'now' ? 'variant' and s.buy_note is not distinct from item -> 'was' ->> 'variant' then item -> 'now' ->> 'variant' else s.buy_note end,
       notes = case when item -> 'now' ? 'note' and s.notes is not distinct from item -> 'was' ->> 'note' then item -> 'now' ->> 'note' else s.notes end,
       price_source = case when item -> 'now' ? 'price_source' and s.price_source is not distinct from item -> 'was' ->> 'price_source' then item -> 'now' ->> 'price_source' else s.price_source end,
-      current_cost_cents = (item ->> 'today_cents')::integer,
-      on_sale = (item ->> 'on_sale')::boolean,
+      on_sale = case when s.current_cost_cents is not distinct from (item ->> 'was_today_cents')::integer then (item ->> 'on_sale')::boolean else s.on_sale end,
+      current_cost_cents = case when s.current_cost_cents is not distinct from (item ->> 'was_today_cents')::integer then (item ->> 'today_cents')::integer else s.current_cost_cents end,
       last_checked_at = greatest(s.last_checked_at, v_checked),
       updated_by = 'starter shelf'
     where s.prize_id = v_id;
     insert into public.prize_price_checks (prize_id, checked_at, observed_cents, regular_cents, stock_status, on_sale, source, checked_by, actor)
-    values (
-      v_id, v_checked, (item ->> 'today_cents')::integer, (item ->> 'regular_cents')::integer, 'in_stock',
+    select v_id, v_checked, (item ->> 'today_cents')::integer, (item ->> 'regular_cents')::integer, s.stock_status,
       (item ->> 'on_sale')::boolean, item ->> 'price_source', 'admin', 'starter shelf'
-    );
+    from public.prize_sourcing s where s.prize_id = v_id;
 
     update public.prizes z set is_published = true where z.id = v_id;
   end loop;

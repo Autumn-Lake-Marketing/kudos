@@ -45,7 +45,8 @@ export async function StoreHome({ searchParams, basePath }: { searchParams: Prom
   };
   const ctx: RewardCardContext = { urls, dollarsPerPoint: config.dollarsPerPoint, now, available, fresh: newPrizeIds(prizes, now), showCategory: true };
   const tiles = categoryTiles(prizes, { isAdmin });
-  const brands = homeBrands(prizes);
+  // The same brands whatever is chosen, each with what picking it would leave.
+  const brands = homeBrands(prizes).map((b) => ({ ...b, count: facets.brands.find((o) => o.value === b.value)?.count ?? 0 }));
 
   return (
     <>
